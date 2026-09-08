@@ -22,8 +22,13 @@ def _is_friend_hangout(title, notes):
         return True
     return any(re.search(rf"\b{re.escape(n.lower())}\b", text) for n in config.FRIEND_NAMES)
 
-# canvas_engine.reading_task() titles: "M03: Read Smith, Some Title"
-_CANVAS_READING_TITLE_RE = re.compile(r"^M\d{2}: Read ")
+# canvas_tasks.reading_task() moved the "M03: " module prefix out of the
+# title and into notes ("Module: M03") long ago, so titles are now just
+# "Read Author, Title" -- matching on title here always missed. Every
+# Canvas-generated reading's notes carry a `[canvas-ref: reading:...]`
+# marker (see canvas_dedup.format_ref_note), which is stable across that
+# move and is what we actually match on now.
+_CANVAS_READING_NOTES_RE = re.compile(r"\[canvas-ref:\s*reading:")
 
 _NOTE_OVERRIDE_RE = re.compile(r"(?im)^\s*(type|cost)\s*:\s*(.+?)\s*$")
 _TYPE_ALIASES = {"concerts": "concert"}
@@ -642,7 +647,7 @@ def social_input(fs, now):
         return _is_lifeops_social_placeholder(title) or "Locked in (LifeOps)" in notes
     def _is_friend_commitment(t):
         title = t.get("title") or ""
-        if _CANVAS_READING_TITLE_RE.match(title):
+        if _CANVAS_READING_NOTES_RE.search(t.get("notes") or ""):
             # Canvas reading titles/notes carry the assignment's author and
             # full citation text verbatim, so a friend's name can appear
             # there as an unrelated word-boundary match (e.g. a reading

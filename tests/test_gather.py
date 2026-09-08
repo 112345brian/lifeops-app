@@ -525,6 +525,29 @@ def test_social_input_days_until_reads_friend_name_calendar_event(monkeypatch):
     assert out["friend_days_until"] == 0
 
 
+def test_social_input_ignores_canvas_reading_with_friend_name_collision(monkeypatch):
+    # A reading's citation author can share a word with a configured friend
+    # name (e.g. "James, W." vs. FRIEND_NAMES=["James"]) -- see gather.py's
+    # _is_friend_commitment, which must recognize and skip Canvas-generated
+    # reading tasks by their `[canvas-ref: reading:...]` notes marker (title
+    # alone no longer carries the module prefix that used to gate this).
+    _patch_social_config(monkeypatch)
+    monkeypatch.setattr(config, "FRIEND_NAMES", ["James"])
+    fs = _FakeSpendFlowSavvy({"personal": []}, tasks=[
+        {"title": "Read James, Multilevel Structures",
+         "dueDateTime": "2026-07-20T23:59:00",
+         "notes": "Module: M01\nMultilevel Structures — by James, W.\nType: chapter\n\n"
+                  "[canvas-ref: reading:abc123]",
+         "completed": False},
+    ])
+    now = datetime.datetime(2026, 7, 13, 9, 0)
+
+    out = gather.social_input(fs, now)
+
+    assert out["has_friend"] is False
+    assert out["friend_days_until"] is None
+
+
 def test_social_input_days_until_reads_friend_calendar_event_note_type(monkeypatch):
     _patch_social_config(monkeypatch)
     fs = _FakeSpendFlowSavvy({"personal": [
