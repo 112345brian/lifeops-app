@@ -168,6 +168,18 @@ def split_assignment(mod_num, name, atype, due_date, unlock_date, readings_due, 
         tag = label
         module_note = f"Module: M{mod_num:02d}"
     start = max(unlock_date, readings_due) if readings_due else unlock_date
+    # _spread's own floor (below) must be at least `start`, not bare `today`
+    # -- readings_due can push `start` later than today (e.g. this same
+    # assignment is the earliest-due one in its module, so readings_due =
+    # its own due_date - 2 days), and phase 1's canBeStartedAt is pinned to
+    # `start`. Flooring the spread at `today` alone let it compute earlier
+    # intermediate due dates than phase 1 is even allowed to start at --
+    # phase 1 born already overdue, with dependency-chained phase 2/3
+    # starting before phase 1 does. Confirmed on real data: a Problem Set
+    # whose readings_due landed 2 days before its own due date got a phase 1
+    # due 7 days before its due date but not startable until readings_due --
+    # 5 days after it was already due.
+    spread_floor = max(today, start)
     prio  = "high" if due_date and (due_date - today).days <= 3 else "normal"
     source_id = _assignment_source_id(assignment_id)
 
@@ -239,30 +251,30 @@ def split_assignment(mod_num, name, atype, due_date, unlock_date, readings_due, 
     elif atype == "discussion":
         # check if it smells like it needs data work first
         if any(w in name.lower() for w in ("data", "find", "identify", "research", "collect")):
-            dates = _spread(due_date, [3, 0], today)
+            dates = _spread(due_date, [3, 0], spread_floor)
             names, durations, covers = _names_and_durations("discussion", 2, [55, 65])
             phases = _chain(durations, dates, names, covers)
         else:
             phases = [_task(tag, 75, due_date, start)]
 
     elif atype == "prospectus":
-        dates = _spread(due_date, [5, 0], today)
+        dates = _spread(due_date, [5, 0], spread_floor)
         names, durations, covers = _names_and_durations("prospectus", 2, [60, 120])
         phases = _chain(durations, dates, names, covers)
 
     elif atype == "paper":
-        dates = _spread(due_date, [7, 3, 0], today)
+        dates = _spread(due_date, [7, 3, 0], spread_floor)
         names, durations, covers = _names_and_durations("paper", 3, [45, 110, 40])
         phases = _chain(durations, dates, names, covers)
 
     elif atype == "final_paper":
         # 4 phases → 4 gaps; last gap 0 so the final phase lands ON the deadline
-        dates = _spread(due_date, [14, 9, 5, 0], today)
+        dates = _spread(due_date, [14, 9, 5, 0], spread_floor)
         names, durations, covers = _names_and_durations("final_paper", 4, [120, 150, 120, 90])
         phases = _chain(durations, dates, names, covers)
 
     elif atype in ("final_project", "lab", "assignment"):
-        dates = _spread(due_date, [7, 3, 0], today)
+        dates = _spread(due_date, [7, 3, 0], spread_floor)
         names, durations, covers = _names_and_durations(atype, 3, [80, 105, 75])
         phases = _chain(durations, dates, names, covers)
 

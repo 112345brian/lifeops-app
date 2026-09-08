@@ -156,6 +156,32 @@ def test_start_respects_readings_due():
     assert specs[0]["canBeStartedAt"].startswith("2026-07-03")
 
 
+def test_multiphase_spread_never_due_before_it_can_start():
+    # Regression: when this assignment is the earliest-due item in its
+    # module, the caller derives readings_due from ITS OWN due date
+    # (due_date - 2 days -- see canvas_engine.plan), then floors this
+    # assignment's own phase-1 start at that readings_due. _spread's
+    # intermediate due dates used to be floored at bare `today` instead of
+    # at that same `start`, so a real "Problem Set 1" (due 9/28,
+    # readings_due 9/26) got phase 1 due 9/21 but not startable until 9/26
+    # -- born 5 days overdue, with phase 2 (blockedBy phase 1) startable
+    # BEFORE phase 1 even could be. Every phase's due date must be >= the
+    # date it's actually allowed to start.
+    unlock = D(2026, 9, 3)
+    today = D(2026, 9, 3)
+    readings_due = D(2026, 9, 26)   # due_date - 2 days, same assignment
+    due = D(2026, 9, 28)
+    specs = ce.split_assignment(1, "Problem Set 1", "assignment", due, unlock,
+                                readings_due, today)
+    assert len(specs) == 3
+    for s in specs:
+        assert s["dueDateTime"] >= s["canBeStartedAt"]
+    # still chronologically increasing, ending on the real deadline
+    due_dates = [s["dueDateTime"] for s in specs]
+    assert due_dates == sorted(due_dates)
+    assert due_dates[-1].startswith("2026-09-28")
+
+
 def test_split_assignment_tags_source_id_and_phase_count():
     # Each phase gets its OWN source id ("assignment:<id>:phase:<n>"), not a
     # shared one -- a shared id would make plan()'s exact-id dedup treat
