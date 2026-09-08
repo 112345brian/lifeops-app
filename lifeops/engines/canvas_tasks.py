@@ -131,6 +131,15 @@ def split_assignment(mod_num, name, atype, due_date, unlock_date, readings_due, 
     """Return list of task kwargs dicts for a single assignment.
 
     due_date, unlock_date, readings_due: datetime.date or None
+    readings_due: no longer used to gate this assignment's own start (see the
+    `start` assignment below) -- kept in the signature for call-site
+    compatibility with canvas_engine.plan, which still needs it to gate
+    reading_task()'s own start. Assignment phases gate on unlock_date alone
+    now: readings_due is derived from due_date - 2 days, so whenever this
+    assignment is the earliest-due thing in its own module, gating its start
+    on readings_due squeezed a multi-phase spread (meant to spread across
+    the whole unlock-to-due window) into just the last 2 days before it was
+    due -- confirmed on real data (a 3-phase "Problem Set 1").
     assignment_id: Canvas assignment id, when known — every phase task
     returned carries a `_source_id` tag (plus `_phase_index`/`_phase_total`
     when split into more than one phase) so the runner can stamp a
@@ -167,18 +176,12 @@ def split_assignment(mod_num, name, atype, due_date, unlock_date, readings_due, 
     else:
         tag = label
         module_note = f"Module: M{mod_num:02d}"
-    start = max(unlock_date, readings_due) if readings_due else unlock_date
+    start = unlock_date
     # _spread's own floor (below) must be at least `start`, not bare `today`
-    # -- readings_due can push `start` later than today (e.g. this same
-    # assignment is the earliest-due one in its module, so readings_due =
-    # its own due_date - 2 days), and phase 1's canBeStartedAt is pinned to
-    # `start`. Flooring the spread at `today` alone let it compute earlier
-    # intermediate due dates than phase 1 is even allowed to start at --
-    # phase 1 born already overdue, with dependency-chained phase 2/3
-    # starting before phase 1 does. Confirmed on real data: a Problem Set
-    # whose readings_due landed 2 days before its own due date got a phase 1
-    # due 7 days before its due date but not startable until readings_due --
-    # 5 days after it was already due.
+    # -- when `start` is later than today, flooring the spread at `today`
+    # alone could compute earlier intermediate due dates than phase 1 is
+    # even allowed to start at (phase 1 born already overdue, with
+    # dependency-chained phase 2/3 starting before phase 1 does).
     spread_floor = max(today, start)
     prio  = "high" if due_date and (due_date - today).days <= 3 else "normal"
     source_id = _assignment_source_id(assignment_id)

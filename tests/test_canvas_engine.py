@@ -150,29 +150,32 @@ def test_close_deadline_is_high_priority_and_not_overdue():
     for s in specs:   # no phase may be born overdue
         assert s["dueDateTime"][:10] >= TODAY.isoformat()
 
-def test_start_respects_readings_due():
+def test_start_ignores_readings_due_uses_unlock_date():
+    # readings_due no longer gates an assignment's own start (only
+    # reading_task() start is gated by it -- see canvas_engine.plan). Gating
+    # assignment start on readings_due squeezed multi-phase spreads into a
+    # tiny window whenever this assignment was the earliest-due item in its
+    # own module, since readings_due = due_date - 2 days in that case (see
+    # test_multiphase_spread_never_due_before_it_can_start below). A late
+    # readings_due must not delay the assignment past its own unlock date.
     rd = D(2026, 7, 3)
     specs = ce.split_assignment(7, "X", "reply", D(2026, 7, 5), UNLOCK, rd, TODAY)
-    assert specs[0]["canBeStartedAt"].startswith("2026-07-03")
+    assert specs[0]["canBeStartedAt"].startswith(UNLOCK.isoformat())
 
 
 def test_multiphase_spread_never_due_before_it_can_start():
-    # Regression: when this assignment is the earliest-due item in its
-    # module, the caller derives readings_due from ITS OWN due date
-    # (due_date - 2 days -- see canvas_engine.plan), then floors this
-    # assignment's own phase-1 start at that readings_due. _spread's
-    # intermediate due dates used to be floored at bare `today` instead of
-    # at that same `start`, so a real "Problem Set 1" (due 9/28,
-    # readings_due 9/26) got phase 1 due 9/21 but not startable until 9/26
-    # -- born 5 days overdue, with phase 2 (blockedBy phase 1) startable
-    # BEFORE phase 1 even could be. Every phase's due date must be >= the
-    # date it's actually allowed to start.
-    unlock = D(2026, 9, 3)
+    # Regression: _spread's intermediate due dates used to be floored at
+    # bare `today` instead of at `start` (max(today, unlock_date)), so a
+    # late-unlocking module's assignment could get an intermediate phase due
+    # date earlier than the date it was even allowed to start -- phase 1
+    # born overdue, with phase 2 (blockedBy phase 1) startable before phase
+    # 1 even could be. Every phase's due date must be >= the date it's
+    # actually allowed to start.
+    unlock = D(2026, 9, 26)
     today = D(2026, 9, 3)
-    readings_due = D(2026, 9, 26)   # due_date - 2 days, same assignment
     due = D(2026, 9, 28)
     specs = ce.split_assignment(1, "Problem Set 1", "assignment", due, unlock,
-                                readings_due, today)
+                                None, today)
     assert len(specs) == 3
     for s in specs:
         assert s["dueDateTime"] >= s["canBeStartedAt"]
@@ -180,6 +183,18 @@ def test_multiphase_spread_never_due_before_it_can_start():
     due_dates = [s["dueDateTime"] for s in specs]
     assert due_dates == sorted(due_dates)
     assert due_dates[-1].startswith("2026-09-28")
+
+
+def test_multiphase_spread_spans_full_unlock_to_due_window():
+    # The whole point of decoupling assignment start from readings_due:
+    # when the module unlocks well before the due date, a 3-phase
+    # assignment should spread across that window (7/3/0-day gaps), not
+    # collapse toward the deadline just because readings_due (if any) landed
+    # close to it.
+    specs = ce.split_assignment(1, "Problem Set 1", "assignment", D(2026, 9, 28),
+                                D(2026, 9, 3), D(2026, 9, 26), D(2026, 9, 3))
+    due_dates = [s["dueDateTime"][:10] for s in specs]
+    assert due_dates == ["2026-09-21", "2026-09-25", "2026-09-28"]
 
 
 def test_split_assignment_tags_source_id_and_phase_count():
