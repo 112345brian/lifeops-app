@@ -664,3 +664,16 @@ def test_parse_date_variants():
     assert ce._parse_date(None) is None
     assert ce._parse_date("") is None
     assert ce._parse_date("garbage") is None
+
+
+def test_parse_date_converts_utc_to_local_not_the_utc_calendar_date():
+    # Regression: Canvas due_at/unlock_at are UTC. A course's "11:59pm
+    # Eastern" deadline on 9/27 is stored as 03:59:59Z on 9/28 -- taking the
+    # UTC calendar date directly (the old behavior) reports it as due 9/28,
+    # a full day later than the course's own module page shows. Must
+    # convert to local time (config.TZ, or an explicit override) BEFORE
+    # taking the date.
+    assert ce._parse_date("2026-09-28T03:59:59Z", tz="America/New_York") == D(2026, 9, 27)
+    assert ce._parse_date("2026-09-28T03:59:59Z", tz="America/Los_Angeles") == D(2026, 9, 27)
+    # a naive (no offset) string has no UTC to convert from -- taken as-is
+    assert ce._parse_date("2026-09-28T03:59:59") == D(2026, 9, 28)

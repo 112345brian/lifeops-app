@@ -12,6 +12,9 @@ parsing helpers (module_number, _parse_date) that plan() itself needs.
 """
 import re
 import datetime
+from zoneinfo import ZoneInfo
+
+from .. import config
 
 from .canvas_dedup import (  # noqa: F401 — re-exported for existing callers
     REF_MARKER_RE,
@@ -233,11 +236,25 @@ def module_number(name):
     return int(m.group(1) if m.lastindex else m.group())
 
 
-def _parse_date(dt_str):
-    """'2026-07-05T23:59:59Z' → datetime.date, or None."""
+def _parse_date(dt_str, tz=None):
+    """'2026-07-05T03:59:59Z' → datetime.date, or None.
+
+    Canvas's due_at/unlock_at/published_at are all UTC. Taking the UTC
+    calendar date directly (the old behavior) is silently wrong by a full
+    day for any deadline that lands in the evening in the course's actual
+    timezone -- which is nearly every course, since "11:59pm" local is far
+    and away the most common deadline time (11:59pm Eastern on 9/27 is
+    03:59 UTC on 9/28). Confirmed on real data: Canvas showed "Problem Set 1
+    — Sep 27", but this synced it as due Sep 28. Converts to `tz` (defaults
+    to config.TZ, the user's own timezone) before taking the date so it
+    matches what the course's own module page actually displays.
+    """
     if not dt_str:
         return None
     try:
-        return datetime.datetime.fromisoformat(dt_str.rstrip("Z")).date()
+        dt = datetime.datetime.fromisoformat(dt_str.replace("Z", "+00:00"))
+        if dt.tzinfo is not None:
+            dt = dt.astimezone(ZoneInfo(tz or config.TZ))
+        return dt.date()
     except Exception:
         return None

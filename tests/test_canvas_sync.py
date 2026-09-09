@@ -487,8 +487,11 @@ def test_reading_due_date_paced_to_next_module_unlock_not_a_flat_guess(tmp_path,
     page_item = {"type": "Page", "title": "Readings and Resources", "page_url": "readings"}
     cv = _CanvasWithReadingsPage(
         modules=[
-            {"id": 100, "name": "Module 6", "unlock_at": "2026-06-20T00:00:00Z", "items": [page_item]},
-            {"id": 101, "name": "Module 7", "unlock_at": "2026-06-23T00:00:00Z", "items": []},
+            # midnight PDT (config.TZ default), expressed as the UTC Canvas
+            # actually returns -- 07:00Z, not 00:00Z (see _parse_date's
+            # UTC->local conversion)
+            {"id": 100, "name": "Module 6", "unlock_at": "2026-06-20T07:00:00Z", "items": [page_item]},
+            {"id": 101, "name": "Module 7", "unlock_at": "2026-06-23T07:00:00Z", "items": []},
         ],
         assignments=[],
     )
