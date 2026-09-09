@@ -523,12 +523,47 @@ def test_plan_reading_chain_survives_a_module_with_no_new_readings():
     assert by_title["Read B, M8-Only"]["_dep_title"] == "Read A, M6-Only"
 
 
-def test_plan_readings_due_two_days_before_earliest_assignment():
+def test_plan_readings_due_one_week_after_unlock():
+    # readings are paced to the module (unlock + 7 days), not glued to
+    # whatever assignment happens to cite them -- here the assignment due
+    # date (07-10) is far enough out that the week-after-unlock pacing
+    # governs, not the "2 days before assignment" cap.
     mod = _module(assignments=[{"name": "R", "due_at": "2026-07-10T23:59:59Z"}],
                   readings=[{"author": "A", "title": "T", "type": "article"}])
     out = ce.plan([mod], set(), TODAY)
     reading = next(c for c in out["creates"] if "Read" in c["title"])
-    assert reading["dueDateTime"].startswith("2026-07-08")
+    assert reading["dueDateTime"].startswith((UNLOCK + 7 * ce.DAY).isoformat())
+
+
+def test_plan_readings_due_one_day_before_next_module_unlock():
+    # When Canvas exposes the next module's real unlock date, that's the
+    # actual course-specific pacing -- readings are due the day before it,
+    # not a generic 7-day guess.
+    mod = _module(readings=[{"author": "A", "title": "T", "type": "article"}])
+    mod["next_unlock_date"] = UNLOCK + 3 * ce.DAY
+    out = ce.plan([mod], set(), TODAY)
+    reading = next(c for c in out["creates"] if "Read" in c["title"])
+    assert reading["dueDateTime"].startswith((UNLOCK + 2 * ce.DAY).isoformat())
+
+
+def test_plan_readings_due_falls_back_without_next_module_unlock():
+    # No next-module unlock date known (last module, or the next one isn't
+    # published yet) -- falls back to the flat week-after-unlock guess.
+    mod = _module(readings=[{"author": "A", "title": "T", "type": "article"}])
+    out = ce.plan([mod], set(), TODAY)
+    reading = next(c for c in out["creates"] if "Read" in c["title"])
+    assert reading["dueDateTime"].startswith((UNLOCK + 7 * ce.DAY).isoformat())
+
+
+def test_plan_readings_due_capped_before_close_assignment():
+    # when the assignment is due soon, the week-after-unlock pacing would
+    # land AFTER (or too close to) the assignment needing the reading --
+    # capped at 2 days before the assignment's own due date instead.
+    mod = _module(assignments=[{"name": "R", "due_at": "2026-07-02T23:59:59Z"}],
+                  readings=[{"author": "A", "title": "T", "type": "article"}])
+    out = ce.plan([mod], set(), TODAY)
+    reading = next(c for c in out["creates"] if "Read" in c["title"])
+    assert reading["dueDateTime"].startswith("2026-06-30")
 
 def test_plan_late_sync_never_emits_overdue_readings():
     # assignment due tomorrow → readings_due would be yesterday; clamp to today

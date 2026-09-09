@@ -385,6 +385,21 @@ def _canvas_sync(cv, strip_html, canvas_engine, llm, fs, now, course=None):
                     f"Canvas sync failed for course {course_id} (token may be revoked/expired): {e}", "high")
         print(f"[canvas] failed to fetch modules: {e}"); return
 
+    # Every module's unlock date, keyed by its scraped number, over the FULL
+    # Canvas module list (not just the ones that pass the sync/dedup filters
+    # below) -- used to find each module's actual course-specific pacing
+    # (how long until the NEXT module unlocks) instead of guessing a fixed
+    # number of days. A module skipped below (already synced, or not yet
+    # unlocked) can still be the "next" module for an earlier one's pacing.
+    all_module_unlocks = {}
+    for mod in modules:
+        n = canvas_engine.module_number(mod.get("name", "") or "")
+        if n is None:
+            continue
+        u = canvas_engine._parse_date(mod.get("unlock_at") or mod.get("published_at") or "")
+        if u is not None:
+            all_module_unlocks[n] = u
+
     modules_data = []
     claimed_nums = set()   # legacy nums already matched to a stable id this run (collision guard)
     for mod in modules:
@@ -420,11 +435,14 @@ def _canvas_sync(cv, strip_html, canvas_engine, llm, fs, now, course=None):
             continue
 
         items = mod.get("items") or []
+        later_nums = sorted(n for n in all_module_unlocks if n > num)
+        next_unlock_date = all_module_unlocks[later_nums[0]] if later_nums else None
         modules_data.append({
-            "module_num":  num,
-            "unlock_date": unlock_date,
-            "_mod_items":  items,
-            "_mod_id":     mod_id,
+            "module_num":       num,
+            "unlock_date":      unlock_date,
+            "next_unlock_date": next_unlock_date,
+            "_mod_items":       items,
+            "_mod_id":          mod_id,
         })
 
     if not modules_data:

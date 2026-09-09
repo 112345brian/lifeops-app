@@ -100,14 +100,32 @@ def plan(modules_data, existing_titles, today, existing_source_ids=None):
         assignments = mod.get("assignments", [])
         readings    = mod.get("readings", [])
 
-        # find earliest assignment due date in this module for reading deadlines
+        # Readings are paced to the MODULE, not to whatever assignment happens
+        # to cite them -- due when the NEXT module unlocks (Canvas's own,
+        # course-specific cadence: weekly for some courses, some other
+        # interval for others), so you read the material while you're
+        # actually working through that module instead of it sitting
+        # untouched until right before a problem set needs it (confirmed:
+        # anchoring this on "earliest assignment due - 2 days" let module 1's
+        # readings sit unclaimed for 3+ weeks, only due 2 days before its
+        # problem set -- despite Canvas's own module structure making the
+        # real 1-week pacing plainly visible). Falls back to a flat 7 days
+        # after unlock only when Canvas doesn't expose a next-module unlock
+        # date to read the real cadence from (e.g. this is the last module,
+        # or the next one isn't published yet). Still capped at 2 days
+        # before the earliest assignment due in this module, if any --
+        # readings must never be due AFTER the work that depends on them.
+        next_unlock = mod.get("next_unlock_date")
+        readings_due = (next_unlock - DAY) if next_unlock else (unlock + 7 * DAY)
+        readings_due = max(readings_due, unlock)   # never due before this module even unlocks
         asgn_dues = []
         for a in assignments:
             due = _parse_date(a.get("due_at"))
             if due:
                 asgn_dues.append(due)
         earliest_due = min(asgn_dues) if asgn_dues else None
-        readings_due = (earliest_due - 2 * DAY) if earliest_due else (unlock + 7 * DAY)
+        if earliest_due:
+            readings_due = min(readings_due, earliest_due - 2 * DAY)
         if readings_due < today:
             readings_due = today          # late sync: never emit pre-overdue readings
 

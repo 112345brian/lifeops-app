@@ -459,6 +459,47 @@ def test_reading_extraction_cached_by_page_content_survives_a_resync(tmp_path, m
     assert len(fs.created) == 1, "no near-duplicate should be created on the resync"
 
 
+class FakeLLMOneReading(FakeLLM):
+    def extract_readings(self, text, module_num):
+        return [{"author": "A", "title": "Some Reading", "type": "article"}]
+
+
+def test_reading_due_date_paced_to_next_module_unlock_not_a_flat_guess(tmp_path, monkeypatch):
+    # A reading's due date should reflect the course's OWN pacing (the real
+    # gap between this module unlocking and the next one), not a generic
+    # flat number of days -- confirmed wrong on real data: readings sat
+    # unclaimed for 3+ weeks under the old "due 2 days before whatever
+    # assignment cites it" rule. Module 6 unlocks 6/20, module 7 unlocks
+    # 6/23 (a 3-day course pace) -- the reading must be due 6/22 (the day
+    # before module 7 opens), not the flat 7-days-after-unlock fallback
+    # (which would land on 6/27, well past when module 7 is already live).
+    monkeypatch.setattr(runner.history, "ROOT", str(tmp_path))
+    monkeypatch.setattr(config, "CANVAS_COURSE_ID", COURSE_ID)
+    monkeypatch.setattr(config, "CANVAS_COURSES", "")
+    monkeypatch.setattr(config, "LIST_COURSE", "list-course")
+    _write_state(str(tmp_path), synced_modules=[], task_titles=[])
+
+    class _CanvasWithReadingsPage(FakeCanvas):
+        def page(self, slug, course_id=None):
+            return {"body": "<p>Some reading page text.</p>"}
+
+    fs = FakeFS(course_tasks=[])
+    page_item = {"type": "Page", "title": "Readings and Resources", "page_url": "readings"}
+    cv = _CanvasWithReadingsPage(
+        modules=[
+            {"id": 100, "name": "Module 6", "unlock_at": "2026-06-20T00:00:00Z", "items": [page_item]},
+            {"id": 101, "name": "Module 7", "unlock_at": "2026-06-23T00:00:00Z", "items": []},
+        ],
+        assignments=[],
+    )
+    now = datetime.datetime(2026, 6, 20, 9, 0, 0)
+
+    canvas_domain._canvas_sync(cv, lambda s: s, canvas_engine, FakeLLMOneReading(), fs, now)
+
+    assert len(fs.created) == 1
+    assert fs.created[0]["dueDateTime"] == "2026-06-22T23:59:00"
+
+
 def test_missing_linked_file_flags_phases_as_info_missing(tmp_path, monkeypatch):
     # The PS3 failure mode: the description is boilerplate that links to a
     # real .qmd file, but the file couldn't be read this run (no session /
