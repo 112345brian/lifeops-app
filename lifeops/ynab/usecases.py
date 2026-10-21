@@ -71,14 +71,15 @@ def categorize(gw: BudgetGateway, category_name, *, ids=(), payee=None, approve=
 
 
 def approve(gw: BudgetGateway, *, ids=(), all_categorized=False, dry_run=False) -> ApproveResult:
-    """Approve transactions that already have a category. An uncategorized one is never
-    approved here: it is reported back as skipped."""
+    """Approve transactions that already have a category, plus transfers between your own
+    accounts (they take no category). Any other uncategorized one is never approved here:
+    it is reported back as skipped."""
     if not ids and not all_categorized:
         raise YnabError("pick transactions with --id, or pass --all for every categorized one")
     unapproved = gw.unapproved()
     pool = resolve_txn_ids(unapproved, ids) if ids else unapproved
-    ok = [t for t in pool if t.category_id]
-    skipped = [t for t in pool if not t.category_id] if ids else []
+    ok = [t for t in pool if t.category_id or t.is_transfer]
+    skipped = [t for t in pool if not (t.category_id or t.is_transfer)] if ids else []
     if ok and not dry_run:
         gw.update([TxnUpdate(t.id, approved=True) for t in ok])
     return ApproveResult(ok, skipped, applied=not dry_run)

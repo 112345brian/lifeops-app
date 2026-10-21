@@ -107,6 +107,12 @@ def test_approve_explicit_uncategorized_id_is_reported_skipped():
     r = usecases.approve(gw, ids=["bbbbbbbb1"])
     assert r.approved == [] and len(r.skipped_uncategorized) == 1 and gw.updates == []
 
+def test_approve_includes_transfers_which_take_no_category():
+    xfer = Txn("tttttttt1", "2026-10-01", -35_000, "Transfer : AMAZON", None, None, False, "", True)
+    gw = FakeGateway([xfer, txn("bbbbbbbb1")])
+    r = usecases.approve(gw, all_categorized=True)
+    assert [t.id for t in r.approved] == ["tttttttt1"]
+
 def test_approve_needs_a_selector():
     with pytest.raises(YnabError):
         usecases.approve(FakeGateway(), )
