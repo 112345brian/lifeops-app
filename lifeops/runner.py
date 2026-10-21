@@ -12,7 +12,7 @@ import sys, os, re, io, json, datetime, contextlib, requests
 from . import config, ntfy, notify, gather, lock, history, fcm
 from . import state_store
 from .flowsavvy import FlowSavvy
-from .ynab import YNAB
+from .ynab.rest_client import YNAB
 from .domains._shared import (_save_json_atomic, _alert_once, _push_with_ack,
                               _mark_push_acked, _utc_iso, _DIRTY)
 from .domains import canvas as canvas_domain

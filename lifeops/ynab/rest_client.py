@@ -1,6 +1,6 @@
 """YNAB REST client (api.ynab.com/v1). Token from .env."""
 import requests
-from . import config
+from .. import config
 
 BASE = "https://api.ynab.com/v1"
 
@@ -42,3 +42,6 @@ class YNAB:
     def set_budgeted(self, category_id, milliunits, month="current"):
         return self._patch(f"/budgets/{self.b}/months/{month}/categories/{category_id}",
                            {"category": {"budgeted": milliunits}})
+
+    def accounts(self):
+        return self._get(f"/budgets/{self.b}/accounts")["accounts"]

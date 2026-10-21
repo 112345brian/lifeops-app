@@ -81,3 +81,8 @@ def _cover(month, cover_order):
             avail[s["id"]] -= give
             deficit -= give
     return [{"category_id": cid, "budgeted": b} for cid, b in new_budget.items()]
+
+
+def plan_cover(month, cover_order):
+    """Public entry to the cover rule (the CLI's `cover` command uses it)."""
+    return _cover(month, cover_order)

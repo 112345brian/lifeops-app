@@ -36,7 +36,8 @@ Completions are logged durably to `logs/history.jsonl` — that's the system's
 memory of what actually happened, not FlowSavvy's lossy task state.
 
 ## Layout
-- `lifeops/flowsavvy.py`, `ynab.py`, `ntfy.py`, `canvas.py` — REST clients
+- `lifeops/flowsavvy.py`, `ntfy.py`, `canvas.py` — REST clients
+- `lifeops/ynab/` — YNAB package, onion-shaped: `domain.py` (values + pure rules), `ports.py` (the `BudgetGateway` it needs), `usecases.py`, `statement.py` (CSV/OFX parser), `adapter.py` + `rest_client.py` (the REST edge), `cli.py`. Terminal: `python -m lifeops.ynab list|categorize|approve|import|cover` (`import` and `cover` only show a plan until `--yes`)
 - `lifeops/canvas_browser.py` — Canvas access via an authenticated Playwright
   session, for schools (like JHU) that disable self-service API tokens
 - `lifeops/llm.py` — the ONLY LLM use; every call is a bounded judgment slice
