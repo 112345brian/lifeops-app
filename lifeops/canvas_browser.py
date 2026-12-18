@@ -34,19 +34,18 @@ checks to see).
 """
 import os, subprocess, json, time, urllib.request
 from pathlib import Path
-from . import config
 
 DEBUG_PORT = 9333
 
-ROOT = Path(__file__).resolve().parent.parent
-PROFILE_DIR = ROOT / "data" / "browser_profiles" / "canvas"
+# The profile directory and session snapshot live under the injected
+# ``Workspace`` (canvas_profile_dir / canvas_session_state_file).
+#
 # canvas_session is a browser *session* cookie (no expiry) — Chromium deletes
 # session cookies from the profile's Cookies DB when a context closes cleanly,
 # so relying on launch_persistent_context's own disk reload silently loses the
 # login after the very next automated check. Snapshotting storage_state()
 # (which captures live cookies regardless of session/persistent flag) and
 # re-injecting it on launch sidesteps that entirely.
-SESSION_STATE_FILE = ROOT / "data" / "browser_profiles" / "canvas_session_state.json"
 
 _CHROME_CANDIDATES = [
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
@@ -60,26 +59,28 @@ def _chrome_path():
             return p
     return None   # fall back to Playwright's own bundled Chromium
 
-def _clear_stale_locks():
+def _clear_stale_locks(profile_dir):
     """A crashed/killed prior run can leave Chrome's profile lock files behind,
     blocking the next launch. Safe to remove before starting a fresh session."""
     for name in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
-        f = PROFILE_DIR / name
+        f = Path(profile_dir) / name
         try:
             if f.exists() or f.is_symlink():
                 f.unlink()
         except Exception:
             pass
 
-def profile_exists():
+def profile_exists(profile_dir):
     """False until scripts/canvas_login.py has been run once."""
-    return PROFILE_DIR.exists() and any(PROFILE_DIR.iterdir())
+    profile_dir = Path(profile_dir)
+    return profile_dir.exists() and any(profile_dir.iterdir())
 
-def modules_url():
-    base = (config.CANVAS_BASE_URL or "https://jhu.instructure.com").rstrip("/")
-    return f"{base}/courses/{config.CANVAS_COURSE_ID}/modules"
+def modules_url(settings):
+    """The default course's modules page (`settings` is the CanvasSettings)."""
+    base = (settings.base_url or "https://jhu.instructure.com").rstrip("/")
+    return f"{base}/courses/{settings.course_id}/modules"
 
-def launch_manual_login(url, debug_port=DEBUG_PORT):
+def launch_manual_login(profile_dir, url, debug_port=DEBUG_PORT):
     """Open the persistent Canvas profile in a bare, non-CDP-driven Chrome
     process for the human to log in through. See the module docstring: any
     CDP-attached *navigation through the login redirect* gets hard-blocked by
@@ -89,18 +90,18 @@ def launch_manual_login(url, debug_port=DEBUG_PORT):
     automation fingerprint, not on whether a debug port exists. The debug
     port lets capture_live_session() read the *already-authenticated* cookie
     jar afterward without ever driving the login itself."""
-    os.makedirs(PROFILE_DIR, exist_ok=True)
-    _clear_stale_locks()
+    os.makedirs(profile_dir, exist_ok=True)
+    _clear_stale_locks(profile_dir)
     exe = _chrome_path()
     if not exe:
         raise RuntimeError("Chrome not found — Canvas login needs the real Chrome binary")
     return subprocess.Popen(
-        [exe, f"--user-data-dir={PROFILE_DIR}", f"--remote-debugging-port={debug_port}",
+        [exe, f"--user-data-dir={profile_dir}", f"--remote-debugging-port={debug_port}",
          "--new-window", url],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
 
-def capture_live_session(debug_port=DEBUG_PORT, timeout_s=15 * 60, poll_interval=2):
+def capture_live_session(session_state_file, course_id, debug_port=DEBUG_PORT, timeout_s=15 * 60, poll_interval=2):
     """Poll the manual-login window's CDP debug endpoint until it reaches the
     modules page, then attach Playwright over CDP — no navigation, just
     reading the live cookie jar — and snapshot it via storage_state() while
@@ -110,7 +111,7 @@ def capture_live_session(debug_port=DEBUG_PORT, timeout_s=15 * 60, poll_interval
     so waiting for the window to close and reading the profile's Cookies DB
     afterward silently loses the login every time. Returns True if captured,
     False on timeout (window never reached the modules page)."""
-    expected = f"/courses/{config.CANVAS_COURSE_ID}/modules"
+    expected = f"/courses/{course_id}/modules"
     deadline = time.time() + timeout_s
     reached = False
     while time.time() < deadline:
@@ -130,8 +131,9 @@ def capture_live_session(debug_port=DEBUG_PORT, timeout_s=15 * 60, poll_interval
     with sync_playwright() as pw:
         browser = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{debug_port}")
         context = browser.contexts[0]
-        SESSION_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        context.storage_state(path=str(SESSION_STATE_FILE))
+        session_file = Path(session_state_file)
+        session_file.parent.mkdir(parents=True, exist_ok=True)
+        context.storage_state(path=str(session_file))
         # deliberately no browser.close() — this is a CDP *attach*, not a
         # launch; closing it would kill the user's still-open window.
     return True
@@ -143,17 +145,19 @@ class BrowserCanvas:
     instead, so BrowserCanvas only ever does headless verification/API
     calls."""
 
-    def __init__(self, headless=True):
+    def __init__(self, profile_dir, session_state_file, settings, headless=True):
+        self._profile_dir = profile_dir
+        self._session_file = Path(session_state_file)
         self.headless = headless
-        self.base = (config.CANVAS_BASE_URL or "https://jhu.instructure.com").rstrip("/")
-        self.course = config.CANVAS_COURSE_ID
+        self.base = (settings.base_url or "https://jhu.instructure.com").rstrip("/")
+        self.course = settings.course_id
         self.context = None
         self._pw = None
 
     def __enter__(self):
         from playwright.sync_api import sync_playwright
-        os.makedirs(PROFILE_DIR, exist_ok=True)
-        _clear_stale_locks()
+        os.makedirs(self._profile_dir, exist_ok=True)
+        _clear_stale_locks(self._profile_dir)
         self._pw = sync_playwright().start()
         kwargs = {"headless": self.headless, "viewport": {"width": 1280, "height": 900}}
         exe = _chrome_path()
@@ -161,10 +165,10 @@ class BrowserCanvas:
             kwargs["executable_path"] = exe
         # launch_persistent_context has no storage_state kwarg (that's a
         # launch()+new_context() thing) — inject saved cookies by hand instead.
-        self.context = self._pw.chromium.launch_persistent_context(str(PROFILE_DIR), **kwargs)
-        if SESSION_STATE_FILE.exists():
+        self.context = self._pw.chromium.launch_persistent_context(str(self._profile_dir), **kwargs)
+        if self._session_file.exists():
             try:
-                state = json.loads(SESSION_STATE_FILE.read_text())
+                state = json.loads(self._session_file.read_text())
                 if state.get("cookies"):
                     self.context.add_cookies(state["cookies"])
             except Exception:
@@ -181,8 +185,8 @@ class BrowserCanvas:
 
     def _save_session(self):
         try:
-            SESSION_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-            self.context.storage_state(path=str(SESSION_STATE_FILE))
+            self._session_file.parent.mkdir(parents=True, exist_ok=True)
+            self.context.storage_state(path=str(self._session_file))
         except Exception:
             pass
 
@@ -192,7 +196,7 @@ class BrowserCanvas:
         page navigation redirects off-domain into a Cloudflare-guarded page
         when the session is stale and gives a false negative even when a
         rendered check would otherwise be fine. On success, snapshots the
-        session so it survives this context closing (see SESSION_STATE_FILE)."""
+        session so it survives this context closing (the session_state_file given to the constructor)."""
         try:
             r = self.context.request.get(f"{self.base}/api/v1/users/self", timeout=30000)
         except Exception:

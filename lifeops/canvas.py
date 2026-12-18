@@ -7,20 +7,23 @@ Auth: CANVAS_TOKEN in .env (Settings → Account → New access token). If the
 school disables self-service tokens, use lifeops.canvas_browser.BrowserCanvas
 instead — same method surface, authenticated via a real browser session.
 """
-import re, requests
-from . import config
+import re
 
 class Canvas:
-    def __init__(self):
-        self.base = (config.CANVAS_BASE_URL or "https://jhu.instructure.com").rstrip("/")
-        self.h = {"Authorization": f"Bearer {config.CANVAS_TOKEN}"}
-        self.course = config.CANVAS_COURSE_ID
+    """`http` is requests-style (``get``); `settings` is the CanvasSettings
+    (host, API token, default course)."""
+
+    def __init__(self, http, settings):
+        self._http = http
+        self.base = (settings.base_url or "https://jhu.instructure.com").rstrip("/")
+        self.h = {"Authorization": f"Bearer {settings.token}"}
+        self.course = settings.course_id
 
     def _get(self, path, extra_params=None):
         params = [("per_page", "100")]
         if extra_params:
             params.extend(extra_params)
-        r = requests.get(f"{self.base}{path}", headers=self.h, params=params, timeout=30)
+        r = self._http.get(f"{self.base}{path}", headers=self.h, params=params, timeout=30)
         r.raise_for_status()
         return r.json()
 
@@ -61,7 +64,7 @@ class Canvas:
             url = meta.get("url")
             if not url:
                 return ""
-            r = requests.get(url, timeout=30)
+            r = self._http.get(url, timeout=30)
             r.raise_for_status()
             return r.content.decode("utf-8", errors="ignore")[:max_chars]
         except Exception:

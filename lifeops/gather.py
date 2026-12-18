@@ -1,29 +1,44 @@
 """Turn live FlowSavvy data + history into the structured inputs engines expect.
-All personal identifiers come from config (.env) — none hardcoded here.
+All personal identifiers arrive as settings values (built from .env by the
+composition root) — none hardcoded here.
 """
 import datetime, os, re
-from . import history, config, adherence, state_store, routine_store
+from . import adherence, flowsavvy, routine_store, attendance, gym_blocks, gym_log, gym_state
 
 # Canonical path — web.py imports this instead of re-deriving it, so the
 # writer (web UI "block this day") and reader (this module's engine feed)
 # can never silently diverge onto two different files.
-GYM_BLOCKS_FILE = os.path.join(history.private_logs_dir(), "gym_blocks.json")
+GYM_BLOCKS_FILENAME = gym_state.BLOCKS_FILENAME   # a StateStore key; see StateStore.logs_path
 
-def _is_friend_hangout(title, notes):
+def _is_friend_hangout(title, notes, *, friend_names):
     """A task counts as a friend hangout if its title/notes say so directly
     ("friend"/"friends" — word-boundary, so both singular and plural match),
-    or the title names someone in FRIEND_NAMES (config) — the same idea as
+    or the title names someone in `friend_names` (SocialSettings.friend_names) — the same idea as
     PARTNER_NAME, but for hangouts that aren't literally titled "Friends".
     Lives here (not runner.py) so social_input's has_friend check and
     runner._classify's history-logging check share one definition instead
     of silently drifting apart."""
+    if _is_canvas_task(title, notes):
+        # Canvas titles/notes carry author names and citation text verbatim, so
+        # a FRIEND_NAMES word ("James, W.") can match -- never a real hangout.
+        return False
     text = f"{title or ''} {notes or ''}".lower()
     if re.search(r"\bfriends?\b", text):
         return True
-    return any(re.search(rf"\b{re.escape(n.lower())}\b", text) for n in config.FRIEND_NAMES)
+    return any(re.search(rf"\b{re.escape(n.lower())}\b", text) for n in friend_names)
 
-# canvas_engine.reading_task() titles: "M03: Read Smith, Some Title"
+# Legacy canvas reading title: "M03: Read Smith, Some Title". Current titles are
+# "Read {author}, {title}" with the module in notes, so the durable signal that
+# a task came from Canvas is the "[canvas-ref: ...]" marker in its notes
+# (engines/canvas_dedup.py REF_MARKER_RE); the title regex is kept for tasks
+# created before that format change.
 _CANVAS_READING_TITLE_RE = re.compile(r"^M\d{2}: Read ")
+_CANVAS_REF_RE = re.compile(r"\[canvas-ref:")
+
+
+def _is_canvas_task(title, notes):
+    return bool(_CANVAS_REF_RE.search(notes or "")
+                or _CANVAS_READING_TITLE_RE.match(title or ""))
 
 _NOTE_OVERRIDE_RE = re.compile(r"(?im)^\s*(type|cost)\s*:\s*(.+?)\s*$")
 _TYPE_ALIASES = {"concerts": "concert"}
@@ -38,7 +53,7 @@ def _parse_note_overrides(notes):
     event declare its own spend classification without needing its calendar
     pre-mapped in EVENT_CALS, e.g. a hangout with Chloe on your everyday
     calendar noted "type: friends\\ncost: 30". An explicit cost always wins
-    over the type's projected default (config.COSTS); a type with no cost
+    over the type's projected default (SpendSettings.outing_costs); a type with no cost
     still gets that default. Multiple types are exposed as `types`, while
     `type` remains the first entry for older single-type callers. A malformed
     cost line (non-numeric) is ignored rather than raising, same spirit as
@@ -97,14 +112,14 @@ def _h(iso):
     try: return int((iso or "")[11:13])
     except ValueError: return 0
 
-def _sleep_ok(now):
+def _sleep_ok(now, *, history, sleep):
     """False if last night's sleep was genuinely short. Prefers the watch's REAL
     duration (Health Connect -> ntfy 'sleep:<minutes>'); only falls back to the
     unreliable phone-sensor heuristic if there's no real data."""
     win_start = (now - datetime.timedelta(hours=18)).isoformat(timespec="seconds")
     durs = [e for e in history.events("sleep_dur") if e["ts"] >= win_start]
     if durs:   # real watch data wins
-        return (durs[-1].get("meta") or {}).get("minutes", 0) >= config.SLEEP_OK_MIN
+        return (durs[-1].get("meta") or {}).get("minutes", 0) >= sleep.ok_min
     evs = sorted([e for e in history.events() if e["action"] in ("sleep", "wake")
                   and e["ts"] >= win_start], key=lambda e: e["ts"])
     if not evs:
@@ -124,7 +139,7 @@ def _sleep_ok(now):
         return False
     return True
 
-def sleep_minutes_last_night(now):
+def sleep_minutes_last_night(now, *, history):
     """Real sleep duration in minutes for the last night (Health Connect
     watch data only, via the same "sleep_dur" history events _sleep_ok
     prefers) -- None if no real watch data landed in the trailing 18h
@@ -138,9 +153,9 @@ def sleep_minutes_last_night(now):
         return None
     return (durs[-1].get("meta") or {}).get("minutes", 0)
 
-def _gym_blocked_dates():
+def _gym_blocked_dates(state):
     """Dates manually marked 'no gym' via the web UI."""
-    return set(state_store.load_json(GYM_BLOCKS_FILE, default=[]))
+    return set(state.load_json(state.logs_path(GYM_BLOCKS_FILENAME), default=[]))
 
 def gym_ring(gym_last_7d, gym_target, today_needed, today_done):
     """Deterministic {fill, color} for the widget's gym ring.
@@ -194,30 +209,33 @@ def _gym_scheduled_today(fs, now):
         items = fs.list_items(itemType="task", query="Gym", completed=False).get("items", [])
     except Exception:
         return False
-    return any((t.get("title") or "").startswith("Gym") and _d(t.get("startDateTime")) == today
+    return any(gym_blocks.is_gym_session(t) and _d(t.get("startDateTime")) == today
                for t in items)
 
-def gym_ring_now(fs, now):
+def gym_ring_now(fs, now, *, history, state):
     """Live gym ring state computed fresh from current FlowSavvy + history
     data -- used by both the daily briefing (once/day) and the direct
     task-completion API / next-tasks push (every ~10 min or on-demand), so
     a checkbox tap can return an up-to-the-second ring instead of waiting
     for tomorrow's briefing recompute."""
     today = now.date()
-    trail_start = (today - datetime.timedelta(days=6)).isoformat()
-    trail_end = today.isoformat()
-    gym_dates = history.days_with("gym", trail_start, trail_end)
-    gym_last_7d = len(gym_dates - history.days_with("gym_skip", trail_start, trail_end))
-    today_done = today.isoformat() in gym_dates
+    sessions = gym_log.sessions(history)
+    start, end = attendance.trailing_window(today)
+    gym_last_7d = attendance.tally(sessions, start, end)
+    today_done = today.isoformat() in attendance.trained_dates(sessions, end, end)
     today_needed = _gym_scheduled_today(fs, now)
-    target = 4
+    target = routine_store.weekly_gym_target(state=state)
     ring = gym_ring(gym_last_7d, target, today_needed, today_done)
     return {**ring, "gym_last_7d": gym_last_7d, "gym_target": target, "today_done": today_done}
 
-def gym_input(fs, now, sick_until=None, gym_open=None):
+def gym_input(fs, now, sick_until=None, gym_open=None, *, history, state, calendars, social,
+              coursework, sleep):
     """gym_open: pre-fetched "Gym"-titled open tasks, if the caller already has
     them (run_gym does, for its own cleanup pass) — avoids re-issuing the same
-    FlowSavvy query a second time on every ~10-min tick. Fetches fresh if None."""
+    FlowSavvy query a second time on every ~10-min tick. Fetches fresh if None.
+    `calendars` (CalendarSettings), `social` (SocialSettings), `coursework`
+    (CourseworkSettings) and `sleep` (SleepSettings) say which calendars/titles/list/
+    threshold the planner reads."""
     today = now.date()
     # ROLLING 7-day windows, not the calendar week. The target is "≈N sessions in
     # any trailing 7 days" — so count workouts done in the last 7 days and blocks
@@ -228,11 +246,11 @@ def gym_input(fs, now, sick_until=None, gym_open=None):
     hset = {d.isoformat() for d in horizon}
     trail_start = (today - datetime.timedelta(days=6)).isoformat()
     trail_end = today.isoformat()
-    gym_blocked = _gym_blocked_dates()
+    gym_blocked = _gym_blocked_dates(state)
 
     if gym_open is None:
         gym_open = [t for t in fs.list_items(itemType="task", query="Gym", completed=False).get("items", [])
-                    if (t.get("title") or "").startswith("Gym")]
+                    if gym_blocks.is_gym_session(t)]
 
     scheduled, sched_dates = [], set()
     for t in gym_open:
@@ -240,22 +258,19 @@ def gym_input(fs, now, sick_until=None, gym_open=None):
         if st and _d(st) in hset:
             sched_dates.add(_d(st))
             scheduled.append({"id": t["id"], "date": _d(st), "start": _hm(st),
-                              "end": _hm(t.get("endDateTime")), "manual": False,
+                              "end": _hm(t.get("endDateTime")),
+                              "manual": gym_blocks.is_manual(t),
                               "started": _d(st) == today.isoformat() and _h(st) <= now.hour + 2})
 
-    # workouts actually done in the trailing 7 days, minus any flagged "don't count"
-    # (gym-nocount). A day that's both done and still on the calendar counts once, so
-    # subtract scheduled dates here to avoid double-counting the today overlap.
-    # history.days_with() re-parses the whole history.jsonl per call, so query
-    # it once for "gym" and derive both completed_count and completed_dates
-    # from that single result instead of scanning the file twice.
-    gym_dates = history.days_with("gym", trail_start, trail_end)
-    done_dates = gym_dates - history.days_with("gym_skip", trail_start, trail_end)
-    completed_count = len(done_dates - sched_dates)
-    # days he PHYSICALLY trained in the trailing week (skips included — his
-    # muscles don't care about scorekeeping) so the engine's consecutive-day
-    # cap sees them, same window as completed_count above.
-    completed_dates = sorted(gym_dates)
+    # Attendance comes from the one session model (lifeops.attendance): a day
+    # counts toward the target only if it was logged as a counted session, but
+    # every day he trained (flagged "don't count" included -- his muscles don't
+    # care about scorekeeping) goes to the engine's consecutive-day cap. A day
+    # that's both done and still on the calendar counts once, so subtract
+    # scheduled dates to avoid double-counting the today overlap.
+    sessions = gym_log.sessions(history)
+    completed_count = len(attendance.counted_dates(sessions, trail_start, trail_end) - sched_dates)
+    completed_dates = sorted(attendance.trained_dates(sessions, trail_start, trail_end))
 
     # An event only BLOCKS the gym if it overlaps the 18:00-21:00 evening window;
     # any social event still marks the day as a "show" (for recovery + late-night).
@@ -267,7 +282,7 @@ def gym_input(fs, now, sick_until=None, gym_open=None):
         shows.add(_d(st))
         if sh < 21 and eh > 18:
             blocked.add(_d(st))
-    for cid in config.EVENT_CALS:
+    for cid in calendars.event_cals:
         try:
             evs = fs.list_items(itemType="event", calendarId=cid).get("items", [])
         except Exception:
@@ -275,13 +290,13 @@ def gym_input(fs, now, sick_until=None, gym_open=None):
         for e in evs:
             _consider(e.get("startDateTime"), e.get("endDateTime"))
     for t in gym_open:
-        if (t.get("title") or "") in (config.PARTNER_TASK, config.FRIENDS_TASK):
+        if (t.get("title") or "") in (social.partner_task, social.friends_task):
             _consider(t.get("startDateTime"), t.get("endDateTime"))
 
     # coursework deadline pressure: remaining work due on/around each day
     load = {}
     try:
-        course = fs.list_items(itemType="task", listId=config.LIST_COURSE, completed=False).get("items", [])
+        course = fs.list_items(itemType="task", listId=coursework.list_course, completed=False).get("items", [])
     except Exception:
         course = []
     for t in course:
@@ -294,7 +309,7 @@ def gym_input(fs, now, sick_until=None, gym_open=None):
         nxt = (datetime.date.fromisoformat(ds_) + datetime.timedelta(days=1)).isoformat()
         return (load.get(ds_, 0) + load.get(nxt, 0)) >= 180
 
-    sleep_ok = _sleep_ok(now)
+    sleep_ok = _sleep_ok(now, history=history, sleep=sleep)
     days = []
     for d in horizon:
         ds, prev = d.isoformat(), (d - datetime.timedelta(days=1)).isoformat()
@@ -308,7 +323,7 @@ def gym_input(fs, now, sick_until=None, gym_open=None):
                      "gym_blocked": ds in gym_blocked})
 
     # adherence: stop scheduling slots he doesn't honor; use his real evening time
-    adh = adherence.gym(now)
+    adh = adherence.gym(now, history=history)
     allow_morning = not (adh["morning_rate"] is not None and adh["morning_rate"] < 0.3)
     eh = adh["pref_evening_hour"]
     es = f"{eh:02d}:00" if eh and 17 <= eh <= 20 else "19:00"
@@ -319,7 +334,7 @@ def gym_input(fs, now, sick_until=None, gym_open=None):
     # these keys. Persisted overrides (see routine_store.py) now flow
     # through the SAME rules.update() merge gym_engine.py already does;
     # gym_engine.py itself needs no changes for this.
-    gym_routine, gym_extra = routine_store.load_routine("gym")
+    gym_routine, gym_extra = routine_store.load_routine("gym", state=state)
     rules["target"] = gym_routine.times
     rules.update(gym_extra)
     return {"today": today.isoformat(), "now": now.isoformat(timespec="seconds"),
@@ -327,9 +342,9 @@ def gym_input(fs, now, sick_until=None, gym_open=None):
             "completed_dates": completed_dates,
             "scheduled": scheduled, "days": days, "rules": rules}
 
-def homework_input(fs, now):
+def homework_input(fs, now, *, coursework):
     out = []
-    for t in fs.list_items(itemType="task", listId=config.LIST_COURSE, completed=False).get("items", []):
+    for t in fs.list_items(itemType="task", listId=coursework.list_course, completed=False).get("items", []):
         due = t.get("dueDateTime")
         if not due:
             continue
@@ -466,57 +481,67 @@ def today_events_input(fs, now, n=5, schedule_items=None):
     events.sort(key=lambda i: i.get("startTime") or "")
     return [{"title": e.get("title") or "", "start": e.get("startTime")} for e in events[:n]]
 
-# Process-lifetime cache for spend_input's "every calendar" sweep -- runner.py's
-# _run() constructs one FlowSavvy() and passes it to every domain in the daily
-# tier (spend, briefing, cashflow all call spend_input with the SAME fs/now
-# within one process run, then the process exits), so a plain module-level
-# cache is naturally fresh next run without needing an explicit TTL. Without
-# this, that pass tripled every day once it was added (identical
-# "fetch every event on every calendar" call from 3 independent call sites).
-_ALL_EVENTS_CACHE = {}
-
-def _fetch_all_events(fs):
+def _fetch_all_events_strict(fs):
     """The paginated "every event on every calendar" fetch, always live --
-    no caching. A single unpaginated call only returns the API's default
+    no caching -- and raising on any failure (a partial list is never returned
+    as if it were the whole one). A single unpaginated call only returns the API's default
     page (items ordered by id ascending) -- on an account with a large
     Google Calendar import behind it, that page never reaches the present
     day, so every caller silently saw only ancient events (confirmed
     2026-07-14: a friend hangout event created same-day was invisible to
     social_input's "next hangout" detection because it was far past page
-    1). Page through nextPageToken until exhausted; the 50-page cap is only
-    a runaway-loop backstop, not an expected limit. web.py's upcoming-events
-    edit lookup calls this directly (not _all_events_cached below) -- that
-    cache is only safe from runner.py's one-shot-per-run subprocess model;
-    a persistent server process needs a fresh fetch every call, or an event
-    created after the cache's first fill would be permanently unfindable
-    until the server restarts (confirmed 2026-07-16 code review)."""
-    events = []
+    1). flowsavvy.paginate pages through until exhausted (its page cap is only
+    a runaway-loop backstop, not an expected limit). web.py's upcoming-events
+    edit lookup calls this directly (not AllEventsCache below) -- that
+    cache is only safe for one run's worth of calls (runner.py's
+    one-shot-per-run subprocess model); a persistent server process needs a
+    fresh fetch every call, or an event created after the cache's first fill
+    would be permanently unfindable (confirmed 2026-07-16 code review)."""
+    return flowsavvy.paginate(fs.list_items, itemType="event", limit=200)
+
+def _fetch_all_events(fs):
+    """_fetch_all_events_strict for callers that degrade to "no events" when
+    FlowSavvy is unreachable. Live, never cached: web.py's upcoming-events edit
+    lookup is the caller (see _fetch_all_events_strict)."""
     try:
-        page_token = None
-        for _ in range(50):
-            params = {"itemType": "event", "limit": 200}
-            if page_token:
-                params["pageToken"] = page_token
-            resp = fs.list_items(**params)
-            events.extend(resp.get("items", []))
-            page_token = resp.get("nextPageToken")
-            if not page_token:
-                break
-    except Exception:
-        pass
-    return events
+        return _fetch_all_events_strict(fs)
+    except Exception as e:
+        print(f"[gather] all-events fetch failed, treating as none: {e}")
+        return []
 
-def _all_events_cached(fs):
-    """Cached wrapper around _fetch_all_events for runner.py's per-process
-    call sites (spend/briefing/cashflow all sharing one FlowSavvy() within
-    a single subprocess run -- see the module cache comment above)."""
-    if "events" not in _ALL_EVENTS_CACHE:
-        _ALL_EVENTS_CACHE["events"] = _fetch_all_events(fs)
-    return _ALL_EVENTS_CACHE["events"]
+class AllEventsCache:
+    """One run's memo of the "every event on every calendar" sweep.
 
-def spend_input(fs, yn, now):
+    runner.run_cycle builds one per run and binds it into the inputs that read
+    the sweep (spend_input, social_input: spend, briefing, cashflow and social
+    all share one FlowSavvy within a run, then the process exits), so it is
+    naturally fresh next run without a TTL. Without it that pass tripled every
+    day (the identical "fetch every event on every calendar" call from 3
+    independent call sites). Only a SUCCESSFUL fetch is cached: a failure
+    returns no events for this call but leaves the cache empty, so the next
+    call retries instead of the whole run (and every other domain sharing it)
+    seeing a failure as "no events"."""
+
+    def __init__(self):
+        self._events = None
+
+    @property
+    def cached(self):
+        """The cached events, or None before any successful fetch."""
+        return self._events
+
+    def get(self, fs):
+        if self._events is None:
+            try:
+                self._events = _fetch_all_events_strict(fs)
+            except Exception as e:
+                print(f"[gather] all-events fetch failed, not caching: {e}")
+                return []
+        return self._events
+
+def spend_input(fs, budget, now, *, all_events, calendars, social, spend):
     """events: every upcoming (next 21d) spend-relevant event/task, cost
-    either projected (config.COSTS[type]) or an explicit override swept from
+    either projected (`spend.outing_costs[type]`) or an explicit override swept from
     notes (see _parse_note_overrides). fun_money: RAW current discretionary
     balance -- unchanged meaning, since spend_engine.plan and run_cashflow's
     projection both re-derive "balance vs. upcoming cost" themselves and
@@ -530,7 +555,7 @@ def spend_input(fs, yn, now):
     for stuff next week (confirmed 2026-07-15: net_fun_money conflates "safe
     to spend on tonight's plans, which are already budgeted for" with
     "healthy for everything coming up" into one number)."""
-    caltype = config.EVENT_CALS
+    caltype = calendars.event_cals
     start = now.date().isoformat(); end = (now.date() + datetime.timedelta(days=21)).isoformat()
     events = []
     seen_ids = set()
@@ -556,8 +581,8 @@ def spend_input(fs, yn, now):
         its notes -- see gather.set_cost_override."""
         overrides = _parse_note_overrides(notes)
         typ_final = overrides.get("type", typ)
-        fallback_cost = config.COSTS.get(typ_final, default_typ_cost if default_typ_cost is not None
-                                          else config.COSTS.get(typ, 40))
+        fallback_cost = spend.outing_costs.get(typ_final, default_typ_cost if default_typ_cost is not None
+                                                else spend.outing_costs.get(typ, 40))
         cost = overrides.get("cost", fallback_cost)
         du = (datetime.date.fromisoformat(_d(st)) - now.date()).days
         return {"date": _d(st), "type": typ_final, "cost": cost,
@@ -574,7 +599,7 @@ def spend_input(fs, yn, now):
             if not st or not (start <= _d(st) <= end):
                 continue
             events.append(_spend_event(st, typ, e.get("notes"), e.get("title"),
-                                        default_typ_cost=config.COSTS.get(typ, 40),
+                                        default_typ_cost=spend.outing_costs.get(typ, 40),
                                         item_id=e.get("id"), item_type="event"))
             seen_ids.add(_event_key(e, st))
     # Sweep every OTHER calendar too, for events that declare their own
@@ -583,7 +608,7 @@ def spend_input(fs, yn, now):
     # "cost: 30". Unlike the EVENT_CALS pass above, a bare event with no
     # "type:" note is skipped: without that, every appointment on every
     # calendar would get swept in.
-    all_evs = _all_events_cached(fs)
+    all_evs = all_events.get(fs)
     for e in all_evs:
         st = e.get("startDateTime")
         if _event_key(e, st) in seen_ids:
@@ -597,29 +622,25 @@ def spend_input(fs, yn, now):
                                     item_id=e.get("id"), item_type="event"))
     for t in fs.list_items(itemType="task", completed=False).get("items", []):
         title = t.get("title") or ""; st = t.get("startDateTime") or t.get("dueDateTime")
-        if title in (config.PARTNER_TASK, config.FRIENDS_TASK) and st and start <= _d(st) <= end:
-            typ = "date" if title == config.PARTNER_TASK else "friends"
+        if title in (social.partner_task, social.friends_task) and st and start <= _d(st) <= end:
+            typ = "date" if title == social.partner_task else "friends"
             events.append(_spend_event(st, typ, t.get("notes"), title,
                                         item_id=t.get("id"), item_type="task"))
-    disc = set(config.DISCRETIONARY)
-    try:
-        month = yn.month()
-    except Exception:
-        month = {"categories": []}
-    categories = month.get("categories", [])
-    category_balances = {
-        c["name"]: c.get("balance", 0) / 1000.0
-        for c in categories
-        if c.get("name")
-    }
-    fun = sum(c.get("balance", 0) for c in categories
-              if c["name"].lower() in disc) / 1000.0
+    disc = set(spend.discretionary)
+    # A YNAB failure must PROPAGATE, not become "no categories": that read as
+    # fun_money=0.0, so an outage made run_spend alert "only $0 of fun money"
+    # and the briefing/cashflow show a false zero. Callers that can tolerate
+    # an unknown balance already catch (briefing_service, run_cashflow); the
+    # runner isolates and records per-domain errors for run_spend.
+    month = budget.month_categories()      # hidden/deleted categories already dropped
+    category_balances = {c.name: c.balance / 1000.0 for c in month if c.name}
+    fun = sum(c.balance for c in month if c.name.lower() in disc) / 1000.0
     net_fun = fun - sum(e.get("cost", 0) or 0 for e in events)
     today_budget = sum(e.get("cost", 0) or 0 for e in events if e.get("days_until") == 0)
     return {"events": events, "fun_money": fun, "net_fun_money": net_fun,
             "today_budget": today_budget, "ynab_category_balances": category_balances}
 
-def social_input(fs, now):
+def social_input(fs, now, *, history, all_events, calendars, social):
     def ago(ts):
         return (now - datetime.datetime.fromisoformat(ts)).days if ts else None
     start = now.date().isoformat(); weekend = (now.date() + datetime.timedelta(days=7)).isoformat()
@@ -633,8 +654,8 @@ def social_input(fs, now):
                    for t in open_tasks)
     def _is_lifeops_social_placeholder(title):
         return title in {
-            f"{config.PARTNER_TASK} (proposed)", f"Plan {config.PARTNER_TASK}",
-            f"{config.FRIENDS_TASK} (proposed)", f"Plan {config.FRIENDS_TASK}",
+            f"{social.partner_task} (proposed)", f"Plan {social.partner_task}",
+            f"{social.friends_task} (proposed)", f"Plan {social.friends_task}",
         }
     def _is_lifeops_generated_social_task(t):
         title = t.get("title") or ""
@@ -650,8 +671,8 @@ def social_input(fs, now):
             # these are never real friend hangouts.
             return False
         return (
-            title == config.FRIENDS_TASK or
-            _is_friend_hangout(title, t.get("notes")) or
+            title == social.friends_task or
+            _is_friend_hangout(title, t.get("notes"), friend_names=social.friend_names) or
             "friends" in _note_types(t.get("notes"))
         )
     def _next_task_date(match):
@@ -677,32 +698,33 @@ def social_input(fs, now):
         present = [d for d in dates if d is not None]
         return min(present) if present else None
 
-    has_partner = _has_hold(config.PARTNER_TASK)
+    has_partner = _has_hold(social.partner_task)
     # A task titled "Friends" always counts, same as before -- but so does
     # any task that _is_friend_hangout would also log as a friend hangout
     # (a FRIEND_NAMES match, or "friend(s)" in title/notes), so a hangout
     # scheduled under someone's actual name doesn't go unrecognized here and
     # get double-proposed/nagged about.
-    has_friend = _has_hold(config.FRIENDS_TASK) or any(
+    has_friend = _has_hold(social.friends_task) or any(
         not _is_lifeops_social_placeholder(t.get("title") or "") and
         _is_friend_commitment(t) for t in open_tasks)
-    partner_next = _next_task_date(lambda t: (t.get("title") or "") == config.PARTNER_TASK
+    partner_next = _next_task_date(lambda t: (t.get("title") or "") == social.partner_task
                                    and not _is_lifeops_generated_social_task(t))
     friend_next = _next_task_date(lambda t: (
         not _is_lifeops_generated_social_task(t) and _is_friend_commitment(t)
     ))
 
-    # _all_events_cached, not a fresh fs.list_items(itemType="event") --
+    # all_events (the run's AllEventsCache), not a fresh fs.list_items(itemType="event") --
     # run_spend already primes this same per-run cache earlier in the same
     # tick (DOMAINS runs spend before social), so a second full-calendar
     # fetch here was a genuinely redundant round trip every run.
-    friend_event_next = _next_event_date(_all_events_cached(fs),
-                                         lambda e: _is_friend_hangout(e.get("title"), e.get("notes")) or
+    friend_event_next = _next_event_date(all_events.get(fs),
+                                         lambda e: _is_friend_hangout(e.get("title"), e.get("notes"),
+                                                                      friend_names=social.friend_names) or
                                          "friends" in _note_types(e.get("notes")))
     friend_next = _min_date(friend_next, friend_event_next)
     if friend_event_next is not None:
         has_friend = True
-    for cid, typ in config.EVENT_CALS.items():
+    for cid, typ in calendars.event_cals.items():
         if typ != "friends":
             continue
         try:
@@ -713,9 +735,9 @@ def social_input(fs, now):
                 has_friend = True
         except Exception:
             pass
-    if config.SOCIAL_CAL:
+    if calendars.social_cal:
         try:
-            for e in fs.list_items(itemType="event", calendarId=config.SOCIAL_CAL).get("items", []):
+            for e in fs.list_items(itemType="event", calendarId=calendars.social_cal).get("items", []):
                 st = e.get("startDateTime")
                 if st and start <= _d(st) <= weekend:
                     has_partner = True

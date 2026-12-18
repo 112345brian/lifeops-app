@@ -1,5 +1,5 @@
 """Build the daily briefing facts and deterministic display text."""
-from . import attention, config, gather, notable_events, risk_tracking, weather
+from . import attention, gather, notable_events, risk_tracking
 from .engines import load_engine
 
 
@@ -17,15 +17,20 @@ def compose_text(headline, today_event_names, newly_at_risk, notable):
     return "\n\n".join(sections)
 
 
-def build(fs, yn, now):
+def build(fs, budget, now, *, history, state, weather, homework_input, deadline_input,
+          spend_input, social_input, upcoming_schedule, routine_events):
+    """`weather` is the weather client; `routine_events` (RoutineEventSettings) lists
+    event titles known to be routine; the *_input / upcoming_schedule
+    callables are the gather readers (`(fs, now)`, spend is `(fs, budget, now)`)
+    this briefing is assembled from, passed in by the runner's wiring."""
     today = now.date()
 
-    hw = gather.homework_input(fs, now)
+    hw = homework_input(fs, now)
     at_risk_items = load_engine.at_risk_assignments(hw)
-    crunch_item = load_engine.deadline_crunch_item(gather.deadline_input(fs, now))
+    crunch_item = load_engine.deadline_crunch_item(deadline_input(fs, now))
     if crunch_item is not None:
         at_risk_items = at_risk_items + [crunch_item]
-    newly_at_risk = risk_tracking.newly_at_risk(at_risk_items, now)
+    newly_at_risk = risk_tracking.newly_at_risk(at_risk_items, now, state=state)
 
     due_today = [a["title"] for a in hw if 0 <= a.get("due_in_h", 1e9) <= 24]
     overdue = [{"title": a["title"], "due_in_h": a.get("due_in_h"),
@@ -34,12 +39,12 @@ def build(fs, yn, now):
     load_7d_h = round(sum(a.get("remaining_min", 0) for a in hw
                           if a.get("due_in_days", 99) <= 7) / 60.0, 1)
 
-    gym_ring = gather.gym_ring_now(fs, now)
+    gym_ring = gather.gym_ring_now(fs, now, history=history, state=state)
     gym_last_7d = gym_ring["gym_last_7d"]
     trained_today = gym_ring["today_done"]
 
     try:
-        sp = gather.spend_input(fs, yn, now)
+        sp = spend_input(fs, budget, now)
         current_fun_money = round(sp.get("fun_money", 0))
         fun_money = round(sp.get("net_fun_money", sp.get("fun_money", 0)))
         today_budget = round(sp.get("today_budget", 0))
@@ -53,15 +58,15 @@ def build(fs, yn, now):
             None, None, None, {}, [], []
         )
 
-    w = weather.current(now) or {}
+    w = weather.current(now, state=state) or {}
 
     try:
-        sleep_min = gather.sleep_minutes_last_night(now)
+        sleep_min = gather.sleep_minutes_last_night(now, history=history)
     except Exception:
         sleep_min = None
 
     try:
-        social = gather.social_input(fs, now)
+        social = social_input(fs, now, history=history)
         partner_days_since = social.get("partner_days")
         friend_days_since = social.get("friend_days")
         partner_days_until = social.get("partner_days_until")
@@ -71,9 +76,9 @@ def build(fs, yn, now):
         partner_days_until, friend_days_until = None, None
 
     try:
-        schedule_items = gather._upcoming_schedule(fs, now)
-        known_routine = {t.lower() for t in config.ROUTINE_EVENT_TITLES}
-        notable = notable_events.upcoming_notable_events(schedule_items, now, known_routine)
+        schedule_items = upcoming_schedule(fs, now)
+        known_routine = {t.lower() for t in routine_events.titles}
+        notable = notable_events.upcoming_notable_events(schedule_items, now, known_routine, state=state)
     except Exception as e:
         print(f"[notable_events] fetch/compute failed, showing none this run: {e}")
         notable = []
@@ -84,7 +89,7 @@ def build(fs, yn, now):
              "notable_events": notable,
              "overdue": overdue,
              "coursework_hours_next_7d": load_7d_h,
-             "gym_last_7d": gym_last_7d, "gym_target": 4,
+             "gym_last_7d": gym_last_7d, "gym_target": gym_ring["gym_target"],
              "trained_today": trained_today, "gym_ring": gym_ring,
              "discretionary_dollars": fun_money, "discretionary_today_dollars": today_budget,
              "discretionary_current_dollars": current_fun_money,

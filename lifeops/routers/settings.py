@@ -1,44 +1,24 @@
 """Settings page: env-var config editing and server restart. Canvas-account
 controls live in routers.canvas even though they render on this same page --
 see that module for why they're split out."""
-import os, sys, subprocess, datetime, tempfile
+import os, sys, subprocess, datetime
 from urllib.parse import quote
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from .. import envfile
+from ..panel import config_form
 from . import core
+from .deps import (HistoryDep, StateDep, KvDep, LocalKvDep, ProjectRootDep, CanvasProfileDirDep)
 
 router = APIRouter()
 
 
-def _set_env(key, val):
-    lines = []
-    try:
-        lines = open(core.ENV, encoding="utf-8").read().splitlines()
-    except FileNotFoundError:
-        pass
-    for i, l in enumerate(lines):
-        if l.strip().startswith(key + "="):
-            lines[i] = f"{key}={val}"
-            break
-    else:
-        lines.append(f"{key}={val}")
-    os.makedirs(os.path.dirname(core.ENV), exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix="env-", dir=os.path.dirname(core.ENV))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write("\n".join(lines) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, core.ENV)
-    finally:
-        try:
-            os.remove(tmp)
-        except FileNotFoundError:
-            pass
+def _set_env(env_file, key, val):
+    envfile.set_value(env_file, key, val)
 
-def _relogin_canvas():
-    subprocess.Popen([sys.executable, os.path.join(core.ROOT, "scripts", "canvas_relogin.py")],
-                     cwd=core.ROOT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+def _relogin_canvas(project_root):
+    subprocess.Popen([sys.executable, os.path.join(project_root, "scripts", "canvas_relogin.py")],
+                     cwd=project_root, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 def _restart_server():
     """Restarts the LifeOps-web scheduled task from a detached helper process,
@@ -72,8 +52,10 @@ def _restart_server():
 
 
 @router.get("/settings", response_class=HTMLResponse)
-def settings_page(request: Request):
-    return core._page(request, "settings.html", "settings")
+def settings_page(request: Request, history: HistoryDep, state: StateDep, kv: KvDep,
+                  local_kv: LocalKvDep, canvas_profile_dir: CanvasProfileDirDep):
+    return core._page(request, "settings.html", "settings", history=history, state=state, kv=kv, local_kv=local_kv,
+                       canvas_profile_dir=canvas_profile_dir)
 
 @router.post("/config")
 async def set_config_bulk(request: Request):
@@ -83,26 +65,27 @@ async def set_config_bulk(request: Request):
     change more than one setting at once. Only keys already in EDITABLE are
     ever written; anything else in the POST body is ignored (an unexpected
     key can't smuggle in a new env var this way)."""
+    env_file = request.app.state.env_file
     form = await request.form()
     changed = False
-    for key in core.EDITABLE:
+    for key in config_form.EDITABLE:
         if key not in form:
             continue
         # newlines would inject extra lines into .env — flatten them
         value = str(form[key]).replace("\r", " ").replace("\n", " ").strip()
-        if value != core._env_value(key):
-            _set_env(key, value)
+        if value != core._env_value(env_file, key):
+            _set_env(env_file, key, value)
             changed = True
     msg = quote("Saved." if changed else "No changes.")
     return RedirectResponse(f"/settings?msg={msg}#config", 303)
 
 @router.post("/account/canvas/relogin")
-def account_canvas_relogin():
+def account_canvas_relogin(project_root: ProjectRootDep):
     """Opens a real, visible Chrome window on this machine (the same
     persistent profile the Canvas sync uses) for the user to sign back in —
     triggered from the control panel after a 'Canvas session expired' ntfy
     alert, since that alert can't itself open a browser on the PC."""
-    _relogin_canvas()
+    _relogin_canvas(project_root)
     return RedirectResponse(f"/settings?msg={quote('Opening Chrome for Canvas — sign in, then it saves automatically.')}#accounts", 303)
 
 @router.post("/system/restart")

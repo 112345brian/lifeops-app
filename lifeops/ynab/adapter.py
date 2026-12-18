@@ -1,5 +1,5 @@
 """BudgetGateway over the YNAB REST API. The only module here that knows the wire format."""
-from .domain import Account, Category, CreateResult, MonthCategory, Txn
+from .domain import Account, Category, CreateResult, MonthCategory, Txn, UpdateResult
 
 _CHUNK = 100
 
@@ -21,6 +21,10 @@ class RestBudgetGateway:
         return [self._txn(t) for t in self._c.transactions(ttype="unapproved")
                 if not t.get("deleted")]
 
+    def history(self, since_date):
+        return [self._txn(t) for t in self._c.transactions(since_date=since_date)
+                if not t.get("deleted")]
+
     def update(self, updates):
         n = 0
         for i in range(0, len(updates), _CHUNK):
@@ -33,7 +37,7 @@ class RestBudgetGateway:
                     d["approved"] = u.approved
                 body.append(d)
             n += len(self._c.update_transactions(body).get("transaction_ids", []))
-        return n
+        return UpdateResult(len(updates), n)
 
     def create(self, txns):
         created = dupes = 0
@@ -51,7 +55,7 @@ class RestBudgetGateway:
                 for c in self._c.month().get("categories", [])
                 if not c.get("hidden") and not c.get("deleted")]
 
-    def set_budgeted(self, category_id, milliunits):
+    def assign_budget(self, category_id, milliunits):
         self._c.set_budgeted(category_id, milliunits)
 
     @staticmethod

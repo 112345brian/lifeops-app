@@ -1,32 +1,32 @@
 """Helpers shared by every domain module (and reused by the orchestrator's
 own ingest/push-next-tasks/panel-health passes, which aren't domains but
-need the same audit-log, dirty-flag, and push-ack machinery)."""
+need the same audit-log, schedule-change, and push-ack machinery)."""
 import datetime
-from .. import actions, notify, push_state, state_store
+from .. import actions, push_state
 
 
-def _save_json_atomic(path, data):
-    state_store.save_json_atomic(path, data)
-
-
-def _logged_create(fs, domain, op="created", **kwargs):
+def _logged_create(fs, domain, *, state, op="created", **kwargs):
     """fs.create_task + an audit-log entry ("LifeOps added X"), returning the
     raw response so callers can still wire dependencies off the new id. The
     created task is marked undoable (undo = delete it) when an id came back."""
     r = fs.create_task(**kwargs)
     tid = (r or {}).get("id") or (r or {}).get("item", {}).get("id")
-    actions.log(domain, op, kwargs.get("title", "?"), item_id=tid, undoable=True)
+    actions.log(domain, op, kwargs.get("title", "?"), item_id=tid, undoable=True, state=state)
     return r
 
 
-_DIRTY = [False]
+class ScheduleChange:
+    """Whether any domain changed the schedule during one run, so the runner
+    recalculates ONCE at the end instead of every domain churning FlowSavvy
+    separately (your calendar stays stable). The runner builds one per run and
+    hands each domain that writes to the schedule its bound ``touch``."""
 
+    def __init__(self):
+        self.changed = False
 
-def _touch():
-    """Mark the schedule changed. runner._run() recalculates ONCE at the end
-    instead of every domain churning FlowSavvy separately (your calendar
-    stays stable)."""
-    _DIRTY[0] = True
+    def touch(self):
+        """Mark the schedule changed."""
+        self.changed = True
 
 
 def _utc_iso(days_ago=0):
@@ -34,37 +34,7 @@ def _utc_iso(days_ago=0):
             - datetime.timedelta(days=days_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _alert_once(key, text, priority="default", tags=None, actions=None, click_anchor=""):
-    """Send an alert at most once per calendar day per key. The tick runs every
-    10 min — without this, advisory alerts would spam. click_anchor: panel
-    section to deep-link into when the notification is tapped (e.g. "gym") —
-    "" links to the panel root, which is still useful (opens the app).
-    Omitted entirely if PANEL_URL isn't configured.
-
-    Thin wrapper: the dedup logic itself lives in notify.alert's dedup_key
-    param -- the single dedup mechanism for every notification in this
-    codebase (shared with notify.py's own push-unavailable fallback,
-    see notify.alert's docstring) -- kept as a local name/signature here so
-    call sites (and their tests, which monkeypatch this directly) don't need
-    to change."""
-    notify.alert(text, priority=priority, tags=tags, actions=actions,
-                 click_anchor=click_anchor, dedup_key=key)
-
-
-def _push_ack_state_file(msg_type):
-    return push_state.state_file(msg_type)
-
-
-def _load_push_ack_state(sp):
-    """Returns the parsed state dict, or None if missing/corrupt/not a dict
-    (a plain set-to-`{}` or malformed file must not crash the caller --
-    _mark_push_acked in particular runs inside ingest()'s per-message loop,
-    where an uncaught exception would also drop the rest of that poll
-    batch's ntfy_ts/handled_ntfy_msg_ids persistence)."""
-    return state_store.load_json(sp, default=None, require_type=dict)
-
-
-def _push_with_ack(msg_type, snapshot, push_fn):
+def _push_with_ack(msg_type, snapshot, push_fn, *, state):
     """Push-until-confirmed wrapper around an FCM send. messaging.send()
     succeeding only means Firebase ACCEPTED the message for delivery, not
     that the phone ever received it (data messages can be silently dropped
@@ -93,12 +63,12 @@ def _push_with_ack(msg_type, snapshot, push_fn):
     "don't do wasted round-trips on a fixed schedule" philosophy as spend/
     canvas being excluded from the tick tier elsewhere governs the
     content-unchanged half of this check."""
-    return push_state.push_with_ack(msg_type, snapshot, push_fn)
+    return push_state.push_with_ack(msg_type, snapshot, push_fn, state=state)
 
 
-def _mark_push_acked(msg_type, version):
+def _mark_push_acked(msg_type, version, *, state):
     """Called from runner.ingest()'s ack:<type>:<version> signal handler.
     Only updates state if `version` matches the currently-tracked push -- an
     ack for a superseded version (e.g. the phone was slow to respond and a
     newer snapshot already went out) must not mark the NEW one acked."""
-    push_state.mark_acked(msg_type, version)
+    push_state.mark_acked(msg_type, version, state=state)

@@ -7,7 +7,6 @@ out, worded directly from the data ("Finish X by Thursday 5pm") rather than
 run through an LLM that might phrase it vaguely or restate a number.
 """
 import datetime
-from . import state_store
 
 # Prune surfaced-item records once their due date is this far in the past --
 # bounds file growth. If the exact same title+due somehow recurs after that
@@ -16,16 +15,16 @@ from . import state_store
 _STALE_DAYS = 30
 
 
-def _alerted_file():
-    return state_store.logs_path("deadline_alerts_sent.json")
+def _alerted_file(state):
+    return state.logs_path("deadline_alerts_sent.json")
 
 
-def _load_alerted():
-    return state_store.load_json(_alerted_file(), default={}, require_type=dict)
+def _load_alerted(state):
+    return state.load_json(_alerted_file(state), default={}, require_type=dict)
 
 
-def _save_alerted(data):
-    state_store.save_json_atomic(_alerted_file(), data)
+def _save_alerted(data, state):
+    state.save_json_atomic(_alerted_file(state), data)
 
 
 def _key(title, due_dt):
@@ -41,14 +40,14 @@ def _format_due(due_dt):
     return f"{due_dt.strftime('%A')} {time_part}"
 
 
-def newly_at_risk(items, now):
+def newly_at_risk(items, now, *, state):
     """[items]: [{"title", "due_iso"}] -- e.g. load_engine.at_risk_assignments's
     output, or a single-item list built from deadline_crunch_item. Returns
     only the items never surfaced before (by title+due-datetime), each with a
     ready-to-display `phrase` ("Finish X by Thursday 5pm"), and marks them
     surfaced so tomorrow's run stays quiet about the same item -- an
     unresolved at-risk task doesn't need daily renarration once you know."""
-    alerted = _load_alerted()
+    alerted = _load_alerted(state)
     cutoff = (now - datetime.timedelta(days=_STALE_DAYS)).date().isoformat()
     alerted = {k: v for k, v in alerted.items() if v >= cutoff}
 
@@ -68,5 +67,5 @@ def newly_at_risk(items, now):
                     "phrase": f'Finish "{title}" by {_format_due(due_dt)}'})
         alerted[key] = due_dt.date().isoformat()
 
-    _save_alerted(alerted)
+    _save_alerted(alerted, state)
     return out

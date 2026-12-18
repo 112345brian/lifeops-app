@@ -3,19 +3,22 @@ reversible action (currently just "created a task")."""
 from urllib.parse import quote
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from .. import actions, history
-from ..flowsavvy import FlowSavvy
+from .. import actions
 from . import core
+from .deps import (HistoryDep, StateDep, KvDep, LocalKvDep, RunLockDep, CanvasProfileDirDep, NewFlowSavvyDep)
 
 router = APIRouter()
 
 
 @router.get("/history", response_class=HTMLResponse)
-def history_page(request: Request):
-    return core._page(request, "history.html", "history")
+def history_page(request: Request, history: HistoryDep, state: StateDep, kv: KvDep,
+                 local_kv: LocalKvDep, canvas_profile_dir: CanvasProfileDirDep):
+    return core._page(request, "history.html", "history", history=history, state=state, kv=kv, local_kv=local_kv,
+                       canvas_profile_dir=canvas_profile_dir)
 
 @router.post("/history/undo")
-def history_undo(idx: int = Form(...), ts: str = Form(""), action: str = Form("")):
+def history_undo(history: HistoryDep, run_lock: RunLockDep, new_flowsavvy: NewFlowSavvyDep, idx: int = Form(...),
+                 ts: str = Form(""), action: str = Form("")):
     """Strike a single history entry (e.g. a duplicate 'gym' log) by its
     file position. Most actions are completion RECORDS (you did the gym
     session, you completed the "Reina" task) with nothing else to reverse --
@@ -34,7 +37,7 @@ def history_undo(idx: int = Form(...), ts: str = Form(""), action: str = Form(""
     undo something else in between, shifting every later record's file
     position. remove_at() only deletes if the record at idx still matches
     both, otherwise this is a no-op (stale page, ask the user to refresh)."""
-    with core._exclusive():
+    with core._exclusive(run_lock):
         events = history.events()
         warn = ""
         if 0 <= idx < len(events) and events[idx].get("ts") == ts and events[idx].get("action") == action:
@@ -42,7 +45,7 @@ def history_undo(idx: int = Form(...), ts: str = Form(""), action: str = Form(""
             meta = e.get("meta") or {}
             if meta.get("creates_task") and meta.get("id"):
                 try:
-                    fs = FlowSavvy()
+                    fs = new_flowsavvy()
                     fs.delete_item(meta["id"])
                     fs.recalculate()
                 except Exception as ex:
@@ -55,14 +58,14 @@ def history_undo(idx: int = Form(...), ts: str = Form(""), action: str = Form(""
     return RedirectResponse(f"/history?msg={quote(warn)}" if warn else "/history", 303)
 
 @router.post("/action/undo")
-def action_undo(item_id: str = Form(...)):
+def action_undo(state: StateDep, new_flowsavvy: NewFlowSavvyDep, item_id: str = Form(...)):
     """Undo a reversible LifeOps action — currently 'created a task' → delete it.
     Idempotent: marks the id undone so the feed won't offer it again, and a
     missing task (already gone) is treated as success."""
     try:
-        FlowSavvy().delete_item(item_id)
+        new_flowsavvy().delete_item(item_id)
     except Exception as e:
         return RedirectResponse(f"/history?msg={quote('Undo failed: ' + str(e)[:60])}#activity", 303)
-    actions.mark_undone(item_id)
-    actions.log("panel", "undid a creation", item_id, item_id=None, undoable=False)
+    actions.mark_undone(item_id, state=state)
+    actions.log("panel", "undid a creation", item_id, item_id=None, undoable=False, state=state)
     return RedirectResponse(f"/history?msg={quote('Undone — task removed.')}#activity", 303)

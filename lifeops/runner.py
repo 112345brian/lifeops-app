@@ -3,62 +3,62 @@
 Flow per domain: GATHER (clients) -> DECIDE (deterministic engine) -> APPLY (clients).
 The LLM (lifeops.llm) is touched only for the judgment slivers. Per-domain
 GATHER/DECIDE/APPLY logic lives in lifeops.domains.* — this module owns only
-tiers, the run lock, and the DOMAINS registry that wires them together.
+tiers, the run lock, and the wiring (bind_domains) that hands each domain its collaborators.
 
 Run:  python -m lifeops.runner          # all wired domains
       python -m lifeops.runner gym      # one domain
 """
-import sys, os, re, io, json, datetime, contextlib, requests
-from . import config, ntfy, notify, gather, lock, history, fcm
-from . import state_store
-from .flowsavvy import FlowSavvy
-from .ynab.rest_client import YNAB
-from .domains._shared import (_save_json_atomic, _alert_once, _push_with_ack,
-                              _mark_push_acked, _utc_iso, _DIRTY)
+import sys, os, io, json, datetime, contextlib, functools, requests
+from . import attendance, config, gather, lock, fcm, notify, ntfy, task_kinds, ntfy_inbox, weather as weather_client
+from .canvas import Canvas
+from .db import Database, KeyValue
+from .history import History
+from . import llm as llm_module
+from .llm import Llm
+from .state_store import StateStore
+from .workspace import Workspace
+from .flowsavvy import new_flowsavvy_factory
+from .ynab import adapter as ynab_adapter, rest_client
+from .ynab.domain import HoldPolicy
+from .domains._shared import (ScheduleChange, _push_with_ack, _mark_push_acked, _utc_iso)
 from .domains import canvas as canvas_domain
-from .domains import finance, household, social, planning
+from .domains import finance, household, planning
+from .domains import social as social_domain
 
-# ntfy signal body -> history action
-_SIG = {"gym": "gym", "gym-nocount": "gym_skip",
-        config.PARTNER_SIGNAL: "partner", "hung friends": "friends",
-        "fell-asleep": "sleep", "woke-up": "wake"}
+def _signal_actions(social):
+    """ntfy signal body -> history action. `social` (SocialSettings) supplies the
+    configured partner signal."""
+    return {"gym": attendance.ATTENDED, "gym-nocount": attendance.UNCOUNTED,
+            social.partner_signal: "partner", "hung friends": "friends",
+            "fell-asleep": "sleep", "woke-up": "wake"}
 
-def _classify(title, notes=None):
+def _classify(title, notes=None, *, social):
     t = (title or "").lower()
     # An explicitly configured partner task is more specific than a generic
     # "friend" mention in its notes. Guard against PARTNER_TASK being blank
     # (settable via the Settings page) -- "" is a substring of every string,
     # so an empty config value would otherwise match and misclassify every
     # single task as "partner".
-    if config.PARTNER_TASK and config.PARTNER_TASK.lower() in t:
+    if social.partner_task and social.partner_task.lower() in t:
         return "partner"
-    if gather._is_friend_hangout(title, notes):
+    if gather._is_friend_hangout(title, notes, friend_names=social.friend_names):
         return "friends"
-    for k, v in [("gym", "gym"), ("laundry", "laundry"), ("clean room", "clean_room"),
-                 ("clean bathroom", "clean_bathroom"), ("tidy car", "tidy_car"),
-                 ("car wash", "car_wash"), ("oil change", "oil"),
-                 ("meal prep", "meal"), ("groceries", "groceries"),
-                 ("studio", "studio")]:
-        if k in t:
-            return v
-    # coursework: canvas-created tasks look like "M07: ... [AS.470.703.81.SU26]"
-    if re.match(r"^m\d{2}\b", t) or "[as." in t:
-        return "course"
-    return None
+    return task_kinds.kind_of(title, notes)
 
-def _heartbeat(ok):
+def _heartbeat(heartbeat, ok):
     """Ping a healthchecks.io-style URL so external monitoring knows we're alive;
-    if we ever stop, it notices the silence and alerts you."""
-    if not config.HEARTBEAT_URL:
+    if we ever stop, it notices the silence and alerts you. `heartbeat` is the
+    HeartbeatSettings (blank url = off)."""
+    if not heartbeat.url:
         return
-    url = config.HEARTBEAT_URL if ok else config.HEARTBEAT_URL.rstrip("/") + "/fail"
+    url = heartbeat.url if ok else heartbeat.url.rstrip("/") + "/fail"
     try:
         import urllib.request
         urllib.request.urlopen(url, timeout=10)
     except Exception:
         pass
 
-def check_panel_health(now):
+def check_panel_health(now, *, state, notifier, http):
     """Watchdog for the lifeops.web panel process. This runs from a SEPARATE
     process (runner.py, invoked by LifeOps-signal/-tick/-daily) that doesn't
     depend on the panel being alive, so it can detect and alert on exactly
@@ -69,14 +69,14 @@ def check_panel_health(now):
     per continuous outage, and one recovery alert when it comes back, via
     ntfy directly (not through the panel -- alerts must work precisely when
     the panel doesn't)."""
-    sp = os.path.join(history.ROOT, "private", "logs", "panel_health_state.json")
+    sp = state.logs_path("panel_health_state.json")
     st = {"down_since": None, "alerted": False}
-    st.update(state_store.load_json(sp, default={}))
+    st.update(state.load_json(sp, default={}))
     try:
         # Any HTTP response at all (even a 401 with no token) proves the
         # process is up and listening -- this isn't checking auth, just
         # liveness, so no WEB_TOKEN is needed here.
-        requests.get("http://127.0.0.1:8765/api/status", timeout=5)
+        http.get("http://127.0.0.1:8765/api/status", timeout=5)
         is_up = True
     except Exception:
         is_up = False
@@ -86,7 +86,7 @@ def check_panel_health(now):
             try:
                 down_since = datetime.datetime.fromisoformat(st["down_since"])
                 down_for_min = (now - down_since).total_seconds() / 60
-                notify.alert(f"LifeOps panel is back up (was down ~{down_for_min:.0f} min).")
+                notifier.alert(f"LifeOps panel is back up (was down ~{down_for_min:.0f} min).")
             except Exception as e:
                 print(f"[panel_health] recovery alert failed (non-fatal): {e}")
         st["down_since"] = None
@@ -102,20 +102,21 @@ def check_panel_health(now):
         # ~2-min cadence means ~6 min is only 2-3 consecutive misses.
         if down_for_min >= 6 and not st["alerted"]:
             try:
-                notify.alert(f"⚠️ LifeOps panel unreachable for ~{down_for_min:.0f} min.",
-                             priority="high")
+                notifier.alert(f"⚠️ LifeOps panel unreachable for ~{down_for_min:.0f} min.",
+                               priority="high")
                 st["alerted"] = True
             except Exception as e:
                 print(f"[panel_health] alert failed (non-fatal): {e}")
-    os.makedirs(os.path.dirname(sp), exist_ok=True)
-    _save_json_atomic(sp, st)
+    state.save_json_atomic(sp, st)
 
-def ingest(fs, now):
+def ingest(fs, now, *, history, state, local_kv, ntfy, social):
     """Harvest completions from ntfy signals + FlowSavvy check-offs into the
-    permanent history log. Runs every cycle; cheap and deduped."""
-    sp = os.path.join(history.ROOT, "private", "logs", "ingest_state.json")
-    st = {"ntfy_ts": 0, "logged_ids": [], "handled_ntfy_msg_ids": []}
-    st.update(state_store.load_json(sp, default={}))
+    permanent history log. Runs every cycle; cheap and deduped. `social`
+    (SocialSettings) names the partner signal/task used to classify them."""
+    signal_actions = _signal_actions(social)
+    sp = state.logs_path("ingest_state.json")
+    st = {"logged_ids": [], "handled_ntfy_msg_ids": []}
+    st.update(state.load_json(sp, default={}))
     # Same ordered-list + set pairing as handled_msg_ids below, and for the
     # same reason: a plain set has no guaranteed order, so truncating one to
     # "the last 1000" after converting back to a list doesn't reliably keep
@@ -136,11 +137,12 @@ def ingest(fs, now):
     # dedup for a genuine redelivery of a recent message.
     handled_msg_ids = list(st["handled_ntfy_msg_ids"])
     handled_msg_id_set = set(handled_msg_ids)
-    for m in ntfy.poll(since=st["ntfy_ts"]):
+    signals = ntfy_inbox.pending("ingest", state=state, ntfy=ntfy)
+    for m in signals:
         raw_body = (m.get("message") or "").strip()
         body = raw_body.lower()
         ts = datetime.datetime.fromtimestamp(m["time"]).isoformat(timespec="seconds")
-        act = _SIG.get(body)
+        act = signal_actions.get(body)
         if act:
             history.append(act, ts=ts, source="ntfy")
         elif body.startswith("sleep:"):   # real sleep duration (minutes) from the watch
@@ -185,7 +187,7 @@ def ingest(fs, now):
             # e.g. "dXXXX:APA91b..."), so this only ever splits on the
             # FIRST colon, same as the complete: handler above.
             new_token = raw_body.split(":", 1)[1].strip()
-            if not fcm.register_token(new_token):
+            if not fcm.register_token(new_token, local_kv=local_kv):
                 print("[ingest] token signal had a malformed/missing token, skipping")
         elif body.startswith("ack:"):
             # Phone confirming it successfully persisted a pushed briefing/
@@ -196,10 +198,9 @@ def ingest(fs, now):
             parts = body.split(":", 2)
             if len(parts) == 3:
                 _, msg_type, version = parts
-                _mark_push_acked(msg_type, version)
+                _mark_push_acked(msg_type, version, state=state)
             else:
                 print("[ingest] malformed ack signal, skipping")
-        st["ntfy_ts"] = max(st["ntfy_ts"], m.get("time", 0))
     st["handled_ntfy_msg_ids"] = handled_msg_ids[-1000:]
     frm = _utc_iso(14)
     try:
@@ -210,17 +211,17 @@ def ingest(fs, now):
         key = f"{t['id']}@{t.get('lastModified','')}"
         if key in logged:
             continue
-        act = _classify(t.get("title"), t.get("notes"))
+        act = _classify(t.get("title"), t.get("notes"), social=social)
         if act:
             history.append(act, ts=(t.get("lastModified") or "")[:19], source="flowsavvy",
                            meta={"id": t["id"]})
         logged_ids.append(key)
         logged.add(key)
     st["logged_ids"] = logged_ids[-1000:]
-    os.makedirs(os.path.dirname(sp), exist_ok=True)
-    _save_json_atomic(sp, st)
+    state.save_json_atomic(sp, st)
+    ntfy_inbox.done("ingest", signals, state=state)
 
-def push_next_tasks(fs, now, args):
+def push_next_tasks(fs, now, args, *, history, state, notifier):
     """Pushes a fresh next-tasks + today's-events snapshot via FCM -- the
     Tailscale-independent counterpart to the widget's periodic direct pull
     of /api/next-tasks (NextTasksRefreshWorker.kt), which stays in place
@@ -233,16 +234,61 @@ def push_next_tasks(fs, now, args):
     schedule_items = gather._upcoming_schedule(fs, now)
     tasks = gather.next_tasks_input(fs, now, 8, schedule_items=schedule_items)
     events = gather.today_events_input(fs, now, schedule_items=schedule_items)
-    gym_ring = gather.gym_ring_now(fs, now)
+    gym_ring = gather.gym_ring_now(fs, now, history=history, state=state)
     snapshot = {"tasks": tasks, "events": events, "gym_ring": gym_ring}
-    _push_with_ack("next_tasks", snapshot, lambda version: notify.push_next_tasks(tasks, events, gym_ring, version))
+    _push_with_ack("next_tasks", snapshot,
+                   lambda version: notifier.push_next_tasks(tasks, events, gym_ring, version),
+                   state=state)
 
-DOMAINS = {"gym": household.run_gym, "ynab": finance.run_ynab, "chore": household.run_chore,
-           "catchup": planning.run_catchup, "homework": planning.run_homework,
-           "spend": finance.run_spend, "social": social.run_social,
-           "meal": household.run_meal, "digest": planning.run_digest,
-           "canvas": canvas_domain.run_canvas, "briefing": planning.run_briefing,
-           "deadlines": planning.run_deadlines, "cashflow": finance.run_cashflow}
+DOMAIN_NAMES = ("gym", "ynab", "chore", "catchup", "homework", "spend", "social", "meal",
+                "digest", "canvas", "briefing", "deadlines", "cashflow")
+
+
+def bind_domains(*, history, state, notifier, ntfy, weather, llm, touch, all_events,
+                 canvas_profile_dir, canvas_session_file, llm_settings, ynab_policy, calendars,
+                 social, spend, coursework, sleep, placement, canvas, routine_events):
+    """name -> ``run(fs, budget, now)``. Each entry lists exactly the collaborators
+    and settings that domain's ``run_*`` takes (and nothing it doesn't), so the
+    wiring is the one place to read what each domain depends on. Called once per
+    run by ``run_cycle`` with what the composition root built; the settings
+    values (`llm_settings` ... `routine_events`, see lifeops.settings) are bound
+    here to the readers and domains that use them."""
+    p = functools.partial
+    homework_input = p(gather.homework_input, coursework=coursework)
+    gym_input = p(gather.gym_input, calendars=calendars, social=social, coursework=coursework,
+                  sleep=sleep)
+    spend_input = p(gather.spend_input, all_events=all_events, calendars=calendars, social=social,
+                    spend=spend)
+    social_input = p(gather.social_input, all_events=all_events, calendars=calendars, social=social)
+    llm_if_keyed = llm if llm_settings.api_key else None
+    return {
+        "gym":       p(household.run_gym, history=history, state=state, notifier=notifier, touch=touch,
+                       gym_input=gym_input, placement=placement),
+        "ynab":      p(finance.run_ynab, notifier=notifier, llm=llm_if_keyed,
+                       policy=HoldPolicy(ynab_policy.no_assign, ynab_policy.review_milli),
+                       cover_order=ynab_policy.cover_order),
+        "chore":     p(household.run_chore, state=state, touch=touch),
+        "catchup":   p(planning.run_catchup, state=state, notifier=notifier, ntfy=ntfy),
+        "homework":  p(planning.run_homework, notifier=notifier, homework_input=homework_input),
+        "spend":     p(finance.run_spend, notifier=notifier, spend_input=spend_input),
+        "social":    p(social_domain.run_social, history=history, state=state, notifier=notifier,
+                       touch=touch, social_input=social_input, social=social, placement=placement),
+        "meal":      p(household.run_meal, history=history, state=state, notifier=notifier, ntfy=ntfy,
+                       touch=touch, placement=placement),
+        "digest":    p(planning.run_digest, history=history, state=state, notifier=notifier,
+                       llm=llm_if_keyed),
+        "canvas":    p(canvas_domain.run_canvas, history=history, state=state, notifier=notifier,
+                       touch=touch, llm=llm, new_canvas=functools.partial(Canvas, requests, canvas),
+                       canvas_profile_dir=canvas_profile_dir,
+                       canvas_session_file=canvas_session_file, canvas=canvas),
+        "briefing":  p(planning.run_briefing, history=history, state=state, notifier=notifier,
+                       weather=weather, homework_input=homework_input,
+                       deadline_input=gather.deadline_input, spend_input=spend_input,
+                       social_input=social_input, upcoming_schedule=gather._upcoming_schedule,
+                       routine_events=routine_events),
+        "deadlines": p(planning.run_deadlines, notifier=notifier, deadline_input=gather.deadline_input),
+        "cashflow":  p(finance.run_cashflow, state=state, spend_input=spend_input),
+    }
 
 # Tiers are keyed by latency need, not just cost. ingest() runs before every tier
 # (so phone signals + completions are recorded each cycle no matter which fires).
@@ -261,7 +307,7 @@ TIERS = {
     # YNAB+FlowSavvy fetches were 143 wasted round-trips/day), and canvas syncs
     # at most once/day by nature (new modules unlock at most daily).
     "tick":  ["catchup", "meal", "gym"],
-    # briefing runs in the daily tier; _alert_once dedups so the first daily run
+    # briefing runs in the daily tier; alert_once dedups so the first daily run
     # of the day (the morning one) sends it and later runs are no-ops. It reads
     # homework/spend/gym state the other daily domains refresh, so it's ordered
     # last to brief on the freshest numbers.
@@ -272,8 +318,8 @@ TIERS = {
 def _selected_domains(args, enabled):
     """Expand tier/domain arguments once, preserving order and rejecting typos."""
     selected = []
-    explicit = {a for a in args if a in DOMAINS}
-    unknown = [a for a in args if a not in TIERS and a not in DOMAINS]
+    explicit = {a for a in args if a in DOMAIN_NAMES}
+    unknown = [a for a in args if a not in TIERS and a not in DOMAIN_NAMES]
     for arg in args:
         if arg in unknown:
             continue
@@ -282,13 +328,13 @@ def _selected_domains(args, enabled):
                 selected.append(name)
     return selected, unknown
 
-def _capture(fn, *args):
+def _capture(fn, *args, **kwargs):
     """Run fn with stdout captured so its one-line summaries survive pythonw
     (where prints are silently discarded). Echoes to a real console if any."""
     buf = io.StringIO()
     try:
         with contextlib.redirect_stdout(buf):
-            fn(*args)
+            fn(*args, **kwargs)
     finally:
         txt = buf.getvalue()
         if sys.__stdout__:
@@ -300,19 +346,19 @@ def _capture(fn, *args):
 
 RUNS_LOG_MAX_ROWS = 2000   # trim to the newest N runs every call -- cheap as a DELETE, unlike the old byte-size rewrite-whole-file check
 
-def _append_run_log(rec):
+def _append_run_log(rec, state):
     """Durable per-run audit trail: what each domain actually did every cycle."""
-    p = os.path.join(history.ROOT, "private", "logs", "runs.jsonl")
+    p = state.logs_path("runs.jsonl")
     try:
-        state_store.append_line(p, json.dumps(rec))
-        state_store.trim_log(p, keep_newest=RUNS_LOG_MAX_ROWS)
+        state.append_line(p, json.dumps(rec))
+        state.trim_log(p, keep_newest=RUNS_LOG_MAX_ROWS)
     except Exception:
         pass
 
-def _backup_state_db():
-    """Copies private/logs/state.db out to config.SQLITE_BACKUP_DIR (a
+def _backup_state_db(state_db_path, backup):
+    """Copies private/logs/state.db out to `backup.dir` (BackupSettings; a
     OneDrive folder by default) as a timestamped snapshot, then prunes to
-    the newest SQLITE_BACKUP_KEEP snapshots. Replaces the old git
+    the newest `backup.keep` snapshots. Replaces the old git
     auto-commit-to-the-private-submodule sync: a single binary state.db
     doesn't diff/compact in git the way many small JSON files' appends did,
     so backup moved out-of-git per the user's own call (2026-07-28) rather
@@ -327,14 +373,14 @@ def _backup_state_db():
     is a full snapshot, not an incremental diff, so it doesn't need
     every-run cadence the way the state writes themselves do.
     """
-    src_path = os.path.join(history.private_logs_dir(), "state.db")
+    src_path = state_db_path
     if not os.path.exists(src_path):
         return
     try:
         import sqlite3
-        os.makedirs(config.SQLITE_BACKUP_DIR, exist_ok=True)
+        os.makedirs(backup.dir, exist_ok=True)
         stamp = datetime.datetime.now().strftime("%Y%m%dT%H%M%S")
-        dest_path = os.path.join(config.SQLITE_BACKUP_DIR, f"state-{stamp}.db")
+        dest_path = os.path.join(backup.dir, f"state-{stamp}.db")
         src = sqlite3.connect(src_path)
         dest = sqlite3.connect(dest_path)
         try:
@@ -343,78 +389,136 @@ def _backup_state_db():
             dest.close()
             src.close()
         snapshots = sorted(
-            f for f in os.listdir(config.SQLITE_BACKUP_DIR)
+            f for f in os.listdir(backup.dir)
             if f.startswith("state-") and f.endswith(".db")
         )
-        for stale in snapshots[:-config.SQLITE_BACKUP_KEEP]:
+        for stale in snapshots[:-backup.keep]:
             try:
-                os.remove(os.path.join(config.SQLITE_BACKUP_DIR, stale))
+                os.remove(os.path.join(backup.dir, stale))
             except OSError:
                 pass
     except Exception as e:
         print(f"[backup] state.db snapshot failed: {e}")
 
 def main():
+    """Composition root for the scheduled run: builds the workspace, the run
+    lock and each narrow persistence adapter once, then wires them down."""
+    workspace = Workspace.default()
+    run_lock = lock.RunLock(workspace.lock_path)
     try:
-        lock.acquire()
+        run_lock.acquire()
     except lock.Locked:
         print("another LifeOps run is active — skipping this cycle")
         return
     try:
-        _run()
+        _run(workspace, config.load_env())
     finally:
-        lock.release()
+        run_lock.release()
 
-def _run():
-    fs = FlowSavvy()
-    yn = YNAB()
+def _run(workspace, env):
+    """Builds every adapter and every settings value once from `env` (the mapping
+    ``config.load_env`` returns) and hands each its own, down to ``run_cycle``."""
+    flowsavvy_settings = config.load_flowsavvy_settings(env)
+    ynab_settings = config.load_ynab_settings(env)
+    llm_settings = config.load_llm_settings(env)
+    ntfy_settings = config.load_ntfy_settings(env)
+    fcm_settings = config.load_fcm_settings(env)
+    weather_settings = config.load_weather_settings(env)
+    social = config.load_social_settings(env)
+    backup_settings = config.load_backup_settings(env)
+    heartbeat_settings = config.load_heartbeat_settings(env)
+    state_db = Database(workspace.state_db_path)
+    history = History(state_db)
+    state = StateStore(state_db, workspace.private_logs_dir)
+    kv = KeyValue(state_db)
+    local_kv = KeyValue(Database(workspace.local_db_path))
+    budget = ynab_adapter.RestBudgetGateway(rest_client.YNAB(ynab_settings))
+    ntfy_client = ntfy.Ntfy(requests, ntfy_settings)
+    notifier = notify.Notifier(ntfy=ntfy_client,
+                               fcm=fcm.Fcm(local_kv=local_kv,
+                                           transport=fcm.FirebaseTransport(fcm_settings),
+                                           settings=fcm_settings),
+                               kv=kv)
+    weather = weather_client.Weather(
+        get_json=functools.partial(weather_client.fetch_json, user_agent=weather_settings.user_agent),
+        local_kv=local_kv, settings=weather_settings)
+    llm = Llm(state, new_client=functools.partial(llm_module.new_anthropic_client, llm_settings),
+              model=llm_settings.model)
+    bind = functools.partial(
+        bind_domains, history=history, state=state, notifier=notifier, ntfy=ntfy_client,
+        weather=weather, llm=llm,
+        canvas_profile_dir=workspace.canvas_profile_dir,
+        canvas_session_file=workspace.canvas_session_state_file,
+        llm_settings=llm_settings, ynab_policy=config.load_ynab_policy_settings(env),
+        calendars=config.load_calendar_settings(env), social=social,
+        spend=config.load_spend_settings(env), coursework=config.load_coursework_settings(env),
+        sleep=config.load_sleep_settings(env), placement=config.load_placement_settings(env),
+        canvas=config.load_canvas_settings(env),
+        routine_events=config.load_routine_event_settings(env))
+    run_cycle(new_flowsavvy_factory(flowsavvy_settings)(), budget, sys.argv[1:],
+              history=history, state=state, local_kv=local_kv, notifier=notifier, ntfy=ntfy_client,
+              social=social, bind_domains=bind,
+              panel_health=functools.partial(check_panel_health, state=state, notifier=notifier,
+                                             http=requests),
+              heartbeat=functools.partial(_heartbeat, heartbeat_settings),
+              backup=functools.partial(_backup_state_db, workspace.state_db_path, backup_settings))
+
+def run_cycle(fs, budget, argv, *, history, state, local_kv, notifier, ntfy, social, bind_domains,
+              panel_health, heartbeat, backup):
+    """One run: ingest, the watchdog (`panel_health(now)`), the selected
+    domains, ONE recalculate if any of them changed the schedule, the widget
+    push, `heartbeat(ok)` and, on the daily tier, `backup()`. The per-run
+    schedule-change flag and all-events cache are built here and handed to
+    `bind_domains(touch=, all_events=)`, which returns the name -> run table."""
     now = datetime.datetime.now()
-    _DIRTY[0] = False
+    schedule = ScheduleChange()
+    all_events = gather.AllEventsCache()
     errors = {}
-    hp = os.path.join(history.ROOT, "private", "logs", "last_run.json")
+    hp = state.logs_path("last_run.json")
 
     # resume-gap detection: if we'd been down a while, say so on the way back up
     try:
-        prev = datetime.datetime.fromisoformat(state_store.load_json(hp)["ts"])
+        prev = datetime.datetime.fromisoformat(state.load_json(hp)["ts"])
         gap_h = (now - prev).total_seconds() / 3600
         if gap_h > 6:
-            _alert_once("gap:" + now.date().isoformat(),
-                        f"⚠️ LifeOps was down ~{gap_h:.0f}h (now back).", "high")
+            notifier.alert_once("gap:" + now.date().isoformat(),
+                                f"⚠️ LifeOps was down ~{gap_h:.0f}h (now back).", "high")
     except Exception:
         pass
 
     details = {}
     try:                              # always update the completion history first
-        details["ingest"] = _capture(ingest, fs, now)
+        details["ingest"] = _capture(ingest, fs, now, history=history, state=state,
+                                     local_kv=local_kv, ntfy=ntfy, social=social)
     except Exception as e:
         errors["ingest"] = str(e); details["ingest"] = f"ERROR: {e}"
         print(f"[ingest] ERROR: {e}")
 
     try:                              # watchdog: is the web panel itself alive?
-        details["panel_health"] = _capture(check_panel_health, now)
+        details["panel_health"] = _capture(panel_health, now)
     except Exception as e:
         errors["panel_health"] = str(e); details["panel_health"] = f"ERROR: {e}"
         print(f"[panel_health] ERROR: {e}")
 
-    args = sys.argv[1:] or ["tick"]
+    args = argv or ["tick"]
 
-    enabled = state_store.load_json(
-        os.path.join(history.ROOT, "private", "logs", "domains.json"), default={})
+    enabled = state.load_json(state.logs_path("domains.json"), default={})
     names, unknown = _selected_domains(args, enabled)
     if unknown:
         errors["dispatch"] = "unknown domain/tier: " + ", ".join(unknown)
         details["dispatch"] = "ERROR: " + errors["dispatch"]
+    domains = bind_domains(touch=schedule.touch, all_events=all_events)
     for name in names:
-        fn = DOMAINS.get(name)
+        fn = domains.get(name)
         if not fn:
             continue
         try:
-            details[name] = _capture(fn, fs, yn, now)
+            details[name] = _capture(fn, fs, budget, now)
         except Exception as e:
             errors[name] = str(e); details[name] = f"ERROR: {e}"
             print(f"[{name}] ERROR: {e}")
 
-    if _DIRTY[0]:                      # ONE recalc per run, only if something changed
+    if schedule.changed:               # ONE recalc per run, only if something changed
         try: fs.recalculate()
         except Exception as e: errors["recalculate"] = str(e)
 
@@ -423,27 +527,28 @@ def _run():
         # same tick's domains just created/rescheduled/completed is
         # reflected in what actually gets pushed, instead of pushing a
         # snapshot that's already stale the moment it's sent.
-        details["push_next_tasks"] = _capture(push_next_tasks, fs, now, args)
+        details["push_next_tasks"] = _capture(push_next_tasks, fs, now, args,
+                                              history=history, state=state, notifier=notifier)
     except Exception as e:
         errors["push_next_tasks"] = str(e); details["push_next_tasks"] = f"ERROR: {e}"
         print(f"[push_next_tasks] ERROR: {e}")
 
     if errors:                        # fail loud — never silent
         try:
-            _alert_once("health:" + now.date().isoformat(),
-                        "⚠️ LifeOps errors — " + "; ".join(f"{k}: {v[:40]}" for k, v in errors.items()),
-                        "high")
+            notifier.alert_once("health:" + now.date().isoformat(),
+                                "⚠️ LifeOps errors — " + "; ".join(f"{k}: {v[:40]}" for k, v in errors.items()),
+                                "high")
         except Exception as e:
             # A notification outage must not prevent the heartbeat and durable
             # run logs from recording the original failure.
             errors["health_alert"] = str(e)
-    _heartbeat(not errors)
-    rec = {"ts": now.isoformat(timespec="seconds"), "args": sys.argv[1:],
+    heartbeat(not errors)
+    rec = {"ts": now.isoformat(timespec="seconds"), "args": argv,
            "ran": names, "errors": errors, "details": details}
-    state_store.save_json_atomic(hp, rec)
-    _append_run_log(rec)
+    state.save_json_atomic(hp, rec)
+    _append_run_log(rec, state)
     if "daily" in args:
-        _backup_state_db()
+        backup()
 
 if __name__ == "__main__":
     main()

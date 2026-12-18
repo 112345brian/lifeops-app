@@ -15,7 +15,8 @@ incomplete/completed titles and completed_cache in the run-local dedup set only.
 import datetime
 import pytest
 
-from lifeops import runner, history, config, state_store
+from lifeops.settings import CanvasCourse
+from lifeops import runner
 from lifeops.domains import canvas as canvas_domain
 from lifeops.engines import canvas_engine
 
@@ -78,40 +79,34 @@ class _FakeFS:
 
 
 COURSE_ID = "test-course"
+COURSE = CanvasCourse(COURSE_ID, "list-course", "sh-course")
 
 
 @pytest.fixture
-def sandbox(tmp_path, monkeypatch):
-    """Point history.ROOT at a tmp dir and silence side-effecting helpers."""
-    monkeypatch.setattr(history, "ROOT", str(tmp_path))
-    monkeypatch.setattr(config, "CANVAS_COURSE_ID", COURSE_ID)
-    monkeypatch.setattr(config, "CANVAS_COURSES", "")   # force legacy single-course fallback
-    monkeypatch.setattr(config, "LIST_COURSE", "list-course")
-    monkeypatch.setattr(canvas_domain, "_alert_once", lambda *a, **k: None)
-    monkeypatch.setattr(canvas_domain, "_touch", lambda *a, **k: None)
-    monkeypatch.setattr(history, "append", lambda *a, **k: None)
-    return state_store.logs_path("canvas_state.json")
+def sandbox(tmp_path, state):
+    """Silence side-effecting helpers."""
+    return state.logs_path("canvas_state.json")
 
 
-def _write_state(sp, state):
+def _write_state(store, sp, bucket):
     """`state` is the per-course bucket shape (synced_modules/task_titles/...)
     — wrapped under courses[COURSE_ID] to match the on-disk nested schema."""
-    state_store.save_json_atomic(sp, {"courses": {COURSE_ID: state}})
+    store.save_json_atomic(sp, {"courses": {COURSE_ID: bucket}})
 
 
-def _read_state(sp):
+def _read_state(store, sp):
     """Returns the per-course bucket for COURSE_ID (the shape callers care
     about), unwrapping the top-level {"courses": {...}} nesting."""
-    return state_store.load_json(sp)["courses"][COURSE_ID]
+    return store.load_json(sp)["courses"][COURSE_ID]
 
 
-def _run(fs, llm, cv):
-    canvas_domain._canvas_sync(cv, _strip_html, canvas_engine, llm, fs, NOW)
+def _run(fs, llm, cv, history, state, notifier):
+    canvas_domain._canvas_sync(cv, _strip_html, canvas_engine, llm, fs, NOW, COURSE, history=history, state=state, notifier=notifier, touch=lambda: None)
 
 
-def test_live_fetched_titles_are_not_persisted_into_task_titles(sandbox):
+def test_live_fetched_titles_are_not_persisted_into_task_titles(sandbox, history, state, notifier):
     sp = sandbox
-    _write_state(sp, {"synced_modules": [2],
+    _write_state(state, sp, {"synced_modules": [2],
                       "task_titles": ["M02: Read Perry, Old Reading"],
                       "completed_cache": {}})
 
@@ -121,9 +116,9 @@ def test_live_fetched_titles_are_not_persisted_into_task_titles(sandbox):
         completed=[{"title": "M02: Read Perry, NYC Open Data [AS.470.703.81.SU26]",
                     "lastModified": f"{TODAY}T00:00:00Z"}],
     )
-    _run(fs, _FakeLLM(reading), _FakeCanvas(12, reading))
+    _run(fs, _FakeLLM(reading), _FakeCanvas(12, reading), history, state, notifier)
 
-    st = _read_state(sp)
+    st = _read_state(state, sp)
     titles = set(st["task_titles"])
 
     # prior engine-created title survives + this run's creation is recorded
@@ -136,7 +131,7 @@ def test_live_fetched_titles_are_not_persisted_into_task_titles(sandbox):
     assert any("NYC Open Data" in t for t in st["completed_cache"])
 
 
-def test_completed_cache_eviction_actually_forgets_across_runs(sandbox):
+def test_completed_cache_eviction_actually_forgets_across_runs(sandbox, history, state, notifier):
     # End-to-end proof that the 20-day cache eviction is no longer a no-op.
     #
     # A recurring reading is completed, then months later legitimately recurs.
@@ -155,12 +150,12 @@ def test_completed_cache_eviction_actually_forgets_across_runs(sandbox):
     # module 6 unlocks and is planned, but its one reading is already present as
     # a completed task, so nothing is created — the run just caches the
     # completed title and marks module 6 synced.
-    _write_state(sp, {"synced_modules": [], "task_titles": [], "completed_cache": {}})
+    _write_state(state, sp, {"synced_modules": [], "task_titles": [], "completed_cache": {}})
     canvas_domain._canvas_sync(_FakeCanvas(6, reading), _strip_html, canvas_engine,
                         _FakeLLM(reading), fs1,
-                        datetime.datetime(2026, 6, 2, 9, 0, 0))
+                        datetime.datetime(2026, 6, 2, 9, 0, 0), COURSE, history=history, state=state, notifier=notifier, touch=lambda: None)
 
-    st = _read_state(sp)
+    st = _read_state(state, sp)
     assert created_title in st["completed_cache"]      # cached, bounded
     assert created_title not in st["task_titles"]      # NOT persisted permanently
 
@@ -170,9 +165,9 @@ def test_completed_cache_eviction_actually_forgets_across_runs(sandbox):
     fs2 = _FakeFS(incomplete=[], completed=[])
     canvas_domain._canvas_sync(_FakeCanvas(14, reading), _strip_html, canvas_engine,
                         _FakeLLM(reading), fs2,
-                        datetime.datetime(2026, 7, 12, 9, 0, 0))
+                        datetime.datetime(2026, 7, 12, 9, 0, 0), COURSE, history=history, state=state, notifier=notifier, touch=lambda: None)
 
-    st = _read_state(sp)
+    st = _read_state(state, sp)
     assert created_title not in st["completed_cache"]  # forgotten, as intended
     # the recurrence was created (would be suppressed forever under old code)
     assert "Read A, Recurring Topic" in st["task_titles"]

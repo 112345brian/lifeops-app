@@ -8,6 +8,7 @@ condition silently disabled due-date re-sync for the rest of the semester.
 import os
 import datetime
 
+from lifeops.settings import CanvasCourse
 from lifeops import runner, config
 from lifeops.domains import canvas as canvas_domain
 from lifeops.engines import canvas_engine
@@ -15,6 +16,7 @@ from lifeops.engines import canvas_engine
 
 NOW = datetime.datetime(2026, 7, 8, 9, 0, 0)
 COURSE_ID = "test-course"
+COURSE = CanvasCourse(COURSE_ID, "list-course", "sh-course")
 
 
 class FakeCanvas:
@@ -90,23 +92,18 @@ class FakeLLMWithPhaseLabels(FakeLLM):
         return self._labels if len(self._labels) == count else None
 
 
-def _write_state(root, synced_modules, task_titles):
-    from lifeops import state_store
-    state_store.save_json_atomic(
-        os.path.join(root, "private", "logs", "canvas_state.json"),
+def _write_state(state, synced_modules, task_titles):
+    state.save_json_atomic(
+        state.logs_path("canvas_state.json"),
         {"courses": {COURSE_ID: {"synced_modules": synced_modules, "task_titles": task_titles}}},
     )
 
 
-def test_due_date_change_synced_after_all_modules_already_synced(tmp_path, monkeypatch):
+def test_due_date_change_synced_after_all_modules_already_synced(tmp_path, history, state, notifier):
     # Course is FULLY synced (module 2 already in synced_modules), so
     # modules_data is empty this run. A Canvas due-date shift on the
     # already-created task must still propagate to FlowSavvy.
-    monkeypatch.setattr(runner.history, "ROOT", str(tmp_path))
-    monkeypatch.setattr(config, "CANVAS_COURSE_ID", COURSE_ID)
-    monkeypatch.setattr(config, "CANVAS_COURSES", "")   # force legacy single-course fallback
-    monkeypatch.setattr(config, "LIST_COURSE", "list-course")
-    _write_state(str(tmp_path), synced_modules=[2],
+    _write_state(state, synced_modules=[2],
                  task_titles=["M02: NYC Open Data Analysis [AS.470.703.81.SU26]"])
 
     fs = FakeFS(course_tasks=[{
@@ -121,7 +118,7 @@ def test_due_date_change_synced_after_all_modules_already_synced(tmp_path, monke
                       "due_at": "2026-07-20T23:59:59Z"}],   # instructor moved it +5 days
     )
 
-    canvas_domain._canvas_sync(cv, lambda s: s, canvas_engine, FakeLLM(), fs, NOW)
+    canvas_domain._canvas_sync(cv, lambda s: s, canvas_engine, FakeLLM(), fs, NOW, COURSE, history=history, state=state, notifier=notifier, touch=lambda: None)
 
     assert fs.created == []                    # nothing new created
     assert len(fs.updated) == 1, "due-date change was not propagated"
@@ -130,13 +127,9 @@ def test_due_date_change_synced_after_all_modules_already_synced(tmp_path, monke
     assert kwargs["dueDateTime"] == "2026-07-20T23:59:00"
 
 
-def test_no_update_when_due_dates_match(tmp_path, monkeypatch):
+def test_no_update_when_due_dates_match(tmp_path, history, state, notifier):
     # Fully synced, Canvas due date unchanged → no spurious update_task churn.
-    monkeypatch.setattr(runner.history, "ROOT", str(tmp_path))
-    monkeypatch.setattr(config, "CANVAS_COURSE_ID", COURSE_ID)
-    monkeypatch.setattr(config, "CANVAS_COURSES", "")   # force legacy single-course fallback
-    monkeypatch.setattr(config, "LIST_COURSE", "list-course")
-    _write_state(str(tmp_path), synced_modules=[2],
+    _write_state(state, synced_modules=[2],
                  task_titles=["M02: NYC Open Data Analysis [AS.470.703.81.SU26]"])
 
     fs = FakeFS(course_tasks=[{
@@ -151,22 +144,18 @@ def test_no_update_when_due_dates_match(tmp_path, monkeypatch):
                       "due_at": "2026-07-20T23:59:59Z"}],
     )
 
-    canvas_domain._canvas_sync(cv, lambda s: s, canvas_engine, FakeLLM(), fs, NOW)
+    canvas_domain._canvas_sync(cv, lambda s: s, canvas_engine, FakeLLM(), fs, NOW, COURSE, history=history, state=state, notifier=notifier, touch=lambda: None)
 
     assert fs.created == []
     assert fs.updated == []
 
 
-def test_multi_phase_assignment_dependencies_chain_through_real_creation(tmp_path, monkeypatch):
+def test_multi_phase_assignment_dependencies_chain_through_real_creation(tmp_path, history, state, notifier):
     # regression: this exercises the ACTUAL fs.create_task call site (not just
     # canvas_engine.plan()'s _dep_title field) -- a multi-phase assignment's
     # phases must come out the other end wired together via blockedByIds,
     # each phase depending on the one before it.
-    monkeypatch.setattr(runner.history, "ROOT", str(tmp_path))
-    monkeypatch.setattr(config, "CANVAS_COURSE_ID", COURSE_ID)
-    monkeypatch.setattr(config, "CANVAS_COURSES", "")   # force legacy single-course fallback
-    monkeypatch.setattr(config, "LIST_COURSE", "list-course")
-    _write_state(str(tmp_path), synced_modules=[], task_titles=[])
+    _write_state(state, synced_modules=[], task_titles=[])
 
     fs = FakeFS(course_tasks=[])
     cv = FakeCanvas(
@@ -176,7 +165,7 @@ def test_multi_phase_assignment_dependencies_chain_through_real_creation(tmp_pat
                       "due_at": "2026-07-20T23:59:59Z"}],   # classifies as "paper" -> 3 phases
     )
 
-    canvas_domain._canvas_sync(cv, lambda s: s, canvas_engine, FakeLLM(), fs, NOW)
+    canvas_domain._canvas_sync(cv, lambda s: s, canvas_engine, FakeLLM(), fs, NOW, COURSE, history=history, state=state, notifier=notifier, touch=lambda: None)
 
     assert len(fs.created) == 3, "all 3 phases should have been created (below the flood guard)"
     # FakeFS.create_task returns ids in creation order ("new-1", "new-2", ...)
@@ -192,17 +181,13 @@ def test_multi_phase_assignment_dependencies_chain_through_real_creation(tmp_pat
     assert revise["blockedByIds"] == ["new-2"], "Revise must be blockedBy Draft's real created id"
 
 
-def test_generic_phase_names_get_renamed_once_a_description_shows_up(tmp_path, monkeypatch):
+def test_generic_phase_names_get_renamed_once_a_description_shows_up(tmp_path, history, state, notifier):
     # regression/feature: an assignment's whole semester is often visible --
     # and synced -- well before its real Canvas description is written, so
     # it gets the generic per-atype phase template at first. Once a later
     # sync sees a real description, the already-created tasks must be
     # renamed in place to the content-aware names, not left generic forever.
-    monkeypatch.setattr(runner.history, "ROOT", str(tmp_path))
-    monkeypatch.setattr(config, "CANVAS_COURSE_ID", COURSE_ID)
-    monkeypatch.setattr(config, "CANVAS_COURSES", "")
-    monkeypatch.setattr(config, "LIST_COURSE", "list-course")
-    _write_state(str(tmp_path), synced_modules=[], task_titles=[])
+    _write_state(state, synced_modules=[], task_titles=[])
 
     fs = FakeFS(course_tasks=[])
     modules = [{"id": 100, "name": "Module 4", "unlock_at": "2026-06-20T00:00:00Z",
@@ -213,7 +198,7 @@ def test_generic_phase_names_get_renamed_once_a_description_shows_up(tmp_path, m
     cv1 = FakeCanvas(modules=modules,
                      assignments=[{"id": 9, "name": "Big Project",
                                    "due_at": "2026-07-20T23:59:59Z"}])   # no "description" key
-    canvas_domain._canvas_sync(cv1, lambda s: s, canvas_engine, llm1, fs, NOW)
+    canvas_domain._canvas_sync(cv1, lambda s: s, canvas_engine, llm1, fs, NOW, COURSE, history=history, state=state, notifier=notifier, touch=lambda: None)
 
     assert llm1.calls == 0   # never even attempted -- no description to send
     assert len(fs.created) == 3
@@ -236,7 +221,7 @@ def test_generic_phase_names_get_renamed_once_a_description_shows_up(tmp_path, m
                      assignments=[{"id": 9, "name": "Big Project",
                                    "due_at": "2026-07-20T23:59:59Z",
                                    "description": "<p>Real instructions now.</p>"}])
-    canvas_domain._canvas_sync(cv2, lambda s: s, canvas_engine, llm2, fs, NOW)
+    canvas_domain._canvas_sync(cv2, lambda s: s, canvas_engine, llm2, fs, NOW, COURSE, history=history, state=state, notifier=notifier, touch=lambda: None)
 
     assert llm2.calls == 1   # description now present -- actually asked this time
     assert len(fs.created) == 3, "nothing new should be CREATED -- these tasks already exist"
@@ -263,23 +248,19 @@ def test_generic_phase_names_get_renamed_once_a_description_shows_up(tmp_path, m
     # ── run 3: idempotent -- must not keep re-renaming every run ──
     fs.updated.clear()
     llm3 = FakeLLMWithPhaseLabels(content_aware_labels)
-    canvas_domain._canvas_sync(cv2, lambda s: s, canvas_engine, llm3, fs, NOW)
+    canvas_domain._canvas_sync(cv2, lambda s: s, canvas_engine, llm3, fs, NOW, COURSE, history=history, state=state, notifier=notifier, touch=lambda: None)
     assert llm3.calls == 0     # already marked content_aware -- never rechecked again
     assert fs.updated == []
 
 
-def test_refresh_assignment_forces_upsert_even_when_already_content_aware(tmp_path, monkeypatch):
+def test_refresh_assignment_forces_upsert_even_when_already_content_aware(tmp_path, history, state, notifier):
     # An assignment can be marked content_aware from a first pass that only
     # had thin/boilerplate content to go on (a linked file that couldn't be
     # fetched yet) -- the normal rename check skips anything already marked
     # content_aware forever. refresh_assignment() is the manual escape
     # hatch: the user later supplies/points to better content, and the next
     # sync must re-derive and upsert (title, duration, notes) faithfully.
-    monkeypatch.setattr(runner.history, "ROOT", str(tmp_path))
-    monkeypatch.setattr(config, "CANVAS_COURSE_ID", COURSE_ID)
-    monkeypatch.setattr(config, "CANVAS_COURSES", "")
-    monkeypatch.setattr(config, "LIST_COURSE", "list-course")
-    _write_state(str(tmp_path), synced_modules=[], task_titles=[])
+    _write_state(state, synced_modules=[], task_titles=[])
 
     fs = FakeFS(course_tasks=[])
     modules = [{"id": 100, "name": "Module 4", "unlock_at": "2026-06-20T00:00:00Z",
@@ -298,7 +279,7 @@ def test_refresh_assignment_forces_upsert_even_when_already_content_aware(tmp_pa
                      assignments=[{"id": 9, "name": "Big Project",
                                    "due_at": "2026-07-20T23:59:59Z",
                                    "description": "<p>Boilerplate only.</p>"}])
-    canvas_domain._canvas_sync(cv1, lambda s: s, canvas_engine, llm1, fs, NOW)
+    canvas_domain._canvas_sync(cv1, lambda s: s, canvas_engine, llm1, fs, NOW, COURSE, history=history, state=state, notifier=notifier, touch=lambda: None)
     assert len(fs.created) == 3
     assert [c["title"] for c in fs.created] == [f"Big Project — {l['name']}" for l in thin_labels]
 
@@ -306,15 +287,15 @@ def test_refresh_assignment_forces_upsert_even_when_already_content_aware(tmp_pa
     # rename check must NOT rerun the LLM or touch the tasks again.
     fs.updated.clear()
     llm_noop = FakeLLMWithPhaseLabels(thin_labels)
-    canvas_domain._canvas_sync(cv1, lambda s: s, canvas_engine, llm_noop, fs, NOW)
+    canvas_domain._canvas_sync(cv1, lambda s: s, canvas_engine, llm_noop, fs, NOW, COURSE, history=history, state=state, notifier=notifier, touch=lambda: None)
     assert llm_noop.calls == 0
     assert fs.updated == []
 
     # ── the user points me at real content; I clear the cache ──
-    assert canvas_domain.refresh_assignment(COURSE_ID, 9) is True
+    assert canvas_domain.refresh_assignment(COURSE_ID, 9, state=state) is True
 
     # a second refresh on an assignment with nothing cached is a harmless no-op
-    assert canvas_domain.refresh_assignment(COURSE_ID, 999) is False
+    assert canvas_domain.refresh_assignment(COURSE_ID, 999, state=state) is False
 
     # ── run 3: better content now available -- must regenerate and upsert
     # the SAME 3 tasks in place, not create new ones, DESPITE having been
@@ -329,7 +310,7 @@ def test_refresh_assignment_forces_upsert_even_when_already_content_aware(tmp_pa
                      assignments=[{"id": 9, "name": "Big Project",
                                    "due_at": "2026-07-20T23:59:59Z",
                                    "description": "<p>Real, richer instructions now.</p>"}])
-    canvas_domain._canvas_sync(cv2, lambda s: s, canvas_engine, llm2, fs, NOW)
+    canvas_domain._canvas_sync(cv2, lambda s: s, canvas_engine, llm2, fs, NOW, COURSE, history=history, state=state, notifier=notifier, touch=lambda: None)
 
     assert llm2.calls == 1
     assert len(fs.created) == 3, "still no new tasks created"
@@ -341,7 +322,7 @@ def test_refresh_assignment_forces_upsert_even_when_already_content_aware(tmp_pa
     assert {item_id for item_id, _ in fs.updated} == {"new-1", "new-2", "new-3"}
 
 
-def test_refresh_assignment_with_unchanged_content_still_upserts_but_warns(tmp_path, monkeypatch, capsys):
+def test_refresh_assignment_with_unchanged_content_still_upserts_but_warns(tmp_path, capsys, state, history, notifier):
     # If the user asks for a refresh but the newly-fetched content is
     # IDENTICAL to what was already used (e.g. the linked file still can't
     # be fetched, or nothing on Canvas actually changed), re-upserting from
@@ -351,11 +332,7 @@ def test_refresh_assignment_with_unchanged_content_still_upserts_but_warns(tmp_p
     # silent "updated!" doesn't look like it used new information when it
     # didn't. Traceability: each assignment's phase_task_ids entry tracks a
     # content_hash so this comparison is possible at all.
-    monkeypatch.setattr(runner.history, "ROOT", str(tmp_path))
-    monkeypatch.setattr(config, "CANVAS_COURSE_ID", COURSE_ID)
-    monkeypatch.setattr(config, "CANVAS_COURSES", "")
-    monkeypatch.setattr(config, "LIST_COURSE", "list-course")
-    _write_state(str(tmp_path), synced_modules=[], task_titles=[])
+    _write_state(state, synced_modules=[], task_titles=[])
 
     fs = FakeFS(course_tasks=[])
     modules = [{"id": 100, "name": "Module 4", "unlock_at": "2026-06-20T00:00:00Z",
@@ -370,14 +347,13 @@ def test_refresh_assignment_with_unchanged_content_still_upserts_but_warns(tmp_p
                     assignments=[{"id": 9, "name": "Big Project",
                                   "due_at": "2026-07-20T23:59:59Z",
                                   "description": same_description}])
-    canvas_domain._canvas_sync(cv, lambda s: s, canvas_engine, FakeLLMWithPhaseLabels(labels_v1), fs, NOW)
+    canvas_domain._canvas_sync(cv, lambda s: s, canvas_engine, FakeLLMWithPhaseLabels(labels_v1), fs, NOW, COURSE, history=history, state=state, notifier=notifier, touch=lambda: None)
 
-    from lifeops import state_store
-    sp = os.path.join(str(tmp_path), "private", "logs", "canvas_state.json")
-    st_before = state_store.load_json(sp)["courses"][COURSE_ID]["phase_task_ids"]["9"]
+    sp = state.logs_path("canvas_state.json")
+    st_before = state.load_json(sp)["courses"][COURSE_ID]["phase_task_ids"]["9"]
     assert st_before["content_hash"], "the content fingerprint must be recorded"
 
-    assert canvas_domain.refresh_assignment(COURSE_ID, 9) is True
+    assert canvas_domain.refresh_assignment(COURSE_ID, 9, state=state) is True
     fs.updated.clear()
     capsys.readouterr()   # discard run-1 output
 
@@ -387,13 +363,13 @@ def test_refresh_assignment_with_unchanged_content_still_upserts_but_warns(tmp_p
         {"name": "Guessed Middle Step Again", "minutes": 85},
         {"name": "Finish & Submit Again", "minutes": 50},
     ]
-    canvas_domain._canvas_sync(cv, lambda s: s, canvas_engine, FakeLLMWithPhaseLabels(labels_v2), fs, NOW)
+    canvas_domain._canvas_sync(cv, lambda s: s, canvas_engine, FakeLLMWithPhaseLabels(labels_v2), fs, NOW, COURSE, history=history, state=state, notifier=notifier, touch=lambda: None)
 
     assert len(fs.updated) == 3, "still upserts -- the user explicitly asked for a recheck"
     out = capsys.readouterr().out
     assert "NOT new information" in out
 
-    st_after = state_store.load_json(sp)["courses"][COURSE_ID]["phase_task_ids"]["9"]
+    st_after = state.load_json(sp)["courses"][COURSE_ID]["phase_task_ids"]["9"]
     assert st_after["content_hash"] == st_before["content_hash"], \
         "hash is unchanged since the underlying content never changed"
 
@@ -413,12 +389,8 @@ class FakeLLMDriftingReadings:
         return [{"author": "A", "title": f"M6 Reading (v{self.calls})", "type": "article"}]
 
 
-def test_reading_extraction_cached_by_page_content_survives_a_resync(tmp_path, monkeypatch):
-    monkeypatch.setattr(runner.history, "ROOT", str(tmp_path))
-    monkeypatch.setattr(config, "CANVAS_COURSE_ID", COURSE_ID)
-    monkeypatch.setattr(config, "CANVAS_COURSES", "")
-    monkeypatch.setattr(config, "LIST_COURSE", "list-course")
-    _write_state(str(tmp_path), synced_modules=[], task_titles=[])
+def test_reading_extraction_cached_by_page_content_survives_a_resync(tmp_path, state, history, notifier):
+    _write_state(state, synced_modules=[], task_titles=[])
 
     class _CanvasWithReadingsPage(FakeCanvas):
         def page(self, slug, course_id=None):
@@ -432,7 +404,7 @@ def test_reading_extraction_cached_by_page_content_survives_a_resync(tmp_path, m
     )
     llm = FakeLLMDriftingReadings()
 
-    canvas_domain._canvas_sync(cv, lambda s: s, canvas_engine, llm, fs, NOW)
+    canvas_domain._canvas_sync(cv, lambda s: s, canvas_engine, llm, fs, NOW, COURSE, history=history, state=state, notifier=notifier, touch=lambda: None)
     assert len(fs.created) == 1
     assert fs.created[0]["title"] == "Read A, M6 Reading (v1)"
     assert llm.calls == 1
@@ -440,14 +412,13 @@ def test_reading_extraction_cached_by_page_content_survives_a_resync(tmp_path, m
     # ── simulate the real incident: canvas_state.json's synced-module
     # tracking gets lost (but task_titles/readings_cache survive), so the
     # next sync sees Module 6 as "new" again and re-extracts its page ──
-    from lifeops import state_store
-    sp = os.path.join(str(tmp_path), "private", "logs", "canvas_state.json")
-    st_root = state_store.load_json(sp)
+    sp = state.logs_path("canvas_state.json")
+    st_root = state.load_json(sp)
     st_root["courses"][COURSE_ID]["synced_modules"] = []
     st_root["courses"][COURSE_ID]["synced_module_ids"] = []
-    state_store.save_json_atomic(sp, st_root)
+    state.save_json_atomic(sp, st_root)
 
-    canvas_domain._canvas_sync(cv, lambda s: s, canvas_engine, llm, fs, NOW)
+    canvas_domain._canvas_sync(cv, lambda s: s, canvas_engine, llm, fs, NOW, COURSE, history=history, state=state, notifier=notifier, touch=lambda: None)
 
     # Without the content cache, this second call would re-extract with
     # DRIFTED wording ("v2") that dodges title-based dedup and creates a
@@ -459,18 +430,14 @@ def test_reading_extraction_cached_by_page_content_survives_a_resync(tmp_path, m
     assert len(fs.created) == 1, "no near-duplicate should be created on the resync"
 
 
-def test_missing_linked_file_flags_phases_as_info_missing(tmp_path, monkeypatch):
+def test_missing_linked_file_flags_phases_as_info_missing(tmp_path, history, state, notifier):
     # The PS3 failure mode: the description is boilerplate that links to a
     # real .qmd file, but the file couldn't be read this run (no session /
     # fetch error). The LLM still returns field-valid phases from the
     # boilerplate alone -- those phases must be flagged "info missing" (in
     # the task's own notes AND in state), not left indistinguishable from a
     # genuinely grounded result.
-    monkeypatch.setattr(runner.history, "ROOT", str(tmp_path))
-    monkeypatch.setattr(config, "CANVAS_COURSE_ID", COURSE_ID)
-    monkeypatch.setattr(config, "CANVAS_COURSES", "")
-    monkeypatch.setattr(config, "LIST_COURSE", "list-course")
-    _write_state(str(tmp_path), synced_modules=[], task_titles=[])
+    _write_state(state, synced_modules=[], task_titles=[])
 
     fs = FakeFS(course_tasks=[])
     modules = [{"id": 100, "name": "Module 4", "unlock_at": "2026-06-20T00:00:00Z",
@@ -490,21 +457,21 @@ def test_missing_linked_file_flags_phases_as_info_missing(tmp_path, monkeypatch)
                     assignments=[{"id": 9, "name": "Big Project",
                                   "due_at": "2026-07-20T23:59:59Z",
                                   "description": boilerplate_with_link}])
-    canvas_domain._canvas_sync(cv, lambda s: s, canvas_engine, FakeLLMWithPhaseLabels(labels), fs, NOW)
+    canvas_domain._canvas_sync(cv, lambda s: s, canvas_engine, FakeLLMWithPhaseLabels(labels), fs, NOW, COURSE, history=history, state=state, notifier=notifier, touch=lambda: None)
 
     assert len(fs.created) == 3
     for spec in fs.created:
         assert "Info missing" in spec["notes"]
         assert "ps3.qmd" in spec["notes"]
 
-    missing = canvas_domain.list_missing_info(COURSE_ID)
+    missing = canvas_domain.list_missing_info(COURSE_ID, state=state)
     assert len(missing) == 1
     assert missing[0]["assignment_id"] == "9"
     assert missing[0]["missing_files"] == ["ps3.qmd"]
     assert set(missing[0]["task_ids"]) == {"new-1", "new-2", "new-3"}
 
     # ── the file becomes readable (session restored) and the user refreshes ──
-    assert canvas_domain.refresh_assignment(COURSE_ID, 9) is True
+    assert canvas_domain.refresh_assignment(COURSE_ID, 9, state=state) is True
     fs.updated.clear()
     real_labels = [
         {"name": "Pull the Real Dataset", "minutes": 45},
@@ -516,12 +483,12 @@ def test_missing_linked_file_flags_phases_as_info_missing(tmp_path, monkeypatch)
                                    "due_at": "2026-07-20T23:59:59Z",
                                    "description": boilerplate_with_link}],
                      file_texts={"555": "Question 1: do the thing. Question 2: do another thing."})
-    canvas_domain._canvas_sync(cv2, lambda s: s, canvas_engine, FakeLLMWithPhaseLabels(real_labels), fs, NOW)
+    canvas_domain._canvas_sync(cv2, lambda s: s, canvas_engine, FakeLLMWithPhaseLabels(real_labels), fs, NOW, COURSE, history=history, state=state, notifier=notifier, touch=lambda: None)
 
     assert len(fs.updated) == 3
     for _, kwargs in fs.updated:
         assert "Info missing" not in kwargs["notes"], "the file is readable now -- no more warning"
-    assert canvas_domain.list_missing_info(COURSE_ID) == [], \
+    assert canvas_domain.list_missing_info(COURSE_ID, state=state) == [], \
         "resolved -- nothing should still show as missing info"
 
 
@@ -536,16 +503,12 @@ class FakeLLMPerModuleReadings:
         return self._by_module.get(module_num, [])
 
 
-def test_reading_dependencies_chain_across_modules_through_real_creation(tmp_path, monkeypatch):
+def test_reading_dependencies_chain_across_modules_through_real_creation(tmp_path, history, state, notifier):
     # regression: readings had NO dependency at all -- with no real Canvas
     # unlock-date gating (confirmed on real data: a first sync mid-semester
     # sees every already-published module as unlocked "today"), nothing
     # stopped module 8's reading from being scheduled before module 6's.
-    monkeypatch.setattr(runner.history, "ROOT", str(tmp_path))
-    monkeypatch.setattr(config, "CANVAS_COURSE_ID", COURSE_ID)
-    monkeypatch.setattr(config, "CANVAS_COURSES", "")   # force legacy single-course fallback
-    monkeypatch.setattr(config, "LIST_COURSE", "list-course")
-    _write_state(str(tmp_path), synced_modules=[], task_titles=[])
+    _write_state(state, synced_modules=[], task_titles=[])
 
     class _CanvasWithReadingsPage(FakeCanvas):
         def page(self, slug, course_id=None):
@@ -566,7 +529,7 @@ def test_reading_dependencies_chain_across_modules_through_real_creation(tmp_pat
         8: [{"author": "B", "title": "M8 Reading", "type": "article"}],
     })
 
-    canvas_domain._canvas_sync(cv, lambda s: s, canvas_engine, llm, fs, NOW)
+    canvas_domain._canvas_sync(cv, lambda s: s, canvas_engine, llm, fs, NOW, COURSE, history=history, state=state, notifier=notifier, touch=lambda: None)
 
     assert len(fs.created) == 2
     # FakeFS.create_task returns ids in creation order ("new-1", "new-2", ...)

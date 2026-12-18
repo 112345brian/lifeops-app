@@ -3,12 +3,36 @@ rules, and task-kwargs construction for assignments and readings.
 
 Pure decision logic, no I/O.
 """
+import dataclasses
 import datetime
 import re
+from dataclasses import dataclass
+from typing import Optional
 
 from .canvas_dedup import _assignment_source_id, _reading_source_id
 
 DAY = datetime.timedelta(days=1)
+
+
+@dataclass(frozen=True)
+class PlannedTask:
+    """One task the Canvas planner wants created, in domain terms: dates are
+    dates, durations are minutes, and the planner's own bookkeeping
+    (dependency, dedup id, phase position, module) are named fields. How this
+    is spelled to FlowSavvy (field names, timestamp format, which fields are
+    omitted) is the adapter's concern: lifeops/domains/canvas_wire.py."""
+    title: str
+    duration_minutes: int
+    min_length_minutes: int
+    can_start: datetime.date
+    priority: str                           # "high" | "normal"
+    notes: str
+    due: Optional[datetime.date] = None
+    dep_title: Optional[str] = None         # title of the task this one is blocked by
+    source_id: Optional[str] = None         # dedup key stamped into the notes
+    phase_index: Optional[int] = None       # 1-based, only when split into phases
+    phase_total: Optional[int] = None
+    module_num: Optional[int] = None        # set by plan()
 
 # Canvas itself names multi-module assignments with a leading module-range
 # tag ("M01-M03: Problem Set 1", "M09-M12: ... Final Proposal"). Blindly
@@ -128,11 +152,11 @@ def phase_count_for(name, atype, due_date):
 
 def split_assignment(mod_num, name, atype, due_date, unlock_date, readings_due, today,
                       assignment_id=None, display_name=None, phase_labels=None):
-    """Return list of task kwargs dicts for a single assignment.
+    """Return the PlannedTask list (one per phase) for a single assignment.
 
     due_date, unlock_date, readings_due: datetime.date or None
     assignment_id: Canvas assignment id, when known — every phase task
-    returned carries a `_source_id` tag (plus `_phase_index`/`_phase_total`
+    returned carries a `source_id` (plus `phase_index`/`phase_total`
     when split into more than one phase) so the runner can stamp a
     `[canvas-ref: assignment:<id>]` marker into its notes at creation.
     display_name: shortened name to use in the task TITLE tag, when the raw
@@ -173,17 +197,9 @@ def split_assignment(mod_num, name, atype, due_date, unlock_date, readings_due, 
 
     def _task(title, duration, due, can_start, dep_title=None, covers=None):
         notes = f"{module_note}\nCovers: {covers}" if covers else module_note
-        t = {
-            "title":               title,
-            "durationMinutes":     duration,
-            "minLengthMinutes":    min(duration, 45),
-            "dueDateTime":         f"{due.isoformat()}T23:59:00" if due else None,
-            "canBeStartedAt":      f"{can_start.isoformat()}T08:00:00",
-            "priority":            prio,
-            "notes":               notes,
-            "_dep_title":          dep_title,   # resolved to id by runner
-        }
-        return {k: v for k, v in t.items() if v is not None}
+        return PlannedTask(title=title, duration_minutes=duration,
+                           min_length_minutes=min(duration, 45), due=due, can_start=can_start,
+                           priority=prio, notes=notes, dep_title=dep_title)   # dep resolved to an id by the domain
 
     def _names_and_durations(for_atype, count, default_durations):
         """(names, durations, covers) from `phase_labels` when it's a usable
@@ -285,10 +301,9 @@ def split_assignment(mod_num, name, atype, due_date, unlock_date, readings_due, 
             # assignment can never collide with each other; the same phase
             # re-encountered across repeat module occurrences (or future
             # runs) still shares one id and correctly dedups.
-            phase["_source_id"] = f"{source_id}:phase:{i}" if total > 1 else source_id
-            if total > 1:
-                phase["_phase_index"] = i
-                phase["_phase_total"] = total
+            phases[i - 1] = dataclasses.replace(
+                phase, source_id=f"{source_id}:phase:{i}" if total > 1 else source_id,
+                phase_index=i if total > 1 else None, phase_total=total if total > 1 else None)
     return phases
 
 
@@ -316,16 +331,6 @@ def reading_task(mod_num, author, title, rtype, unlock_date, due_date, today, lo
     prio = "high" if due_date and (due_date - today).days <= 3 else "normal"
     short_author = author.split(",")[0].strip() if author else "Source"
     short_title  = title[:50] if title else "reading"
-    t = {
-        "title":           f"Read {short_author}, {short_title}",
-        "durationMinutes": duration,
-        "minLengthMinutes": min(duration, 20),
-        "dueDateTime":     f"{due_date.isoformat()}T23:59:00" if due_date else None,
-        "canBeStartedAt":  f"{unlock_date.isoformat()}T08:00:00",
-        "priority":        prio,
-        "_dep_title":      dep_title,
-        "_source_id":      _reading_source_id(mod_num, author, title),
-    }
     # Full citation in notes — the title alone is truncated to 50 chars and
     # never carries author/book/locator/type, so it's not enough on its own
     # to find and confirm the actual source. `book_title` is the containing
@@ -351,5 +356,8 @@ def reading_task(mod_num, author, title, rtype, unlock_date, due_date, today, lo
     # separately from the task itself.
     notes_lines.append("")
     notes_lines.append("- [ ] Downloaded")
-    t["notes"] = "\n".join(notes_lines)
-    return t
+    return PlannedTask(
+        title=f"Read {short_author}, {short_title}", duration_minutes=duration,
+        min_length_minutes=min(duration, 20), due=due_date, can_start=unlock_date,
+        priority=prio, notes="\n".join(notes_lines), dep_title=dep_title,
+        source_id=_reading_source_id(mod_num, author, title))

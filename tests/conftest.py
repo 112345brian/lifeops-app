@@ -1,48 +1,119 @@
+import os
 import pytest
 
-from lifeops import config, history
+from lifeops import config
+from lifeops.db import Database, KeyValue
+from lifeops.history import History
+from lifeops.state_store import StateStore
+from lifeops.workspace import Workspace
+from tests.fakes import FakeNtfy, NoWeather, RecordingNotifier, no_flowsavvy
 
 
-@pytest.fixture(autouse=True)
-def _isolate_lifeops_state(tmp_path, monkeypatch):
-    """Safety net, not a substitute for tests patching history.ROOT
-    themselves where it matters to the test's own logic: redirects every
-    test's state I/O into a fresh per-test tmp_path by default. Before this
-    existed, a test that forgot to patch history.ROOT (e.g. test_web.py's
-    `sandbox` fixture, which never did) would silently read/write the real
-    private/logs/ state on whatever machine ran the suite -- invisible
-    under the old design since each state key was its own small JSON file,
-    but glaringly obvious once everything lives in one shared state.db
-    (confirmed 2026-07-28: two real test runs against this real checkout
-    left fabricated "gym"/"gym_skip" history_events rows and several
-    kv_state keys in the actual private/logs/state.db).
-
-    A test that explicitly monkeypatches history.ROOT itself to a
-    *different* tmp_path (its own fixture's tmp_path, which pytest gives a
-    distinct directory per test node id regardless) just overrides this
-    fixture's patch harmlessly -- same effect, still isolated.
-    """
-    monkeypatch.setattr(history, "ROOT", str(tmp_path))
+@pytest.fixture
+def workspace(tmp_path):
+    """A fresh per-test project root. Nothing here is patched or global: every
+    adapter below is built over this workspace and passed explicitly to the code
+    under test, so a test can only ever touch its own tmp_path."""
+    return Workspace(str(tmp_path))
 
 
-@pytest.fixture(autouse=True)
-def _block_real_outbound_notifications(monkeypatch):
-    """config.py loads private/.env's REAL secrets into os.environ at import
-    time (module-load, before any per-test monkeypatch can run), so
-    ntfy.alert's real, unauthenticated POST to https://ntfy.sh/<real topic>
-    and fcm._send's real Firebase send are both live by default in every
-    test process on this machine -- they only no-op if the topic/service
-    account happen to be unset, which they aren't here. This is the same
-    class of leak _isolate_lifeops_state fixed for local state on
-    2026-07-28, just for outbound network calls instead of on-disk state
-    (confirmed 2026-07-30: a routine full-suite run fired ~10 real ntfy
-    alerts to the real phone from tests that never intended to send
-    anything real). Blank/nonexistent values make both transports' own
-    no-op guards kick in (ntfy.py checks `if not config.NTFY_*_TOPIC`;
-    fcm._send checks `if not token or not os.path.exists(...)`), so a test
-    that wants to verify real-looking send behavior must still explicitly
-    monkeypatch these back (or mock the transport directly) -- this fixture
-    only removes the *unintentional* default exposure."""
-    monkeypatch.setattr(config, "NTFY_ALERTS_TOPIC", "")
-    monkeypatch.setattr(config, "NTFY_SIGNAL_TOPIC", "")
-    monkeypatch.setattr(config, "FCM_SERVICE_ACCOUNT_FILE", "")
+@pytest.fixture
+def state_db(workspace):
+    return Database(workspace.state_db_path)
+
+
+@pytest.fixture
+def history(state_db):
+    return History(state_db)
+
+
+@pytest.fixture
+def state(state_db, workspace):
+    return StateStore(state_db, workspace.private_logs_dir)
+
+
+@pytest.fixture
+def kv(state_db):
+    return KeyValue(state_db)
+
+
+@pytest.fixture
+def local_kv(workspace):
+    return KeyValue(Database(workspace.local_db_path))
+
+
+@pytest.fixture
+def ntfy():
+    return FakeNtfy()
+
+
+@pytest.fixture
+def notifier():
+    return RecordingNotifier()
+
+
+@pytest.fixture
+def ran_domains():
+    """Every domain name the web app asked the runner to start."""
+    return []
+
+
+@pytest.fixture
+def app_factory(history, state, kv, local_kv, workspace, ran_domains):
+    """Builds the web app with the same factory the web process uses, over this
+    test's adapters. Outward-facing collaborators default to fakes (no domain is
+    really launched, no FlowSavvy client may be built, no weather); pass
+    keyword overrides to substitute others, e.g. ``new_flowsavvy=FakeFlowSavvy``."""
+    from lifeops import web
+    from lifeops.lock import RunLock
+
+    def build(**overrides):
+        wiring = dict(history=history, state=state, kv=kv, local_kv=local_kv,
+                      run_lock=RunLock(workspace.lock_path), project_root=workspace.root,
+                      canvas_profile_dir=workspace.canvas_profile_dir,
+                      canvas_profile_exists=lambda profile_dir: False,
+                      run_domain=ran_domains.append,
+                      new_flowsavvy=no_flowsavvy,
+                      weather=NoWeather(),
+                      env_file=os.path.join(workspace.root, ".env"),
+                      auth=config.load_auth_settings({}),
+                      social=config.load_social_settings({}),
+                      calendars=config.load_calendar_settings({}),
+                      placement=config.load_placement_settings({}))
+        wiring.update(overrides)
+        return web.create_app(**wiring)
+    return build
+
+
+@pytest.fixture
+def app(app_factory):
+    """The web app with every default collaborator."""
+    return app_factory()
+
+
+@pytest.fixture
+def domain_binder(history, state, notifier, ntfy, workspace):
+    """``runner.bind_domains`` with everything the composition root binds once
+    (adapters and settings built from an empty env) already supplied; call it with
+    the per-run ``touch=`` and ``all_events=``, as ``run_cycle`` does."""
+    import functools
+    from lifeops import runner
+    return functools.partial(
+        runner.bind_domains, history=history, state=state, notifier=notifier, ntfy=ntfy,
+        weather=NoWeather(), llm=None,
+        canvas_profile_dir=workspace.canvas_profile_dir,
+        canvas_session_file=workspace.canvas_session_state_file,
+        llm_settings=config.load_llm_settings({}), ynab_policy=config.load_ynab_policy_settings({}),
+        calendars=config.load_calendar_settings({}), social=config.load_social_settings({}),
+        spend=config.load_spend_settings({}), coursework=config.load_coursework_settings({}),
+        sleep=config.load_sleep_settings({}), placement=config.load_placement_settings({}),
+        canvas=config.load_canvas_settings({}), routine_events=config.load_routine_event_settings({}))
+
+
+@pytest.fixture
+def wired_domains(domain_binder):
+    """The runner's name -> ``run(fs, budget, now)`` table, wired over this test's
+    adapters (the same call the composition root makes)."""
+    from lifeops import gather
+    from lifeops.domains._shared import ScheduleChange
+    return domain_binder(touch=ScheduleChange().touch, all_events=gather.AllEventsCache())

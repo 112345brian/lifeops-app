@@ -19,7 +19,7 @@ vs. notable is decided by three signals, checked in order of confidence:
      this," not "this is happening now"; the real appointment, once
      scheduled, becomes its own itemType=event entry.)
   2. A known-routine title, cross-checked case-insensitively against
-     config.ROUTINE_EVENT_TITLES (manually curated) -- passed in by the
+     the ROUTINE_EVENT_TITLES setting (manually curated) -- passed in by the
      caller as [known_routine_titles].
   3. Observed recurrence interval, tracked locally over time in this
      module's own history file -- the original, still-useful fallback for
@@ -29,7 +29,6 @@ vs. notable is decided by three signals, checked in order of confidence:
      by exact title, same limitation as before.
 """
 import datetime
-from . import state_store
 
 # An event recurring faster than this is routine -- you don't need a
 # reminder for something that happens every week or more often. Anything
@@ -49,16 +48,16 @@ LOOKAHEAD_DAYS = 7
 _HISTORY_DAYS = 180
 
 
-def _history_file():
-    return state_store.logs_path("event_frequency.json")
+def _history_file(state):
+    return state.logs_path("event_frequency.json")
 
 
-def _load_history():
-    return state_store.load_json(_history_file(), default={}, require_type=dict)
+def _load_history(state):
+    return state.load_json(_history_file(state), default={}, require_type=dict)
 
 
-def _save_history(data):
-    state_store.save_json_atomic(_history_file(), data)
+def _save_history(data, state):
+    state.save_json_atomic(_history_file(state), data)
 
 
 def _record_occurrences(hist, schedule_items, today):
@@ -80,7 +79,7 @@ def _record_occurrences(hist, schedule_items, today):
     return hist
 
 
-def upcoming_notable_events(schedule_items, now, known_routine_titles=frozenset()):
+def upcoming_notable_events(schedule_items, now, known_routine_titles=frozenset(), *, state):
     """[schedule_items]: raw FlowSavvy scheduleItems (from
     gather._upcoming_schedule) -- itemType/title/startTime/allDay/
     occurrenceDate. [known_routine_titles]: lowercased title set from
@@ -107,8 +106,8 @@ def upcoming_notable_events(schedule_items, now, known_routine_titles=frozenset(
     of only ever showing the day name with no time at all), sorted by
     date."""
     today = now.date()
-    hist = _record_occurrences(_load_history(), schedule_items, today)
-    _save_history(hist)
+    hist = _record_occurrences(_load_history(state), schedule_items, today)
+    _save_history(hist, state)
 
     lookahead_end = today + datetime.timedelta(days=LOOKAHEAD_DAYS)
     out = []

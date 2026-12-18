@@ -2,7 +2,7 @@
 
 All money is integer milliunits (YNAB's unit: $1.00 == 1000, outflows negative).
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 
@@ -71,6 +71,85 @@ class MonthCategory:
     name: str
     budgeted: int
     balance: int
+
+
+@dataclass(frozen=True)
+class UpdateResult:
+    """What a batch of transaction updates did: how many were sent, and how many YNAB
+    says it changed. `changed < requested` means some were silently dropped upstream."""
+    requested: int
+    changed: int
+
+    @property
+    def short(self):
+        return self.changed < self.requested
+
+
+# ---- the hold rules (one place, used by the scheduled run and the CLI alike) -----------
+
+HOLD_PROTECTED = "assigned to protected fund"
+HOLD_LARGE = "large/unusual"
+
+
+@dataclass(frozen=True)
+class HoldPolicy:
+    """Which spends must never be auto-approved. Both fields are required on purpose:
+    a caller that forgets them must fail loudly, not quietly skip the rule.
+
+    no_assign: category names that are pure money-move funds (a card swipe is never
+               "Savings"); a transaction sitting in one is held, and nothing is ever
+               assigned into one by a machine or the CLI.
+    review:    milliunits; an outflow of at least this much is categorized but never
+               auto-approved.
+    """
+    no_assign: tuple
+    review: int
+
+    def __post_init__(self):
+        object.__setattr__(self, "no_assign", tuple(self.no_assign))
+
+
+@dataclass(frozen=True)
+class Hold:
+    txn: "Txn"
+    why: str
+
+
+@dataclass(frozen=True)
+class Assignment:
+    txn_id: str
+    category_id: str
+
+
+@dataclass(frozen=True)
+class BudgetChange:
+    category_id: str
+    budgeted: int      # the new budgeted milliunits for that category this month
+
+
+@dataclass(frozen=True)
+class Plan:
+    """What the scheduled run decided. Pure data: applying it is the use case's job."""
+    categorize: list = field(default_factory=list)   # [Assignment]
+    approve: list = field(default_factory=list)      # [txn id]
+    novel: list = field(default_factory=list)        # [Txn] no confident category
+    holds: list = field(default_factory=list)        # [Hold]
+    cover: list = field(default_factory=list)        # [BudgetChange]
+
+
+def protected_ids(categories, policy):
+    names = set(policy.no_assign)
+    return {c.id for c in categories if c.name in names}
+
+
+def hold_reason(amount, category_id, protected, policy):
+    """Why this transaction, sitting in (or about to land in) `category_id`, must not be
+    auto-approved; None when it may be. Inflows are never held for size."""
+    if category_id is not None and category_id in protected:
+        return HOLD_PROTECTED
+    if amount < 0 and -amount >= policy.review:
+        return HOLD_LARGE
+    return None
 
 
 def resolve_category(categories, name):

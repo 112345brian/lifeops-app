@@ -1,11 +1,12 @@
 """Social domain: partner/friends cadence nudges and "Plan X" lock-in."""
 import os
-from .. import config, gather, history, state_store
 from .. import routine_store
-from ._shared import _save_json_atomic, _alert_once, _touch, _utc_iso
+from ._shared import _utc_iso
 
 
-def run_social(fs, yn, now):
+def run_social(fs, budget, now, *, history, state, notifier, touch, social_input, social, placement):
+    """`social` (SocialSettings) names the partner; `placement` (PlacementSettings)
+    says where a locked-in plan's task is created."""
     from ..engines import social_engine
     # LOCK-IN: completing a "Plan X" task confirms the proposed X block.
     # Restored 2026-07-14 -- an earlier refactor (aimed at making the widget
@@ -27,9 +28,9 @@ def run_social(fs, yn, now):
     # misleading). This block still exists purely to correctly resolve any
     # such tasks that were already open before that change shipped -- it
     # naturally goes inert once those are gone.
-    sp = os.path.join(history.ROOT, "private", "logs", "social_state.json")
+    sp = state.logs_path("social_state.json")
     st = {"lastLock": "1970-01-01T00:00:00Z"}
-    st.update(state_store.load_json(sp, default={}))
+    st.update(state.load_json(sp, default={}))
     open_tasks = fs.list_items(itemType="task", completed=False).get("items", [])
     for d in fs.list_items(itemType="task", completed=True, query="Plan",
                            modifiedAfter=st["lastLock"]).get("items", []):
@@ -39,23 +40,23 @@ def run_social(fs, yn, now):
         base = title[5:].strip()
         for t in open_tasks:
             if t.get("title") == f"{base} (proposed)":
-                fs.create_task(title=base, listId=config.LIST_PERSONAL,
-                               schedulingHoursId=t.get("schedulingHoursId") or config.SH_EVENINGS,
+                fs.create_task(title=base, listId=placement.list_personal,
+                               schedulingHoursId=t.get("schedulingHoursId") or placement.sh_evenings,
                                durationMinutes=t.get("durationMinutes") or 120,
                                dueDateTime=t.get("dueDateTime"), canBeStartedAt=t.get("canBeStartedAt"),
                                isAutoIgnored=False, notes="Locked in (LifeOps).")
-                fs.delete_item(t["id"]); _touch()
-                _alert_once(f"lock:{base}:{now.date()}", f"🔒 Locked in: {base}")
+                fs.delete_item(t["id"]); touch()
+                notifier.alert_once(f"lock:{base}:{now.date()}", f"🔒 Locked in: {base}")
                 break
     st["lastLock"] = _utc_iso()
     os.makedirs(os.path.dirname(sp), exist_ok=True)
-    _save_json_atomic(sp, st)
+    state.save_json_atomic(sp, st)
 
-    inp = gather.social_input(fs, now)
-    partner_routine, _ = routine_store.load_routine("partner")
-    friends_routine, _ = routine_store.load_routine("friends")
+    inp = social_input(fs, now, history=history)
+    partner_routine, _ = routine_store.load_routine("partner", state=state)
+    friends_routine, _ = routine_store.load_routine("friends", state=state)
     out = social_engine.plan(inp["partner_days"], inp["friend_days"],
-                             partner_routine, friends_routine, partner_name=config.PARTNER_NAME)
+                             partner_routine, friends_routine, partner_name=social.partner_name)
     for n in out["nudges"]:
-        _alert_once("social:" + n[:24], n)
+        notifier.alert_once("social:" + n[:24], n)
     print(f"[social] lock-check done; nudges {len(out['nudges'])}")

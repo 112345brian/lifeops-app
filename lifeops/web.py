@@ -1,85 +1,153 @@
 """LifeOps control panel — FastAPI web UI.
 
-Run:   uvicorn lifeops.web:app --host 0.0.0.0 --port 8765
+Run:   uvicorn lifeops.web:build_app --factory --host 0.0.0.0 --port 8765
 Reach: tailscale serve 8765  →  https://<your-pc>.<tailnet>.ts.net
 
 Routes are split by page/section under lifeops/routers/ (home, gym,
 schedule, recurring, settings, canvas, history, api) -- this module just
 wires up the app itself: auth, static assets, and route registration.
 """
-import os, re, sys, datetime, hmac, logging
+import os, re, sys, datetime, functools, hmac, logging
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
-from . import config
-from .routers import core, home, gym, schedule, recurring, settings, canvas, history, api
+from . import config, canvas_browser, weather as weather_client
+from .db import Database, KeyValue
+from .flowsavvy import new_flowsavvy_factory
+from .history import History
+from .lock import RunLock
+from .state_store import StateStore
+from .workspace import Workspace
+from .routers import core, home, gym, schedule, recurring, settings, canvas, api
+from .routers import history as history_router
 
 STATIC_DIR = core.STATIC_DIR
 
-app = FastAPI()
-app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
-for router in (home.router, gym.router, schedule.router, recurring.router,
-               settings.router, canvas.router, history.router, api.router):
-    app.include_router(router)
+def create_app(*, history, state, kv, local_kv, run_lock, project_root, canvas_profile_dir,
+               canvas_profile_exists, run_domain, new_flowsavvy, weather, env_file,
+               auth, social, calendars, placement, clock=datetime.datetime.now):
+    """Build the FastAPI app around the collaborators it is given. Each one is
+    stored on ``app.state`` under its role name and handed to route handlers by
+    the providers in ``routers.deps``; nothing here reads the project root or
+    constructs an adapter. The outward-facing ones come in as parameters:
+    ``canvas_profile_exists(dir)``, ``run_domain(name)`` (start a runner domain),
+    ``new_flowsavvy()`` and ``weather`` (``current(now, state=)``). The settings
+    it reads come in as values: `auth` (AuthSettings: the shared secret),
+    `social` (SocialSettings), `calendars` (CalendarSettings) and `placement`
+    (PlacementSettings); each is stored on ``app.state`` under its own name."""
+    app = FastAPI()
+    app.state.history = history
+    app.state.state = state
+    app.state.kv = kv
+    app.state.local_kv = local_kv
+    app.state.run_lock = run_lock
+    app.state.project_root = project_root
+    app.state.canvas_profile_dir = canvas_profile_dir
+    app.state.canvas_profile_exists = canvas_profile_exists
+    app.state.run_domain = run_domain
+    app.state.new_flowsavvy = new_flowsavvy
+    app.state.weather = weather
+    app.state.env_file = env_file          # path of the .env the settings page reads and rewrites
+    app.state.social = social
+    app.state.calendars = calendars
+    app.state.placement = placement
+    app.state.clock = clock      # () -> datetime; handlers get "now" from it, never the system clock
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+    for router in (home.router, gym.router, schedule.router, recurring.router,
+                   settings.router, canvas.router, history_router.router, api.router):
+        app.include_router(router)
+
+    @app.get("/sw.js")
+    def service_worker():
+        """Served at the root (not /static/sw.js) so its scope covers the whole
+        app -- a service worker can only control paths at or below where it's
+        registered from."""
+        return FileResponse(STATIC_DIR / "sw.js", media_type="application/javascript",
+                            headers={"Service-Worker-Allowed": "/"})
 
 
-@app.get("/sw.js")
-def service_worker():
-    """Served at the root (not /static/sw.js) so its scope covers the whole
-    app -- a service worker can only control paths at or below where it's
-    registered from."""
-    return FileResponse(STATIC_DIR / "sw.js", media_type="application/javascript",
-                        headers={"Service-Worker-Allowed": "/"})
-
-
-@app.middleware("http")
-async def _auth(request: Request, call_next):
-    """Optional shared-secret gate for Tailscale/funnel exposure. With WEB_TOKEN
-    set, open the panel once as /?token=<secret>; a cookie keeps you in."""
-    if config.WEB_TOKEN:
-        query_token = request.query_params.get("token")
-        supplied = query_token or request.cookies.get("lifeops_auth") or ""
-        # Constant-time compare -- cheap defense-in-depth against a timing
-        # side-channel, even though exploiting it would need tailnet access
-        # to begin with under this threat model.
-        if not hmac.compare_digest(supplied, config.WEB_TOKEN):
-            return JSONResponse({"error": "unauthorized"}, status_code=401)
-        # Behind a TLS-terminating proxy (Tailscale funnel etc.) Uvicorn sees
-        # a plain-http request even though the real connection is https --
-        # check X-Forwarded-Proto too, consistently, wherever secure= is set.
-        forwarded = request.headers.get("x-forwarded-proto", "").split(",", 1)[0]
-        secure = request.url.scheme == "https" or forwarded == "https"
-        # Lax (not Strict): tapping an ntfy notification's Click link is a
-        # top-level GET navigation from outside the app, and Strict cookies
-        # are withheld on exactly that kind of navigation on some
-        # OS/browser notification plumbing -- Lax still blocks the
-        # cross-site POST/embed cases Strict exists to guard against.
-        # Gate the redirect/cookie dance on CLIENT CAPABILITY (does this
-        # look like a browser navigation?), not a URL-prefix convention --
-        # scoping it to "/api/*" meant the identical bug (bare HTTP clients
-        # with no CookieHandler redirect-then-401 forever, confirmed via
-        # web.log: next-tasks requests 303'd, then immediately 401'd, and
-        # NEXT_TASKS_JSON never once populated) would resurface the moment
-        # any future non-/api/ integration used a bare client, or a future
-        # browser-facing route happened to live under /api/. A real browser
-        # top-level navigation sends "text/html" in Accept; the widget's
-        # bare HttpURLConnection and any similar client don't.
-        accepts_html = "text/html" in request.headers.get("accept", "")
-        if query_token and request.method in ("GET", "HEAD") and accepts_html:
-            clean_url = request.url.remove_query_params("token")
-            resp = RedirectResponse(clean_url, status_code=303)
-            resp.set_cookie("lifeops_auth", config.WEB_TOKEN,
-                            max_age=90 * 24 * 3600, httponly=True,
-                            secure=secure, samesite="lax")
+    @app.middleware("http")
+    async def _auth(request: Request, call_next):
+        """Optional shared-secret gate for Tailscale/funnel exposure. With WEB_TOKEN
+        set, open the panel once as /?token=<secret>; a cookie keeps you in."""
+        web_token = auth.web_token
+        if web_token:
+            query_token = request.query_params.get("token")
+            supplied = query_token or request.cookies.get("lifeops_auth") or ""
+            # Constant-time compare -- cheap defense-in-depth against a timing
+            # side-channel, even though exploiting it would need tailnet access
+            # to begin with under this threat model.
+            if not hmac.compare_digest(supplied, web_token):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            # Behind a TLS-terminating proxy (Tailscale funnel etc.) Uvicorn sees
+            # a plain-http request even though the real connection is https --
+            # check X-Forwarded-Proto too, consistently, wherever secure= is set.
+            forwarded = request.headers.get("x-forwarded-proto", "").split(",", 1)[0]
+            secure = request.url.scheme == "https" or forwarded == "https"
+            # Lax (not Strict): tapping an ntfy notification's Click link is a
+            # top-level GET navigation from outside the app, and Strict cookies
+            # are withheld on exactly that kind of navigation on some
+            # OS/browser notification plumbing -- Lax still blocks the
+            # cross-site POST/embed cases Strict exists to guard against.
+            # Gate the redirect/cookie dance on CLIENT CAPABILITY (does this
+            # look like a browser navigation?), not a URL-prefix convention --
+            # scoping it to "/api/*" meant the identical bug (bare HTTP clients
+            # with no CookieHandler redirect-then-401 forever, confirmed via
+            # web.log: next-tasks requests 303'd, then immediately 401'd, and
+            # NEXT_TASKS_JSON never once populated) would resurface the moment
+            # any future non-/api/ integration used a bare client, or a future
+            # browser-facing route happened to live under /api/. A real browser
+            # top-level navigation sends "text/html" in Accept; the widget's
+            # bare HttpURLConnection and any similar client don't.
+            accepts_html = "text/html" in request.headers.get("accept", "")
+            if query_token and request.method in ("GET", "HEAD") and accepts_html:
+                clean_url = request.url.remove_query_params("token")
+                resp = RedirectResponse(clean_url, status_code=303)
+                resp.set_cookie("lifeops_auth", web_token,
+                                max_age=90 * 24 * 3600, httponly=True,
+                                secure=secure, samesite="lax")
+                return resp
+            resp = await call_next(request)
+            if accepts_html and query_token == web_token:
+                resp.set_cookie("lifeops_auth", web_token,
+                                max_age=90 * 24 * 3600, httponly=True,
+                                secure=secure, samesite="lax")
             return resp
-        resp = await call_next(request)
-        if accepts_html and query_token == config.WEB_TOKEN:
-            resp.set_cookie("lifeops_auth", config.WEB_TOKEN,
-                            max_age=90 * 24 * 3600, httponly=True,
-                            secure=secure, samesite="lax")
-        return resp
-    return await call_next(request)
+        return await call_next(request)
+
+    return app
+
+
+def build_app():
+    """Composition root for the web process (``uvicorn --factory
+    lifeops.web:build_app``): builds the workspace and each narrow adapter once."""
+    workspace = Workspace.default()
+    env = config.load_env()
+    weather_settings = config.load_weather_settings(env)
+    state_db = Database(workspace.state_db_path)
+    local_kv = KeyValue(Database(workspace.local_db_path))
+    return create_app(
+        history=History(state_db),
+        state=StateStore(state_db, workspace.private_logs_dir),
+        kv=KeyValue(state_db),
+        local_kv=local_kv,
+        run_lock=RunLock(workspace.lock_path),
+        project_root=workspace.root,
+        canvas_profile_dir=workspace.canvas_profile_dir,
+        canvas_profile_exists=canvas_browser.profile_exists,
+        env_file=str(config.default_env_file()),
+        run_domain=functools.partial(core.launch_domain, workspace.root),
+        new_flowsavvy=new_flowsavvy_factory(config.load_flowsavvy_settings(env)),
+        weather=weather_client.Weather(
+            get_json=functools.partial(weather_client.fetch_json, user_agent=weather_settings.user_agent),
+            local_kv=local_kv, settings=weather_settings),
+        auth=config.load_auth_settings(env),
+        social=config.load_social_settings(env),
+        calendars=config.load_calendar_settings(env),
+        placement=config.load_placement_settings(env),
+    )
 
 
 class _RedactTokenFilter(logging.Filter):
@@ -122,14 +190,15 @@ def main():
     logging.getLogger("uvicorn.access").addFilter(_RedactTokenFilter())
 
     if sys.stdout is None or sys.stderr is None:   # running under pythonw
-        log = os.path.join(core.ROOT, "logs", "web.log")
+        log = Workspace.default().web_log_path
         os.makedirs(os.path.dirname(log), exist_ok=True)
         f = open(log, "a", buffering=1, encoding="utf-8")
         sys.stdout = sys.stderr = f
 
     print(f"=== starting (pid {os.getpid()}) {datetime.datetime.now().isoformat()} ===", flush=True)
     try:
-        uvicorn.run("lifeops.web:app", host="127.0.0.1", port=8765, log_config=log_config)
+        uvicorn.run("lifeops.web:build_app", factory=True, host="127.0.0.1", port=8765,
+                    log_config=log_config)
     finally:
         # If this doesn't print, the process was killed rather than exiting cleanly.
         print(f"=== exiting (pid {os.getpid()}) {datetime.datetime.now().isoformat()} ===", flush=True)

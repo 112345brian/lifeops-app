@@ -10,6 +10,7 @@ lives in canvas_tasks.py; this module re-exports both so existing callers
 holds only the top-level plan() orchestration plus the small Canvas-name
 parsing helpers (module_number, _parse_date) that plan() itself needs.
 """
+import dataclasses
 import re
 import datetime
 
@@ -25,6 +26,7 @@ from .canvas_dedup import (  # noqa: F401 — re-exported for existing callers
 )
 from .canvas_tasks import (  # noqa: F401 — re-exported for existing callers
     DAY,
+    PlannedTask,
     classify,
     _spread,
     _NO_DUE_DURATION,
@@ -55,7 +57,7 @@ def plan(modules_data, existing_titles, today, existing_source_ids=None):
       underlying Canvas assignment or reading.
 
     Returns: {
-        creates: [task_kwargs],   # ready to pass to fs.create_task(**t) after removing _dep_title
+        creates: [PlannedTask],   # domain values; the adapter spells them for FlowSavvy
         report:  str,
     }
     """
@@ -121,27 +123,26 @@ def plan(modules_data, existing_titles, today, existing_source_ids=None):
                              r.get("type","article"), unlock, readings_due, today,
                              locator=r.get("locator"), book_title=r.get("book_title"),
                              url=r.get("url"), dep_title=dep)
-            sid = t.get("_source_id")
+            sid = t.source_id
             if sid in seen_source_ids:
-                skipped_dupes.append(t["title"]); continue
+                skipped_dupes.append(t.title); continue
             # sid is a best-effort content hash (Canvas gives readings no real
             # id), not authoritative like an assignment id -- still compare
             # against same-run titles too, as the real backstop against a
             # hash miss (e.g. non-byte-stable LLM re-extraction).
             compare_norms = baseline_norms if sid else (baseline_norms | run_norms)
-            dup = _find_duplicate(t["title"], compare_norms)
+            dup = _find_duplicate(t.title, compare_norms)
             if dup is None:
-                t["_module_num"] = num
-                creates.append(t)
+                creates.append(dataclasses.replace(t, module_num=num))
                 if sid:
                     seen_source_ids.add(sid)
                 else:
-                    run_norms.add(_normalize_title(t["title"]))
-                mod_lines.append(f"  + {t['title']} ({t['durationMinutes']}m)")
+                    run_norms.add(_normalize_title(t.title))
+                mod_lines.append(f"  + {t.title} ({t.duration_minutes}m)")
                 first_new_reading = False
-                prev_module_last_reading = t["title"]
+                prev_module_last_reading = t.title
             else:
-                skipped_dupes.append(t["title"])
+                skipped_dupes.append(t.title)
 
         # assignments
         for a in assignments:
@@ -153,9 +154,9 @@ def plan(modules_data, existing_titles, today, existing_source_ids=None):
                                      display_name=a.get("display_name"),
                                      phase_labels=a.get("_phase_labels"))
             for spec in specs:
-                sid = spec.get("_source_id")
+                sid = spec.source_id
                 if sid in seen_source_ids:
-                    skipped_dupes.append(spec["title"]); continue
+                    skipped_dupes.append(spec.title); continue
                 # A Canvas assignment id is authoritative -- confirmed NOT a
                 # duplicate of anything already seen (the check above) -- so
                 # only compare it against the pre-run baseline (for backward
@@ -168,17 +169,16 @@ def plan(modules_data, existing_titles, today, existing_source_ids=None):
                 # fuzzy-merged despite having different, known-good ids --
                 # exactly backwards from what exact-id dedup should guarantee.
                 compare_norms = baseline_norms if sid else (baseline_norms | run_norms)
-                dup = _find_duplicate(spec["title"], compare_norms)
+                dup = _find_duplicate(spec.title, compare_norms)
                 if dup is None:
-                    spec["_module_num"] = num
-                    creates.append(spec)
+                    creates.append(dataclasses.replace(spec, module_num=num))
                     if sid:
                         seen_source_ids.add(sid)
                     else:
-                        run_norms.add(_normalize_title(spec["title"]))
-                    mod_lines.append(f"  + {spec['title']} ({spec['durationMinutes']}m)")
+                        run_norms.add(_normalize_title(spec.title))
+                    mod_lines.append(f"  + {spec.title} ({spec.duration_minutes}m)")
                 else:
-                    skipped_dupes.append(spec["title"])
+                    skipped_dupes.append(spec.title)
 
         if mod_lines:
             report_lines.append(f"M{num:02d} (+{len(mod_lines)} tasks):")

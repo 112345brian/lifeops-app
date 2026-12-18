@@ -14,20 +14,25 @@ For manual terminal use, scripts/canvas_login.py is still the one to run.
 import sys, os
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from lifeops import canvas_browser
+from lifeops import canvas_browser, config
+from lifeops.workspace import Workspace
 
 TIMEOUT_S = 15 * 60
 
 
 def main():
-    proc = canvas_browser.launch_manual_login(canvas_browser.modules_url())
-    ok = canvas_browser.capture_live_session(timeout_s=TIMEOUT_S)
+    workspace = Workspace.default()
+    canvas = config.load_canvas_settings(config.load_env())
+    proc = canvas_browser.launch_manual_login(workspace.canvas_profile_dir, canvas_browser.modules_url(canvas))
+    ok = canvas_browser.capture_live_session(workspace.canvas_session_state_file, canvas.course_id,
+                                       timeout_s=TIMEOUT_S)
     if not ok:
         proc.terminate()
         print("Timed out waiting for the modules page to load — run again if you need more time.")
         return
     print("Session captured — you can close the browser window now.")
-    with canvas_browser.BrowserCanvas(headless=True) as cv:
+    with canvas_browser.BrowserCanvas(workspace.canvas_profile_dir,
+                                      workspace.canvas_session_state_file, canvas, headless=True) as cv:
         ok = cv.logged_in()
     print("Canvas session saved and verified." if ok
           else "Session captured but the follow-up check still failed — run again and make sure you "

@@ -73,7 +73,8 @@ def test_extract_text_file_refs_empty_for_no_links():
 # ── Canvas.file_text ─────────────────────────────────────────────────────────
 
 class _FakeCanvasForFileText(Canvas):
-    def __init__(self, meta, download_text):
+    def __init__(self, meta, download_text, http=None):
+        self._http = http
         self._meta = meta
         self._download_text = download_text
         self.course = "131470"
@@ -82,15 +83,17 @@ class _FakeCanvasForFileText(Canvas):
         return self._meta
 
 
-def test_file_text_fetches_and_truncates(monkeypatch):
-    cv = _FakeCanvasForFileText({"url": "https://s3.example/signed-download"}, "real content here")
-
+def test_file_text_fetches_and_truncates():
     class _Resp:
         def raise_for_status(self):
             pass
         content = b"the quick brown fox " * 500   # long enough to exercise max_chars
 
-    monkeypatch.setattr("lifeops.canvas.requests.get", lambda *a, **k: _Resp())
+    class _Http:
+        def get(self, url, **k):
+            return _Resp()
+
+    cv = _FakeCanvasForFileText({"url": "https://s3.example/signed-download"}, "real content here", _Http())
     text = cv.file_text("18888376", course_id="131470", max_chars=50)
     assert len(text) == 50
     assert text == ("the quick brown fox " * 500)[:50]
@@ -101,10 +104,10 @@ def test_file_text_returns_empty_on_missing_url():
     assert cv.file_text("18888376", course_id="131470") == ""
 
 
-def test_file_text_returns_empty_on_any_failure(monkeypatch):
-    cv = _FakeCanvasForFileText({"url": "https://s3.example/signed-download"}, "")
+def test_file_text_returns_empty_on_any_failure():
+    class _DownHttp:
+        def get(self, url, **k):
+            raise ConnectionError("network down")
 
-    def _raise(*a, **k):
-        raise ConnectionError("network down")
-    monkeypatch.setattr("lifeops.canvas.requests.get", _raise)
+    cv = _FakeCanvasForFileText({"url": "https://s3.example/signed-download"}, "", _DownHttp())
     assert cv.file_text("18888376", course_id="131470") == ""

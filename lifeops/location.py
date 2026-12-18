@@ -4,7 +4,6 @@ Single-user app -- one location on file, last write wins, same pattern as
 fcm.py's device token.
 """
 import time
-from . import state_store
 
 # A fix older than this is treated as stale (phone off, app uninstalled,
 # permission revoked) -- better to fall back to the static WEATHER_LAT/LON
@@ -13,14 +12,14 @@ from . import state_store
 _MAX_AGE_SECONDS = 24 * 3600
 
 
-def _location_file():
+def _location_file(state):
     # Lives in the tracked/backed-up state (private/logs), not the local-only
     # gitignored logs/ -- this is GPS history, the most sensitive state file
     # in the app, so it belongs wherever the rest of durable state lives.
-    return state_store.logs_path("phone_location.json")
+    return state.logs_path("phone_location.json")
 
 
-def set_location(lat, lon):
+def set_location(lat, lon, *, state):
     """Persists a fresh phone-reported fix. Returns False (no write) if
     lat/lon don't parse as real coordinates."""
     try:
@@ -29,17 +28,17 @@ def set_location(lat, lon):
         return False
     if not (-90 <= lat_f <= 90) or not (-180 <= lon_f <= 180):
         return False
-    state_store.save_json_atomic(_location_file(),
-                                 {"lat": lat_f, "lon": lon_f, "reported_at": time.time()})
+    state.save_json_atomic(_location_file(state),
+                           {"lat": lat_f, "lon": lon_f, "reported_at": time.time()})
     return True
 
 
-def get_location():
-    """Returns (lat, lon) as strings -- matching config.WEATHER_LAT/LON's own
+def get_location(*, state):
+    """Returns (lat, lon) as strings -- matching the WEATHER_LAT/LON setting's own
     string type so weather.py can treat either source identically -- from
     the most recent phone report, or None if there's never been one or the
     latest one is older than _MAX_AGE_SECONDS."""
-    data = state_store.load_json(_location_file())
+    data = state.load_json(_location_file(state))
     if not data:
         return None
     if time.time() - data.get("reported_at", 0) > _MAX_AGE_SECONDS:

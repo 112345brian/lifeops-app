@@ -19,7 +19,10 @@ Usage:
 import sys, os
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from lifeops.db import Database
 from lifeops.domains.canvas import refresh_assignment
+from lifeops.state_store import StateStore
+from lifeops.workspace import Workspace
 
 
 def main():
@@ -27,7 +30,9 @@ def main():
         print(__doc__)
         sys.exit(1)
     course_id, assignment_id = sys.argv[1], sys.argv[2]
-    if refresh_assignment(course_id, assignment_id):
+    workspace = Workspace.default()
+    state = StateStore(Database(workspace.state_db_path), workspace.private_logs_dir)
+    if refresh_assignment(course_id, assignment_id, state=state):
         print(f"Cleared cached phases for assignment {assignment_id} "
               f"(course {course_id}) -- next sync will regenerate and "
               f"upsert its tasks.")

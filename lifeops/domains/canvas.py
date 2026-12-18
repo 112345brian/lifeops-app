@@ -1,10 +1,10 @@
 """Canvas domain: sync newly-unlocked modules into FlowSavvy tasks."""
 import os, datetime, hashlib
-from .. import actions, config, history, state_store
+from .. import actions
 from ..engines.canvas_tasks import classify as _classify, phase_count_for
 from ..engines.canvas_engine import _parse_date
 from ..canvas import extract_text_file_refs
-from ._shared import _save_json_atomic, _alert_once, _touch
+from . import canvas_wire
 
 
 def _info_missing_note(missing_files):
@@ -40,9 +40,10 @@ _CANVAS_FLOOD_MAX = 8
 _ASSIGNMENT_NAME_SHORTEN_THRESHOLD = 35
 
 
-def run_canvas(fs, yn, now):
+def run_canvas(fs, budget, now, *, history, state, notifier, touch, llm, new_canvas,
+               canvas_profile_dir, canvas_session_file, canvas):
     """Sync newly-unlocked Canvas modules → FlowSavvy tasks, once per
-    configured course (see config.canvas_courses()).
+    configured course (`canvas.courses`, see settings.CanvasSettings).
 
     Runs once per day. Two credential paths, tried in order:
       1. CANVAS_TOKEN (real API token) — used directly if set.
@@ -61,36 +62,37 @@ def run_canvas(fs, yn, now):
     """
     from ..canvas import strip_html
     from ..engines import canvas_engine
-    from .. import llm
 
-    courses = config.canvas_courses()
+    courses = canvas.courses
     if not courses:
         print("[canvas] skip (no CANVAS_COURSES / CANVAS_COURSE_ID configured)")
         return
 
-    if config.CANVAS_TOKEN:
-        from ..canvas import Canvas
-        cv = Canvas()
+    if canvas.token:
+        cv = new_canvas()
         for course in courses:
-            _canvas_sync(cv, strip_html, canvas_engine, llm, fs, now, course)
+            _canvas_sync(cv, strip_html, canvas_engine, llm, fs, now, course,
+                         history=history, state=state, notifier=notifier, touch=touch)
         return
 
     from .. import canvas_browser
-    if not canvas_browser.profile_exists():
+    if not canvas_browser.profile_exists(canvas_profile_dir):
         print("[canvas] skip (no CANVAS_TOKEN and no browser profile — "
               "run `python scripts/canvas_login.py` once)")
         return
     try:
-        with canvas_browser.BrowserCanvas() as cv:
+        with canvas_browser.BrowserCanvas(canvas_profile_dir, canvas_session_file,
+                                       settings=canvas) as cv:
             if not cv.logged_in():
-                _alert_once("canvas:session:" + now.date().isoformat(),
+                notifier.alert_once("canvas:session:" + now.date().isoformat(),
                             "Canvas session expired — tap to re-login from the control panel, "
                             "or run `python scripts/canvas_login.py`.", "high",
                             click_anchor="settings#accounts")
                 print("[canvas] skip (browser session expired)")
                 return
             for course in courses:
-                _canvas_sync(cv, strip_html, canvas_engine, llm, fs, now, course)
+                _canvas_sync(cv, strip_html, canvas_engine, llm, fs, now, course,
+                         history=history, state=state, notifier=notifier, touch=touch)
     except Exception as e:
         print(f"[canvas] browser session error: {e}")
 
@@ -109,7 +111,7 @@ def _migrate_legacy_canvas_state(st_root, legacy_course_id):
     st_root["courses"] = {legacy_course_id: bucket} if bucket else {}
 
 
-def refresh_assignment(course_id, assignment_id):
+def refresh_assignment(course_id, assignment_id, *, state):
     """Force the next sync to regenerate one assignment's phases from
     scratch and upsert its already-created FlowSavvy tasks in place.
 
@@ -125,8 +127,8 @@ def refresh_assignment(course_id, assignment_id):
     itself -- the actual upsert happens on the next real or dry-run sync).
     Returns True if there was cached state to clear, False if this
     assignment has no recorded phases yet (nothing to refresh)."""
-    sp = os.path.join(history.ROOT, "private", "logs", "canvas_state.json")
-    st_root = state_store.load_json(sp, default={}) or {}
+    sp = state.logs_path("canvas_state.json")
+    st_root = state.load_json(sp, default={}) or {}
     _migrate_legacy_canvas_state(st_root, course_id)
     st = st_root.get("courses", {}).get(course_id)
     if not st:
@@ -141,11 +143,11 @@ def refresh_assignment(course_id, assignment_id):
         entry["content_aware"] = False
         changed = True
     if changed:
-        _save_json_atomic(sp, st_root)
+        state.save_json_atomic(sp, st_root)
     return changed
 
 
-def list_missing_info(course_id):
+def list_missing_info(course_id, *, state):
     """Assignments in this course whose live phase tasks are currently
     flagged `info_missing` -- i.e. built from content that referenced a
     linked file this engine couldn't read, so their phase names/durations
@@ -153,8 +155,8 @@ def list_missing_info(course_id):
     warning is stamped into each task's own notes in FlowSavvy, this is
     just the queryable version). Returns
     [{"assignment_id", "missing_files", "task_ids"}, ...]."""
-    sp = os.path.join(history.ROOT, "private", "logs", "canvas_state.json")
-    st_root = state_store.load_json(sp, default={}) or {}
+    sp = state.logs_path("canvas_state.json")
+    st_root = state.load_json(sp, default={}) or {}
     _migrate_legacy_canvas_state(st_root, course_id)
     st = st_root.get("courses", {}).get(course_id, {})
     out = []
@@ -257,24 +259,16 @@ def _phase_labels_for(assignment, cache, llm, strip_html, cv=None, course_id=Non
     return labels
 
 
-def _canvas_sync(cv, strip_html, canvas_engine, llm, fs, now, course=None):
+def _canvas_sync(cv, strip_html, canvas_engine, llm, fs, now, course, *, history, state, notifier, touch):
     """Shared sync body for ONE Canvas course — `cv` is either canvas.Canvas
     or canvas_browser.BrowserCanvas; both expose the same modules/assignments/
     page/announcements interface (with an optional course_id override), so
-    this logic doesn't care which. `course` is a dict from
-    config.canvas_courses() ({'course_id', 'list_id', 'sh_id'}); defaults to
-    the first configured course when omitted, for callers/tests written
-    before multi-course support."""
-    if course is None:
-        courses = config.canvas_courses()
-        if not courses:
-            print("[canvas] skip (no course configured)")
-            return
-        course = courses[0]
-    course_id = course["course_id"]
+    this logic doesn't care which. `course` is one of the configured
+    `CanvasSettings.courses` (a `CanvasCourse`: course_id, list_id, sh_id)."""
+    course_id = course.course_id
 
-    sp = os.path.join(history.ROOT, "private", "logs", "canvas_state.json")
-    st_root = state_store.load_json(sp, default={}) or {}
+    sp = state.logs_path("canvas_state.json")
+    st_root = state.load_json(sp, default={}) or {}
     _migrate_legacy_canvas_state(st_root, course_id)
     st = st_root["courses"].setdefault(course_id, {})
     st.setdefault("synced_modules", [])
@@ -340,7 +334,7 @@ def _canvas_sync(cv, strip_html, canvas_engine, llm, fs, now, course=None):
     # like "M0" would silently stop matching once modules reach M10+.
     existing = []
     try:
-        existing = fs.list_items(itemType="task", listId=course["list_id"],
+        existing = fs.list_items(itemType="task", listId=course.list_id,
                                  completed=False).get("items", [])
         seen_titles.update(t.get("title", "") for t in existing)
         seen_source_ids.update(canvas_engine.extract_source_ids(t.get("notes", "") for t in existing))
@@ -356,14 +350,14 @@ def _canvas_sync(cv, strip_html, canvas_engine, llm, fs, now, course=None):
     # reliably be recovered from here (we don't know which modules were
     # truly already synced) but it should never again fail silently.
     if not synced and not synced_ids and len(existing) >= 5:
-        _alert_once("canvas:state-reset:" + course_id + ":" + today.isoformat(),
+        notifier.alert_once("canvas:state-reset:" + course_id + ":" + today.isoformat(),
                     f"⚠️ Canvas sync state looks lost for course {course_id} (0 modules "
                     f"marked synced, but {len(existing)} tasks already exist in "
                     f"FlowSavvy) — about to re-extract every unlocked "
                     f"module from scratch. Check logs/canvas_state.json "
                     f"before this creates near-duplicates.", "high")
     try:
-        done = fs.list_items(itemType="task", listId=course["list_id"],
+        done = fs.list_items(itemType="task", listId=course.list_id,
                              completed=True).get("items", [])
         for t in done:
             title = t.get("title", "")
@@ -381,7 +375,7 @@ def _canvas_sync(cv, strip_html, canvas_engine, llm, fs, now, course=None):
         # paths must alert identically on auth failure — a revoked/stale
         # CANVAS_TOKEN should not degrade to print-only, which is silently
         # discarded under pythonw).
-        _alert_once("canvas:token:" + course_id + ":" + now.date().isoformat(),
+        notifier.alert_once("canvas:token:" + course_id + ":" + now.date().isoformat(),
                     f"Canvas sync failed for course {course_id} (token may be revoked/expired): {e}", "high")
         print(f"[canvas] failed to fetch modules: {e}"); return
 
@@ -539,13 +533,13 @@ def _canvas_sync(cv, strip_html, canvas_engine, llm, fs, now, course=None):
     # canvas_pending.json is keyed by course_id so a hold on one course never
     # blocks or clobbers another course's pending/normal sync.
     creates = result.get("creates", [])
-    pp = os.path.join(history.ROOT, "private", "logs", "canvas_pending.json")
-    pending_all = state_store.load_json(pp, default={}) or {}
+    pp = state.logs_path("canvas_pending.json")
+    pending_all = state.load_json(pp, default={}) or {}
     if len(creates) > _CANVAS_FLOOD_MAX and st.get("flood_ack") != today.isoformat():
         pending_all[course_id] = {"at": now.isoformat(), "count": len(creates),
                                   "report": result.get("report", ""),
-                                  "titles": [c.get("title") for c in creates]}
-        _save_json_atomic(pp, pending_all)
+                                  "titles": [c.title for c in creates]}
+        state.save_json_atomic(pp, pending_all)
         # Persist phase_labels/readings/phase_task_ids caches even on a HELD
         # run -- they were already mutated in place above (before this point,
         # not after), and none of synced_modules/synced_module_ids/task_titles/
@@ -557,8 +551,8 @@ def _canvas_sync(cv, strip_html, canvas_engine, llm, fs, now, course=None):
         # instead of staying stable until approved -- exactly the bug this
         # session's content-keyed caching was built to prevent elsewhere.
         st_root["courses"][course_id] = st
-        _save_json_atomic(sp, st_root)
-        _alert_once("canvas:flood:" + course_id + ":" + today.isoformat(),
+        state.save_json_atomic(sp, st_root)
+        notifier.alert_once("canvas:flood:" + course_id + ":" + today.isoformat(),
                     f"⚠️ Canvas sync for course {course_id} wanted to create {len(creates)} tasks — "
                     f"held as suspicious (usually a state-loss re-sync, not that many real new "
                     f"tasks). Review + approve in the panel.", "high", click_anchor="settings#canvas")
@@ -569,39 +563,32 @@ def _canvas_sync(cv, strip_html, canvas_engine, llm, fs, now, course=None):
     st.pop("flood_ack", None)
     if pending_all.pop(course_id, None) is not None:
         if pending_all:
-            _save_json_atomic(pp, pending_all)
+            state.save_json_atomic(pp, pending_all)
         else:
-            state_store.delete_key(pp)
+            state.delete_key(pp)
 
     # apply: create tasks in FlowSavvy
     created_titles = {}   # title → id (for dependency wiring)
-    for spec in result["creates"]:
-        dep_title = spec.pop("_dep_title", None)
-        source_id = spec.pop("_source_id", None)
-        phase_index = spec.pop("_phase_index", None)
-        phase_total = spec.pop("_phase_total", None)
-        notes = spec.get("notes", "")
+    for task in result["creates"]:
+        source_id = task.source_id
+        phase_index = task.phase_index
+        notes = task.notes
         if source_id and source_id.startswith("assignment:"):
             missing = missing_files_by_aid.get(source_id.split(":", 2)[1])
             warn = _info_missing_note(missing)
             if warn:
                 notes = f"{notes}\n\n{warn}" if notes else warn
-        spec["notes"] = canvas_engine.format_ref_note(notes, source_id,
-                                                       phase_index, phase_total)
-        kwargs = {
-            "listId":            course["list_id"],
-            "schedulingHoursId": course["sh_id"],
-            "isAutoScheduled":   True,
-            **spec,
-        }
-        if dep_title and dep_title in created_titles:
-            # FlowSavvy's real dependency field (same one household.run_meal uses)
-            kwargs["blockedByIds"] = [created_titles[dep_title]]
+        notes = canvas_engine.format_ref_note(notes, source_id, phase_index, task.phase_total)
+        # blockedByIds is FlowSavvy's real dependency field (same one
+        # household.run_meal uses); only wired once the dependency was created.
+        kwargs = canvas_wire.create_kwargs(task, notes=notes, list_id=course.list_id,
+                                           scheduling_hours_id=course.sh_id,
+                                           blocked_by_id=created_titles.get(task.dep_title))
         try:
             r = fs.create_task(**kwargs)
             tid = (r or {}).get("id") or (r or {}).get("item", {}).get("id")
             if tid:
-                created_titles[spec["title"]] = tid
+                created_titles[task.title] = tid
             if source_id:
                 created_source_ids.add(source_id)
             if tid and phase_index and source_id and source_id.startswith("assignment:"):
@@ -623,12 +610,12 @@ def _canvas_sync(cv, strip_html, canvas_engine, llm, fs, now, course=None):
             # references something that already existed (e.g. a completed
             # task an ntfy/flowsavvy-sourced log entry points at).
             history.append("course_task", source="canvas",
-                           meta={"id": tid, "title": spec["title"], "creates_task": bool(tid)})
-            actions.log("canvas", "created course task", spec["title"],
-                        item_id=tid, undoable=True)
-            _touch()
+                           meta={"id": tid, "title": task.title, "creates_task": bool(tid)})
+            actions.log("canvas", "created course task", task.title,
+                        item_id=tid, undoable=True, state=state)
+            touch()
         except Exception as e:
-            print(f"[canvas] create failed for {spec.get('title','?')}: {e}")
+            print(f"[canvas] create failed for {task.title}: {e}")
 
     # check for due-date changes in already-synced assignments
     try:
@@ -638,7 +625,7 @@ def _canvas_sync(cv, strip_html, canvas_engine, llm, fs, now, course=None):
             if not new_due:
                 continue
             # search FlowSavvy for matching title fragments
-            for item in fs.list_items(itemType="task", listId=course["list_id"],
+            for item in fs.list_items(itemType="task", listId=course.list_id,
                                       completed=False, query=name[:30]).get("items", []):
                 # only the unsplit / final task carries the Canvas due date;
                 # phase tasks ("… — Draft") have staggered dues — leave them be
@@ -649,8 +636,8 @@ def _canvas_sync(cv, strip_html, canvas_engine, llm, fs, now, course=None):
                 fs_due = (item.get("dueDateTime") or "")[:10]
                 canvas_due = new_due[:10]
                 if fs_due and canvas_due and fs_due != canvas_due:
-                    fs.update_task(item["id"], dueDateTime=f"{canvas_due}T23:59:00")
-                    _touch()
+                    fs.update_task(item["id"], **canvas_wire.due_update_kwargs(canvas_due))
+                    touch()
                     print(f"[canvas] updated due date for {title}: {fs_due}→{canvas_due}")
     except Exception as e:
         print(f"[canvas] change-check error: {e}")
@@ -715,7 +702,7 @@ def _canvas_sync(cv, strip_html, canvas_engine, llm, fs, now, course=None):
                 # coverage guess was only ever as good as the thin content it
                 # had. Re-stamp the [canvas-ref] marker so exact-id dedup
                 # still recognizes this task on the next sync.
-                notes = new_spec.get("notes", "")
+                notes = new_spec.notes
                 warn = _info_missing_note(new_missing)
                 if warn:
                     notes = f"{notes}\n\n{warn}" if notes else warn
@@ -731,15 +718,12 @@ def _canvas_sync(cv, strip_html, canvas_engine, llm, fs, now, course=None):
                 # matching -- exactly the failure mode exact-id dedup exists
                 # to avoid.
                 new_notes = canvas_engine.format_ref_note(
-                    notes, new_spec.get("_source_id") or f"assignment:{aid}",
+                    notes, new_spec.source_id or f"assignment:{aid}",
                     idx + 1, phase_total if phase_total > 1 else None)
                 try:
-                    fs.update_task(task_id, title=new_spec["title"],
-                                   durationMinutes=new_spec["durationMinutes"],
-                                   minLengthMinutes=new_spec.get("minLengthMinutes"),
-                                   notes=new_notes)
-                    _touch()
-                    print(f"[canvas] updated to content-aware phase: {new_spec['title']}")
+                    fs.update_task(task_id, **canvas_wire.phase_update_kwargs(new_spec, notes=new_notes))
+                    touch()
+                    print(f"[canvas] updated to content-aware phase: {new_spec.title}")
                 except Exception as e:
                     print(f"[canvas] update failed for assignment {aid} phase {phase_i_str}: {e}")
             entry["content_aware"] = True
@@ -777,7 +761,7 @@ def _canvas_sync(cv, strip_html, canvas_engine, llm, fs, now, course=None):
     st["completed_cache"]    = completed_cache
     st_root["courses"][course_id] = st
     os.makedirs(os.path.dirname(sp), exist_ok=True)
-    _save_json_atomic(sp, st_root)
+    state.save_json_atomic(sp, st_root)
 
     n = len(created_titles)
     print(f"[canvas] {n} task(s) created for course {course_id}\n{result['report']}")

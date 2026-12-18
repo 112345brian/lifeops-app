@@ -1,0 +1,1 @@
+The YNAB CLI and the scheduled job now share one gateway and one set of hold rules: `approve` holds outflows of $150 or more and protected-fund transactions, `categorize` into a protected fund is refused, hidden categories are no longer drained or counted, and short update counts alert.

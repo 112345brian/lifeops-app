@@ -1,13 +1,13 @@
 """YNAB REST client (api.ynab.com/v1). Token from .env."""
 import requests
-from .. import config
 
 BASE = "https://api.ynab.com/v1"
 
 class YNAB:
-    def __init__(self):
-        self.h = {"Authorization": f"Bearer {config.YNAB_TOKEN}"}
-        self.b = config.YNAB_BUDGET
+    def __init__(self, settings):
+        """`settings` is a YnabSettings (token and budget id)."""
+        self.h = {"Authorization": f"Bearer {settings.token}"}
+        self.b = settings.budget
 
     def _get(self, path, **params):
         r = requests.get(f"{BASE}{path}", headers=self.h, params=params, timeout=30)
