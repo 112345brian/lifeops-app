@@ -5,17 +5,16 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from ..engines import cycle_tag
 from ..panel import cycle_tasks as cycle_tasks_view
 from . import core
-from .deps import (HistoryDep, StateDep, KvDep, LocalKvDep, RunLockDep, CanvasProfileDirDep, NowDep, NewFlowSavvyDep,
+from .deps import (HistoryDep, StateDep, LocalKvDep, RunLockDep, NowDep, NewFlowSavvyDep,
                    PlacementDep)
 
 router = APIRouter()
 
 
 @router.get("/recurring", response_class=HTMLResponse)
-def recurring_page(request: Request, history: HistoryDep, state: StateDep, kv: KvDep,
-                   local_kv: LocalKvDep, canvas_profile_dir: CanvasProfileDirDep):
-    return core._page(request, "recurring.html", "recurring", history=history, state=state, kv=kv, local_kv=local_kv,
-                       canvas_profile_dir=canvas_profile_dir,
+def recurring_page(request: Request, history: HistoryDep, state: StateDep,
+                   local_kv: LocalKvDep):
+    return core._page(request, "recurring.html", "recurring", history=history, state=state, local_kv=local_kv,
                       include_cycle=True)
 
 @router.post("/cycle/new")

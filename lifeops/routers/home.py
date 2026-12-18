@@ -6,8 +6,8 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from .. import gather
 from . import core
-from .deps import (HistoryDep, StateDep, KvDep, LocalKvDep, RunLockDep, RunDomainDep, NewFlowSavvyDep,
-                   CanvasProfileDirDep, CalendarsDep)
+from .deps import (HistoryDep, StateDep, LocalKvDep, RunLockDep, RunDomainDep, NewFlowSavvyDep,
+                   CalendarsDep)
 
 router = APIRouter()
 
@@ -33,10 +33,9 @@ def _find_fs_item(fs, item_type, item_id):
 
 
 @router.get("/", response_class=HTMLResponse)
-def home(request: Request, history: HistoryDep, state: StateDep, kv: KvDep,
-         local_kv: LocalKvDep, canvas_profile_dir: CanvasProfileDirDep):
-    return core._page(request, "home.html", "home", history=history, state=state, kv=kv, local_kv=local_kv,
-                       canvas_profile_dir=canvas_profile_dir)
+def home(request: Request, history: HistoryDep, state: StateDep,
+         local_kv: LocalKvDep):
+    return core._page(request, "home.html", "home", history=history, state=state, local_kv=local_kv)
 
 @router.post("/domain")
 def domain_toggle(state: StateDep, name: str = Form(...), on: int = Form(...)):

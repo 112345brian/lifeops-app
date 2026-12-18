@@ -6,7 +6,7 @@ from lifeops.domains import _shared
 
 def test_log_and_recent_newest_first(state):
     actions.log("gym", "scheduled gym", "Gym", item_id="a1", undoable=True, state=state)
-    actions.log("canvas", "created course task", "M08 Reading", item_id="c1", undoable=True, state=state)
+    actions.log("homework", "created course task", "M08 Reading", item_id="c1", undoable=True, state=state)
     r = actions.recent(10, state=state)
     assert [a["op"] for a in r] == ["created course task", "scheduled gym"]  # newest first
     assert all(not a["undone"] for a in r)
@@ -18,7 +18,7 @@ def test_undoable_requires_item_id(state):
 
 
 def test_mark_undone_flags_the_feed(state):
-    actions.log("canvas", "created course task", "M08 Reading", item_id="c1", undoable=True, state=state)
+    actions.log("homework", "created course task", "M08 Reading", item_id="c1", undoable=True, state=state)
     actions.mark_undone("c1", state=state)
     a = actions.recent(1, state=state)[0]
     assert a["undone"] is True and a["undoable"] is True

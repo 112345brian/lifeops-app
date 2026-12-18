@@ -73,7 +73,7 @@ def test_remove_at_out_of_range_is_a_noop(tmp_path, history):
 
 def test_meta_round_trips_through_json(tmp_path, history):
 
-    history.append("canvas", ts="2026-07-01T12:00:00", meta={"title": "Homework 3"})
+    history.append("homework", ts="2026-07-01T12:00:00", meta={"title": "Homework 3"})
 
     assert history.events()[0]["meta"] == {"title": "Homework 3"}
 

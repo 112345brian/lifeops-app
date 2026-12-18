@@ -173,29 +173,3 @@ class BackupSettings:
 class HeartbeatSettings:
     """Dead-man's-switch ping URL (blank = off)."""
     url: str
-
-
-@dataclass(frozen=True)
-class CanvasCourse:
-    """One Canvas course and the FlowSavvy list / scheduling hours its work goes to."""
-    course_id: str
-    list_id: str
-    sh_id: str
-
-
-@dataclass(frozen=True)
-class CanvasSettings:
-    """Canvas access and the configured courses.
-
-    token:     API token (blank = drive the authenticated browser session instead).
-    base_url:  the Canvas host.
-    course_id: the single default course (the browser login lands on its modules page).
-    courses:   every course to sync, one entry per Canvas course.
-    """
-    token: str
-    base_url: str
-    course_id: str
-    courses: tuple
-
-    def __post_init__(self):
-        object.__setattr__(self, "courses", tuple(self.courses))

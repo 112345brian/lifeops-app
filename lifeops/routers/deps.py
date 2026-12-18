@@ -31,7 +31,7 @@ def get_run_lock(request: Request):
 
 
 def get_project_root(request: Request):
-    """Directory helper scripts (e.g. the Canvas re-login) are launched from."""
+    """Directory helper scripts are launched from."""
     return request.app.state.project_root
 
 
@@ -56,10 +56,6 @@ def get_now(request: Request):
     return request.app.state.clock()
 
 
-def get_canvas_profile_dir(request: Request):
-    return request.app.state.canvas_profile_dir
-
-
 def get_calendars(request: Request):
     """The CalendarSettings (event calendars, social calendar, busy-block calendar)."""
     return request.app.state.calendars
@@ -80,6 +76,5 @@ RunDomainDep = Annotated[object, Depends(get_run_domain)]
 NewFlowSavvyDep = Annotated[object, Depends(get_new_flowsavvy)]
 WeatherDep = Annotated[object, Depends(get_weather)]
 NowDep = Annotated[object, Depends(get_now)]
-CanvasProfileDirDep = Annotated[str, Depends(get_canvas_profile_dir)]
 CalendarsDep = Annotated[object, Depends(get_calendars)]
 PlacementDep = Annotated[object, Depends(get_placement)]

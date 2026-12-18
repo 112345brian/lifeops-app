@@ -1,6 +1,4 @@
-"""Settings page: env-var config editing and server restart. Canvas-account
-controls live in routers.canvas even though they render on this same page --
-see that module for why they're split out."""
+"""Settings page: env-var config editing and server restart."""
 import os, sys, subprocess, datetime
 from urllib.parse import quote
 from fastapi import APIRouter, Form, Request
@@ -8,17 +6,13 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from .. import envfile
 from ..panel import config_form
 from . import core
-from .deps import (HistoryDep, StateDep, KvDep, LocalKvDep, ProjectRootDep, CanvasProfileDirDep)
+from .deps import (HistoryDep, StateDep, LocalKvDep)
 
 router = APIRouter()
 
 
 def _set_env(env_file, key, val):
     envfile.set_value(env_file, key, val)
-
-def _relogin_canvas(project_root):
-    subprocess.Popen([sys.executable, os.path.join(project_root, "scripts", "canvas_relogin.py")],
-                     cwd=project_root, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 def _restart_server():
     """Restarts the LifeOps-web scheduled task from a detached helper process,
@@ -52,10 +46,9 @@ def _restart_server():
 
 
 @router.get("/settings", response_class=HTMLResponse)
-def settings_page(request: Request, history: HistoryDep, state: StateDep, kv: KvDep,
-                  local_kv: LocalKvDep, canvas_profile_dir: CanvasProfileDirDep):
-    return core._page(request, "settings.html", "settings", history=history, state=state, kv=kv, local_kv=local_kv,
-                       canvas_profile_dir=canvas_profile_dir)
+def settings_page(request: Request, history: HistoryDep, state: StateDep,
+                  local_kv: LocalKvDep):
+    return core._page(request, "settings.html", "settings", history=history, state=state, local_kv=local_kv)
 
 @router.post("/config")
 async def set_config_bulk(request: Request):
@@ -78,15 +71,6 @@ async def set_config_bulk(request: Request):
             changed = True
     msg = quote("Saved." if changed else "No changes.")
     return RedirectResponse(f"/settings?msg={msg}#config", 303)
-
-@router.post("/account/canvas/relogin")
-def account_canvas_relogin(project_root: ProjectRootDep):
-    """Opens a real, visible Chrome window on this machine (the same
-    persistent profile the Canvas sync uses) for the user to sign back in —
-    triggered from the control panel after a 'Canvas session expired' ntfy
-    alert, since that alert can't itself open a browser on the PC."""
-    _relogin_canvas(project_root)
-    return RedirectResponse(f"/settings?msg={quote('Opening Chrome for Canvas — sign in, then it saves automatically.')}#accounts", 303)
 
 @router.post("/system/restart")
 def system_restart():

@@ -27,11 +27,12 @@ def _is_friend_hangout(title, notes, *, friend_names):
         return True
     return any(re.search(rf"\b{re.escape(n.lower())}\b", text) for n in friend_names)
 
-# Legacy canvas reading title: "M03: Read Smith, Some Title". Current titles are
-# "Read {author}, {title}" with the module in notes, so the durable signal that
-# a task came from Canvas is the "[canvas-ref: ...]" marker in its notes
-# (engines/canvas_dedup.py REF_MARKER_RE); the title regex is kept for tasks
-# created before that format change.
+# The Canvas sync was removed, but tasks it created can still sit in the
+# FlowSavvy coursework list, so this guard stays. Legacy reading title:
+# "M03: Read Smith, Some Title". Newer titles are "Read {author}, {title}" with
+# the module in notes, so the durable signal that a task came from Canvas is the
+# "[canvas-ref: ...]" marker in its notes; the title regex covers tasks created
+# before that format change.
 _CANVAS_READING_TITLE_RE = re.compile(r"^M\d{2}: Read ")
 _CANVAS_REF_RE = re.compile(r"\[canvas-ref:")
 

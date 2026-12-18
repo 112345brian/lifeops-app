@@ -2,7 +2,7 @@
 page-context assembler, and helpers used by more than one router. Anything
 used by only a single router lives as a private helper in that router's
 own module instead of here. The read-side views the context is assembled from
-(calendars, briefing/attention, cashflow, canvas status, history rows, config
+(calendars, briefing/attention, cashflow, history rows, config
 form, last-run status) live in ``lifeops.panel``; fcm health in ``lifeops.fcm``.
 """
 import sys, subprocess, datetime, functools
@@ -13,7 +13,7 @@ from fastapi.templating import Jinja2Templates
 from .. import envfile, actions, attendance, fcm, gym_state
 from ..domains import gym_panel
 from ..lock import Locked
-from ..panel import (briefing_view, calendars, canvas_status, cashflow_view, config_form,
+from ..panel import (briefing_view, calendars, cashflow_view, config_form,
                      cycle_tasks as cycle_tasks_view, history_view, run_status)
 
 STATIC_DIR = Path(__file__).parent.parent / "static"
@@ -25,10 +25,10 @@ TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent.parent / "templa
 DOMAINS_FILE      = "domains.json"
 
 ALL_DOMAINS  = ["gym", "ynab", "chore", "catchup", "homework", "spend", "social", "meal", "digest",
-                "canvas", "briefing", "deadlines", "cashflow"]
+                "briefing", "deadlines", "cashflow"]
 DOMAIN_ICON  = {"gym": "🏋️", "ynab": "💰", "chore": "🧹", "catchup": "⚡",
                 "homework": "📚", "spend": "💸", "social": "👫", "meal": "🍽️", "digest": "📝",
-                "canvas": "🎓", "briefing": "☀️", "deadlines": "⏰", "cashflow": "📈"}
+                "briefing": "☀️", "deadlines": "⏰", "cashflow": "📈"}
 
 # ── shared low-level helpers ────────────────────────────────────────────────
 
@@ -77,7 +77,7 @@ def _do_block_day(date, today, *, state, run_lock, run_domain, new_flowsavvy, bl
 
 # ── page context builder ────────────────────────────────────────────────────
 
-def _build_context(*, history, state, kv, local_kv, canvas_profile_dir, canvas_profile_exists, env_file, now,
+def _build_context(*, history, state, local_kv, env_file, now,
                    social, calendar_settings, placement, fs=None, include_cycle=False):
     lr  = run_status.last_run(state, now=now)
     dom = _domains(state)
@@ -159,9 +159,6 @@ def _build_context(*, history, state, kv, local_kv, canvas_profile_dir, canvas_p
         "tomorrow":         (today + datetime.timedelta(days=1)).isoformat(),
         "sched_blocks":     sched_block_display,
         "block_cal_set":    bool(calendar_settings.block_cal),
-        "canvas_status":    canvas_status.canvas_status(canvas_profile_dir, kv, today=today,
-                                                         profile_exists=canvas_profile_exists),
-        "canvas_pending":   canvas_status.canvas_pending(state),
         "fcm_health":       fcm.health(local_kv=local_kv, now=now),
         "recent_actions":   actions.recent(15, state=state),
         "briefing":         briefing,
@@ -170,17 +167,15 @@ def _build_context(*, history, state, kv, local_kv, canvas_profile_dir, canvas_p
     }
 
 
-def _page(request: Request, template, active_page, *, history, state, kv, local_kv,
-          canvas_profile_dir, include_cycle=False):
+def _page(request: Request, template, active_page, *, history, state, local_kv,
+          include_cycle=False):
     """Renders a full panel page: builds the shared context (cheap enough for
     a single-user app to rebuild on every request) and hands it to the given
     template, tagging which nav item is active and pulling any one-shot flash
     message off the query string."""
     app_state = request.app.state
     fs = app_state.new_flowsavvy() if include_cycle else None
-    ctx = _build_context(history=history, state=state, kv=kv, local_kv=local_kv,
-                         canvas_profile_dir=canvas_profile_dir,
-                         canvas_profile_exists=app_state.canvas_profile_exists,
+    ctx = _build_context(history=history, state=state, local_kv=local_kv,
                          env_file=app_state.env_file,
                          social=app_state.social, calendar_settings=app_state.calendars,
                          placement=app_state.placement,

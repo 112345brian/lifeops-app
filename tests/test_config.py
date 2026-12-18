@@ -4,7 +4,6 @@ test here hands them a ``dict`` and none touches ``os.environ``."""
 import os
 
 from lifeops import config
-from lifeops.settings import CanvasCourse
 
 
 # ── reading the environment ─────────────────────────────────────────────────
@@ -157,27 +156,3 @@ def test_backup_settings_default_to_onedrive_when_it_exists_else_private_backups
     over = config.load_backup_settings({"SQLITE_BACKUP_DIR": "/x", "SQLITE_BACKUP_KEEP": "3"}, home=str(home))
     assert (over.dir, over.keep) == ("/x", 3)
     assert config.load_backup_settings({"SQLITE_BACKUP_KEEP": "nope"}, home=str(home)).keep == 30
-
-
-# ── canvas courses ──────────────────────────────────────────────────────────
-
-def test_canvas_falls_back_to_the_single_course_trio():
-    canvas = config.load_canvas_settings({"CANVAS_COURSE_ID": "c1", "LIST_COURSE": "l1", "SH_COURSE": "s1"})
-    assert canvas.courses == (CanvasCourse("c1", "l1", "s1"),)
-    assert canvas.course_id == "c1"
-
-
-def test_canvas_courses_entries_win_and_sh_id_defaults_to_the_course_wide_one():
-    canvas = config.load_canvas_settings({"CANVAS_COURSES": "a:la, b:lb:sb , bad", "SH_COURSE": "s0",
-                                          "CANVAS_COURSE_ID": "ignored", "LIST_COURSE": "ignored"})
-    assert canvas.courses == (CanvasCourse("a", "la", "s0"), CanvasCourse("b", "lb", "sb"))
-
-
-def test_canvas_with_no_course_configured_has_no_courses():
-    assert config.load_canvas_settings({"CANVAS_COURSE_ID": ""}).courses == ()
-
-
-def test_canvas_base_url_falls_back_when_blank_and_token_is_carried():
-    assert config.load_canvas_settings({"CANVAS_BASE_URL": ""}).base_url == "https://jhu.instructure.com"
-    canvas = config.load_canvas_settings({"CANVAS_BASE_URL": "https://c.example/", "CANVAS_TOKEN": "tok"})
-    assert (canvas.base_url, canvas.token) == ("https://c.example", "tok")

@@ -60,8 +60,8 @@ def _push_with_ack(msg_type, snapshot, push_fn, *, state):
     last push AND that push was acked -- an unacked previous push keeps
     getting retried every call even if nothing new happened, since "unacked"
     is exactly the signal that the last attempt may not have landed. Same
-    "don't do wasted round-trips on a fixed schedule" philosophy as spend/
-    canvas being excluded from the tick tier elsewhere governs the
+    "don't do wasted round-trips on a fixed schedule" philosophy as spend
+    being excluded from the tick tier elsewhere governs the
     content-unchanged half of this check."""
     return push_state.push_with_ack(msg_type, snapshot, push_fn, state=state)
 

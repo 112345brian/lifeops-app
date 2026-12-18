@@ -2,7 +2,7 @@
 #   LifeOps-signal — every 2 min, the interactive path (catchup tap → re-pack the day)
 #   LifeOps-tick   — every 10 min, the all-day deterministic loop (catchup, meal, gym)
 #   LifeOps-daily  — once each morning, heavier work (ynab, homework, social, chores,
-#                    meal, spend, digest, canvas)
+#                    meal, spend, digest)
 # All run whether or not Claude is open; they only need the PC on. A single global
 # run-lock (lock.py) serializes them, so overlapping fires can't race FlowSavvy.
 

@@ -15,8 +15,8 @@ def _dedup_db_key(key):
 def alerted_today(key, *, kv):
     """Whether alert(dedup_key=key, ...) has already sent today -- exposed
     (not just an internal helper) so a caller can check dedup state without
-    duplicating this module's storage format, e.g. web.py's _canvas_status
-    checking whether today's canvas-session alert already fired."""
+    duplicating this module's storage format, e.g. a panel view
+    checking whether today's alert for some key already fired."""
     return kv.get(_dedup_db_key(key), default={}).get("date") == datetime.date.today().isoformat()
 
 

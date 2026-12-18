@@ -6,17 +6,16 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from ..domains import gym_panel
 from . import core
-from .deps import (HistoryDep, StateDep, KvDep, LocalKvDep, RunLockDep, RunDomainDep, NewFlowSavvyDep,
-                   CanvasProfileDirDep, NowDep, CalendarsDep)
+from .deps import (HistoryDep, StateDep, LocalKvDep, RunLockDep, RunDomainDep, NewFlowSavvyDep,
+                   NowDep, CalendarsDep)
 
 router = APIRouter()
 
 
 @router.get("/schedule", response_class=HTMLResponse)
-def schedule_page(request: Request, history: HistoryDep, state: StateDep, kv: KvDep,
-                  local_kv: LocalKvDep, canvas_profile_dir: CanvasProfileDirDep):
-    return core._page(request, "schedule.html", "schedule", history=history, state=state, kv=kv, local_kv=local_kv,
-                       canvas_profile_dir=canvas_profile_dir)
+def schedule_page(request: Request, history: HistoryDep, state: StateDep,
+                  local_kv: LocalKvDep):
+    return core._page(request, "schedule.html", "schedule", history=history, state=state, local_kv=local_kv)
 
 @router.post("/schedule/block-day")
 def schedule_block_day(state: StateDep, run_lock: RunLockDep, run_domain: RunDomainDep,

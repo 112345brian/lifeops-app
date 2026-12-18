@@ -20,7 +20,7 @@ _LEGACY_PHRASES = (
 )
 _LEGACY_PATTERNS = tuple((re.compile(rf"\b{re.escape(p)}\b"), action)
                          for p, action in _LEGACY_PHRASES)
-# Canvas-created coursework: "M07: ... [AS.470.703.81.SU26]"
+# Coursework created by the (removed) Canvas sync, still present in history/lists: "M07: ... [AS.470.703.81.SU26]"
 _COURSE_TITLE = re.compile(r"^m\d{2}\b")
 
 

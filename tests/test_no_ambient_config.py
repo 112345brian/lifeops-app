@@ -12,8 +12,7 @@ import os
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Composition roots: where settings are built from the environment.
-ROOTS = {"lifeops/runner.py", "lifeops/web.py", "lifeops/ynab/cli.py",
-         "scripts/canvas_login.py", "scripts/canvas_relogin.py"}
+ROOTS = {"lifeops/runner.py", "lifeops/web.py", "lifeops/ynab/cli.py"}
 CONFIG = "lifeops/config.py"
 
 

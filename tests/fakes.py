@@ -167,16 +167,3 @@ class FakeInputs:
 
     def upcoming_schedule(self, fs, now):
         return self.schedule
-
-
-class EngineWithPlan:
-    """A canvas engine whose ``plan`` is the given function and whose every
-    other attribute is the real engine's (``_canvas_sync`` takes its engine as a
-    parameter, so a test can spy on / replace just ``plan``)."""
-
-    def __init__(self, engine, plan):
-        self._engine = engine
-        self.plan = plan
-
-    def __getattr__(self, name):
-        return getattr(self._engine, name)

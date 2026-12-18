@@ -18,7 +18,7 @@ import collections, threading, time, requests
 #
 # FlowSavvy exposes NO rate-limit headers at all (no X-RateLimit-*, and 429
 # responses carry no Retry-After either) -- a one-time bulk backfill (the
-# whole semester's Canvas backlog, 50+ creates in one run) blew straight
+# whole semester's coursework backlog, 50+ creates in one run) blew straight
 # through whatever the real limit is and silently dropped 11 tasks
 # (2026-09-03). A live read-only probe against the real account that day
 # measured the actual behavior: roughly 30 requests/60s before a 429, and

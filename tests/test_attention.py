@@ -26,7 +26,7 @@ def test_recent_overdue_is_risk_and_beats_watch():
 
 def test_day_overdue_or_system_errors_is_fucked():
     overdue = attention.compute({"overdue": [{"title": "Paper", "due_in_h": -25}]})
-    broken = attention.compute({}, {"errors": {"canvas": "expired"}, "age_mins": 2})
+    broken = attention.compute({}, {"errors": {"ynab": "expired"}, "age_mins": 2})
     assert overdue["state"] == "fucked"
     assert broken["state"] == "fucked"
     assert broken["reasons"][0]["domain"] == "system"
@@ -40,7 +40,7 @@ def test_stale_system_state_is_deterministic():
 def test_deadline_wins_cross_domain_tie_break():
     result = attention.compute(
         {"overdue": [{"title": "Paper", "due_in_h": -25}]},
-        {"errors": {"canvas": "expired"}, "age_mins": 2},
+        {"errors": {"ynab": "expired"}, "age_mins": 2},
     )
     assert [r["domain"] for r in result["reasons"][:2]] == ["coursework", "system"]
 

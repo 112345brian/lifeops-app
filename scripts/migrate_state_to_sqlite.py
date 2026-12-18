@@ -58,7 +58,7 @@ KV_FILES = [
     "panel_health_state.json", "ingest_state.json", "alert_state.json",
     "gym_state.json", "chore_state.json", "catchup_state.json",
     "social_state.json", "meal_state.json", "briefing.json", "cashflow.json",
-    "canvas_state.json", "canvas_pending.json", "domains.json",
+    "domains.json",
     "gym_blocks.json", "schedule_blocks.json", "phone_location.json",
     "last_run.json", "actions_undone.json",
 ]

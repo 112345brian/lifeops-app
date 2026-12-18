@@ -10,7 +10,6 @@ Run:  python -m lifeops.runner          # all wired domains
 """
 import sys, os, io, json, datetime, contextlib, functools, requests
 from . import attendance, config, gather, lock, fcm, notify, ntfy, task_kinds, ntfy_inbox, weather as weather_client
-from .canvas import Canvas
 from .db import Database, KeyValue
 from .history import History
 from . import llm as llm_module
@@ -21,7 +20,6 @@ from .flowsavvy import new_flowsavvy_factory
 from .ynab import adapter as ynab_adapter, rest_client
 from .ynab.domain import HoldPolicy
 from .domains._shared import (ScheduleChange, _push_with_ack, _mark_push_acked, _utc_iso)
-from .domains import canvas as canvas_domain
 from .domains import finance, household, planning
 from .domains import social as social_domain
 
@@ -241,12 +239,12 @@ def push_next_tasks(fs, now, args, *, history, state, notifier):
                    state=state)
 
 DOMAIN_NAMES = ("gym", "ynab", "chore", "catchup", "homework", "spend", "social", "meal",
-                "digest", "canvas", "briefing", "deadlines", "cashflow")
+                "digest", "briefing", "deadlines", "cashflow")
 
 
 def bind_domains(*, history, state, notifier, ntfy, weather, llm, touch, all_events,
-                 canvas_profile_dir, canvas_session_file, llm_settings, ynab_policy, calendars,
-                 social, spend, coursework, sleep, placement, canvas, routine_events):
+                 llm_settings, ynab_policy, calendars,
+                 social, spend, coursework, sleep, placement, routine_events):
     """name -> ``run(fs, budget, now)``. Each entry lists exactly the collaborators
     and settings that domain's ``run_*`` takes (and nothing it doesn't), so the
     wiring is the one place to read what each domain depends on. Called once per
@@ -277,10 +275,6 @@ def bind_domains(*, history, state, notifier, ntfy, weather, llm, touch, all_eve
                        touch=touch, placement=placement),
         "digest":    p(planning.run_digest, history=history, state=state, notifier=notifier,
                        llm=llm_if_keyed),
-        "canvas":    p(canvas_domain.run_canvas, history=history, state=state, notifier=notifier,
-                       touch=touch, llm=llm, new_canvas=functools.partial(Canvas, requests, canvas),
-                       canvas_profile_dir=canvas_profile_dir,
-                       canvas_session_file=canvas_session_file, canvas=canvas),
         "briefing":  p(planning.run_briefing, history=history, state=state, notifier=notifier,
                        weather=weather, homework_input=homework_input,
                        deadline_input=gather.deadline_input, spend_input=spend_input,
@@ -303,15 +297,14 @@ TIERS = {
     # churn the calendar); meal lives here so a "Have leftovers — skip" tap is
     # honored within minutes instead of at tomorrow's 7:10am (its weekly-create
     # path checks due-ness locally first, so most ticks are a no-op read).
-    # spend and canvas are NOT here — spend only ever alerts once/day (10-min
-    # YNAB+FlowSavvy fetches were 143 wasted round-trips/day), and canvas syncs
-    # at most once/day by nature (new modules unlock at most daily).
+    # spend is NOT here — it only ever alerts once/day (10-min
+    # YNAB+FlowSavvy fetches were 143 wasted round-trips/day).
     "tick":  ["catchup", "meal", "gym"],
     # briefing runs in the daily tier; alert_once dedups so the first daily run
     # of the day (the morning one) sends it and later runs are no-ops. It reads
     # homework/spend/gym state the other daily domains refresh, so it's ordered
     # last to brief on the freshest numbers.
-    "daily": ["ynab", "homework", "social", "chore", "meal", "spend", "digest", "canvas",
+    "daily": ["ynab", "homework", "social", "chore", "meal", "spend", "digest",
               "deadlines", "cashflow", "briefing"],
 }
 
@@ -447,13 +440,10 @@ def _run(workspace, env):
     bind = functools.partial(
         bind_domains, history=history, state=state, notifier=notifier, ntfy=ntfy_client,
         weather=weather, llm=llm,
-        canvas_profile_dir=workspace.canvas_profile_dir,
-        canvas_session_file=workspace.canvas_session_state_file,
         llm_settings=llm_settings, ynab_policy=config.load_ynab_policy_settings(env),
         calendars=config.load_calendar_settings(env), social=social,
         spend=config.load_spend_settings(env), coursework=config.load_coursework_settings(env),
         sleep=config.load_sleep_settings(env), placement=config.load_placement_settings(env),
-        canvas=config.load_canvas_settings(env),
         routine_events=config.load_routine_event_settings(env))
     run_cycle(new_flowsavvy_factory(flowsavvy_settings)(), budget, sys.argv[1:],
               history=history, state=state, local_kv=local_kv, notifier=notifier, ntfy=ntfy_client,

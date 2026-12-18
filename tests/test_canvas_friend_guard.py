@@ -1,7 +1,7 @@
-"""Canvas-created tasks are never friend hangouts, even when the citation
-contains a FRIEND_NAMES word. The guard used to key on an `M03: Read ` title
-prefix that canvas_tasks stopped emitting (titles are now `Read {author}, ...`
-with the module in notes), so it silently went dead."""
+"""Tasks left behind by the removed Canvas sync are never friend hangouts, even
+when the citation contains a FRIEND_NAMES word. They may still sit in the
+FlowSavvy coursework list, marked by `[canvas-ref: ...]` in their notes or an
+`M03: Read ` title prefix."""
 from lifeops import config, gather, runner
 
 READING_NOTES = ("Module: M12\nIntroduction to Statistical Learning — by James, G.\n"

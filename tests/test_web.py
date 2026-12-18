@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from lifeops import config, fcm, gym_state, location, web, runner, weather
-from lifeops.panel import briefing_view, canvas_status, cashflow_view, config_form, run_status
+from lifeops.panel import briefing_view, cashflow_view, config_form, run_status
 from lifeops.routers import core, settings
 from lifeops.settings import FcmSettings
 from tests.fakes import FixedWeather
@@ -268,26 +268,21 @@ def test_api_health_reports_registered_token_and_last_send(tmp_path, app, local_
     assert body["fcm_last_send"] == {"type": "briefing", "ok": False, "at": body["fcm_last_send"]["at"]}
 
 
-def test_canvas_status_reads_needs_relogin_from_the_shared_alert_dedup_store(tmp_path, kv, workspace):
-    """_canvas_status's needs_relogin now reads the same alert_dedup:<key>
-    storage notify.alert(dedup_key=...) writes to (migrated off the old
-    private/logs/alert_state.json file as part of unifying every
-    notification's dedup behind notify.py) -- confirms it reflects a
-    same-day canvas:session alert and nothing else."""
-    from lifeops.notify import Notifier
+def test_alerted_today_reflects_a_same_day_alert_from_the_shared_dedup_store(kv):
+    """notify.alerted_today reads the same alert_dedup:<key> storage
+    notify.alert(dedup_key=...) writes to, so a caller can check dedup state
+    without duplicating the storage format -- true for that key and nothing else."""
+    from lifeops.notify import Notifier, alerted_today
     from tests.fakes import FakeFcm, FakeNtfy
     notifier = Notifier(ntfy=FakeNtfy(), fcm=FakeFcm(), kv=kv)
-    profile_exists = lambda profile_dir: True
+    key = "some-alert:2026-07-13"
 
-    today_date = datetime.date(2026, 7, 13)
-    today = today_date.isoformat()
-    assert canvas_status.canvas_status(workspace.canvas_profile_dir, kv, today=today_date,
-                                       profile_exists=profile_exists)["needs_relogin"] is False
+    assert alerted_today(key, kv=kv) is False
 
-    notifier.alert("Canvas session expired", dedup_key=f"canvas:session:{today}")
+    notifier.alert("Something happened", dedup_key=key)
 
-    assert canvas_status.canvas_status(workspace.canvas_profile_dir, kv, today=today_date,
-                                       profile_exists=profile_exists) == {"profile_exists": True, "needs_relogin": True}
+    assert alerted_today(key, kv=kv) is True
+    assert alerted_today("other-alert:2026-07-13", kv=kv) is False
 
 
 def test_api_location_persists_valid_coordinates(tmp_path, app, state):

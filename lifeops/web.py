@@ -4,34 +4,34 @@ Run:   uvicorn lifeops.web:build_app --factory --host 0.0.0.0 --port 8765
 Reach: tailscale serve 8765  →  https://<your-pc>.<tailnet>.ts.net
 
 Routes are split by page/section under lifeops/routers/ (home, gym,
-schedule, recurring, settings, canvas, history, api) -- this module just
+schedule, recurring, settings, history, api) -- this module just
 wires up the app itself: auth, static assets, and route registration.
 """
 import os, re, sys, datetime, functools, hmac, logging
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
-from . import config, canvas_browser, weather as weather_client
+from . import config, weather as weather_client
 from .db import Database, KeyValue
 from .flowsavvy import new_flowsavvy_factory
 from .history import History
 from .lock import RunLock
 from .state_store import StateStore
 from .workspace import Workspace
-from .routers import core, home, gym, schedule, recurring, settings, canvas, api
+from .routers import core, home, gym, schedule, recurring, settings, api
 from .routers import history as history_router
 
 STATIC_DIR = core.STATIC_DIR
 
 
-def create_app(*, history, state, kv, local_kv, run_lock, project_root, canvas_profile_dir,
-               canvas_profile_exists, run_domain, new_flowsavvy, weather, env_file,
+def create_app(*, history, state, kv, local_kv, run_lock, project_root,
+               run_domain, new_flowsavvy, weather, env_file,
                auth, social, calendars, placement, clock=datetime.datetime.now):
     """Build the FastAPI app around the collaborators it is given. Each one is
     stored on ``app.state`` under its role name and handed to route handlers by
     the providers in ``routers.deps``; nothing here reads the project root or
     constructs an adapter. The outward-facing ones come in as parameters:
-    ``canvas_profile_exists(dir)``, ``run_domain(name)`` (start a runner domain),
+    ``run_domain(name)`` (start a runner domain),
     ``new_flowsavvy()`` and ``weather`` (``current(now, state=)``). The settings
     it reads come in as values: `auth` (AuthSettings: the shared secret),
     `social` (SocialSettings), `calendars` (CalendarSettings) and `placement`
@@ -43,8 +43,6 @@ def create_app(*, history, state, kv, local_kv, run_lock, project_root, canvas_p
     app.state.local_kv = local_kv
     app.state.run_lock = run_lock
     app.state.project_root = project_root
-    app.state.canvas_profile_dir = canvas_profile_dir
-    app.state.canvas_profile_exists = canvas_profile_exists
     app.state.run_domain = run_domain
     app.state.new_flowsavvy = new_flowsavvy
     app.state.weather = weather
@@ -56,7 +54,7 @@ def create_app(*, history, state, kv, local_kv, run_lock, project_root, canvas_p
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
     for router in (home.router, gym.router, schedule.router, recurring.router,
-                   settings.router, canvas.router, history_router.router, api.router):
+                   settings.router, history_router.router, api.router):
         app.include_router(router)
 
     @app.get("/sw.js")
@@ -135,8 +133,6 @@ def build_app():
         local_kv=local_kv,
         run_lock=RunLock(workspace.lock_path),
         project_root=workspace.root,
-        canvas_profile_dir=workspace.canvas_profile_dir,
-        canvas_profile_exists=canvas_browser.profile_exists,
         env_file=str(config.default_env_file()),
         run_domain=functools.partial(core.launch_domain, workspace.root),
         new_flowsavvy=new_flowsavvy_factory(config.load_flowsavvy_settings(env)),

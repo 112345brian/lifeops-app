@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # ═══════════════════════════════════════════════════════════════════════════
 # Loaders: env mapping -> per-consumer settings (see lifeops/settings.py)
 # ═══════════════════════════════════════════════════════════════════════════
-from .settings import (AuthSettings, BackupSettings, CalendarSettings, CanvasCourse, CanvasSettings,
+from .settings import (AuthSettings, BackupSettings, CalendarSettings,
                        CourseworkSettings, FcmSettings, FlowSavvySettings, HeartbeatSettings,
                        LlmSettings, NtfySettings, PlacementSettings, RoutineEventSettings,
                        SleepSettings, SocialSettings, SpendSettings, WeatherSettings,
@@ -180,26 +180,3 @@ def load_backup_settings(env, home=None, root=ROOT):
 
 def load_heartbeat_settings(env):
     return HeartbeatSettings(url=env.get("HEARTBEAT_URL", ""))
-
-
-def load_canvas_settings(env):
-    """``CANVAS_COURSES`` ("course_id:list_id[:sh_id],...", one entry per Canvas
-    course) wins; unset falls back to the single CANVAS_COURSE_ID / LIST_COURSE /
-    SH_COURSE trio, so single-course ``.env`` files keep working. State is keyed
-    by course id, which is semester-specific, so this doubles as the dedup boundary."""
-    course_id = env.get("CANVAS_COURSE_ID", "124987")
-    list_course = env.get("LIST_COURSE", "")
-    sh_course = env.get("SH_COURSE", "428026")   # FlowSavvy scheduling hours for coursework
-    spec = env.get("CANVAS_COURSES", "")
-    if not spec:
-        courses = [CanvasCourse(course_id, list_course, sh_course)] if course_id else []
-    else:
-        courses = []
-        for entry in spec.split(","):
-            parts = [p.strip() for p in entry.split(":") if p.strip()]
-            if len(parts) < 2:
-                continue
-            courses.append(CanvasCourse(parts[0], parts[1], parts[2] if len(parts) > 2 else sh_course))
-    return CanvasSettings(token=env.get("CANVAS_TOKEN", ""),
-                          base_url=(env.get("CANVAS_BASE_URL") or "https://jhu.instructure.com").rstrip("/"),
-                          course_id=course_id, courses=courses)

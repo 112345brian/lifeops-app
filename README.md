@@ -3,15 +3,14 @@
 A headless personal-ops scheduler. Runs as a plain Python cron job — **no Claude
 app, no permission prompts, no spawned agents** for the day-to-day work.
 Deterministic logic lives in engines; the LLM is called only for genuine
-judgment slivers (categorizing a novel payee, writing the weekly digest,
-parsing a Canvas readings page).
+judgment slivers (categorizing a novel payee, writing the weekly digest).
 
 ## Architecture
 ```
 Windows Task Scheduler (signal ~2min, tick ~10min, daily 7:10am)  ->  python -m lifeops.runner <tier>
    gather (clients)  ->  DECIDE (engines, deterministic)  ->  apply (clients)
-   clients: FlowSavvy API · YNAB API · ntfy · Canvas (token or browser session)
-   LLM (Anthropic): only llm.py — categorize_unknown, extract_readings, weekly_digest
+   clients: FlowSavvy API · YNAB API · ntfy
+   LLM (Anthropic): only llm.py — categorize_unknown, weekly_digest
 ```
 FlowSavvy already syncs all your Google calendars, so deadlines + social events
 are read **through the FlowSavvy API** — no Google OAuth needed.
@@ -26,9 +25,8 @@ Three tiers, all under one global run-lock so overlapping fires can't race FlowS
   change and meal checks due-ness locally first, so frequent runs don't churn
   the calendar or waste API calls.
 - **daily** (7:10am) — `ynab`, `homework`, `social`, `chore`, `meal`, `spend`,
-  `digest`, `canvas` — planning/scheduling work + anything LLM-touching.
-  `spend`/`canvas` are NOT in `tick`: spend only ever alerts once/day, and
-  canvas modules unlock at most daily.
+  `digest` — planning/scheduling work + anything LLM-touching.
+  `spend` is NOT in `tick`: it only ever alerts once/day.
 
 Every run's per-domain output is captured to `logs/last_run.json` and
 `logs/runs.jsonl` (stdout is otherwise silently discarded under `pythonw`).
@@ -36,13 +34,11 @@ Completions are logged durably to `logs/history.jsonl` — that's the system's
 memory of what actually happened, not FlowSavvy's lossy task state.
 
 ## Layout
-- `lifeops/flowsavvy.py`, `ntfy.py`, `canvas.py` — REST clients
+- `lifeops/flowsavvy.py`, `ntfy.py` — REST clients
 - `lifeops/ynab/` — YNAB package, onion-shaped: `domain.py` (values + pure rules), `ports.py` (the `BudgetGateway` it needs), `usecases.py`, `statement.py` (CSV/OFX parser), `adapter.py` + `rest_client.py` (the REST edge), `cli.py`. Terminal: `python -m lifeops.ynab list|categorize|approve|import|cover` (`import` and `cover` only show a plan until `--yes`)
-- `lifeops/canvas_browser.py` — Canvas access via an authenticated Playwright
-  session, for schools (like JHU) that disable self-service API tokens
 - `lifeops/llm.py` — the ONLY LLM use; every call is a bounded judgment slice
 - `lifeops/engines/` — deterministic decision engines: gym, ynab, chore, load
-  (homework), spend, social, canvas — pure functions, fully unit tested
+  (homework), spend, social — pure functions, fully unit tested
 - `lifeops/adherence.py` — reads history to measure what actually happened
   (gym completion rate by slot, streaks) and feeds it back into scheduling
 - `lifeops/gather.py` — turns live FlowSavvy/YNAB/history data into engine inputs
@@ -52,7 +48,6 @@ memory of what actually happened, not FlowSavvy's lossy task state.
 - `scripts/register_task.ps1` — registers the tick/daily Windows scheduled tasks
 - `scripts/register_web.ps1` — registers the control panel as an always-on
   service, reachable privately over Tailscale
-- `scripts/canvas_login.py` — one-time interactive Canvas login (see below)
 - `tests/` — 100+ unit tests over every engine (`pytest`)
 
 ## Setup
@@ -65,28 +60,15 @@ memory of what actually happened, not FlowSavvy's lossy task state.
    - **YNAB**: token (Account Settings > Developer Settings)
    - **Anthropic**: API key
    - **ntfy**: your two topic names
-   - **Canvas** (optional): course id + `CANVAS_TOKEN` if your school issues
-     API tokens; otherwise leave `CANVAS_TOKEN` blank and see below
 3. `python -m lifeops.runner gym` to test one domain
 4. `powershell scripts/register_task.ps1` to schedule tick + daily
 5. `powershell scripts/register_web.ps1` to run the control panel at
    `http://127.0.0.1:8765` (proxy it privately via `tailscale serve 8765`)
 
-### Canvas sync without an API token
-If your school disables self-service Canvas tokens (JHU does), lifeops falls
-back to reading Canvas through a real, authenticated browser session instead —
-no token, no cookie extraction (Canvas's session cookie is `httpOnly` and
-can't be read from a page anyway). One-time setup:
-```
-python scripts\canvas_login.py
-```
-This opens a visible Chrome window against a dedicated automation profile
-(`data/browser_profiles/canvas/` — separate from your everyday Chrome). Log in
-with your school SSO (Duo etc. — this step can never be automated, by design),
-wait for the course modules page to load, then press Enter in the terminal.
-The session persists to disk and every future `daily` run reuses it
-automatically. If it eventually expires, you'll get an ntfy alert telling you
-to re-run the same command — it never fails silently.
+### Canvas
+There is no Canvas sync. Canvas due dates reach your calendar through the Canvas
+calendar feed, and FlowSavvy reads them from there. (The old browser-session
+sync was removed; see `CHANGELOG.md`.)
 
 ## Control panel
 `python -m lifeops.web` (or via the registered service) serves a dark-mode
@@ -107,8 +89,8 @@ home screen and it opens standalone (no browser chrome), with its own icon:
   automatically once the manifest + service worker are detected
 
 Notifications still go through **ntfy** (a dedicated, reliable push app —
-already wired into every alert path: gym urgency, YNAB holds, Canvas session
-expiry, run errors, the weekly digest). Install the ntfy app and subscribe to
+already wired into every alert path: gym urgency, YNAB holds,
+run errors, the weekly digest). Install the ntfy app and subscribe to
 your `NTFY_ALERTS_TOPIC`. Set `PANEL_URL` in `.env` to your Tailscale hostname
 and those notifications deep-link straight into the relevant panel section
 when tapped (e.g. a gym alert opens directly to Gym Controls) — so the two
@@ -122,8 +104,8 @@ PWA — so it wasn't worth the fragility for a personal single-user app.)
 ```
 python -m pytest tests/ -q
 ```
-Covers every deterministic engine (gym, ynab, chore, load, spend, social,
-canvas) plus adherence — malformed-input, edge-case, and regression coverage,
+Covers every deterministic engine (gym, ynab, chore, load, spend, social)
+plus adherence — malformed-input, edge-case, and regression coverage,
 not just happy paths.
 
 ## Releasing
@@ -133,5 +115,4 @@ convention and the full release recipe (`towncrier build` then
 `bump-my-version bump`).
 
 ## Status
-Fully wired: all domains implemented and tested, control panel live, Canvas
-sync working via token or browser session. See `CHANGELOG.md` for recent work.
+Fully wired: all domains implemented and tested, control panel live. See `CHANGELOG.md` for recent work.

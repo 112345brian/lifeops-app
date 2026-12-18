@@ -51,15 +51,6 @@ class Workspace:
     def web_log_path(self):
         return os.path.join(self.logs_dir, "web.log")
 
-    @property
-    def canvas_profile_dir(self):
-        """Dedicated Chrome profile for the authenticated Canvas session."""
-        return os.path.join(self.root, "data", "browser_profiles", "canvas")
-
-    @property
-    def canvas_session_state_file(self):
-        return os.path.join(self.root, "data", "browser_profiles", "canvas_session_state.json")
-
     @classmethod
     def default(cls):
         """The checkout this code lives in. Composition roots call this; library

@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from lifeops import config, web
 from lifeops.lock import RunLock
-from lifeops.panel import (briefing_view, calendars, canvas_status, cashflow_view, config_form,
+from lifeops.panel import (briefing_view, calendars, cashflow_view, config_form,
                            history_view, run_status)
 from lifeops.routers import recurring
 
@@ -70,28 +70,6 @@ def test_status_bar_colours(age, dot):
     assert run_status.status_bar({**lr, "age_mins": None, "errors": {}, "ran": []}) == ("⚫", "t")
 
 
-def test_canvas_status_needs_relogin_is_per_given_day(kv, local_kv, workspace):
-    from lifeops.notify import Notifier
-    from tests.fakes import FakeFcm, FakeNtfy
-    notifier = Notifier(ntfy=FakeNtfy(), fcm=FakeFcm(), kv=kv)
-    notifier.alert("expired", dedup_key="canvas:session:2026-07-14")
-    no_profile = lambda d: False
-    assert canvas_status.canvas_status(workspace.canvas_profile_dir, kv, today=TODAY,
-                                       profile_exists=no_profile) == {
-        "profile_exists": False, "needs_relogin": True}
-    assert canvas_status.canvas_status(workspace.canvas_profile_dir, kv,
-                                       today=TODAY + datetime.timedelta(days=1),
-                                       profile_exists=no_profile)["needs_relogin"] is False
-
-
-def test_canvas_pending_lists_held_courses(state):
-    assert canvas_status.canvas_pending(state) == []
-    state.save_json_atomic(state.logs_path("canvas_pending.json"),
-                           {"c1": {"count": 3, "at": "t", "titles": [f"t{i}" for i in range(40)]}})
-    (row,) = canvas_status.canvas_pending(state)
-    assert row["course_id"] == "c1" and len(row["titles"]) == 30
-
-
 # ── the HTTP routes use the app's clock ─────────────────────────────────────
 
 def test_api_briefing_uses_the_app_clock(client, state):
@@ -104,11 +82,6 @@ def test_api_briefing_uses_the_app_clock(client, state):
 def test_api_health_age_comes_from_the_app_clock(client, local_kv):
     local_kv.set("fcm_token", {"token": "t" * 20, "registered_at": "2026-07-14T06:00:00"})
     assert client.get("/api/health").json()["fcm_token_age_hours"] == 3.0
-
-
-def test_canvas_approve_sync_stamps_the_app_clock_date(client, state):
-    assert client.post("/canvas/approve-sync", data={"course_id": "c1"}).status_code == 303
-    assert state.load_json(state.logs_path("canvas_state.json"))["courses"]["c1"]["flood_ack"] == "2026-07-14"
 
 
 def test_new_cycle_task_dates_come_from_the_app_clock(app_factory):
@@ -192,18 +165,23 @@ def test_panel_views_do_not_depend_on_fastapi_or_routers(path):
 
 def test_core_no_longer_holds_the_moved_views():
     from lifeops.routers import core
-    for name in ("_cashflow", "_today_briefing", "_today_briefing_raw", "_canvas_status", "_canvas_pending",
+    for name in ("_cashflow", "_today_briefing", "_today_briefing_raw",
                  "_last_run", "_current_attention", "_config_groups", "_cycle_tasks", "_fcm_health",
                  "_gym_calendar", "_social_calendar", "_format_briefing_text", "EDITABLE", "CONFIG_META"):
         assert not hasattr(core, name), name
 
 
+def test_the_removed_canvas_routes_are_not_registered(app):
+    paths = set(app.openapi()["paths"])
+    for p in ("/canvas/approve-sync", "/canvas/dismiss-pending", "/account/canvas/relogin"):
+        assert p not in paths, p
+
+
 def test_every_route_is_still_registered(app):
     paths = set(app.openapi()["paths"])
     for p in ("/", "/gym", "/settings", "/recurring", "/config", "/cycle/new", "/cycle/edit", "/cycle/del",
-              "/canvas/approve-sync", "/canvas/dismiss-pending", "/api/status", "/api/health",
+              "/api/status", "/api/health",
               "/api/briefing", "/api/next-tasks", "/api/tasks/{task_id}/complete", "/api/gym/log",
               "/api/gym/skip", "/api/schedule/block-day", "/api/domains/{name}/run",
-              "/api/register-fcm-token", "/api/location", "/api/history", "/system/restart",
-              "/account/canvas/relogin"):
+              "/api/register-fcm-token", "/api/location", "/api/history", "/system/restart"):
         assert p in paths, p

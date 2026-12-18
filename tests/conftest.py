@@ -70,8 +70,6 @@ def app_factory(history, state, kv, local_kv, workspace, ran_domains):
     def build(**overrides):
         wiring = dict(history=history, state=state, kv=kv, local_kv=local_kv,
                       run_lock=RunLock(workspace.lock_path), project_root=workspace.root,
-                      canvas_profile_dir=workspace.canvas_profile_dir,
-                      canvas_profile_exists=lambda profile_dir: False,
                       run_domain=ran_domains.append,
                       new_flowsavvy=no_flowsavvy,
                       weather=NoWeather(),
@@ -101,13 +99,11 @@ def domain_binder(history, state, notifier, ntfy, workspace):
     return functools.partial(
         runner.bind_domains, history=history, state=state, notifier=notifier, ntfy=ntfy,
         weather=NoWeather(), llm=None,
-        canvas_profile_dir=workspace.canvas_profile_dir,
-        canvas_session_file=workspace.canvas_session_state_file,
         llm_settings=config.load_llm_settings({}), ynab_policy=config.load_ynab_policy_settings({}),
         calendars=config.load_calendar_settings({}), social=config.load_social_settings({}),
         spend=config.load_spend_settings({}), coursework=config.load_coursework_settings({}),
         sleep=config.load_sleep_settings({}), placement=config.load_placement_settings({}),
-        canvas=config.load_canvas_settings({}), routine_events=config.load_routine_event_settings({}))
+        routine_events=config.load_routine_event_settings({}))
 
 
 @pytest.fixture

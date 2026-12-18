@@ -5,16 +5,15 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from .. import actions
 from . import core
-from .deps import (HistoryDep, StateDep, KvDep, LocalKvDep, RunLockDep, CanvasProfileDirDep, NewFlowSavvyDep)
+from .deps import (HistoryDep, StateDep, LocalKvDep, RunLockDep, NewFlowSavvyDep)
 
 router = APIRouter()
 
 
 @router.get("/history", response_class=HTMLResponse)
-def history_page(request: Request, history: HistoryDep, state: StateDep, kv: KvDep,
-                 local_kv: LocalKvDep, canvas_profile_dir: CanvasProfileDirDep):
-    return core._page(request, "history.html", "history", history=history, state=state, kv=kv, local_kv=local_kv,
-                       canvas_profile_dir=canvas_profile_dir)
+def history_page(request: Request, history: HistoryDep, state: StateDep,
+                 local_kv: LocalKvDep):
+    return core._page(request, "history.html", "history", history=history, state=state, local_kv=local_kv)
 
 @router.post("/history/undo")
 def history_undo(history: HistoryDep, run_lock: RunLockDep, new_flowsavvy: NewFlowSavvyDep, idx: int = Form(...),
@@ -24,7 +23,7 @@ def history_undo(history: HistoryDep, run_lock: RunLockDep, new_flowsavvy: NewFl
     session, you completed the "Reina" task) with nothing else to reverse --
     removing the log line is the full undo. The exception is an entry whose
     meta carries creates_task=True: that log was written right when its
-    action CREATED a FlowSavvy task (e.g. the Canvas sync's "course_task"),
+    action CREATED a FlowSavvy task (e.g. a "course_task" from the removed Canvas sync),
     and meta.id is that task's id -- so undoing it also deletes the task.
     (Other actions carry an id too, e.g. flowsavvy-sourced completions, but
     that id is the task you completed, not something the log created --
