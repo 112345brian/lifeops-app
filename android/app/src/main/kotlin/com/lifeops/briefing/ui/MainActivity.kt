@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.background
@@ -65,8 +66,15 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
         )
+        ThemePref.load(this)
         setContent {
-            LifeOpsTheme {
+            val dark = ThemePref.isDark()
+            // The system bar icons follow the chosen theme, not only the system's.
+            LaunchedEffect(dark) {
+                val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
+            LifeOpsTheme(darkTheme = dark) {
                 LifeOpsApp()
             }
         }
@@ -89,6 +97,8 @@ private fun LifeOpsApp() {
 
     Scaffold(
         bottomBar = { LifeOpsBottomBar(navController) },
+        // Each screen handles the status bar, so Today's sign can reach the top.
+        contentWindowInsets = WindowInsets(0),
     ) { padding ->
         NavHost(
             navController = navController,
@@ -138,6 +148,7 @@ private fun LifeOpsApp() {
             composable(TopLevelDestination.SYSTEM.route) {
                 val context = LocalContext.current
                 SettingsScreen(context, onClose = { navController.navigate("today") },
+                    onOpenRoutine = { id -> navController.navigate("routines/edit/$id") },
                     onOpenAttention = { navController.navigate("attention") },
                     onOpenHistory = { navController.navigate("history") },
                     onOpenSystem = { navController.navigate("diagnostics") })

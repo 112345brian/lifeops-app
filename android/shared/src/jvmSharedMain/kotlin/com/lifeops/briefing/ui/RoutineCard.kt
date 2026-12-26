@@ -1,55 +1,106 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.lifeops.briefing.RoutineFlag
 import com.lifeops.briefing.RoutineStatus
+import com.lifeops.briefing.routineSummary
+import java.time.LocalDate
+import java.time.format.TextStyle
+import java.util.Locale
 
-/** Status strip and progress share the Signboard visual language. Tapping still opens the editor. */
+/** A flagged card. Swipe right when done, left to skip; tap to edit. */
 @Composable
-fun RoutineCard(title: String, cadence: String, timesPerWindow: Int, perDays: Int,
-    status: RoutineStatus?, onEdit: (() -> Unit)? = null) {
-    val due = status?.due == true
-    val strip = if (due) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer
-    val stripInk = if (due) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-            .then(if (onEdit != null) Modifier.clickable(onClickLabel = "Edit routine", onClick = onEdit) else Modifier),
-        shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.surfaceContainer,
+fun RoutineCard(
+    title: String,
+    cadence: String,
+    timesPerWindow: Int,
+    perDays: Int,
+    status: RoutineStatus?,
+    onEdit: (() -> Unit)? = null,
+    skipped: Boolean = false,
+    /** Days it was done, for the seven-day strip of a several-times routine. */
+    doneDays: Set<LocalDate> = emptySet(),
+    onDone: (() -> Unit)? = null,
+    onSkip: (() -> Unit)? = null,
+) {
+    val summary = routineSummary(timesPerWindow, perDays, status, skipped)
+    val colors = MaterialTheme.colorScheme
+    val (strip, ink) = when (summary.flag) {
+        RoutineFlag.LATE -> Signboard.Yellow to Signboard.Charcoal
+        RoutineFlag.DUE -> colors.secondaryContainer to colors.onSecondaryContainer
+        else -> colors.outlineVariant to colors.onSurface
+    }
+    SwipeRow(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp),
+        onDone = onDone,
+        onSkip = onSkip,
     ) {
-        Column {
-            Surface(color = strip, contentColor = stripInk) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(if (status == null) "Loading" else if (due) "Due" else "On track", style = MaterialTheme.typography.labelLarge)
-                    Text(cadence, style = MaterialTheme.typography.labelMedium)
+        Surface(shape = RoundedCornerShape(6.dp), color = colors.surfaceContainer) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .then(if (onEdit != null) Modifier.clickable(onClickLabel = "Edit $title", onClick = onEdit) else Modifier),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().background(strip).padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(if (status == null) "Loading" else summary.label, color = ink, fontWeight = FontWeight.Black, fontSize = 13.sp)
+                    Text(summary.aside, color = ink, fontWeight = FontWeight.Black, fontSize = 13.sp)
                 }
-            }
-            Column(Modifier.padding(14.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
-                Spacer(Modifier.height(10.dp))
-                val progress = when (status) {
-                    is RoutineStatus.Window -> status.timesThisWindow.toFloat() / timesPerWindow.coerceAtLeast(1)
-                    is RoutineStatus.SinceLast -> (status.daysSinceLast ?: 0).toFloat() / perDays.coerceAtLeast(1)
-                    null -> null
+                Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp)) {
+                    Text(title, fontSize = 19.sp, fontWeight = FontWeight.Black)
+                    Text(summary.line, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    if (timesPerWindow > 1) {
+                        val today = LocalDate.now()
+                        Row(Modifier.fillMaxWidth().padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            for (back in 6L downTo 0L) {
+                                val day = today.minusDays(back)
+                                val on = day in doneDays
+                                Text(
+                                    day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US),
+                                    Modifier.weight(1f)
+                                        .background(if (on) colors.onSurface else colors.surfaceContainer, RoundedCornerShape(4.dp))
+                                        .border(2.dp, if (back == 0L) Signboard.Yellow else if (on) colors.onSurface else colors.outlineVariant, RoundedCornerShape(4.dp))
+                                        .padding(vertical = 5.dp),
+                                    color = if (on) colors.surface else colors.onSurface,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 12.sp,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+                    } else {
+                        val since = (status as? RoutineStatus.SinceLast)?.daysSinceLast
+                        val used = if (skipped) 0f else when (status) {
+                            is RoutineStatus.Window -> status.timesThisWindow.toFloat()
+                            else -> (since ?: 0).toFloat() / perDays.coerceAtLeast(1)
+                        }.coerceIn(0f, 1f)
+                        Box(Modifier.padding(top = 9.dp).fillMaxWidth().height(8.dp).background(colors.outlineVariant, RoundedCornerShape(4.dp))) {
+                            Box(Modifier.fillMaxWidth(used).fillMaxHeight().background(colors.onSurface, RoundedCornerShape(4.dp)))
+                        }
+                    }
                 }
-                progress?.let {
-                    LinearProgressIndicator(progress = { it.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(8.dp),
-                        color = MaterialTheme.colorScheme.onSurface, trackColor = MaterialTheme.colorScheme.outlineVariant,
-                        gapSize = 0.dp, drawStopIndicator = {})
-                    Spacer(Modifier.height(8.dp))
-                }
-                Text(when (status) {
-                    is RoutineStatus.Window -> "${status.timesThisWindow} of $timesPerWindow in this period"
-                    is RoutineStatus.SinceLast -> status.daysSinceLast?.let { "Last done $it days ago" } ?: "Not logged yet"
-                    null -> "Checking history"
-                }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (onEdit != null) Text("Edit routine", style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.primary)
             }
         }
     }

@@ -1,5 +1,9 @@
 package com.lifeops.briefing.ui
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.Icon
@@ -77,82 +81,65 @@ fun RoutineEntity.cadenceLabel(): String = cadenceLabel(anchor, timesPerWindow, 
 @Composable
 fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    var routines by remember { mutableStateOf(emptyList<RoutineEntity>()) }
-    // Keyed by routine.id (== the domain string HistoryEventDao already
-    // indexes completions by -- see getTimestampsIsoForDomain's kdoc).
-    // Deliberately NOT a stored/cached column on RoutineEntity: due/not-due
-    // and times-this-window are a function of *now* plus the completion
-    // history, not a fact about the routine itself, so persisting a
-    // snapshot would go stale the moment time passes or a completion is
-    // logged elsewhere (e.g. LifeOpsComputeWorker). Computing it live here
-    // via the same status() primitive LifeOpsComputeWorker already uses for
-    // gym/social keeps this screen's notion of "due" identical to the one
-    // driving notifications, instead of a second, potentially-diverging
-    // implementation.
-    var statuses by remember { mutableStateOf(emptyMap<String, RoutineStatus>()) }
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    var routines by remember { mutableStateOf(emptyList<RoutineView>()) }
+    suspend fun reload() {
+        routines = withContext(Dispatchers.IO) { RoutineLog.load(LifeOpsDatabase.getInstance(context)) }
+    }
+    LaunchedEffect(Unit) { reload() }
 
-    LaunchedEffect(Unit) {
-        val db = LifeOpsDatabase.getInstance(context)
-        val dao = db.routineDao()
-        // Seeds the gym/partner/friends/meal defaults the old Python
-        // backend always silently computed with, so a fresh install (or
-        // one predating this seeding) doesn't show an empty list -- see
-        // RoutineDefaults' kdoc. IGNORE conflict strategy means this never
-        // clobbers a routine the user already edited.
-        dao.insertIfAbsent(RoutineDefaults.ALL)
-        val all = dao.getAll()
-        routines = all
-        val now = LocalDateTime.now()
-        statuses = all.associate { routine ->
-            val timestamps = db.historyEventDao().getTimestampsIsoForDomain(routine.id)
-            routine.id to status(routine.toRoutine(), timestamps, now)
+    fun log(routine: RoutineEntity, skipped: Boolean) {
+        scope.launch {
+            val event = RoutineLog.mark(context, routine.id, skipped)
+            reload()
+            val answer = snackbar.showSnackbar(
+                if (skipped) "Skipped ${routine.title}" else "Done: ${routine.title}",
+                actionLabel = "Undo", duration = SnackbarDuration.Long,
+            )
+            if (answer == SnackbarResult.ActionPerformed) {
+                RoutineLog.undo(context, routine.id, event)
+                reload()
+            }
         }
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Routines") }) },
+        snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             FloatingActionButton(onClick = onNewRoutine) {
                 Icon(Icons.Default.Add, contentDescription = "New routine")
             }
         },
     ) { padding ->
-        if (routines.isEmpty()) {
-            Column(modifier = modifier.fillMaxSize().padding(padding).padding(24.dp)) {
-                Text(
-                    text = "No routines yet. Tap + to create one (gym, chores, social check-ins, etc).",
-                    style = MaterialTheme.typography.bodyMedium,
+        LazyColumn(modifier = modifier.fillMaxSize().padding(padding)) {
+            item { ScreenTitle("Routines") }
+            if (routines.isEmpty()) {
+                item { Text("No routines yet. Tap + to create one.", Modifier.padding(16.dp)) }
+            }
+            items(routines, key = { it.routine.id }) { view ->
+                val routine = view.routine
+                RoutineCard(
+                    title = routine.title,
+                    cadence = routine.cadenceLabel(),
+                    timesPerWindow = routine.timesPerWindow,
+                    perDays = routine.perDays,
+                    status = view.status,
+                    onEdit = { onOpenRoutine(routine.id) },
+                    skipped = view.skipped,
+                    doneDays = view.doneDays,
+                    onDone = { log(routine, false) },
+                    onSkip = { log(routine, true) },
                 )
             }
-        } else {
-            LazyColumn(modifier = modifier.fillMaxSize().padding(padding)) {
-                items(routines.sortedWith(compareByDescending<RoutineEntity> { statuses[it.id]?.due == true }.thenBy { it.title }), key = { it.id }) { routine ->
-                    RoutineCard(
-                        title = routine.title,
-                        cadence = routine.cadenceLabel(),
-                        timesPerWindow = routine.timesPerWindow,
-                        perDays = routine.perDays,
-                        status = statuses[routine.id],
-                        onEdit = { onOpenRoutine(routine.id) },
-                    )
-                }
+            item {
+                Text("Swipe right when done, left to skip. Tap to edit.", Modifier.padding(16.dp, 8.dp, 16.dp, 88.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
 }
 
-
-/**
- * Basic/advanced routine editor. Per the locked-in product decision (see
- * this task's brief and docs/lifeops_capability_todo.md's Design
- * Principles: "any routine/recurring-item editor defaults to a basic view...
- * scripting is opt-in advanced view only"): the basic view is plain fields
- * for times/per_days/anchor/on_due; the advanced view is a single raw-text
- * field for [RoutineEntity.constraintsJson] (the LifeScript/extras blob) --
- * no autocomplete or syntax-aware editing, just an editable text field
- * holding the current constraint string, matching that same principle
- * rather than building a fancier syntax-aware editor no one asked for.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifier = Modifier) {

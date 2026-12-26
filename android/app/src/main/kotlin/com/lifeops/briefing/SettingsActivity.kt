@@ -35,8 +35,9 @@ class SettingsActivity : ComponentActivity() {
             }
             return
         }
+        com.lifeops.briefing.ui.ThemePref.load(this)
         setContent {
-            LifeOpsTheme {
+            LifeOpsTheme(darkTheme = com.lifeops.briefing.ui.ThemePref.isDark()) {
                 SettingsScreen(context = this, onClose = { finish() })
             }
         }

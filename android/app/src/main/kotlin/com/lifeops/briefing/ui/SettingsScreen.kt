@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.formatMoney
+import androidx.activity.compose.BackHandler
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -12,7 +14,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.Checkbox
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Arrangement
@@ -24,31 +25,25 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -79,14 +74,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
-private enum class Section { YNAB, FLOWSAVVY, ANTHROPIC, PANEL }
+private enum class Section { YNAB, FLOWSAVVY, ANTHROPIC, ADVANCED }
 
 /** Connections as collapsed rows that say whether they are set up; the fields
  * only appear for the one being edited. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(context: Context, onClose: () -> Unit, onOpenAttention: (() -> Unit)? = null,
-    onOpenHistory: (() -> Unit)? = null, onOpenSystem: (() -> Unit)? = null) {
+    onOpenHistory: (() -> Unit)? = null, onOpenSystem: (() -> Unit)? = null,
+    onOpenRoutine: ((String) -> Unit)? = null) {
     var baseUrl by remember { mutableStateOf(WidgetConfigStore.getBaseUrl(context) ?: "") }
     var token by remember { mutableStateOf(WidgetConfigStore.getToken(context) ?: "") }
     var ynabToken by remember { mutableStateOf(WidgetConfigStore.getYnabToken(context) ?: "") }
@@ -99,6 +95,14 @@ fun SettingsScreen(context: Context, onClose: () -> Unit, onOpenAttention: (() -
     var flowSavvyToken by remember { mutableStateOf(WidgetConfigStore.getFlowSavvyToken(context) ?: "") }
     var expanded by remember { mutableStateOf<Section?>(null) }
     val scope = rememberCoroutineScope()
+    var showCategories by remember { mutableStateOf(false) }
+    var routines by remember { mutableStateOf(emptyList<com.lifeops.briefing.data.RoutineEntity>()) }
+    LaunchedEffect(Unit) {
+        routines = withContext(Dispatchers.IO) { com.lifeops.briefing.data.LifeOpsDatabase.getInstance(context).routineDao().getAll() }
+    }
+    // Save only appears once something differs from what is stored.
+    fun values() = listOf(baseUrl, token, ynabToken, ynabBudget, formatCategoryNames(categories), anthropicKey, flowSavvyUrl, flowSavvyToken)
+    val stored = remember { values() }
 
     fun save() {
         WidgetConfigStore.save(
@@ -121,118 +125,105 @@ fun SettingsScreen(context: Context, onClose: () -> Unit, onOpenAttention: (() -
         onClose()
     }
 
+    if (showCategories) BackHandler { showCategories = false }
     Scaffold(
         modifier = Modifier.imePadding(),
-        topBar = {
-            TopAppBar(
-                title = { Text("Settings") },
-                navigationIcon = {
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-            )
-        },
         bottomBar = {
-            Surface(color = MaterialTheme.colorScheme.surface) {
+            if (values() != stored) {
                 Button(
                     onClick = ::save,
-                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 ) { Text("Save") }
             }
         },
     ) { inner ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(inner)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        Column(Modifier.fillMaxSize().padding(inner).verticalScroll(rememberScrollState())) {
             fun toggle(section: Section) {
                 expanded = if (expanded == section) null else section
             }
-
-            GroupTitle("Money")
-            Group {
-                Connection("YNAB", ynabToken.isNotBlank(), expanded == Section.YNAB, { toggle(Section.YNAB) }) {
-                    Field("API token", ynabToken, { ynabToken = it }, secret = true)
-                    Field("Budget", ynabBudget, { ynabBudget = it }, help = "last-used picks your latest budget.")
-                    TextButton(onClick = {
-                        scope.launch {
-                            WidgetConfigStore.importYnabConfigFileIfPresent(context)
-                            refreshYnabCategoriesIfConfigured(context, force = true)
-                            Toast.makeText(context, "Refreshed YNAB", Toast.LENGTH_SHORT).show()
-                        }
-                    }) { Text("Refresh balances now") }
-                }
-                HorizontalDivider()
+            if (showCategories) {
+                TextButton(onClick = { showCategories = false }, modifier = Modifier.padding(start = 4.dp)) { Text("‹ Settings") }
+                ScreenTitle("Spending categories")
                 CategoryPicker(ynabToken.trim(), ynabBudget.trim(), categories) { categories = it }
+                return@Column
+            }
+            ScreenTitle("Settings")
+
+            SectionLabel("Accounts")
+            Connection("YNAB", ynabToken.isNotBlank(), expanded == Section.YNAB, { toggle(Section.YNAB) }) {
+                Field("API token", ynabToken, { ynabToken = it }, secret = true)
+                TextButton(onClick = {
+                    scope.launch {
+                        WidgetConfigStore.importYnabConfigFileIfPresent(context)
+                        refreshYnabCategoriesIfConfigured(context, force = true)
+                        Toast.makeText(context, "Refreshed YNAB", Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text("Refresh balances now") }
+            }
+            Rule()
+            Connection(
+                "FlowSavvy",
+                flowSavvyUrl.isNotBlank() && flowSavvyToken.isNotBlank(),
+                expanded == Section.FLOWSAVVY,
+                { toggle(Section.FLOWSAVVY) },
+            ) {
+                Field("Token", flowSavvyToken, { flowSavvyToken = it }, secret = true)
+                Field("Address", flowSavvyUrl, { flowSavvyUrl = it }, keyboard = KeyboardType.Uri)
+            }
+            Rule()
+            Connection("Weekly digest (Anthropic)", anthropicKey.isNotBlank(), expanded == Section.ANTHROPIC, { toggle(Section.ANTHROPIC) }) {
+                Field("API key", anthropicKey, { anthropicKey = it }, secret = true)
+            }
+            Rule()
+
+            SectionLabel("Money and routines")
+            ValueRow(
+                "Spending categories",
+                if (categories.isEmpty()) "Default categories" else "${categories.size} ticked: ${categories.joinToString(", ")}",
+            ) { showCategories = true }
+            routines.forEach { routine ->
+                ValueRow(routine.title, routine.cadenceLabel(), onOpenRoutine?.let { open -> { open(routine.id) } })
             }
 
-            GroupTitle("Tasks and services")
-            Group {
-                Connection(
-                    "FlowSavvy",
-                    flowSavvyUrl.isNotBlank() && flowSavvyToken.isNotBlank(),
-                    expanded == Section.FLOWSAVVY,
-                    { toggle(Section.FLOWSAVVY) },
-                ) {
-                    Field("Base URL", flowSavvyUrl, { flowSavvyUrl = it }, keyboard = KeyboardType.Uri)
-                    Field("Token", flowSavvyToken, { flowSavvyToken = it }, secret = true)
-                }
-                HorizontalDivider()
-                Connection(
-                    "Weekly digest (Anthropic)",
-                    anthropicKey.isNotBlank(),
-                    expanded == Section.ANTHROPIC,
-                    { toggle(Section.ANTHROPIC) },
-                ) {
-                    Field("API key", anthropicKey, { anthropicKey = it }, secret = true)
-                }
-                HorizontalDivider()
-                Connection("Web panel", baseUrl.isNotBlank(), expanded == Section.PANEL, { toggle(Section.PANEL) }) {
-                    Field("Panel URL", baseUrl, { baseUrl = it }, keyboard = KeyboardType.Uri)
-                    Field("Auth token", token, { token = it }, secret = true)
+            SectionLabel("Appearance")
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Theme", Modifier.weight(1f), fontWeight = FontWeight.ExtraBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ThemePref.Mode.entries.forEach { mode ->
+                        FilterChip(selected = ThemePref.mode == mode, onClick = { ThemePref.set(context, mode) }, label = { Text(mode.name) })
+                    }
                 }
             }
+            Rule()
 
-            if (onOpenAttention != null || onOpenHistory != null || onOpenSystem != null) {
-                GroupTitle("More")
-                Group {
-                    onOpenAttention?.let { TextButton(onClick = it, modifier = Modifier.fillMaxWidth()) { Text("Attention details") } }
-                    onOpenHistory?.let { TextButton(onClick = it, modifier = Modifier.fillMaxWidth()) { Text("History") } }
-                    onOpenSystem?.let { TextButton(onClick = it, modifier = Modifier.fillMaxWidth()) { Text("Connection status and diagnostics") } }
-                }
-            }
-            GroupTitle("This phone")
-            Group {
-                LocationRow(context)
-                HorizontalDivider()
-                DesktopSyncRow(context)
+            SectionLabel("This phone")
+            LocationRow(context)
+            Rule()
+            DesktopSyncRow(context)
+            Rule()
+            onOpenAttention?.let { ValueRow("Attention", "Every reason and what to do", it) }
+            onOpenHistory?.let { ValueRow("History", "What has been logged", it) }
+            onOpenSystem?.let { ValueRow("Diagnostics", "Sync times and connection status", it) }
+
+            Connection("Advanced", null, expanded == Section.ADVANCED, { toggle(Section.ADVANCED) }) {
+                Field("YNAB budget ID", ynabBudget, { ynabBudget = it }, help = "last-used picks your latest budget.")
+                Field("Web panel address", baseUrl, { baseUrl = it }, keyboard = KeyboardType.Uri)
+                Field("Web panel token", token, { token = it }, secret = true)
             }
         }
     }
 }
 
 @Composable
-private fun GroupTitle(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, top = 8.dp).semantics { heading() },
-    )
-}
+private fun Rule() = HorizontalDivider(thickness = 2.dp, color = MaterialTheme.colorScheme.outlineVariant)
 
+/** A setting with its current value under its title. */
 @Composable
-private fun Group(content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        content = content,
-    )
+private fun ValueRow(title: String, value: String, onClick: (() -> Unit)?) {
+    Column(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)) {
+        RowText(title, value, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp))
+        Rule()
+    }
 }
 
 @Composable
@@ -250,7 +241,7 @@ private fun RowText(title: String, detail: String, modifier: Modifier = Modifier
 @Composable
 private fun Connection(
     title: String,
-    setUp: Boolean,
+    setUp: Boolean?,
     expanded: Boolean,
     onToggle: () -> Unit,
     fields: @Composable ColumnScope.() -> Unit,
@@ -259,7 +250,15 @@ private fun Connection(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RowText(title, if (setUp) "Set up" else "Not set up", Modifier.weight(1f))
+        RowText(
+            title,
+            when (setUp) {
+                true -> "Set up"
+                false -> "Not set up"
+                null -> "Budget and web panel"
+            },
+            Modifier.weight(1f),
+        )
         Icon(
             if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
             contentDescription = if (expanded) "Collapse" else "Expand",
@@ -316,6 +315,7 @@ private fun CategoryPicker(
     onChange: (List<String>) -> Unit,
 ) {
     var fromYnab by remember { mutableStateOf<List<String>>(emptyList()) }
+    var left by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var message by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableStateOf(0) }
 
@@ -325,9 +325,9 @@ private fun CategoryPicker(
         if (token.isBlank()) return@LaunchedEffect
         message = "Loading categories from YNAB"
         message = try {
-            fromYnab = withContext(Dispatchers.IO) {
-                fetchYnabCategoryBalances(token, budget.ifBlank { "last-used" }).map { it.name }
-            }
+            val balances = withContext(Dispatchers.IO) { fetchYnabCategoryBalances(token, budget.ifBlank { "last-used" }) }
+            fromYnab = balances.map { it.name }
+            left = balances.associate { it.name to it.dollars }
             null
         } catch (e: CancellationException) {
             throw e
@@ -336,8 +336,18 @@ private fun CategoryPicker(
         }
     }
 
+    if (left.isNotEmpty()) {
+        val total = left.entries.filter { entry -> selected.any { it.equals(entry.key, ignoreCase = true) } }.sumOf { it.value }
+        Surface(color = signColor(), contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text("Left to spend", style = MaterialTheme.typography.bodySmall)
+                Text(formatMoney(total), style = MaterialTheme.typography.headlineMedium)
+            }
+        }
+    }
     Column(Modifier.padding(16.dp)) {
-        RowText("Spending categories", "Ticked categories make up the money you see as left.")
+        Text("Ticked categories add up everywhere, widgets included.", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         // Saved names YNAB did not return stay listed so they can be unticked.
         val names = fromYnab + selected.filter { name -> fromYnab.none { it.equals(name, ignoreCase = true) } }
         Column(Modifier.padding(top = 8.dp)) {
@@ -346,8 +356,9 @@ private fun CategoryPicker(
                 Row(Modifier.fillMaxWidth().toggleable(value = on, role = Role.Checkbox, onValueChange = {
                     onChange(if (on) selected.filterNot { it.equals(name, ignoreCase = true) } else selected + name)
                 }).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = on, onCheckedChange = null)
-                    Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 12.dp))
+                    TickBox(on, MaterialTheme.colorScheme.onSurface)
+                    Text(name, Modifier.weight(1f).padding(start = 12.dp), fontWeight = FontWeight.Bold)
+                    left[name]?.let { Text(formatMoney(it), fontWeight = FontWeight.Bold) }
                 }
                 HorizontalDivider(thickness = 1.dp)
             }

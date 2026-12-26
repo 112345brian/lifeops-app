@@ -1,5 +1,18 @@
 package com.lifeops.briefing.ui
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import com.lifeops.briefing.data.LifeOpsDatabase
+import com.lifeops.briefing.routineSummary
+import com.lifeops.briefing.RoutineFlag
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -78,7 +91,14 @@ fun TodayScreen(modifier: Modifier = Modifier) {
         loading = false
     }
 
-    LaunchedEffect(Unit) { reload() }
+    var routines by remember { mutableStateOf(emptyList<RoutineView>()) }
+    suspend fun reloadRoutines() {
+        routines = withContext(Dispatchers.IO) { RoutineLog.load(LifeOpsDatabase.getInstance(context)) }
+    }
+    LaunchedEffect(Unit) {
+        reload()
+        reloadRoutines()
+    }
 
     fun runAction(label: String, block: suspend () -> Unit) {
         if (actionInFlight) return
@@ -96,130 +116,128 @@ fun TodayScreen(modifier: Modifier = Modifier) {
         }
     }
 
+    /** A swipe: record it, then offer to take it back. */
+    fun log(routineId: String, title: String, skipped: Boolean) {
+        scope.launch {
+            val event = RoutineLog.mark(context, routineId, skipped)
+            reloadRoutines()
+            reload()
+            val answer = snackbarHostState.showSnackbar(
+                if (skipped) "Skipped $title" else "Done: $title", actionLabel = "Undo", duration = SnackbarDuration.Long,
+            )
+            if (answer == SnackbarResult.ActionPerformed) {
+                RoutineLog.undo(context, routineId, event)
+                reloadRoutines()
+                reload()
+            }
+        }
+    }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        contentWindowInsets = WindowInsets(0),
     ) { padding ->
-        // verticalScroll, not a fixed-height Column: the new "This week"/
-        // Money/Gym sections (on top of events/tasks/quick actions that were
-        // already here) can easily exceed one screen's height, and a plain
-        // Column with no scroll silently clips everything below the
-        // viewport -- including Quick Actions/"Run catchup", with no way to
-        // reach them. The task list below is a plain Column.forEach, not a
-        // LazyColumn, specifically so it can live inside this outer scroll
-        // (a LazyColumn nested in a scrollable Column needs an unbounded
-        // height, which LazyColumn doesn't support) -- fine given this
-        // list's realistic size (a handful of outstanding tasks, not a
-        // long feed).
-        Column(
-            modifier = modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
-        ) {
-            TodaySummary(
-                briefing = data.briefing,
-                nextTasks = data.nextTasks,
-                loading = loading,
-                notice = "No widget placed yet. Place the LifeOps widget to start syncing."
-                    .takeIf { data.noWidgetPlaced && !loading },
-                emptyTasksText = if (loading) {
-                    ""
-                } else if (data.noWidgetPlaced) {
-                    "Place the LifeOps widget on your home screen to start syncing tasks."
-                } else {
-                    "Nothing outstanding."
-                },
-                completingTaskId = completingTaskId,
-                onComplete = { taskId ->
-                    completingTaskId = taskId
-                    runAction("Complete") {
-                        try {
-                            TodayRepository.completeTask(context, taskId)
-                        } finally {
-                            completingTaskId = null
+        Column(modifier = modifier.fillMaxSize().padding(padding)) {
+            // The sign's colour runs under the status bar and stays put.
+            Box(Modifier.fillMaxWidth().background(signColor()).statusBarsPadding())
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                TodaySummary(
+                    // A routine skipped or done today stops asking here; the next
+                    // refresh recomputes the rest.
+                    briefing = data.briefing.copy(reasons = data.briefing.reasons.filterNot { reason ->
+                        routines.any { it.routine.id == reason.domain && (it.skipped || LocalDate.now() in it.doneDays) }
+                    }),
+                    nextTasks = data.nextTasks,
+                    loading = loading,
+                    notice = "Place the LifeOps widget on your home screen to start syncing."
+                        .takeIf { data.noWidgetPlaced && !loading },
+                    emptyTasksText = if (loading) "" else "Nothing outstanding.",
+                    completingTaskId = completingTaskId,
+                    onComplete = { taskId ->
+                        completingTaskId = taskId
+                        runAction("Complete") {
+                            try {
+                                TodayRepository.completeTask(context, taskId)
+                            } finally {
+                                completingTaskId = null
+                            }
                         }
-                    }
-                },
-            )
-            Spacer(Modifier.height(16.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
-            SectionLabel("Quick actions")
-            QuickActions(
-                enabled = !actionInFlight,
-                onLogGym = { runAction("Log gym") { PanelActionsClient.logGym(context) } },
-                onSkipGym = { runAction("Skip gym") { PanelActionsClient.skipGym(context) } },
-                onBlockToday = {
-                    runAction("Block today") { PanelActionsClient.blockDay(context, LocalDate.now().toString()) }
-                },
-                onBlockTomorrow = {
-                    runAction("Block tomorrow") {
-                        PanelActionsClient.blockDay(context, LocalDate.now().plusDays(1).toString())
-                    }
-                },
-                onRunCatchup = {
-                    // "Run catchup" and the old separate "Force refresh"
-                    // button are the SAME action now that both go through
-                    // PanelActionsClient.runCatchup/TodayRepository.forceRefresh
-                    // (both just enqueue LifeOpsComputeWorker's one-time
-                    // compute tick -- see PanelActionsClient.runDomain's own
-                    // kdoc) -- merged into one button rather than keeping two
-                    // controls that do the exact same thing. Fire-and-forget:
-                    // the enqueue is asynchronous, not awaitable from here --
-                    // reload() below just re-reads whatever is currently
-                    // persisted; a follow-up manual refresh picks up the
-                    // tick's result once it lands.
-                    TodayRepository.forceRefresh(context)
-                    scope.launch {
-                        snackbarHostState.showSnackbar("Refresh queued")
-                        reload()
-                    }
-                },
-                onOpenPanel = {
-                    val baseUrl = WidgetConfigStore.getBaseUrl(context)
-                    if (baseUrl == null) {
-                        scope.launch { snackbarHostState.showSnackbar("Configure the panel URL in Settings first") }
-                    } else {
-                        // authenticatedIntent, not a bare PanelActivity.intent(context, baseUrl) --
-                        // the latter loads the panel with no ?token=, so the
-                        // server never sets its auth cookie (see
-                        // PanelActivity.authenticatedIntent's kdoc).
-                        context.startActivity(PanelActivity.authenticatedIntent(context, baseUrl))
-                    }
-                },
-            )
+                    },
+                    routines = routines.map { view ->
+                        val summary = routineSummary(view.routine.timesPerWindow, view.routine.perDays, view.status, view.skipped)
+                        val state = when (summary.flag) {
+                            RoutineFlag.LATE -> "${summary.aside} late"
+                            RoutineFlag.OK -> summary.aside.ifEmpty { "On track" }
+                            else -> summary.label
+                        }
+                        RoutineLane(
+                            view.routine.id, view.routine.title, state,
+                            onDone = { log(view.routine.id, view.routine.title, false) },
+                            onSkip = { log(view.routine.id, view.routine.title, true) },
+                        )
+                    },
+                    reasonSwipe = { reason ->
+                        val view = routines.firstOrNull { it.routine.id == reason.domain }
+                        if (view == null) {
+                            ReasonSwipe()
+                        } else {
+                            ReasonSwipe(
+                                onDone = { log(view.routine.id, view.routine.title, false) },
+                                onSkip = { log(view.routine.id, view.routine.title, true) },
+                            )
+                        }
+                    },
+                    footer = listOfNotNull(
+                        "Swipe right when done, left to skip.",
+                        data.briefing.fetchedAtEpochMillis?.takeIf { it > 0 }?.let {
+                            "Updated ${((System.currentTimeMillis() - it) / 60_000).coerceAtLeast(0)} min ago."
+                        },
+                    ).joinToString(" "),
+                )
+                MoreMenu(
+                    enabled = !actionInFlight,
+                    actions = listOf(
+                        "Refresh now" to {
+                            TodayRepository.forceRefresh(context)
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Refresh queued")
+                                reload()
+                            }
+                            Unit
+                        },
+                        "Skip gym today" to { runAction("Skip gym") { PanelActionsClient.skipGym(context) } },
+                        "Block today" to {
+                            runAction("Block today") { PanelActionsClient.blockDay(context, LocalDate.now().toString()) }
+                        },
+                        "Block tomorrow" to {
+                            runAction("Block tomorrow") {
+                                PanelActionsClient.blockDay(context, LocalDate.now().plusDays(1).toString())
+                            }
+                        },
+                        "Open web panel" to {
+                            val baseUrl = WidgetConfigStore.getBaseUrl(context)
+                            if (baseUrl == null) {
+                                scope.launch { snackbarHostState.showSnackbar("Set the web panel address in Settings first") }
+                            } else {
+                                context.startActivity(PanelActivity.authenticatedIntent(context, baseUrl))
+                            }
+                            Unit
+                        },
+                    ),
+                )
+            }
         }
     }
 }
 
-
-
-
-
-
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun QuickActions(
-    enabled: Boolean,
-    onLogGym: () -> Unit,
-    onSkipGym: () -> Unit,
-    onBlockToday: () -> Unit,
-    onBlockTomorrow: () -> Unit,
-    onRunCatchup: () -> Unit,
-    onOpenPanel: () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = onRunCatchup, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("Run catchup") }
-        ActionPair("Log gym" to onLogGym, "Skip gym" to onSkipGym, enabled)
-        ActionPair("Block today" to onBlockToday, "Block tomorrow" to onBlockTomorrow, enabled)
-        TextButton(onClick = onOpenPanel, modifier = Modifier.fillMaxWidth()) { Text("Open full panel") }
-    }
-}
-
-@Composable
-private fun ActionPair(first: Pair<String, () -> Unit>, second: Pair<String, () -> Unit>, enabled: Boolean) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(first, second).forEach { (label, onClick) ->
-            FilledTonalButton(onClick = onClick, enabled = enabled, modifier = Modifier.weight(1f)) { Text(label) }
+private fun MoreMenu(enabled: Boolean, actions: List<Pair<String, () -> Unit>>) {
+    var open by remember { mutableStateOf(false) }
+    Box(Modifier.padding(start = 4.dp, bottom = 12.dp)) {
+        TextButton(onClick = { open = true }, enabled = enabled) { Text("More actions") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            actions.forEach { (label, run) ->
+                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; run() })
+            }
         }
     }
 }
-

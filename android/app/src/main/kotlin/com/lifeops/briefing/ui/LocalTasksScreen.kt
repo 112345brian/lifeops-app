@@ -110,7 +110,7 @@ fun LocalTasksScreen() {
                 }) { Text("Add task") }
                 message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
-            SectionLabel("By priority")
+            Text("By priority", style = MaterialTheme.typography.titleSmall)
             Text("Hours a day you can give these", style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(1, 2, 3, 4, 6).forEach { hours ->
