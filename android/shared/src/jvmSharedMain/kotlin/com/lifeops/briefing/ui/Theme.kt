@@ -49,8 +49,11 @@ private val Light = lightColorScheme(
     outline = Color(0xFF697169), outlineVariant = Color(0xFFD3D6D0),
     error = Color(0xFFAE281C), errorContainer = Color(0xFFFFDAD5),
 )
+/** Overpass, after highway signage (SIL Open Font License, see OFL-Overpass.txt). */
+internal expect val Overpass: FontFamily
+
 private fun type(size: Int, weight: FontWeight = FontWeight.Normal, line: Int = size + 6) =
-    TextStyle(fontFamily = FontFamily.SansSerif, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight)
+    TextStyle(fontFamily = Overpass, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight)
 private val SignboardType = Typography(
     headlineLarge = type(34, FontWeight.Black, 36), headlineMedium = type(30, FontWeight.Black, 34),
     headlineSmall = type(28, FontWeight.Black, 32), titleLarge = type(24, FontWeight.ExtraBold, 28),

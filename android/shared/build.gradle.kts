@@ -16,6 +16,8 @@ kotlin {
         compileSdk = 37
         minSdk = 26
         withHostTest {}
+        // Holds the bundled font.
+        androidResources.enable = true
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
         }
@@ -42,6 +44,7 @@ kotlin {
             api(compose.material3)
             api(compose.ui)
         }
+        getByName("desktopMain").resources.srcDir("src/androidMain/res")
         getByName("desktopMain").dependencies {
             // Android has org.json built in; desktop needs the artifact.
             implementation("org.json:json:20250517")
