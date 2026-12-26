@@ -175,7 +175,7 @@ class LifeScriptEvaluateException(message: String) : RuntimeException(message)
  * mapped to its element's own `Map<String, Any>`. Not part of the public
  * API; only [LifeScriptExpr] subclasses see this.
  */
-internal class Scope(
+class Scope(
     val context: Map<String, Any>,
     val sets: Map<String, List<Map<String, Any>>>,
     val locals: Map<String, Map<String, Any>> = emptyMap(),
@@ -206,7 +206,7 @@ internal class Scope(
 
 /** Parsed, reusable LifeScript expression tree. See [LifeScript] for the grammar and design notes. */
 sealed class LifeScriptExpr {
-    internal abstract fun eval(scope: Scope): Any
+    abstract fun eval(scope: Scope): Any
 
     /** Evaluates this expression against [context] (and, if it uses
      * quantifiers, the named [sets] of element contexts). May be called
@@ -215,19 +215,19 @@ sealed class LifeScriptExpr {
     fun evaluate(context: Map<String, Any> = emptyMap(), sets: Map<String, List<Map<String, Any>>> = emptyMap()): Any =
         eval(Scope(context, sets))
 
-    internal data class NumberLiteral(val value: Double) : LifeScriptExpr() {
+    data class NumberLiteral(val value: Double) : LifeScriptExpr() {
         override fun eval(scope: Scope): Any = value
     }
 
-    internal data class BoolLiteral(val value: Boolean) : LifeScriptExpr() {
+    data class BoolLiteral(val value: Boolean) : LifeScriptExpr() {
         override fun eval(scope: Scope): Any = value
     }
 
-    internal data class StringLiteral(val value: String) : LifeScriptExpr() {
+    data class StringLiteral(val value: String) : LifeScriptExpr() {
         override fun eval(scope: Scope): Any = value
     }
 
-    internal data class Identifier(val name: String) : LifeScriptExpr() {
+    data class Identifier(val name: String) : LifeScriptExpr() {
         // Normalize any numeric context/element value to Double here, so
         // *every* numeric result out of this language -- literal or
         // resolved variable -- is uniformly Double (see the "numeric
@@ -235,7 +235,7 @@ sealed class LifeScriptExpr {
         override fun eval(scope: Scope): Any = normalizeIfNumber(scope.resolve(name))
     }
 
-    internal data class MemberAccess(val target: LifeScriptExpr, val member: String) : LifeScriptExpr() {
+    data class MemberAccess(val target: LifeScriptExpr, val member: String) : LifeScriptExpr() {
         override fun eval(scope: Scope): Any {
             val value = target.eval(scope)
             val map = value as? Map<*, *>
@@ -249,7 +249,7 @@ sealed class LifeScriptExpr {
         }
     }
 
-    internal data class UnaryOp(val op: String, val operand: LifeScriptExpr) : LifeScriptExpr() {
+    data class UnaryOp(val op: String, val operand: LifeScriptExpr) : LifeScriptExpr() {
         override fun eval(scope: Scope): Any {
             val value = operand.eval(scope)
             return when (op) {
@@ -260,7 +260,7 @@ sealed class LifeScriptExpr {
         }
     }
 
-    internal data class BinaryOp(val op: String, val left: LifeScriptExpr, val right: LifeScriptExpr) : LifeScriptExpr() {
+    data class BinaryOp(val op: String, val left: LifeScriptExpr, val right: LifeScriptExpr) : LifeScriptExpr() {
         override fun eval(scope: Scope): Any {
             // && and || short-circuit, so their right side must not be
             // evaluated eagerly.
@@ -286,7 +286,7 @@ sealed class LifeScriptExpr {
         }
     }
 
-    internal data class Ternary(
+    data class Ternary(
         val condition: LifeScriptExpr,
         val whenTrue: LifeScriptExpr,
         val whenFalse: LifeScriptExpr,
@@ -295,13 +295,13 @@ sealed class LifeScriptExpr {
             if (asBoolean(condition.eval(scope), "?:")) whenTrue.eval(scope) else whenFalse.eval(scope)
     }
 
-    internal data class Call(val name: String, val args: List<LifeScriptExpr>) : LifeScriptExpr() {
+    data class Call(val name: String, val args: List<LifeScriptExpr>) : LifeScriptExpr() {
         override fun eval(scope: Scope): Any = callBuiltin(name, args.map { it.eval(scope) })
     }
 
-    internal enum class Kind { ALL, ANY }
+    enum class Kind { ALL, ANY }
 
-    internal data class Quantifier(
+    data class Quantifier(
         val kind: Kind,
         val setName: String,
         val bindingVar: String,

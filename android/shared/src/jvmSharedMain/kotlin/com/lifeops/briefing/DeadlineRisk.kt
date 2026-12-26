@@ -106,7 +106,7 @@ data class AlertsResult(val alerts: List<Alert>)
  * by [deadlineCrunchItem] and [deadlineRisk], not part of this file's
  * public surface.
  */
-internal data class DeadlineCrunch(
+data class DeadlineCrunch(
     val item: Assignment?,
     val cumHours: Double?,
     val availableHours: Double?,
@@ -120,7 +120,7 @@ internal data class DeadlineCrunch(
  * hours, and return the first item whose deadline the cumulative work
  * blows past the hours realistically available before it.
  */
-internal fun deadlineCrunch(items: List<Assignment>, dailyCapacityH: Double = DAILY_CAPACITY_H): DeadlineCrunch {
+fun deadlineCrunch(items: List<Assignment>, dailyCapacityH: Double = DAILY_CAPACITY_H): DeadlineCrunch {
     val dated = items
         .filter { nz(it.remainingMin, 0.0) > 0.0 }
         .sortedBy { nz(it.dueInDays, NO_DEADLINE) }

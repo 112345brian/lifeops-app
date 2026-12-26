@@ -190,7 +190,7 @@ fun plan(
  * call it directly, matching how the Python test suite calls
  * `ynab_engine._cover` directly -- see the file-level kdoc.
  */
-internal fun cover(month: YnabMonth, coverOrder: List<String>): List<YnabCoverAction> {
+fun cover(month: YnabMonth, coverOrder: List<String>): List<YnabCoverAction> {
     if (coverOrder.isEmpty()) return emptyList()
     val cats = month.categories
     val byName = cats.associateBy { it.name.lowercase() }
