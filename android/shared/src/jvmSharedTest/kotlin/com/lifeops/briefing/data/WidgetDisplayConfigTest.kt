@@ -3,16 +3,12 @@ package com.lifeops.briefing.data
 import org.json.JSONException
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
+import com.lifeops.briefing.PlatformTest
 
 /** org.json.JSONObject is the real Android stub jar on the unit-test
  * classpath (throws "not mocked" on every call) unless run under
  * Robolectric, same as BriefingStateTest/NextTasksStateTest. */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
-class WidgetDisplayConfigTest {
+class WidgetDisplayConfigTest : PlatformTest() {
 
     @Test
     fun defaultRoundTripsThroughJson() {

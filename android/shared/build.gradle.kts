@@ -13,6 +13,7 @@ kotlin {
         namespace = "com.lifeops.briefing.shared"
         compileSdk = 37
         minSdk = 26
+        withHostTest {}
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
         }
@@ -32,6 +33,14 @@ kotlin {
         getByName("desktopMain").dependsOn(jvmSharedMain)
         getByName("desktopTest").dependsOn(jvmSharedTest)
 
+        getByName("desktopMain").dependencies {
+            // Android has org.json built in; desktop needs the artifact.
+            implementation("org.json:json:20250517")
+        }
+        getByName("androidHostTest") {
+            dependsOn(jvmSharedTest)
+            dependencies { implementation("org.robolectric:robolectric:4.16.1") }
+        }
         jvmSharedTest.dependencies {
             implementation("junit:junit:4.13.2")
         }

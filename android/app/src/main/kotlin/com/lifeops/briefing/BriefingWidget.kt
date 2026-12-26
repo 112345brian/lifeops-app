@@ -685,7 +685,7 @@ private fun AttentionHeader(state: BriefingState, compact: Boolean, showInlineDo
         // BriefingState for whatever else might want it, just not shown here.
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "${state.attentionSymbol ?: "●"} ${state.attentionLabel ?: state.attentionState.uppercase()}",
+                text = "${state.attentionSymbol ?: "●"} ${state.attentionLabel ?: state.attentionState!!.uppercase()}",
                 style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (BASE_BADGE_FONT_SP * scale).sp,
                     color = ColorProvider(statusColor)),
             )
@@ -1293,10 +1293,10 @@ private fun TileRow(
                     state.gymLast7d != null && state.gymTarget != null -> {
                         if (addedFirst) Spacer(modifier = GlanceModifier.width(6.dp))
                         if (expand) {
-                            SoloGymFallbackTile(state.gymLast7d, state.gymTarget, scale, modifier = tileWidth,
+                            SoloGymFallbackTile(state.gymLast7d!!, state.gymTarget!!, scale, modifier = tileWidth,
                                 appPackage = config.gymAppPackage)
                         } else {
-                            GymBar(state.gymLast7d, state.gymTarget, scale)
+                            GymBar(state.gymLast7d!!, state.gymTarget!!, scale)
                         }
                         true
                     }
@@ -1320,7 +1320,7 @@ private fun TileRow(
                 WidgetSection.COURSEWORK_TILE -> if (state.courseworkHoursNext7d != null) {
                     if (addedFirst) Spacer(modifier = GlanceModifier.width(6.dp))
                     if (expand) {
-                        SoloCourseworkTile(state.courseworkHoursNext7d, courseworkSeverity, scale, modifier = tileWidth)
+                        SoloCourseworkTile(state.courseworkHoursNext7d!!, courseworkSeverity, scale, modifier = tileWidth)
                     } else {
                         StatTile("📚", "${state.courseworkHoursNext7d}h", scale,
                             modifier = tileWidth, horizontalAlignment = tileAlignment, severity = courseworkSeverity)
@@ -1330,9 +1330,9 @@ private fun TileRow(
                 WidgetSection.SLEEP_TILE -> if (state.sleepMinutes != null) {
                     if (addedFirst) Spacer(modifier = GlanceModifier.width(6.dp))
                     if (expand) {
-                        SoloSleepTile(state.sleepMinutes, scale, modifier = tileWidth)
+                        SoloSleepTile(state.sleepMinutes!!, scale, modifier = tileWidth)
                     } else {
-                        StatTile("😴", formatSleepDuration(state.sleepMinutes), scale,
+                        StatTile("😴", formatSleepDuration(state.sleepMinutes!!), scale,
                             modifier = tileWidth, horizontalAlignment = tileAlignment, severity = sleepSev)
                     }
                     true
@@ -1547,12 +1547,12 @@ private fun ComboGridContent(
             when (section) {
                 WidgetSection.GYM_RING -> when {
                     layout == ComboLayout.COMPACT_2X2 && nextTasks.gymRing != null ->
-                        add(ComboCell(section, stat = gymStatPresentation(nextTasks.gymRing),
+                        add(ComboCell(section, stat = gymStatPresentation(nextTasks.gymRing!!),
                             appPackage = config.gymAppPackage, compact = true))
                     nextTasks.gymRing != null -> add(ComboCell(section, gymRing = nextTasks.gymRing,
                         appPackage = config.gymAppPackage))
                     layout == ComboLayout.COMPACT_2X2 && state.gymLast7d != null && state.gymTarget != null ->
-                        add(ComboCell(section, stat = gymFallbackStatPresentation(state.gymLast7d, state.gymTarget),
+                        add(ComboCell(section, stat = gymFallbackStatPresentation(state.gymLast7d!!, state.gymTarget!!),
                             appPackage = config.gymAppPackage, compact = true))
                     state.gymLast7d != null && state.gymTarget != null ->
                         add(ComboCell(section, gymCompleted = state.gymLast7d, gymTarget = state.gymTarget,

@@ -1023,7 +1023,7 @@ private fun ComboGridPreview(
             return when (section) {
                     WidgetSection.GYM_RING ->
                         if (previewState.gymLast7d != null && previewState.gymTarget != null) {
-                            gymFallbackStatPresentation(previewState.gymLast7d, previewState.gymTarget)
+                            gymFallbackStatPresentation(previewState.gymLast7d!!, previewState.gymTarget!!)
                         } else {
                             null
                         }
