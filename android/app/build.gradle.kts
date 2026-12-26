@@ -96,6 +96,8 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
+    // Newer material3 no longer brings the icons along; WidgetConfigActivity uses them.
+    implementation("androidx.compose.material:material-icons-core")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     // Compose Navigation -- backs the single-Activity Today/Attention/

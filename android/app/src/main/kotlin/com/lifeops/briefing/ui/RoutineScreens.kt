@@ -1,8 +1,6 @@
 package com.lifeops.briefing.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,16 +8,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -36,18 +29,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.RoutineStatus
-import com.lifeops.briefing.data.cadenceLabel
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.data.RoutineEntity
+import com.lifeops.briefing.data.cadenceLabel
 import com.lifeops.briefing.data.toRoutine
-import com.lifeops.briefing.severityDotColor
 import com.lifeops.briefing.status
 import java.time.LocalDateTime
 import kotlinx.coroutines.launch
@@ -125,115 +115,20 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
         } else {
             LazyColumn(modifier = modifier.fillMaxSize().padding(padding)) {
                 items(routines, key = { it.id }) { routine ->
-                    RoutineCard(routine = routine, status = statuses[routine.id], onOpenRoutine = onOpenRoutine)
+                    RoutineCard(
+                        title = routine.title,
+                        cadence = routine.cadenceLabel(),
+                        timesPerWindow = routine.timesPerWindow,
+                        perDays = routine.perDays,
+                        status = statuses[routine.id],
+                        onEdit = { onOpenRoutine(routine.id) },
+                    )
                 }
             }
         }
     }
 }
 
-/**
- * One routine's card: a due/not-due status dot, a human-readable cadence
- * phrase, and a progress indicator -- the "glanceable status" language real
- * habit-tracking apps (Streaks, Loop Habit Tracker, Habitify) use instead of
- * printing raw cadence parameters as text. See this task's design-research
- * brief for the specific apps/patterns this is modeled on.
- */
-@Composable
-private fun RoutineCard(routine: RoutineEntity, status: RoutineStatus?, onOpenRoutine: (String) -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // The status dot is the single glance-first signal this
-                // redesign is built around -- everything else in the card is
-                // supporting detail read only on a second look. Reusing
-                // severityDotColor's existing "fucked"/"ok" buckets (the
-                // same ones AttentionScreen's dots use) rather than
-                // inventing a third color for this screen keeps "red = due,
-                // needs you" consistent across the whole app instead of
-                // introducing a second color language for the same concept.
-                // "risk" (amber) is intentionally unused here: due/not-due
-                // is a hard binary for a routine (unlike an AttentionReason,
-                // which has real graduated severity), so a two-color signal
-                // is more honest than manufacturing a third bucket.
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .background(
-                            color = severityDotColor(if (status?.due == true) "fucked" else "ok"),
-                            shape = CircleShape,
-                        ),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(text = routine.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = routine.cadenceLabel(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(10.dp))
-            when (status) {
-                is RoutineStatus.Window -> {
-                    // Progress-toward-target as a fraction of the current
-                    // window, not the raw target as text -- the exact
-                    // pattern Loop Habit Tracker's mini progress bar and
-                    // this task's design research both call out for
-                    // flexible-cadence routines ("2/4 this week" beats
-                    // printing "target=4").
-                    val target = routine.timesPerWindow.coerceAtLeast(1)
-                    LinearProgressIndicator(
-                        progress = { (status.timesThisWindow.toFloat() / target).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth(),
-                        color = severityDotColor(if (status.due) "fucked" else "ok"),
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "${status.timesThisWindow}/${routine.timesPerWindow} this window",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                is RoutineStatus.SinceLast -> {
-                    val daysSince = status.daysSinceLast
-                    if (daysSince != null) {
-                        // Elapsed fraction of the cooldown window -- e.g.
-                        // 5 of 7 days since last completion reads as
-                        // "mostly through the window" even before it flips
-                        // to due, matching the same "progress toward the
-                        // next reset" language the Window branch above uses.
-                        LinearProgressIndicator(
-                            progress = { (daysSince.toFloat() / routine.perDays.coerceAtLeast(1)).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth(),
-                            color = severityDotColor(if (status.due) "fucked" else "ok"),
-                        )
-                        Spacer(Modifier.height(4.dp))
-                    }
-                    Text(
-                        text = if (daysSince == null) "Not logged yet" else "${daysSince}d ago",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                null -> {
-                    // Status hasn't loaded yet (first composition, before
-                    // LaunchedEffect's query returns) -- render the card
-                    // without a progress row rather than a misleading
-                    // "not due" default.
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            TextButton(onClick = { onOpenRoutine(routine.id) }) { Text("Edit") }
-        }
-    }
-}
 
 /**
  * Basic/advanced routine editor. Per the locked-in product decision (see

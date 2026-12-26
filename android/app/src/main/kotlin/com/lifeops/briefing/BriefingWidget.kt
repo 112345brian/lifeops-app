@@ -639,20 +639,8 @@ internal fun allocateDynamicListCounts(
     return counts.mapValues { (section, count) -> count.coerceAtMost(specs.first { it.section == section }.itemCount) }
 }
 
-/** Shared with GymBar's on/off-target color and StaleIndicator's warning
- * color -- all three signal "this is fine" vs. "this needs attention" with
- * the same two colors, so they're defined once here rather than as three
- * independently-typed hex literals that could silently drift apart. */
-private val COLOR_OK = Color(0xFF276B5E)
 private val COLOR_WARN = Color(0xFFA8641F)
 
-internal data class SoloStatPresentation(
-    val label: String,
-    val value: String,
-    val status: String,
-    val accent: Color,
-    val secondary: String? = null,
-)
 
 private const val BASE_BADGE_FONT_SP = 14f
 
@@ -723,12 +711,6 @@ internal val DOT_DOMAIN_ORDER = listOf("coursework", "system", "money", "gym")
 private const val BASE_DOT_SIZE_DP = 7
 internal val SEVERITY_RANK = mapOf("ok" to 0, "watch" to 1, "risk" to 2, "fucked" to 3)
 
-internal fun severityDotColor(severity: String): Color = when (severity) {
-    "fucked" -> Color(0xFFB3261E)
-    "risk" -> Color(0xFFC25100)
-    "watch" -> Color(0xFF8A5A00)
-    else -> COLOR_OK
-}
 
 private fun renderDotBitmap(sizePx: Int, colorArgb: Int): Bitmap {
     val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
@@ -875,9 +857,6 @@ internal val MONEY_TILE_OK_BG = Color(0x4D276B5E)
 internal val MONEY_TILE_WATCH_BG = Color(0x4DA8641F)
 internal val MONEY_TILE_RISK_BG = Color(0x4DB3261E)
 internal val MONEY_SOLO_BG = Color(0xFF171A20)
-internal val MONEY_SOLO_OK_ACCENT = Color(0xFF52B69A)
-internal val MONEY_SOLO_WATCH_ACCENT = Color(0xFFFFB74D)
-internal val MONEY_SOLO_RISK_ACCENT = Color(0xFFFF6B6B)
 private const val BASE_MONEY_FONT_SP = 22f
 // Used only for the standalone "LifeOps Money" solo preset -- its widget-
 // info XML declares the literal 40dp sizing-formula floor for n=1 (the one
@@ -1093,60 +1072,7 @@ private fun SoloMoneyTile(
         cornerRadiusDp = cornerRadiusDp, statusVerticalPaddingDp = statusVerticalPaddingDp)
 }
 
-/** Builds the money tile according to the per-widget display mode. The mode
- * chooses the headline number; missing data falls back to the next useful
- * money value rather than blanking the tile. */
-internal fun moneyStatPresentation(
-    dollars: Int,
-    severity: String?,
-    todayDollars: Int? = null,
-    currentDollars: Int? = null,
-    compact: Boolean = false,
-    displayMode: MoneyDisplayMode = MoneyDisplayMode.YNAB_CURRENT,
-    currentLabel: String = "YNAB",
-): SoloStatPresentation {
-    val todayAvailable = todayDollars != null && todayDollars > 0
-    val selected = when (displayMode) {
-        MoneyDisplayMode.YNAB_CURRENT -> if (currentDollars != null) {
-            Triple(currentLabel.uppercase(), currentDollars,
-                if (!compact && currentDollars != dollars) "PLAN ${formatMoney(dollars)}" else null)
-        } else if (todayAvailable) {
-            Triple("TODAY", todayDollars, if (!compact) "FUTURE ${formatMoney(dollars)}" else null)
-        } else {
-            Triple("SPEND", dollars, null)
-        }
-        MoneyDisplayMode.TODAY -> if (todayAvailable) {
-            Triple("TODAY", todayDollars, if (!compact) {
-                currentDollars?.let { "${currentLabel.uppercase()} ${formatMoney(it)}" }
-                    ?: "FUTURE ${formatMoney(dollars)}"
-            } else null)
-        } else if (currentDollars != null) {
-            Triple(currentLabel.uppercase(), currentDollars,
-                if (!compact && currentDollars != dollars) "PLAN ${formatMoney(dollars)}" else null)
-        } else {
-            Triple("SPEND", dollars, null)
-        }
-        MoneyDisplayMode.PROJECTED -> Triple("SPEND", dollars, if (!compact && currentDollars != null) {
-            "${currentLabel.uppercase()} ${formatMoney(currentDollars)}"
-        } else null)
-    }
-    val displayedDollars = selected.second
-    val isNegative = displayedDollars < 0
-    val status = when {
-        isNegative -> "OVER"
-        severity == "watch" -> "LOW"
-        severity == "risk" || severity == "fucked" -> "RISK"
-        else -> "LEFT"
-    }
-    val accent = when {
-        isNegative || severity == "risk" || severity == "fucked" -> MONEY_SOLO_RISK_ACCENT
-        severity == "watch" -> MONEY_SOLO_WATCH_ACCENT
-        else -> MONEY_SOLO_OK_ACCENT
-    }
-    return SoloStatPresentation(selected.first, formatMoney(selected.second), status, accent, secondary = selected.third)
-}
 
-internal fun formatMoney(dollars: Int): String = if (dollars < 0) "-$${-dollars}" else "$$dollars"
 
 /** Standalone "LifeOps Coursework" preset: same SoloStatCard shape Money
  * and Social's solo tiles already use (dark card, label + big value +
@@ -2626,10 +2552,6 @@ internal fun gymStatPresentation(gymRing: GymRing): SoloStatPresentation {
         gymAccent(gymRing.color))
 }
 
-internal fun gymFallbackStatPresentation(completed: Int, target: Int): SoloStatPresentation {
-    val color = gymFallbackColor(completed, target)
-    return SoloStatPresentation("GYM", "$completed/$target", "7 DAYS", gymAccent(color))
-}
 
 private fun gymStatus(gymRing: GymRing): String = when {
     gymRing.todayDone -> "DONE"
@@ -2638,11 +2560,6 @@ private fun gymStatus(gymRing: GymRing): String = when {
     else -> "OK TODAY"
 }
 
-private fun gymFallbackColor(completed: Int, target: Int): String = when {
-    completed <= 0 -> "red"
-    completed >= target -> "green"
-    else -> "yellow"
-}
 
 @Composable
 private fun GymProgressCard(
@@ -2769,11 +2686,6 @@ private fun GymProgressCard(
     }
 }
 
-private fun gymAccent(color: String): Color = when (color) {
-    "green" -> MONEY_SOLO_OK_ACCENT
-    "yellow" -> MONEY_SOLO_WATCH_ACCENT
-    else -> MONEY_SOLO_RISK_ACCENT
-}
 
 private fun gymRingColor(color: String): Color = when (color) {
     "green" -> COLOR_OK
@@ -2962,7 +2874,6 @@ private fun parseMarkupLine(line: String): List<Pair<String, Boolean>> {
     return result
 }
 
-private val EVENT_TIME_FORMAT = DateTimeFormatter.ofPattern("h:mm a")
 
 /** "Jane BBQ at Papa's @ 6:00 PM", or just the title if [event]'s start
  * couldn't be parsed (malformed/missing -- show the obligation anyway
@@ -2978,28 +2889,7 @@ private fun formatEventLine(event: TodayEvent): String {
     return if (time != null) "${event.title} @ $time" else event.title
 }
 
-/** 3-letter day abbreviation, the first of the two "when" pieces -- kept
- * separate from [notableEventTime] (rather than one combined "Thu 6:00 PM"
- * string) so callers render each in its OWN fixed-width column. That's the
- * only way to get real pixel alignment down a scrollable list with a
- * proportional font: matching character COUNT at the same string index
- * ("Thu "/"Fri "/"Sat " are all 4 characters) still doesn't guarantee the
- * same x-coordinate once rendered, since a proportional font's glyphs
- * aren't equal-width (confirmed 2026-07-15 research: real agenda/calendar
- * widgets, and tabular/monospaced-figure typography generally, solve
- * exactly this by giving numeric/date columns their own fixed width
- * rather than relying on character count within one string). */
-internal fun notableEventDay(event: NotableEvent): String = event.weekday.take(3)
 
-/** "6:00 PM", or null if [event]'s start is missing/unparseable -- same
- * "show it anyway rather than drop it" reasoning as formatEventLine. */
-internal fun notableEventTime(event: NotableEvent): String? = event.start?.let {
-    try {
-        LocalDateTime.parse(it).format(EVENT_TIME_FORMAT)
-    } catch (e: DateTimeParseException) {
-        null
-    }
-}
 
 // Fixed sub-column widths for [NotableEventLine] -- see notableEventDay's
 // doc for why these need to be real layout columns, not just consistent

@@ -6,6 +6,8 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     id("org.jetbrains.kotlin.multiplatform")
     id("com.android.kotlin.multiplatform.library")
+    id("org.jetbrains.compose")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 kotlin {
@@ -33,6 +35,13 @@ kotlin {
         getByName("desktopMain").dependsOn(jvmSharedMain)
         getByName("desktopTest").dependsOn(jvmSharedTest)
 
+        // The shared screens. Both targets need them on the compile classpath.
+        commonMain.dependencies {
+            api(compose.runtime)
+            api(compose.foundation)
+            api(compose.material3)
+            api(compose.ui)
+        }
         getByName("desktopMain").dependencies {
             // Android has org.json built in; desktop needs the artifact.
             implementation("org.json:json:20250517")
