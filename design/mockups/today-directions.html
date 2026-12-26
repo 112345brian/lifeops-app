@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily view: three directions</title>
+<meta name="claude:search" content="Three alternative phone mockups of a personal daily dashboard with invented sample data: today's events, next tasks, money left, gym sessions and routines. Tap ticks and log buttons to try them. The looks are a signage board, a time-of-day sky, and a two-ink punch card.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Overpass:wght@400..900&family=Schibsted+Grotesk:wght@400..800&display=swap">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#d9dbdf;color:#14161a;font:15px/1.45 "Schibsted Grotesk",system-ui,sans-serif;padding:28px 20px 60px}
+h1{font-size:30px;letter-spacing:-.02em;line-height:1.1}
+.intro{max-width:1180px;margin:0 auto 26px}
+.intro p{max-width:68ch;margin-top:8px}
+.row{display:flex;flex-wrap:wrap;gap:32px;justify-content:center;align-items:flex-start;max-width:1200px;margin:0 auto}
+.col{width:360px;max-width:100%}
+.col h2{font-size:20px;letter-spacing:-.01em}
+.col>p{font-size:14px;margin:4px 0 12px;min-height:62px}
+.why{margin-top:14px;font-size:13px;background:#fff;border-radius:6px;padding:12px 14px}
+.why li{margin:0 0 6px 16px}
+a{color:#0a3d91}
+.phone{border-radius:38px;border:8px solid #101114;overflow:hidden;position:relative}
+.reason b span{display:inline!important;font-size:inherit!important}
+button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
+:focus-visible{outline:3px solid #7a5cff;outline-offset:2px}
+
+/* A: signage */
+.a{background:#eceeea;font-family:"Overpass",system-ui,sans-serif;color:#111417}
+.a .sign{background:#ffcc00;padding:22px 18px 6px}
+.a .clock{display:flex;justify-content:space-between;font-weight:700;font-size:14px}
+.a .sign h3{font-size:38px;font-weight:900;line-height:1;letter-spacing:-.02em;margin:18px 0 14px}
+.a .reason{display:flex;gap:10px;align-items:center;justify-content:space-between;border-top:3px solid #111417;padding:11px 0}
+.a .reason b{display:block;font-size:17px;font-weight:800;line-height:1.15}
+.a .reason span{font-size:13px}
+.a .go{background:#111417;color:#ffcc00;font-weight:800;border-radius:4px;padding:9px 11px;white-space:nowrap;min-width:92px}
+.a .reason.ok b{text-decoration:line-through}
+.a .reason.ok .go{background:transparent;color:#111417;border:2px solid #111417}
+.a .sec{font-size:19px;font-weight:900;padding:18px 18px 8px}
+.a .board{background:#111417;color:#fff;margin:0 10px;border-radius:6px;padding:4px 12px}
+.a .dep{display:grid;grid-template-columns:52px 1fr auto;gap:10px;align-items:center;padding:11px 0;border-bottom:1px solid #3a3f45}
+.a .dep:last-child{border:0}
+.a .dep time{color:#ffcc00;font-weight:800;font-variant-numeric:tabular-nums}
+.a .dep b{font-weight:700;display:block;line-height:1.2}
+.a .dep small{color:#b9c0c8;font-size:12px}
+.a .tick{width:28px;height:28px;border:3px solid #fff;border-radius:4px;font-weight:900;line-height:1;color:transparent}
+.a .tick[aria-pressed=true]{color:#111417}
+.a .dep.done b{color:#8b929a;text-decoration:line-through}
+.a .dep.done .tick{background:#ffcc00;border-color:#ffcc00;color:#111417}
+.a .gates{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:14px 10px 0}
+.a .gate{background:#0a3d91;color:#fff;border-radius:6px;padding:12px;display:flex;flex-direction:column;gap:6px}
+.a .gate strong{font-size:34px;font-weight:900;line-height:1;font-variant-numeric:tabular-nums}
+.a .gate small{font-size:12.5px;line-height:1.3}
+.a .gate button{margin-top:auto;background:#fff;color:#0a3d91;border-radius:4px;padding:8px;font-weight:800}
+.a .lane{display:flex;justify-content:space-between;gap:8px;padding:9px 18px;border-bottom:2px solid #d3d6d0;font-weight:700}
+.a .lane em{font-style:normal;font-weight:600;text-align:right}
+.a .foot{font-size:12px;padding:14px 18px 22px}
+
+/* B: daylight */
+.b{background:#f7f9fc;color:#10213a}
+.b .sky{padding:22px 20px 20px;transition:background .4s,color .4s;background:linear-gradient(#8fc4f4,#dff0ff)}
+.b .sky .top{display:flex;justify-content:space-between;font-size:13px;font-weight:600}
+.b .sky h3{font-size:31px;font-weight:700;line-height:1.08;letter-spacing:-.025em;margin:34px 0 4px;max-width:12ch}
+.b .sky input{width:100%;margin-top:18px;accent-color:#f2a100}
+.b .sky label{font-size:12px;font-weight:600}
+.b .why-now{padding:6px 20px 8px}
+.b .reason{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #dbe3ee}
+.b .reason b{display:block;font-weight:700;line-height:1.2}
+.b .reason span{font-size:12.5px;color:#4a5b74}
+.b .go{background:#10213a;color:#fff;border-radius:99px;padding:8px 13px;font-weight:600;font-size:13px;white-space:nowrap}
+.b .reason.ok b{text-decoration:line-through;color:#4a5b74}
+.b .reason.ok .go{background:#e3e9f2;color:#10213a}
+.b h4{font-size:17px;font-weight:700;padding:14px 20px 6px}
+.b .day{position:relative;margin:0 20px 0 20px;height:660px}
+.b .hr{position:absolute;left:0;right:0;border-top:1px solid #e1e8f2;font-size:11px;color:#62728a;font-variant-numeric:tabular-nums}
+.b .ev,.b .gap{position:absolute;left:42px;right:0;border-radius:10px;padding:5px 11px;font-size:13px;line-height:1.25;overflow:hidden}
+.b .ev{background:#2f5fd0;color:#fff;font-weight:600}
+.b .ev.eve{background:#3b2d78}
+.b .gap{border:2px dashed #b4c3da;display:flex;flex-direction:column;justify-content:center;gap:6px}
+.b .gap small{color:#4a5b74}
+.b .task{display:flex;align-items:center;gap:8px;font-weight:600;text-align:left}
+.b .task i{width:20px;height:20px;border-radius:50%;border:2px solid #10213a;flex:none;font-style:normal;font-size:12px;line-height:16px;text-align:center}
+.b .task.done{color:#62728a;text-decoration:line-through}
+.b .task.done i{background:#10213a;color:#fff}
+.b .now{position:absolute;left:34px;right:-6px;height:3px;background:#f2a100;border-radius:3px;z-index:2;transition:top .2s}
+.b .now::before{content:"";position:absolute;left:-5px;top:-4px;width:11px;height:11px;border-radius:50%;background:#f2a100}
+.b .tide{margin:16px 20px 0}
+.b .tide strong{font-size:30px;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.b .tide p{font-size:12.5px;color:#4a5b74}
+.b .tide svg{width:100%;height:auto;display:block;margin-top:8px}
+.b .week{display:flex;align-items:center;gap:6px;margin:16px 20px 0}
+.b .week span{width:30px;height:44px;border-radius:15px;background:#e3e9f2;font-size:12px;font-weight:700;display:grid;place-items:end center;padding-bottom:5px}
+.b .week span.on{background:#2f5fd0;color:#fff}
+.b .week button{margin-left:auto}
+.b .rt{display:flex;justify-content:space-between;gap:10px;padding:9px 20px;border-bottom:1px solid #e1e8f2}
+.b .rt span{color:#4a5b74;text-align:right}
+.b .foot{font-size:12px;color:#4a5b74;padding:14px 20px 22px}
+
+/* C: two-ink punch card */
+.c{background:#fdfdfc;color:#1f2a9c;font-family:"Bricolage Grotesque",system-ui,sans-serif;padding:22px 16px 22px}
+.c .top{display:flex;justify-content:space-between;font-size:13px;font-weight:600}
+.c h3{font-size:46px;font-weight:800;line-height:.94;letter-spacing:-.035em;margin:22px 0 16px;font-stretch:80%}
+.c .reason{display:flex;align-items:center;gap:10px;justify-content:space-between;background:#ffd3e6;padding:10px 10px 10px 14px;margin-bottom:5px;border-radius:99px}
+.c .reason b{display:block;line-height:1.1;font-size:16px}
+.c .reason span{font-size:12px}
+.c .go{background:#1f2a9c;color:#fff;border-radius:99px;padding:9px 13px;font-weight:700;font-size:13px;white-space:nowrap}
+.c .reason.ok{background:#e8eafb}
+.c .reason.ok .go{background:#fff;color:#1f2a9c}
+.c h4{font-size:22px;font-weight:800;letter-spacing:-.02em;margin:24px 0 8px}
+.c .stub{background:#1f2a9c;color:#fff;border-radius:18px;padding:16px;margin-top:20px;position:relative}
+.c .stub h4{margin:0}
+.c .holes{display:flex;gap:12px;margin:14px 0}
+.c .hole{width:64px;height:64px;border-radius:50%;border:3px dashed #9aa3ee;display:grid;place-items:center;font-weight:800;font-size:13px}
+.c .hole.on{background:#ff7ab9;border:0;color:#1f2a9c;transform:rotate(-9deg)}
+.c .acts{display:flex;gap:8px;flex-wrap:wrap}
+.c .acts button{border-radius:99px;padding:10px 16px;font-weight:700;background:#fff;color:#1f2a9c}
+.c .acts button+button{background:transparent;color:#fff;border:2px solid #9aa3ee}
+.c .task{display:flex;width:100%;align-items:center;gap:12px;text-align:left;padding:11px 0;border-bottom:2px dotted #c5c9f2}
+.c .task i{width:30px;height:30px;border-radius:50%;border:3px solid #1f2a9c;flex:none;display:grid;place-items:center;font-style:normal;font-weight:800}
+.c .task b{font-size:17px;line-height:1.15}
+.c .task small{display:block;font-weight:500}
+.c .task.done i{background:#ff7ab9;border-color:#ff7ab9}
+.c .task.done b{text-decoration:line-through;opacity:.6}
+.c .cal{display:flex;gap:14px;padding:6px 0;font-size:16px}
+.c .cal time{width:46px;font-weight:800;font-variant-numeric:tabular-nums}
+.c .money strong{font-size:72px;font-weight:800;letter-spacing:-.05em;line-height:.9;font-stretch:80%;display:block}
+.c .bar{display:flex;gap:3px;margin:12px 0 6px;height:56px}
+.c .bar div{border-radius:8px;padding:6px 8px;font-size:12px;line-height:1.15;font-weight:700}
+.c .rings{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;font-size:12.5px;line-height:1.2}
+.c .ring{width:74px;height:74px;border-radius:50%;margin:0 auto 6px;background:conic-gradient(var(--k) var(--p),#e8eafb 0);display:grid;place-items:center}
+.c .ring::after{content:"";width:50px;height:50px;border-radius:50%;background:#fdfdfc}
+.c .foot{font-size:12px;margin-top:20px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="intro">
+<h1>Three directions for the today view</h1>
+<p>Same invented morning in all three: Tuesday 12 May, 8:40. Ticks and log buttons work. Pick one, or a mix; routines, settings, the widget and desktop get designed after that.</p>
+</div>
+<div class="row">
+
+<section class="col">
+<h2>A. Signboard</h2>
+<p>Read it like an airport sign: what needs you is yellow and on top, the day is one board in time order.</p>
+<div class="phone a" id="a">
+ <div class="sign">
+  <div class="clock"><span>Tuesday 12 May</span><span>8:40</span></div>
+  <h3 data-head></h3>
+  <div class="reason" data-r="lease"><div><b>Lease form due 17:00</b><span>Not sent yet</span></div><button class="go" data-do="lease">Mark sent</button></div>
+  <div class="reason" data-r="gym"><div><b>Gym: <span data-gym></span> of 3</b><span>Week ends Sunday</span></div><button class="go" data-do="gym">Log gym</button></div>
+  <div class="reason" data-r="prep"><div><b>Meal prep 2 days late</b><span>Weekly, last done 9 days ago</span></div><button class="go" data-do="prep">Mark done</button></div>
+ </div>
+ <div class="sec">Today</div>
+ <div class="board">
+  <div class="dep"><time>10:00</time><div><b>Team check-in</b><small>30 min</small></div></div>
+  <div class="dep" data-t="train"><time>Next</time><div><b>Book train to Harbour City</b><small>Task, 15 min</small></div><button class="tick" data-do="train" aria-label="Tick Book train to Harbour City">✓</button></div>
+  <div class="dep"><time>12:30</time><div><b>Lunch with Rowan</b><small>Counts as seeing friends</small></div></div>
+  <div class="dep" data-t="parcel"><time>Next</time><div><b>Pick up parcel</b><small>Task, 20 min</small></div><button class="tick" data-do="parcel" aria-label="Tick Pick up parcel">✓</button></div>
+  <div class="dep" data-t="lease"><time>17:00</time><div><b>Send lease form</b><small>Deadline</small></div><button class="tick" data-do="lease" aria-label="Tick Send lease form">✓</button></div>
+  <div class="dep"><time>18:30</time><div><b>Dinner with Sam</b><small>90 min</small></div></div>
+ </div>
+ <div class="gates">
+  <div class="gate"><span>Left to spend</span><strong>$412</strong><small>$20 a day for the 20 days left</small></div>
+  <div class="gate"><span>Gym this week</span><strong><span data-gym></span>/3</strong><small>Tap after a session</small><button data-do="gym">Log gym</button></div>
+ </div>
+ <div class="sec">Routines</div>
+ <div class="lane">Meal prep <em data-prep></em></div>
+ <div class="lane">Friends <em>Lunch today</em></div>
+ <div class="lane">Sam <em>Dinner tonight</em></div>
+ <div class="foot">Calendar and tasks as of 8:38. Budget as of 6:10.</div>
+</div>
+<div class="why"><ul>
+<li>Airport-signage logic, after <a href="https://developer.apple.com/news/?id=970ncww4">Flighty</a>, an Apple Design Award winner.</li>
+<li>One dominant answer first, after <a href="https://www.instrument.com/work/oura-app">Oura's redesign</a> (2026 Webby, visual design and UI, per its studio).</li>
+<li>Type: Overpass, drawn from road signs.</li>
+</ul></div>
+</section>
+
+<section class="col">
+<h2>B. Daylight</h2>
+<p>The day is a shape: busy time is solid, free time is where tasks fit. Drag the slider to move through it.</p>
+<div class="phone b" id="b">
+ <div class="sky" data-sky>
+  <div class="top"><span>Tuesday 12 May</span><span data-clock>8:40</span></div>
+  <h3 data-head></h3>
+  <label for="t">See the day at another time</label>
+  <input id="t" type="range" min="480" max="1260" step="20" value="520">
+ </div>
+ <div class="why-now">
+  <div class="reason" data-r="lease"><div><b>Lease form due 17:00</b><span>Fits your 13:15 gap</span></div><button class="go" data-do="lease">Mark sent</button></div>
+  <div class="reason" data-r="gym"><div><b>Gym: <span data-gym></span> of 3 this week</b><span>6 days left</span></div><button class="go" data-do="gym">Log gym</button></div>
+  <div class="reason" data-r="prep"><div><b>Meal prep 2 days late</b><span>Last done 9 days ago</span></div><button class="go" data-do="prep">Mark done</button></div>
+ </div>
+ <h4>Your day</h4>
+ <div class="day" data-day></div>
+ <div class="tide">
+  <strong>$412</strong> left to spend
+  <p>Ahead of an even pace by $31. $20 a day keeps you there.</p>
+  <svg viewBox="0 0 320 90" role="img" aria-label="Money left across May, now slightly above the even pace line">
+   <path d="M0 8 L20 14 L42 18 L62 30 L82 31 L103 38 L114 40 L114 90 L0 90Z" fill="#cfe2fa"/>
+   <path d="M0 8 L20 14 L42 18 L62 30 L82 31 L103 38 L114 40" fill="none" stroke="#2f5fd0" stroke-width="3"/>
+   <path d="M0 8 L320 86" stroke="#62728a" stroke-width="1.5" stroke-dasharray="4 5"/>
+   <circle cx="114" cy="40" r="5" fill="#f2a100"/>
+   <g font-size="11" fill="#4a5b74"><text x="0" y="86">1 May</text><text x="100" y="86">Today</text><text x="284" y="70">31</text></g>
+  </svg>
+ </div>
+ <div class="week" data-week></div>
+ <h4>Coming round</h4>
+ <div class="rt">Meal prep <span data-prep></span></div>
+ <div class="rt">Friends <span>Lunch with Rowan today</span></div>
+ <div class="rt">Sam <span>Dinner tonight</span></div>
+ <div class="foot">Calendar and tasks as of 8:38. Budget as of 6:10.</div>
+</div>
+<div class="why"><ul>
+<li>Sky-matched colour and readable full-width charts, after <a href="https://www.apple.com/newsroom/2026/06/apple-reveals-winners-of-the-2026-apple-design-awards/">Tide Guide</a> (Apple Design Award 2026).</li>
+<li>A visual day timeline, as in <a href="https://www.tiimoapp.com/">Tiimo</a> (iPhone App of the Year 2025) and Structured.</li>
+<li>Money compared with your own pace, after <a href="https://www.apple.com/newsroom/2024/06/apple-announces-winners-of-the-2024-apple-design-awards/">Gentler Streak</a>, which compares you only with yourself.</li>
+</ul></div>
+</section>
+
+<section class="col">
+<h2>C. Punch card</h2>
+<p>Printed in two inks. Every area is a physical thing you act on directly: stamp it, tick it, fill it.</p>
+<div class="phone c" id="c">
+ <div class="top"><span>Tuesday 12 May</span><span>8:40</span></div>
+ <h3 data-head></h3>
+ <div class="reason" data-r="lease"><div><b>Lease form</b><span>Due 17:00</span></div><button class="go" data-do="lease">Mark sent</button></div>
+ <div class="reason" data-r="gym"><div><b>Gym</b><span><span data-gym></span> of 3, 6 days left</span></div><button class="go" data-do="gym">Stamp today</button></div>
+ <div class="reason" data-r="prep"><div><b>Meal prep</b><span>2 days late</span></div><button class="go" data-do="prep">Mark done</button></div>
+ <div class="stub">
+  <h4>Gym this week</h4>
+  <div class="holes" data-holes></div>
+  <div class="acts"><button data-do="gym">Stamp today</button><button data-do="skip" data-skip>Rest week</button></div>
+ </div>
+ <h4>Next up</h4>
+ <button class="task" data-t="lease" data-do="lease"><i></i><b>Send lease form<small>Today, 17:00</small></b></button>
+ <button class="task" data-t="train" data-do="train"><i></i><b>Book train to Harbour City<small>15 min</small></b></button>
+ <button class="task" data-t="parcel" data-do="parcel"><i></i><b>Pick up parcel<small>20 min</small></b></button>
+ <h4>Calendar</h4>
+ <div class="cal"><time>10:00</time>Team check-in</div>
+ <div class="cal"><time>12:30</time>Lunch with Rowan</div>
+ <div class="cal"><time>18:30</time>Dinner with Sam</div>
+ <div class="money">
+  <h4>Left to spend</h4>
+  <strong>$412</strong>
+  <div class="bar">
+   <div style="flex:186;background:#1f2a9c;color:#fff">Groceries<br>$186</div>
+   <div style="flex:152;background:#ff7ab9">Fun<br>$152</div>
+   <div style="flex:74;background:#ffd3e6">Eating<br>$74</div>
+  </div>
+  <div>$20 a day for 20 days</div>
+ </div>
+ <h4>Routines</h4>
+ <div class="rings">
+  <div><div class="ring" data-pring></div><b>Meal prep</b><br><span data-prep></span></div>
+  <div><div class="ring" style="--p:92%;--k:#1f2a9c"></div><b>Friends</b><br>Lunch today</div>
+  <div><div class="ring" style="--p:80%;--k:#1f2a9c"></div><b>Sam</b><br>Dinner tonight</div>
+ </div>
+ <div class="foot">Calendar and tasks as of 8:38. Budget as of 6:10.</div>
+</div>
+<div class="why"><ul>
+<li>Friendly, approachable money view, after <a href="https://developer.apple.com/design/awards/2024/">Copilot Money</a> (Apple Design Award finalist).</li>
+<li>One-tap stamps and a rest week that costs nothing, after <a href="https://developer.apple.com/design/awards/2024/">Gentler Streak's</a> gentle tone and the Loop and Streaks habit apps.</li>
+<li>The punch card and two-ink print are our own idea, not from an award list.</li>
+</ul></div>
+</section>
+</div>
+
+<script>
+const $=(r,s)=>r.querySelector(s),$$=(r,s)=>[...r.querySelectorAll(s)];
+const WORDS=["Nothing needs you","One thing needs you","Two things need you","Three things need you"];
+const hm=m=>Math.floor(m/60)+":"+String(m%60).padStart(2,"0");
+function setup(id){
+  const root=document.getElementById(id), s={lease:false,train:false,parcel:false,prep:false,gym:1,logged:false,skip:false};
+  let now=520;
+  const y=m=>(m-480)*(660/780);
+  function day(){
+    const box=$(root,"[data-day]"); if(!box) return;
+    let h="";
+    for(let m=480;m<=1260;m+=120) h+=`<div class="hr" style="top:${y(m)}px">${hm(m)}</div>`;
+    const block=(a,b,cls,inner)=>`<div class="${cls}" style="top:${y(a)+2}px;height:${y(b)-y(a)-4}px">${inner}</div>`;
+    const task=(k,n)=>`<button class="task ${s[k]?"done":""}" data-do="${k}"><i>${s[k]?"✓":""}</i>${n}</button>`;
+    h+=block(600,645,"ev","Team check-in");
+    h+=block(645,750,"gap","<small>1 h 45 free</small>"+task("train","Book train")+task("parcel","Pick up parcel"));
+    h+=block(750,795,"ev","Lunch with Rowan");
+    h+=block(795,1020,"gap","<small>3 h 45 free, lease form closes it</small>"+task("lease","Send lease form"));
+    h+=block(1110,1200,"ev eve","Dinner with Sam<br>18:30 to 20:00");
+    h+=`<div class="now" style="top:${y(now)}px"></div>`;
+    box.innerHTML=h;
+  }
+  function render(){
+    const open=[!s.lease,s.gym<3&&!s.logged&&!s.skip,!s.prep];
+    const n=open.filter(Boolean).length;
+    $(root,"[data-head]").textContent=WORDS[n];
+    ["lease","gym","prep"].forEach((k,i)=>{
+      const r=$(root,`[data-r=${k}]`); r.classList.toggle("ok",!open[i]);
+      const b=$(r,"button"); b.dataset.label??=b.textContent; b.textContent=open[i]?b.dataset.label:"Undo";
+    });
+    $$(root,"[data-t]").forEach(e=>{e.classList.toggle("done",s[e.dataset.t]); const i=$(e,"i"); if(i) i.textContent=s[e.dataset.t]?"✓":""; if(e.tagName==="BUTTON") e.setAttribute("aria-pressed",s[e.dataset.t]);});
+    $$(root,".tick,.gate button,.acts button:first-child").forEach(b=>{ if(b.dataset.do==="gym") b.textContent=s.logged?"Undo today":(b.closest(".acts")?"Stamp today":"Log gym"); else b.setAttribute("aria-pressed",s[b.dataset.do]); });
+    $$(root,"[data-gym]").forEach(e=>e.textContent=s.gym);
+    $$(root,"[data-prep]").forEach(e=>e.textContent=s.prep?"Done today":"2 days late");
+    const ring=$(root,"[data-pring]"); if(ring) ring.style.cssText=s.prep?"--p:100%;--k:#1f2a9c":"--p:100%;--k:#ff7ab9";
+    const holes=$(root,"[data-holes]"); if(holes) holes.innerHTML=[0,1,2].map(i=>`<div class="hole ${i<s.gym?"on":""}">${i<s.gym?["Mon","Tue","Thu"][i]:""}</div>`).join("");
+    const skip=$(root,"[data-skip]"); if(skip) skip.textContent=s.skip?"Resting, undo":"Rest week";
+    const week=$(root,"[data-week]"); if(week) week.innerHTML=["M","T","W","T","F","S","S"].map((d,i)=>`<span class="${i===0||(i===1&&s.logged)?"on":""}">${d}</span>`).join("")+`<button class="go" data-do="gym">${s.logged?"Undo":"Log gym"}</button>`;
+    day();
+  }
+  root.addEventListener("click",e=>{
+    const b=e.target.closest("[data-do]"); if(!b) return;
+    const k=b.dataset.do;
+    if(k==="gym"){s.logged=!s.logged; s.gym+=s.logged?1:-1;} else s[k]=!s[k];
+    render();
+  });
+  const slider=$(root,"input[type=range]");
+  if(slider) slider.addEventListener("input",()=>{
+    now=+slider.value; $(root,"[data-clock]").textContent=hm(now);
+    const sky=$(root,"[data-sky]");
+    const [a,b,ink]= now<720?["#8fc4f4","#dff0ff","#10213a"]: now<960?["#5aa9ef","#c4e4ff","#10213a"]: now<1140?["#ffb46b","#ffe3c4","#3a1d0c"]:["#1b1a4b","#5b4a92","#ffffff"];
+    sky.style.background=`linear-gradient(${a},${b})`; sky.style.color=ink; day();
+  });
+  render();
+}
+["a","b","c"].forEach(setup);
+</script>
+</body>
+</html>
