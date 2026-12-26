@@ -1,5 +1,18 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.SystemBarStyle
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -40,6 +53,11 @@ import com.lifeops.briefing.data.BriefingState
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The app is always dark, so the system bar icons must always be light.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
         setContent {
             LifeOpsTheme {
                 LifeOpsApp()
@@ -67,7 +85,8 @@ private fun LifeOpsApp() {
         NavHost(
             navController = navController,
             startDestination = TopLevelDestination.TODAY.route,
-            modifier = Modifier.padding(padding),
+            // Consuming the insets stops each screen's own top bar adding them again.
+            modifier = Modifier.padding(padding).consumeWindowInsets(padding),
         ) {
             composable(TopLevelDestination.TODAY.route) {
                 TodayScreen()
@@ -83,7 +102,9 @@ private fun LifeOpsApp() {
                 LaunchedEffect(Unit) {
                     briefing = TodayRepository.load(context).briefing
                 }
-                AttentionScreen(briefing = briefing)
+                Scaffold(topBar = { TopAppBar(title = { Text("Attention") }) }) { inner ->
+                    AttentionScreen(briefing = briefing, modifier = Modifier.padding(inner))
+                }
             }
             composable(TopLevelDestination.ROUTINES.route) {
                 RoutineListScreen(
@@ -127,23 +148,17 @@ private fun LifeOpsBottomBar(navController: NavHostController) {
                         restoreState = true
                     }
                 },
-                icon = { Text(text = badgeGlyphFor(destination)) },
+                icon = { Icon(iconFor(destination), contentDescription = null) },
                 label = { Text(destination.label) },
             )
         }
     }
 }
 
-/** Deliberately a plain text glyph per tab, not a Material icon-set
- * dependency this app doesn't otherwise pull in (material3 alone does not
- * transitively bring in `material-icons-core`) -- matches the widget's own
- * deterministic status-glyph convention (docs/lifeops_capability_todo.md:
- * "prefer symbolic/visual state... keep symbols deterministic") rather than
- * adding a whole icon-set artifact for five nav-bar icons. */
-private fun badgeGlyphFor(destination: TopLevelDestination): String = when (destination) {
-    TopLevelDestination.TODAY -> "●"
-    TopLevelDestination.ATTENTION -> "▲"
-    TopLevelDestination.ROUTINES -> "↻"
-    TopLevelDestination.HISTORY -> "≡"
-    TopLevelDestination.SYSTEM -> "⚙"
+private fun iconFor(destination: TopLevelDestination): ImageVector = when (destination) {
+    TopLevelDestination.TODAY -> Icons.Default.DateRange
+    TopLevelDestination.ATTENTION -> Icons.Default.Warning
+    TopLevelDestination.ROUTINES -> Icons.Default.Refresh
+    TopLevelDestination.HISTORY -> Icons.AutoMirrored.Filled.List
+    TopLevelDestination.SYSTEM -> Icons.Default.Settings
 }

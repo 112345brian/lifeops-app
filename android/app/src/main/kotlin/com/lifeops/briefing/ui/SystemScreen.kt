@@ -1,5 +1,9 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Arrangement
+import android.widget.Toast
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.layout.Column
@@ -111,7 +115,7 @@ fun SystemScreen(modifier: Modifier = Modifier) {
     }
 
     Scaffold(topBar = { TopAppBar(title = { Text("System") }) }) { padding ->
-        Column(modifier = modifier.fillMaxSize().padding(padding).padding(20.dp)) {
+        Column(modifier = modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp)) {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(text = "Connection", style = MaterialTheme.typography.titleMedium)
@@ -151,11 +155,11 @@ fun SystemScreen(modifier: Modifier = Modifier) {
             }
 
             Spacer(Modifier.height(20.dp))
-            Row {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = {
                     TodayRepository.forceRefresh(context)
+                    Toast.makeText(context, "Refresh queued", Toast.LENGTH_SHORT).show()
                 }) { Text("Force refresh") }
-                Spacer(Modifier.height(0.dp))
                 OutlinedButton(onClick = {
                     context.startActivity(Intent(context, SettingsActivity::class.java))
                 }) { Text("Settings") }

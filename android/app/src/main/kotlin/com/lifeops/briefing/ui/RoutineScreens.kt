@@ -1,5 +1,15 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -102,7 +112,9 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
     Scaffold(
         topBar = { TopAppBar(title = { Text("Recurring") }) },
         floatingActionButton = {
-            FloatingActionButton(onClick = onNewRoutine) { Text("+") }
+            FloatingActionButton(onClick = onNewRoutine) {
+                Icon(Icons.Default.Add, contentDescription = "New routine")
+            }
         },
     ) { padding ->
         if (routines.isEmpty()) {
@@ -183,11 +195,14 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
             modifier = modifier
                 .fillMaxSize()
                 .padding(padding)
+                .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(20.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(text = "Advanced view", style = MaterialTheme.typography.labelLarge)
                 Switch(checked = advanced, onCheckedChange = { advanced = it })
@@ -217,6 +232,7 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                         value = timesPerWindow,
                         onValueChange = { timesPerWindow = it },
                         label = { Text("Times") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
@@ -224,36 +240,37 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                         value = perDays,
                         onValueChange = { perDays = it },
                         label = { Text("Per days") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
                 }
                 Spacer(Modifier.height(12.dp))
-                Text(text = "Anchor", style = MaterialTheme.typography.labelLarge)
+                Text(text = "Count", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = anchor == RoutineEntity.ANCHOR_WINDOW,
                         onClick = { anchor = RoutineEntity.ANCHOR_WINDOW },
-                        label = { Text("window") },
+                        label = { Text("In any period") },
                     )
                     FilterChip(
                         selected = anchor == RoutineEntity.ANCHOR_SINCE_LAST,
                         onClick = { anchor = RoutineEntity.ANCHOR_SINCE_LAST },
-                        label = { Text("since_last") },
+                        label = { Text("Since last time") },
                     )
                 }
                 Spacer(Modifier.height(12.dp))
-                Text(text = "On due", style = MaterialTheme.typography.labelLarge)
+                Text(text = "When due", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = onDue == RoutineEntity.ON_DUE_NOTIFY,
                         onClick = { onDue = RoutineEntity.ON_DUE_NOTIFY },
-                        label = { Text("notify") },
+                        label = { Text("Notify me") },
                     )
                     FilterChip(
                         selected = onDue == RoutineEntity.ON_DUE_SCHEDULE_TASK,
                         onClick = { onDue = RoutineEntity.ON_DUE_SCHEDULE_TASK },
-                        label = { Text("schedule_task") },
+                        label = { Text("Schedule a task") },
                     )
                 }
             } else {
@@ -269,18 +286,19 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                     value = constraintsJson,
                     onValueChange = { constraintsJson = it },
                     label = { Text("constraintsJson") },
-                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false).height(240.dp),
+                    modifier = Modifier.fillMaxWidth().height(240.dp),
                 )
             }
 
             Spacer(Modifier.height(20.dp))
-            TextButton(
+            Button(
+                modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     val times = timesPerWindow.toIntOrNull()
                     val days = perDays.toIntOrNull()
                     if (id.isBlank() || times == null || days == null) {
                         scope.launch { snackbarHostState.showSnackbar("Id, times, and per-days must be valid") }
-                        return@TextButton
+                        return@Button
                     }
                     scope.launch {
                         LifeOpsDatabase.getInstance(context).routineDao().upsert(

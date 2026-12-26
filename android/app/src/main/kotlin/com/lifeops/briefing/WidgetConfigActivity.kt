@@ -105,6 +105,9 @@ private val LifeOpsDarkColors = darkColorScheme(
     surface = Color(0xFF101116),
     onSurface = Color(0xFFE4E2E9),
     surfaceVariant = Color(0xFF1A1C23),
+    // Must differ from surfaceVariant, or cards get its dimmed text colour.
+    surfaceContainer = Color(0xFF1A1D24),
+    surfaceContainerHighest = Color(0xFF282A33),
     onSurfaceVariant = Color(0xFFA4A2AE),
     outline = Color(0xFF4A4B57),
     outlineVariant = Color(0xFF2C2E38),
@@ -553,7 +556,7 @@ private fun WidgetConfigScreen(
 private fun ConfigCard(title: String, subtitle: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         shape = RoundedCornerShape(16.dp),
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

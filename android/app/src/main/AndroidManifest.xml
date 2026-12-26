@@ -45,6 +45,7 @@
              docs/lifeops_capability_todo.md's "Full App Home" section). -->
         <activity
             android:name=".ui.MainActivity"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -58,6 +59,7 @@
              task" reasoning as before. -->
         <activity
             android:name=".SettingsActivity"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
             android:exported="true" />
 
         <!-- Hosts the full control panel in an in-app WebView (see

@@ -1,5 +1,8 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.CardDefaults
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +18,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,7 +44,12 @@ fun RoutineCard(
     onEdit: (() -> Unit)? = null,
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(CardDefaults.shape)
+            .then(if (onEdit != null) Modifier.clickable(onClickLabel = "Edit", onClick = onEdit) else Modifier),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Column(
             modifier = Modifier
@@ -75,7 +82,7 @@ fun RoutineCard(
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = cadence,
+                text = if (status?.due == true) "$cadence · Due" else cadence,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -93,6 +100,8 @@ fun RoutineCard(
                         progress = { (status.timesThisWindow.toFloat() / target).coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth(),
                         color = severityDotColor(if (status.due) "fucked" else "ok"),
+                        gapSize = 0.dp,
+                        drawStopIndicator = {},
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
@@ -113,6 +122,8 @@ fun RoutineCard(
                             progress = { (daysSince.toFloat() / perDays.coerceAtLeast(1)).coerceIn(0f, 1f) },
                             modifier = Modifier.fillMaxWidth(),
                             color = severityDotColor(if (status.due) "fucked" else "ok"),
+                            gapSize = 0.dp,
+                            drawStopIndicator = {},
                         )
                         Spacer(Modifier.height(4.dp))
                     }
@@ -128,10 +139,6 @@ fun RoutineCard(
                     // without a progress row rather than a misleading
                     // "not due" default.
                 }
-            }
-            if (onEdit != null) {
-                Spacer(Modifier.height(8.dp))
-                TextButton(onClick = onEdit) { Text("Edit") }
             }
         }
     }

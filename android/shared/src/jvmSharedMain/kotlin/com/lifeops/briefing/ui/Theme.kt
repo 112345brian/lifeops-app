@@ -29,6 +29,12 @@ private val LifeOpsColors = darkColorScheme(
     onSurfaceVariant = Color(0xFFA4A2AE),
     outline = Color(0xFF4A4B57),
     outlineVariant = Color(0xFF2C2E38),
+    surfaceContainerLowest = Color(0xFF0C0D11),
+    surfaceContainerLow = Color(0xFF15161C),
+    // Must differ from surfaceVariant, or cards get its dimmed text colour.
+    surfaceContainer = Color(0xFF1A1D24),
+    surfaceContainerHigh = Color(0xFF21232B),
+    surfaceContainerHighest = Color(0xFF282A33),
     error = Color(0xFFFFB4AB),
     errorContainer = Color(0xFF5C1A1A),
 )

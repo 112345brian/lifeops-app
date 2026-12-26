@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
+import kotlin.coroutines.cancellation.CancellationException
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.data.SNAPSHOT_FILE_NAME
@@ -47,6 +48,8 @@ object SnapshotExport {
                 history = db.historyEventDao().getAll().map { SnapshotEvent(it.domain, it.timestampEpochMillis) },
             )
             write(context, folder, snapshot.toJson())
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w("SnapshotExport", "could not write the desktop snapshot", e)
         }

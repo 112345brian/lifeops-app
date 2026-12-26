@@ -1,5 +1,19 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import com.lifeops.briefing.data.BriefingState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -70,39 +84,33 @@ fun TodaySummary(
                 Spacer(Modifier.height(12.dp))
             }
 
-            // Money and gym: mirror BriefingWidget.kt's own solo-tile
-            // presentation logic (moneyStatPresentation/
-            // gymFallbackStatPresentation) rather than re-deriving the
-            // label/value/status text here, so the in-app screen can never
-            // drift from what the widget already shows for the exact same
-            // BriefingState fields. Status DOT color still comes from
-            // severityDotColor keyed off attention.compute()'s per-domain
-            // reasons (not the widget's own bespoke accent colors), per this
-            // screen's existing convention (StatusHeader/ReasonRow in
-            // AttentionScreen.kt both do the same) -- the widget's accent
-            // set is a Glance-specific choice, not the app-wide severity
-            // language this screen otherwise speaks.
-            if (briefing.discretionaryDollars != null || briefing.discretionaryCurrentDollars != null) {
-                SectionLabel("Money")
-                val severity = briefing.reasons.firstOrNull { it.domain == "money" }?.severity ?: "ok"
-                val stat = moneyStatPresentation(
-                    dollars = briefing.discretionaryDollars ?: briefing.discretionaryCurrentDollars ?: 0,
-                    severity = severity,
-                    todayDollars = briefing.discretionaryTodayDollars,
-                    currentDollars = briefing.discretionaryCurrentDollars,
-                )
-                StatCard(stat, severity)
-                Spacer(Modifier.height(12.dp))
-            }
-
+            // Money and gym reuse the widget's own stat presentation so the
+            // two cannot drift; the dot colour follows attention severity.
+            val money = briefing.discretionaryDollars ?: briefing.discretionaryCurrentDollars
             val gymLast7d = briefing.gymLast7d
             val gymTarget = briefing.gymTarget
-            if (gymLast7d != null && gymTarget != null) {
-                SectionLabel("Gym")
-                val severity = briefing.reasons.firstOrNull { it.domain == "gym" }?.severity ?: "ok"
-                val stat = gymFallbackStatPresentation(gymLast7d, gymTarget)
-                StatCard(stat, severity)
-                Spacer(Modifier.height(12.dp))
+            if (money != null || (gymLast7d != null && gymTarget != null)) {
+                fun severity(domain: String) =
+                    briefing.reasons.firstOrNull { it.domain == domain }?.severity ?: "ok"
+                Row(
+                    modifier = Modifier.height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val half = Modifier.weight(1f).fillMaxHeight()
+                    if (money != null) {
+                        val stat = moneyStatPresentation(
+                            dollars = money,
+                            severity = severity("money"),
+                            todayDollars = briefing.discretionaryTodayDollars,
+                            currentDollars = briefing.discretionaryCurrentDollars,
+                        )
+                        StatCard(stat, severity("money"), half)
+                    }
+                    if (gymLast7d != null && gymTarget != null) {
+                        StatCard(gymFallbackStatPresentation(gymLast7d, gymTarget), severity("gym"), half)
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
             }
 
             SectionLabel("Next tasks")
@@ -134,19 +142,14 @@ fun StatusHeader(
     /** Replaces the headline when there is no state to show, for example before the first sync. */
     notice: String? = null,
 ) {
-    Row {
-        Surface(
-            color = severityDotColor(attentionState ?: "ok"),
-            shape = CircleShape,
-            modifier = Modifier.size(16.dp),
-        ) {}
-        Spacer(Modifier.height(0.dp))
-        Text(
-            text = "  ${attentionLabel ?: "OK"}",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-        )
-    }
+    DotLabel(
+        color = severityDotColor(attentionState ?: "ok"),
+        dotSize = 16.dp,
+        text = attentionLabel ?: "OK",
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.semantics { heading() },
+    )
     Spacer(Modifier.height(6.dp))
     Text(
         text = when {
@@ -161,17 +164,17 @@ fun StatusHeader(
 @Composable
 fun SectionLabel(text: String) {
     Text(
-        text = text.uppercase(),
-        style = MaterialTheme.typography.labelMedium,
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(bottom = 6.dp),
+        modifier = Modifier.padding(bottom = 6.dp).semantics { heading() },
     )
 }
 
 @Composable
 fun EventRow(event: TodayEvent) {
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Text(text = event.start?.takeLast(8) ?: "--", modifier = Modifier.padding(end = 12.dp))
+        Text(text = event.start?.let { whenLabel(it) } ?: "All day", modifier = Modifier.padding(end = 12.dp))
         Text(text = event.title, fontWeight = FontWeight.Medium)
     }
 }
@@ -192,7 +195,7 @@ fun EventRow(event: TodayEvent) {
 fun NotableEventRow(event: NotableEvent) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Row(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
             Column(modifier = Modifier.padding(end = 12.dp)) {
@@ -228,26 +231,20 @@ fun NotableEventRow(event: NotableEvent) {
  * own per-domain [severity] rather than [stat]'s bespoke Glance accent
  * colors, to stay consistent with every other severity dot on this screen. */
 @Composable
-fun StatCard(stat: SoloStatPresentation, severity: String) {
+fun StatCard(stat: SoloStatPresentation, severity: String, modifier: Modifier = Modifier.fillMaxWidth()) {
     Card(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
-            Row {
-                Surface(
-                    color = severityDotColor(severity),
-                    shape = CircleShape,
-                    modifier = Modifier.size(10.dp).clip(CircleShape),
-                ) {}
-                Text(
-                    text = "  ${stat.label} · ${stat.status}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            DotLabel(
+                color = severityDotColor(severity),
+                text = "${stat.label} · ${stat.status}",
+                style = MaterialTheme.typography.labelMedium,
+                textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Spacer(Modifier.height(4.dp))
-            Text(text = stat.value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(text = stat.value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             stat.secondary?.let {
                 Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -257,22 +254,54 @@ fun StatCard(stat: SoloStatPresentation, severity: String) {
 
 @Composable
 fun TaskRow(task: NextTask, completing: Boolean, onComplete: (() -> Unit)?) {
-    // Derived, not remembered: showing checked is purely a transient
-    // "in flight" indicator while completing == true. If the completion
-    // fails, TodayScreen resets completing to null (in a finally block) and
-    // this correctly reverts to unchecked, instead of a permanently-latched
-    // local `true` that survived a failed call with no way back.
-    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-        Checkbox(
-            checked = completing,
-            enabled = !completing && onComplete != null,
-            onCheckedChange = { onComplete?.invoke() },
-        )
-        Column {
-            Text(text = task.title)
+    // The whole row is the checkbox, so a screen reader hears the task's title
+    // with its state and the target is at least 48dp tall.
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = completing,
+                enabled = !completing && onComplete != null,
+                role = Role.Checkbox,
+                onValueChange = { onComplete?.invoke() },
+            )
+            .heightIn(min = 48.dp)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = completing, enabled = !completing && onComplete != null, onCheckedChange = null)
+        Column(modifier = Modifier.padding(start = 16.dp)) {
+            Text(text = task.title, style = MaterialTheme.typography.bodyLarge)
             task.start?.let {
-                Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = whenLabel(it),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
+    }
+}
+
+/** A severity dot centred on the first line of its label. */
+@Composable
+fun DotLabel(
+    color: Color,
+    text: String,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    dotSize: Dp = 10.dp,
+    fontWeight: FontWeight? = null,
+    textColor: Color = Color.Unspecified,
+) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(dotSize).background(color, CircleShape))
+        Text(
+            text = text,
+            style = style,
+            fontWeight = fontWeight,
+            color = textColor,
+            modifier = Modifier.padding(start = 8.dp),
+        )
     }
 }

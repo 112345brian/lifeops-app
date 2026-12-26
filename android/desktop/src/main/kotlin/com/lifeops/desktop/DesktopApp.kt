@@ -1,5 +1,12 @@
 package com.lifeops.desktop
 
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,11 +45,11 @@ import com.lifeops.briefing.ui.RoutineCard
 import com.lifeops.briefing.ui.TodaySummary
 import java.time.LocalDateTime
 
-enum class Page(val label: String, val icon: String) {
-    TODAY("Today", "☀"),
-    ATTENTION("Attention", "⚠"),
-    ROUTINES("Routines", "↻"),
-    SETTINGS("Settings", "⚙"),
+enum class Page(val label: String, val icon: ImageVector) {
+    TODAY("Today", Icons.Default.DateRange),
+    ATTENTION("Attention", Icons.Default.Warning),
+    ROUTINES("Routines", Icons.Default.Refresh),
+    SETTINGS("Settings", Icons.Default.Settings),
 }
 
 @Composable
@@ -66,7 +73,7 @@ fun DesktopApp(
                     NavigationRailItem(
                         selected = page == it,
                         onClick = { onPage(it) },
-                        icon = { Text(it.icon) },
+                        icon = { Icon(it.icon, contentDescription = null) },
                         label = { Text(it.label) },
                     )
                 }
@@ -144,6 +151,7 @@ private fun SettingsPage(config: DesktopConfig, onSave: (DesktopConfig) -> Unit)
     var path by remember(config) { mutableStateOf(config.snapshotPath) }
     var url by remember(config) { mutableStateOf(config.flowSavvyUrl) }
     var token by remember(config) { mutableStateOf(config.flowSavvyToken) }
+    var saved by remember { mutableStateOf(false) }
     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
         OutlinedTextField(path, { path = it }, label = { Text("Snapshot file") }, singleLine = true,
             modifier = Modifier.fillMaxWidth())
@@ -157,6 +165,10 @@ private fun SettingsPage(config: DesktopConfig, onSave: (DesktopConfig) -> Unit)
             style = MaterialTheme.typography.bodySmall,
         )
         Spacer(Modifier.height(12.dp))
-        Button(onClick = { onSave(DesktopConfig(path.trim(), url.trim(), token.trim())) }) { Text("Save") }
+        Button(onClick = {
+            onSave(DesktopConfig(path.trim(), url.trim(), token.trim()))
+            saved = true
+        }) { Text("Save") }
+        if (saved) Text("Saved.", style = MaterialTheme.typography.bodySmall)
     }
 }

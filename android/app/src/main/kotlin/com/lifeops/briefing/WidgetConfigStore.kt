@@ -76,8 +76,7 @@ object WidgetConfigStore {
             ?.takeIf { it.isNotBlank() } ?: DEFAULT_YNAB_DISCRETIONARY_CATEGORIES
 
     fun getYnabDiscretionaryCategories(context: Context): List<String> =
-        getYnabDiscretionaryCategoriesRaw(context)
-            .split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        parseCategoryNames(getYnabDiscretionaryCategoriesRaw(context)).map { it.lowercase() }
 
     fun save(
         context: Context, baseUrl: String, token: String, ynabToken: String, ynabBudget: String,

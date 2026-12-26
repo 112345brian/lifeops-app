@@ -1,8 +1,11 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -12,7 +15,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -110,15 +112,17 @@ fun TodayScreen(modifier: Modifier = Modifier) {
         // list's realistic size (a handful of outstanding tasks, not a
         // long feed).
         Column(
-            modifier = modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState()),
+            modifier = modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
         ) {
             TodaySummary(
                 briefing = data.briefing,
                 nextTasks = data.nextTasks,
                 loading = loading,
-                notice = "No widget placed yet -- place the LifeOps widget to start syncing."
-                    .takeIf { data.noWidgetPlaced },
-                emptyTasksText = if (data.noWidgetPlaced) {
+                notice = "No widget placed yet. Place the LifeOps widget to start syncing."
+                    .takeIf { data.noWidgetPlaced && !loading },
+                emptyTasksText = if (loading) {
+                    ""
+                } else if (data.noWidgetPlaced) {
                     "Place the LifeOps widget on your home screen to start syncing tasks."
                 } else {
                     "Nothing outstanding."
@@ -203,12 +207,19 @@ private fun QuickActions(
     onRunCatchup: () -> Unit,
     onOpenPanel: () -> Unit,
 ) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = onLogGym, enabled = enabled) { Text("Log gym") }
-        OutlinedButton(onClick = onSkipGym, enabled = enabled) { Text("Skip gym") }
-        OutlinedButton(onClick = onBlockToday, enabled = enabled) { Text("Block today") }
-        OutlinedButton(onClick = onBlockTomorrow, enabled = enabled) { Text("Block tomorrow") }
-        Button(onClick = onRunCatchup, enabled = enabled) { Text("Run catchup") }
-        OutlinedButton(onClick = onOpenPanel) { Text("Open full panel") }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = onRunCatchup, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("Run catchup") }
+        ActionPair("Log gym" to onLogGym, "Skip gym" to onSkipGym, enabled)
+        ActionPair("Block today" to onBlockToday, "Block tomorrow" to onBlockTomorrow, enabled)
+        TextButton(onClick = onOpenPanel, modifier = Modifier.fillMaxWidth()) { Text("Open full panel") }
+    }
+}
+
+@Composable
+private fun ActionPair(first: Pair<String, () -> Unit>, second: Pair<String, () -> Unit>, enabled: Boolean) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(first, second).forEach { (label, onClick) ->
+            FilledTonalButton(onClick = onClick, enabled = enabled, modifier = Modifier.weight(1f)) { Text(label) }
+        }
     }
 }

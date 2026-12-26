@@ -1,24 +1,21 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.data.AttentionReason
@@ -35,19 +32,14 @@ import com.lifeops.briefing.severityDotColor
 @Composable
 fun AttentionScreen(briefing: BriefingState, modifier: Modifier = Modifier) {
     Column(modifier = modifier.fillMaxSize().padding(20.dp)) {
-        Row {
-            Surface(
-                color = severityDotColor(briefing.attentionState ?: "ok"),
-                shape = CircleShape,
-                modifier = Modifier.size(14.dp),
-            ) {}
-            Spacer(Modifier.height(0.dp))
-            Text(
-                text = " ${briefing.attentionLabel ?: (briefing.attentionState ?: "OK").uppercase()}",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-            )
-        }
+        DotLabel(
+            color = severityDotColor(briefing.attentionState ?: "ok"),
+            dotSize = 14.dp,
+            text = briefing.attentionLabel ?: (briefing.attentionState ?: "OK").uppercase(),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.semantics { heading() },
+        )
         Spacer(Modifier.height(8.dp))
         Text(
             text = briefing.attentionHeadline ?: "You are clear. Follow the next scheduled move.",
@@ -57,7 +49,7 @@ fun AttentionScreen(briefing: BriefingState, modifier: Modifier = Modifier) {
 
         if (briefing.reasons.isEmpty()) {
             Text(
-                text = "No open reasons -- nothing is pulling attention right now.",
+                text = "No open reasons. Nothing is pulling attention right now.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -75,21 +67,15 @@ fun AttentionScreen(briefing: BriefingState, modifier: Modifier = Modifier) {
 private fun ReasonRow(reason: AttentionReason) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
-            Row {
-                Surface(
-                    color = severityDotColor(reason.severity),
-                    shape = CircleShape,
-                    modifier = Modifier.size(10.dp).clip(CircleShape),
-                ) {}
-                Text(
-                    text = "  ${reason.domain.uppercase()} · ${reason.severity.uppercase()}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            DotLabel(
+                color = severityDotColor(reason.severity),
+                text = "${reason.domain.uppercase()} · ${reason.severity.uppercase()}",
+                style = MaterialTheme.typography.labelMedium,
+                textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Spacer(Modifier.height(4.dp))
             Text(
                 text = reason.title ?: reason.domain,
@@ -97,7 +83,7 @@ private fun ReasonRow(reason: AttentionReason) {
                 fontWeight = FontWeight.SemiBold,
             )
             reason.due?.let {
-                Text(text = "Due: $it", style = MaterialTheme.typography.bodySmall)
+                Text(text = "Due: ${whenLabel(it)}", style = MaterialTheme.typography.bodySmall)
             }
             reason.recommendedAction?.let {
                 Spacer(Modifier.height(4.dp))
