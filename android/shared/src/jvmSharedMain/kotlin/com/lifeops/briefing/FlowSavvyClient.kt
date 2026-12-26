@@ -111,14 +111,14 @@ class FlowSavvyHttpException(
  * non-numeric header value) treated as "no usable value" rather than a
  * thrown error -- ports the Python `try/except ValueError` fallback exactly.
  * Pure and directly unit-testable without any network I/O. */
-internal fun parseRetryAfterHeader(value: String?): Double? =
+fun parseRetryAfterHeader(value: String?): Double? =
     value?.toDoubleOrNull()
 
 /** `{k: (str(v).lower() if isinstance(v, bool) else v) for k, v in params.items()
  * if v is not None and v != ""}` -- ports `_get`'s (and by extension every
  * other method's) parameter-filtering/bool-lowering exactly. Pure and
  * directly unit-testable without any network I/O. */
-internal fun buildQueryParams(params: Map<String, Any?>): Map<String, String> =
+fun buildQueryParams(params: Map<String, Any?>): Map<String, String> =
     params.filterValues { it != null && it != "" }
         .mapValues { (_, v) -> if (v is Boolean) v.toString().lowercase() else v.toString() }
 
@@ -135,7 +135,7 @@ private const val BACKOFF_SECONDS = 0.5
  * tests can verify retry/backoff behavior without actually sleeping --
  * mirrors nothing in the Python source, which is a pure testing seam.
  */
-internal fun <T> withFlowSavvyRetry(sleep: (Long) -> Unit = { Thread.sleep(it) }, fn: () -> T): T {
+fun <T> withFlowSavvyRetry(sleep: (Long) -> Unit = { Thread.sleep(it) }, fn: () -> T): T {
     var last: IOException? = null
     for (attempt in 0..RETRIES) {
         try {

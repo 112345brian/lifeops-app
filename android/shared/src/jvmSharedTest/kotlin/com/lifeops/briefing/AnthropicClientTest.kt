@@ -5,9 +5,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /**
  * Exercises AnthropicClient.kt's request construction, response parsing, and
@@ -16,9 +13,7 @@ import org.robolectric.annotation.Config
  * Robolectric is required because org.json.JSONObject is the real Android
  * stub jar otherwise (throws "not mocked") -- same as BriefingStateTest.kt.
  */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
-class AnthropicClientTest {
+class AnthropicClientTest : PlatformTest() {
 
     // ---- request construction ----
 

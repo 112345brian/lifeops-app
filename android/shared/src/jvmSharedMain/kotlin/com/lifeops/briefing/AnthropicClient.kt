@@ -86,7 +86,7 @@ class AnthropicHttpException(
 /** `float(retry_after) if retry_after else None` -- same parsing as
  * `parseRetryAfterHeader` in FlowSavvyClient.kt (a distinct name here since
  * both top-level functions live in the same `com.lifeops.briefing` package). */
-internal fun parseAnthropicRetryAfterHeader(value: String?): Double? = value?.toDoubleOrNull()
+fun parseAnthropicRetryAfterHeader(value: String?): Double? = value?.toDoubleOrNull()
 
 private const val ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages"
 private const val ANTHROPIC_API_VERSION = "2023-06-01"
@@ -100,7 +100,7 @@ private const val READ_TIMEOUT_MS = 30_000
  * [AnthropicHttpException]'s kdoc for why the policy differs from
  * FlowSavvy's. [sleep] is injected purely for testability, same as
  * `withFlowSavvyRetry`. */
-internal fun <T> withAnthropicRetry(sleep: (Long) -> Unit = { Thread.sleep(it) }, fn: () -> T): T {
+fun <T> withAnthropicRetry(sleep: (Long) -> Unit = { Thread.sleep(it) }, fn: () -> T): T {
     var last: IOException? = null
     for (attempt in 0..RETRIES) {
         try {
@@ -130,7 +130,7 @@ internal fun <T> withAnthropicRetry(sleep: (Long) -> Unit = { Thread.sleep(it) }
  * messages: [{role: "user", content: prompt}]}` -- the exact shape every
  * `lifeops/llm.py` call site sends (a single user-turn prompt, no system
  * prompt, no tools). Pure and directly unit-testable without any network I/O. */
-internal fun buildMessagesRequestBody(model: String, maxTokens: Int, prompt: String): String =
+fun buildMessagesRequestBody(model: String, maxTokens: Int, prompt: String): String =
     JSONObject().apply {
         put("model", model)
         put("max_tokens", maxTokens)
@@ -146,7 +146,7 @@ internal fun buildMessagesRequestBody(model: String, maxTokens: Int, prompt: Str
  * parsed Messages API response, or null if there is none (e.g. an
  * unexpected response shape, or every block is a non-text type). Pure and
  * directly unit-testable without any network I/O. */
-internal fun extractResponseText(response: JSONObject): String? {
+fun extractResponseText(response: JSONObject): String? {
     val content = response.optJSONArray("content") ?: return null
     for (i in 0 until content.length()) {
         val block = content.optJSONObject(i) ?: continue
@@ -303,7 +303,7 @@ class AnthropicClient(
  * `categorize_unknown`'s `txt[txt.find("{"): txt.rfind("}") + 1]` +
  * `json.loads(txt).get("category")` + `cat if cat in category_names else None`
  * exactly. */
-internal fun parseCategorizeResponse(text: String, categoryNames: List<String>): String? {
+fun parseCategorizeResponse(text: String, categoryNames: List<String>): String? {
     val start = text.indexOf('{')
     val end = text.lastIndexOf('}')
     if (start == -1 || end == -1 || end < start) return null
