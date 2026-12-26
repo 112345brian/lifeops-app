@@ -1,7 +1,8 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
@@ -153,7 +154,7 @@ private fun LifeOpsBottomBar(navController: NavHostController) {
     Row(Modifier.fillMaxWidth().background(Signboard.Charcoal).navigationBarsPadding()) {
         TopLevelDestination.entries.filter { it in listOf(TopLevelDestination.TODAY, TopLevelDestination.TASKS, TopLevelDestination.ROUTINES, TopLevelDestination.SYSTEM) }.forEach { destination ->
             val selected = currentRoute?.hierarchy?.any { it.route == destination.route } == true
-            Column(Modifier.weight(1f).clickable {
+            Column(Modifier.weight(1f).selectable(selected = selected, role = Role.Tab) {
                 navController.navigate(destination.route) {
                     popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                     launchSingleTop = true

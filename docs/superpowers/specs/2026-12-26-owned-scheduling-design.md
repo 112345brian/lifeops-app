@@ -23,3 +23,7 @@ Signboard gains Tasks and Plan alongside Today and Routines: task capture/edit, 
 After the core: durable task/event/occurrence storage and transactional updates; timezone-aware scheduling hours, recurrence expansion and calendar adapters; import preview preserving source IDs and deduplicating; offline task editing and a conflict-safe cross-device command path; wire the scheduler and advice preview into Signboard; add optional model calls and preference management. Existing snapshot-only desktop must not become a second automatic writer accidentally. Calendar access previously provided by FlowSavvy must be replaced explicitly, including Canvas feeds. Calendar credentials remain in platform secret storage.
 
 FlowSavvy is removable only after task import, independent busy-time ingestion, recurrence, progress, pinning, reminders, scheduling-hours profiles and replanning are implemented and verified end to end. No claim of parity or a working replacement at the core-only stage.
+
+## Priorities, not a timetable (2026-12-26)
+
+The user does not want to be told what to do at each moment. The headline is priority order and whether each deadline still has enough time for the work due by it. `scheduling/Feasibility.kt` answers that; a "Schedule for the day" switch, off by default, adds clock times for today (`scheduling/DayPlan.kt`).
