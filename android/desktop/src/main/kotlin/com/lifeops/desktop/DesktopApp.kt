@@ -1,0 +1,162 @@
+package com.lifeops.desktop
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.lifeops.briefing.data.BriefingState
+import com.lifeops.briefing.data.PhoneSnapshot
+import com.lifeops.briefing.data.cadenceLabel
+import com.lifeops.briefing.ui.AttentionScreen
+import com.lifeops.briefing.ui.RoutineCard
+import com.lifeops.briefing.ui.TodaySummary
+import java.time.LocalDateTime
+
+enum class Page(val label: String, val icon: String) {
+    TODAY("Today", "☀"),
+    ATTENTION("Attention", "⚠"),
+    ROUTINES("Routines", "↻"),
+    SETTINGS("Settings", "⚙"),
+}
+
+@Composable
+fun DesktopApp(
+    state: DesktopState,
+    page: Page,
+    onPage: (Page) -> Unit,
+    config: DesktopConfig,
+    onSaveConfig: (DesktopConfig) -> Unit,
+    onRefresh: () -> Unit,
+    completingTaskId: String?,
+    /** Null when FlowSavvy is not set up or not reachable. */
+    onComplete: ((String) -> Unit)?,
+    now: LocalDateTime = LocalDateTime.now(),
+    nowEpochMillis: Long = System.currentTimeMillis(),
+) {
+    Surface(modifier = Modifier.fillMaxSize()) {
+        Row {
+            NavigationRail(modifier = Modifier.fillMaxHeight()) {
+                Page.entries.forEach {
+                    NavigationRailItem(
+                        selected = page == it,
+                        onClick = { onPage(it) },
+                        icon = { Text(it.icon) },
+                        label = { Text(it.label) },
+                    )
+                }
+            }
+            Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
+                Column(modifier = Modifier.widthIn(max = 720.dp)) {
+                    SyncLine(state, onRefresh, nowEpochMillis)
+                    Spacer(Modifier.height(12.dp))
+                    when (page) {
+                        Page.TODAY -> TodayPage(state, completingTaskId, onComplete)
+                        Page.ATTENTION -> state.snapshot?.let { AttentionScreen(it.briefing) } ?: NothingYet()
+                        Page.ROUTINES -> state.snapshot?.let { RoutinesPage(it, now) } ?: NothingYet()
+                        Page.SETTINGS -> SettingsPage(config, onSaveConfig)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SyncLine(state: DesktopState, onRefresh: () -> Unit, nowEpochMillis: Long) {
+    val phone = state.snapshot?.let { "Phone data ${ageText(it.exportedAtEpochMillis, nowEpochMillis)}" }
+        ?: "No phone data yet"
+    val tasks = if (state.live) "tasks live from FlowSavvy" else "tasks from the phone"
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = "$phone · $tasks",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onRefresh) { Text("Refresh") }
+    }
+    listOfNotNull(state.snapshotProblem, state.tasksProblem).forEach {
+        Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    }
+}
+
+@Composable
+private fun NothingYet() {
+    Text("This comes from your phone. Nothing has been synced yet.")
+}
+
+@Composable
+private fun TodayPage(state: DesktopState, completingTaskId: String?, onComplete: ((String) -> Unit)?) {
+    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+        TodaySummary(
+            briefing = state.snapshot?.briefing ?: BriefingState.empty(),
+            nextTasks = state.tasks,
+            notice = "Waiting for the phone's first sync.".takeIf { state.snapshot == null },
+            completingTaskId = completingTaskId,
+            onComplete = onComplete,
+        )
+    }
+}
+
+@Composable
+private fun RoutinesPage(snapshot: PhoneSnapshot, now: LocalDateTime) {
+    LazyColumn {
+        items(snapshot.routines, key = { it.id }) { routine ->
+            RoutineCard(
+                title = routine.title,
+                cadence = cadenceLabel(routine.anchor, routine.timesPerWindow, routine.perDays),
+                timesPerWindow = routine.timesPerWindow,
+                perDays = routine.perDays,
+                status = snapshot.routineStatus(routine, now),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsPage(config: DesktopConfig, onSave: (DesktopConfig) -> Unit) {
+    var path by remember(config) { mutableStateOf(config.snapshotPath) }
+    var url by remember(config) { mutableStateOf(config.flowSavvyUrl) }
+    var token by remember(config) { mutableStateOf(config.flowSavvyToken) }
+    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+        OutlinedTextField(path, { path = it }, label = { Text("Snapshot file") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(url, { url = it }, label = { Text("FlowSavvy base URL") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(token, { token = it }, label = { Text("FlowSavvy token") }, singleLine = true,
+            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+        Text(
+            text = "The same two values as in the phone's Settings. Without them you can look but not tick tasks off. " +
+                "The token is stored encrypted for your Windows account.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = { onSave(DesktopConfig(path.trim(), url.trim(), token.trim())) }) { Text("Save") }
+    }
+}
