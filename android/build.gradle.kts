@@ -17,4 +17,6 @@ plugins {
     // usage existed anywhere in this project before this change, so
     // there was no existing-tooling reason to prefer kapt instead.
     id("com.google.devtools.ksp") version "2.3.10" apply false
+    id("org.jetbrains.kotlin.multiplatform") version "2.4.0" apply false
+    id("com.android.kotlin.multiplatform.library") version "9.2.1" apply false
 }

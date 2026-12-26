@@ -68,6 +68,8 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":shared"))
+
     implementation("androidx.core:core-ktx:1.19.0")
 
     // Jetpack Glance, for building the home-screen widget UI.

@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "LifeOps Briefing"
-include(":app")
+include(":app", ":shared")
