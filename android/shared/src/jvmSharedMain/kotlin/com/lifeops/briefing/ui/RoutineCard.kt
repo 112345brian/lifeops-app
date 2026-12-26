@@ -1,144 +1,55 @@
 package com.lifeops.briefing.ui
 
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
-import androidx.compose.material3.CardDefaults
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.RoutineStatus
-import com.lifeops.briefing.severityDotColor
-import com.lifeops.briefing.status
 
-/**
- * One routine's card: a due/not-due status dot, a human-readable cadence
- * phrase, and a progress indicator -- the "glanceable status" language real
- * habit-tracking apps (Streaks, Loop Habit Tracker, Habitify) use instead of
- * printing raw cadence parameters as text. See this task's design-research
- * brief for the specific apps/patterns this is modeled on.
- */
+/** Status strip and progress share the Signboard visual language. Tapping still opens the editor. */
 @Composable
-fun RoutineCard(
-    title: String,
-    cadence: String,
-    timesPerWindow: Int,
-    perDays: Int,
-    status: RoutineStatus?,
-    onEdit: (() -> Unit)? = null,
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(CardDefaults.shape)
-            .then(if (onEdit != null) Modifier.clickable(onClickLabel = "Edit", onClick = onEdit) else Modifier),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+fun RoutineCard(title: String, cadence: String, timesPerWindow: Int, perDays: Int,
+    status: RoutineStatus?, onEdit: (() -> Unit)? = null) {
+    val due = status?.due == true
+    val strip = if (due) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer
+    val stripInk = if (due) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+            .then(if (onEdit != null) Modifier.clickable(onClickLabel = "Edit routine", onClick = onEdit) else Modifier),
+        shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // The status dot is the single glance-first signal this
-                // redesign is built around -- everything else in the card is
-                // supporting detail read only on a second look. Reusing
-                // severityDotColor's existing "fucked"/"ok" buckets (the
-                // same ones AttentionScreen's dots use) rather than
-                // inventing a third color for this screen keeps "red = due,
-                // needs you" consistent across the whole app instead of
-                // introducing a second color language for the same concept.
-                // "risk" (amber) is intentionally unused here: due/not-due
-                // is a hard binary for a routine (unlike an AttentionReason,
-                // which has real graduated severity), so a two-color signal
-                // is more honest than manufacturing a third bucket.
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .background(
-                            color = severityDotColor(if (status?.due == true) "fucked" else "ok"),
-                            shape = CircleShape,
-                        ),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(text = title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Column {
+            Surface(color = strip, contentColor = stripInk) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(if (status == null) "Loading" else if (due) "Due" else "On track", style = MaterialTheme.typography.labelLarge)
+                    Text(cadence, style = MaterialTheme.typography.labelMedium)
+                }
             }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = if (status?.due == true) "$cadence · Due" else cadence,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(10.dp))
-            when (status) {
-                is RoutineStatus.Window -> {
-                    // Progress-toward-target as a fraction of the current
-                    // window, not the raw target as text -- the exact
-                    // pattern Loop Habit Tracker's mini progress bar and
-                    // this task's design research both call out for
-                    // flexible-cadence routines ("2/4 this week" beats
-                    // printing "target=4").
-                    val target = timesPerWindow.coerceAtLeast(1)
-                    LinearProgressIndicator(
-                        progress = { (status.timesThisWindow.toFloat() / target).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth(),
-                        color = severityDotColor(if (status.due) "fucked" else "ok"),
-                        gapSize = 0.dp,
-                        drawStopIndicator = {},
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "${status.timesThisWindow}/${timesPerWindow} this window",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            Column(Modifier.padding(14.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.height(10.dp))
+                val progress = when (status) {
+                    is RoutineStatus.Window -> status.timesThisWindow.toFloat() / timesPerWindow.coerceAtLeast(1)
+                    is RoutineStatus.SinceLast -> (status.daysSinceLast ?: 0).toFloat() / perDays.coerceAtLeast(1)
+                    null -> null
                 }
-                is RoutineStatus.SinceLast -> {
-                    val daysSince = status.daysSinceLast
-                    if (daysSince != null) {
-                        // Elapsed fraction of the cooldown window -- e.g.
-                        // 5 of 7 days since last completion reads as
-                        // "mostly through the window" even before it flips
-                        // to due, matching the same "progress toward the
-                        // next reset" language the Window branch above uses.
-                        LinearProgressIndicator(
-                            progress = { (daysSince.toFloat() / perDays.coerceAtLeast(1)).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth(),
-                            color = severityDotColor(if (status.due) "fucked" else "ok"),
-                            gapSize = 0.dp,
-                            drawStopIndicator = {},
-                        )
-                        Spacer(Modifier.height(4.dp))
-                    }
-                    Text(
-                        text = if (daysSince == null) "Not logged yet" else "${daysSince}d ago",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                progress?.let {
+                    LinearProgressIndicator(progress = { it.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(8.dp),
+                        color = MaterialTheme.colorScheme.onSurface, trackColor = MaterialTheme.colorScheme.outlineVariant,
+                        gapSize = 0.dp, drawStopIndicator = {})
+                    Spacer(Modifier.height(8.dp))
                 }
-                null -> {
-                    // Status hasn't loaded yet (first composition, before
-                    // LaunchedEffect's query returns) -- render the card
-                    // without a progress row rather than a misleading
-                    // "not due" default.
-                }
+                Text(when (status) {
+                    is RoutineStatus.Window -> "${status.timesThisWindow} of $timesPerWindow in this period"
+                    is RoutineStatus.SinceLast -> status.daysSinceLast?.let { "Last done $it days ago" } ?: "Not logged yet"
+                    null -> "Checking history"
+                }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (onEdit != null) Text("Edit routine", style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.primary)
             }
         }
     }

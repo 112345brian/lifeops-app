@@ -11,6 +11,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -81,7 +85,8 @@ private enum class Section { YNAB, FLOWSAVVY, ANTHROPIC, PANEL }
  * only appear for the one being edited. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(context: Context, onClose: () -> Unit) {
+fun SettingsScreen(context: Context, onClose: () -> Unit, onOpenAttention: (() -> Unit)? = null,
+    onOpenHistory: (() -> Unit)? = null, onOpenSystem: (() -> Unit)? = null) {
     var baseUrl by remember { mutableStateOf(WidgetConfigStore.getBaseUrl(context) ?: "") }
     var token by remember { mutableStateOf(WidgetConfigStore.getToken(context) ?: "") }
     var ynabToken by remember { mutableStateOf(WidgetConfigStore.getYnabToken(context) ?: "") }
@@ -193,6 +198,14 @@ fun SettingsScreen(context: Context, onClose: () -> Unit) {
                 }
             }
 
+            if (onOpenAttention != null || onOpenHistory != null || onOpenSystem != null) {
+                GroupTitle("More")
+                Group {
+                    onOpenAttention?.let { TextButton(onClick = it, modifier = Modifier.fillMaxWidth()) { Text("Attention details") } }
+                    onOpenHistory?.let { TextButton(onClick = it, modifier = Modifier.fillMaxWidth()) { Text("History") } }
+                    onOpenSystem?.let { TextButton(onClick = it, modifier = Modifier.fillMaxWidth()) { Text("Connection status and diagnostics") } }
+                }
+            }
             GroupTitle("This phone")
             Group {
                 LocationRow(context)
@@ -225,7 +238,7 @@ private fun Group(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 private fun RowText(title: String, detail: String, modifier: Modifier = Modifier) {
     Column(modifier) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
         Text(
             detail,
             style = MaterialTheme.typography.bodySmall,
@@ -327,24 +340,16 @@ private fun CategoryPicker(
         RowText("Spending categories", "Ticked categories make up the money you see as left.")
         // Saved names YNAB did not return stay listed so they can be unticked.
         val names = fromYnab + selected.filter { name -> fromYnab.none { it.equals(name, ignoreCase = true) } }
-        FlowRow(
-            modifier = Modifier.padding(top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        Column(Modifier.padding(top = 8.dp)) {
             names.distinct().forEach { name ->
                 val on = selected.any { it.equals(name, ignoreCase = true) }
-                FilterChip(
-                    selected = on,
-                    onClick = {
-                        onChange(if (on) selected.filterNot { it.equals(name, ignoreCase = true) } else selected + name)
-                    },
-                    label = { Text(name) },
-                    leadingIcon = if (on) {
-                        { Icon(Icons.Default.Check, contentDescription = null) }
-                    } else {
-                        null
-                    },
-                )
+                Row(Modifier.fillMaxWidth().toggleable(value = on, role = Role.Checkbox, onValueChange = {
+                    onChange(if (on) selected.filterNot { it.equals(name, ignoreCase = true) } else selected + name)
+                }).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = on, onCheckedChange = null)
+                    Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 12.dp))
+                }
+                HorizontalDivider(thickness = 1.dp)
             }
         }
         val note = message
@@ -441,3 +446,6 @@ private suspend fun <T> com.google.android.gms.tasks.Task<T>.await(): T =
         addOnSuccessListener { cont.resumeWith(Result.success(it)) }
         addOnFailureListener { cont.resumeWith(Result.failure(it)) }
     }
+
+
+

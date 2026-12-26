@@ -97,7 +97,6 @@ fun TodayScreen(modifier: Modifier = Modifier) {
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Today") }) },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         // verticalScroll, not a fixed-height Column: the new "This week"/
@@ -223,3 +222,4 @@ private fun ActionPair(first: Pair<String, () -> Unit>, second: Pair<String, () 
         }
     }
 }
+

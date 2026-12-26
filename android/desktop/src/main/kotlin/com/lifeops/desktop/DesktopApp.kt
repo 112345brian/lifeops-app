@@ -7,6 +7,11 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.text.font.FontWeight
+import com.lifeops.briefing.ui.Signboard
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -68,18 +73,17 @@ fun DesktopApp(
 ) {
     Surface(modifier = Modifier.fillMaxSize()) {
         Row {
-            NavigationRail(modifier = Modifier.fillMaxHeight()) {
-                Page.entries.forEach {
-                    NavigationRailItem(
-                        selected = page == it,
-                        onClick = { onPage(it) },
-                        icon = { Icon(it.icon, contentDescription = null) },
-                        label = { Text(it.label) },
-                    )
+            Column(Modifier.width(150.dp).fillMaxHeight().background(Signboard.Charcoal).padding(top = 24.dp)) {
+                Text("LifeOps", color = Signboard.Yellow, style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp))
+                Page.entries.forEach { destination ->
+                    Text(destination.label, color = if (page == destination) Signboard.Yellow else Signboard.BoardMuted,
+                        fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth()
+                            .clickable { onPage(destination) }.padding(horizontal = 18.dp, vertical = 16.dp))
                 }
             }
             Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
-                Column(modifier = Modifier.widthIn(max = 720.dp)) {
+                Column(modifier = Modifier.widthIn(max = 1100.dp)) {
                     SyncLine(state, onRefresh, nowEpochMillis)
                     Spacer(Modifier.height(12.dp))
                     when (page) {
@@ -127,6 +131,7 @@ private fun TodayPage(state: DesktopState, completingTaskId: String?, onComplete
             notice = "Waiting for the phone's first sync.".takeIf { state.snapshot == null },
             completingTaskId = completingTaskId,
             onComplete = onComplete,
+            wide = true,
         )
     }
 }
@@ -172,3 +177,5 @@ private fun SettingsPage(config: DesktopConfig, onSave: (DesktopConfig) -> Unit)
         if (saved) Text("Saved.", style = MaterialTheme.typography.bodySmall)
     }
 }
+
+

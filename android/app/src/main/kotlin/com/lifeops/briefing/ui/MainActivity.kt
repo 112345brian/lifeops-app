@@ -1,5 +1,11 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.Icon
@@ -53,10 +59,10 @@ import com.lifeops.briefing.data.BriefingState
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // The app is always dark, so the system bar icons must always be light.
+        // Match system icons to the same system appearance used by LifeOpsTheme.
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
         )
         setContent {
             LifeOpsTheme {
@@ -68,10 +74,11 @@ class MainActivity : ComponentActivity() {
 
 private enum class TopLevelDestination(val route: String, val label: String) {
     TODAY("today", "Today"),
+    TASKS("tasks", "Tasks"),
     ATTENTION("attention", "Attention"),
-    ROUTINES("routines", "Recurring"),
+    ROUTINES("routines", "Routines"),
     HISTORY("history", "History"),
-    SYSTEM("system", "System"),
+    SYSTEM("system", "Settings"),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -91,6 +98,8 @@ private fun LifeOpsApp() {
             composable(TopLevelDestination.TODAY.route) {
                 TodayScreen()
             }
+            composable(TopLevelDestination.TASKS.route) { LocalTasksScreen() }
+            composable("diagnostics") { SystemScreen() }
             composable(TopLevelDestination.ATTENTION.route) {
                 // Reuses the same on-disk BriefingState the Today screen
                 // reads (see TodayRepository) -- one load per screen visit
@@ -126,7 +135,11 @@ private fun LifeOpsApp() {
                 HistoryScreen()
             }
             composable(TopLevelDestination.SYSTEM.route) {
-                SystemScreen()
+                val context = LocalContext.current
+                SettingsScreen(context, onClose = { navController.navigate("today") },
+                    onOpenAttention = { navController.navigate("attention") },
+                    onOpenHistory = { navController.navigate("history") },
+                    onOpenSystem = { navController.navigate("diagnostics") })
             }
         }
     }
@@ -137,28 +150,31 @@ private fun LifeOpsBottomBar(navController: NavHostController) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination
 
-    NavigationBar {
-        TopLevelDestination.entries.forEach { destination ->
-            NavigationBarItem(
-                selected = currentRoute?.hierarchy?.any { it.route == destination.route } == true,
-                onClick = {
-                    navController.navigate(destination.route) {
-                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                },
-                icon = { Icon(iconFor(destination), contentDescription = null) },
-                label = { Text(destination.label) },
-            )
+    Row(Modifier.fillMaxWidth().background(Signboard.Charcoal).navigationBarsPadding()) {
+        TopLevelDestination.entries.filter { it in listOf(TopLevelDestination.TODAY, TopLevelDestination.TASKS, TopLevelDestination.ROUTINES, TopLevelDestination.SYSTEM) }.forEach { destination ->
+            val selected = currentRoute?.hierarchy?.any { it.route == destination.route } == true
+            Column(Modifier.weight(1f).clickable {
+                navController.navigate(destination.route) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.fillMaxWidth().height(4.dp).background(if (selected) Signboard.Yellow else Signboard.Charcoal))
+                Text(destination.label, color = if (selected) Signboard.Yellow else Signboard.BoardMuted,
+                    fontWeight = FontWeight.Bold, style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(vertical = 17.dp))
+            }
         }
     }
 }
-
 private fun iconFor(destination: TopLevelDestination): ImageVector = when (destination) {
+    TopLevelDestination.TASKS -> Icons.AutoMirrored.Filled.List
     TopLevelDestination.TODAY -> Icons.Default.DateRange
     TopLevelDestination.ATTENTION -> Icons.Default.Warning
     TopLevelDestination.ROUTINES -> Icons.Default.Refresh
     TopLevelDestination.HISTORY -> Icons.AutoMirrored.Filled.List
     TopLevelDestination.SYSTEM -> Icons.Default.Settings
 }
+
+

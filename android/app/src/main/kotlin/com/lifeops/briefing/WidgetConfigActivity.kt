@@ -88,33 +88,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Matches the web control panel's dark M3 palette (lifeops/templates/base.html's
- * CSS custom properties) so the two surfaces feel like the same product
- * instead of the configure screen looking like an unstyled default
- * MaterialTheme{} form dropped on top of a widget (confirmed 2026-07-13:
- * that mismatch was a big part of why this screen read as "fugly"). */
-private val LifeOpsDarkColors = darkColorScheme(
-    primary = Color(0xFFA9C7FF),
-    onPrimary = Color(0xFF0A2F5C),
-    primaryContainer = Color(0xFF2F4D80),
-    onPrimaryContainer = Color(0xFFDAE5FF),
-    secondaryContainer = Color(0xFF24262F),
-    onSecondaryContainer = Color(0xFFE4E2E9),
-    background = Color(0xFF101116),
-    onBackground = Color(0xFFE4E2E9),
-    surface = Color(0xFF101116),
-    onSurface = Color(0xFFE4E2E9),
-    surfaceVariant = Color(0xFF1A1C23),
-    // Must differ from surfaceVariant, or cards get its dimmed text colour.
-    surfaceContainer = Color(0xFF1A1D24),
-    surfaceContainerHighest = Color(0xFF282A33),
-    onSurfaceVariant = Color(0xFFA4A2AE),
-    outline = Color(0xFF4A4B57),
-    outlineVariant = Color(0xFF2C2E38),
-    error = Color(0xFFFFB4AB),
-    errorContainer = Color(0xFF5C1A1A),
-)
-
 /** Per-widget-instance display customization screen -- Android's standard
  * AppWidget "configure" activity, launched by the App Widget host whenever
  * this widget is added or the user re-opens its configuration (see
@@ -183,7 +156,7 @@ class WidgetConfigActivity : ComponentActivity() {
                     ViewCompat.setOnApplyWindowInsetsListener(decorView, null)
                 }
             }
-            MaterialTheme(colorScheme = LifeOpsDarkColors) {
+            com.lifeops.briefing.ui.LifeOpsTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     WidgetConfigScreen(
                         loadInitial = { loadInitialState(appWidgetId, glanceId, presetDefault) },
@@ -1469,3 +1442,4 @@ private fun PreviewSeverityDots(reasons: List<AttentionReason>, scale: Float) {
         }
     }
 }
+

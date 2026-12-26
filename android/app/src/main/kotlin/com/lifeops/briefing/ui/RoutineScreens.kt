@@ -110,7 +110,7 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Recurring") }) },
+        topBar = { TopAppBar(title = { Text("Routines") }) },
         floatingActionButton = {
             FloatingActionButton(onClick = onNewRoutine) {
                 Icon(Icons.Default.Add, contentDescription = "New routine")
@@ -126,7 +126,7 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
             }
         } else {
             LazyColumn(modifier = modifier.fillMaxSize().padding(padding)) {
-                items(routines, key = { it.id }) { routine ->
+                items(routines.sortedWith(compareByDescending<RoutineEntity> { statuses[it.id]?.due == true }.thenBy { it.title }), key = { it.id }) { routine ->
                     RoutineCard(
                         title = routine.title,
                         cadence = routine.cadenceLabel(),
@@ -319,3 +319,4 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
         }
     }
 }
+

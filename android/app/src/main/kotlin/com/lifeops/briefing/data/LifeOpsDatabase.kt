@@ -13,8 +13,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * `history_events` table, `routine_store.py`'s `routines.json`, and
  * FlowSavvy's remote task list) that the data-gather layer, WorkManager
  * compute tick, chore/social re-derivation, and native UI work all build on
- * (see this file's originating task). Four tables today ([RoutineEntity],
- * [HistoryEventEntity], [TaskCacheEntity], [BlockedDayEntity]) -- no
+ * (see this file's originating task). Cached remote tasks and locally owned
+ * tasks are separate tables; refreshing the cache cannot overwrite local edits.
+ * No
  * relational joins between them are declared here, since [HistoryEventEntity.domain]
  * is intentionally a loose string key rather than a strict foreign key
  * (see that entity's kdoc), and [BlockedDayEntity] has no foreign key into
@@ -36,13 +37,15 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *   ported from `lifeops/runner.py`'s `run_chore`/`chore_state.json`) --
  *   same additive, non-destructive `CREATE TABLE IF NOT EXISTS` shape as
  *   v1->v2.
+ * - v4: adds [OwnedTaskEntity] for explicit local capture/import. Existing
+ *   tasks are not automatically copied or switched away from FlowSavvy.
  */
 @Database(
     entities = [
         RoutineEntity::class, HistoryEventEntity::class, TaskCacheEntity::class,
-        BlockedDayEntity::class, ChoreCycleStateEntity::class,
+        BlockedDayEntity::class, ChoreCycleStateEntity::class, OwnedTaskEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class LifeOpsDatabase : RoomDatabase() {
@@ -51,6 +54,7 @@ abstract class LifeOpsDatabase : RoomDatabase() {
     abstract fun taskCacheDao(): TaskCacheDao
     abstract fun blockedDayDao(): BlockedDayDao
     abstract fun choreCycleStateDao(): ChoreCycleStateDao
+    abstract fun ownedTaskDao(): OwnedTaskDao
 
     companion object {
         private const val DATABASE_NAME = "lifeops.db"
@@ -82,6 +86,22 @@ abstract class LifeOpsDatabase : RoomDatabase() {
             }
         }
 
+        /** Additive only: existing caches and history remain untouched. */
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `owned_tasks` (" +
+                        "`id` TEXT NOT NULL, `title` TEXT NOT NULL, " +
+                        "`estimatedDurationMillis` INTEGER NOT NULL, `completedDurationMillis` INTEGER NOT NULL, " +
+                        "`earliestStartEpochMillis` INTEGER NOT NULL, `deadlineEpochMillis` INTEGER, " +
+                        "`priority` INTEGER NOT NULL, `completed` INTEGER NOT NULL, `splittable` INTEGER NOT NULL, " +
+                        "`minimumBlockMillis` INTEGER NOT NULL, `dependenciesJson` TEXT NOT NULL, " +
+                        "`pinnedBlocksJson` TEXT NOT NULL, `recurrenceJson` TEXT, `sourceProvider` TEXT, " +
+                        "`sourceId` TEXT, `sourceJson` TEXT, PRIMARY KEY(`id`))"
+                )
+            }
+        }
+
         @Volatile
         private var instance: LifeOpsDatabase? = null
 
@@ -96,7 +116,7 @@ abstract class LifeOpsDatabase : RoomDatabase() {
                     context.applicationContext,
                     LifeOpsDatabase::class.java,
                     DATABASE_NAME,
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
             }
         }
     }
