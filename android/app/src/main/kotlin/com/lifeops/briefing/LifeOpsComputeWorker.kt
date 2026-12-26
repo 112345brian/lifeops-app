@@ -614,7 +614,9 @@ class LifeOpsComputeWorker(
         // chain triggered it -- correct and sufficient because WorkManager
         // runs its workers within this app's own single process, so a
         // static Mutex genuinely covers every possible concurrent caller.
-        tickMutex.withLock { doComputeTick() }
+        tickMutex.withLock {
+            doComputeTick().also { SnapshotExport.exportIfConfigured(applicationContext) }
+        }
     }
 
     private suspend fun doComputeTick(): Result {

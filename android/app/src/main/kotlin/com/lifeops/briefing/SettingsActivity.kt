@@ -203,6 +203,7 @@ private fun SettingsScreen(context: Context, onSaved: () -> Unit) {
             Text(if (hasForegroundLocation) "Open location settings" else "Grant location access")
         }
 
+        DesktopSyncSection(context)
         Button(
             onClick = {
                 WidgetConfigStore.save(
@@ -263,3 +264,40 @@ private suspend fun <T> com.google.android.gms.tasks.Task<T>.await(): T =
         addOnSuccessListener { cont.resumeWith(Result.success(it)) }
         addOnFailureListener { cont.resumeWith(Result.failure(it)) }
     }
+
+/** Folder the desktop app's snapshot is written to; see [SnapshotExport]. */
+@Composable
+private fun DesktopSyncSection(context: Context) {
+    var folder by remember { mutableStateOf(SnapshotExport.folder(context)) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+            SnapshotExport.setFolder(context, uri)
+            folder = uri
+            LifeOpsComputeWorker.enqueueOnce(context)
+        }
+    }
+    Text(
+        text = folder?.let { "Desktop sync: writing to ${it.lastPathSegment}" }
+            ?: "Desktop sync is off. Choose a folder your computer syncs (for example one in MEGA). " +
+            "The file holds task titles and money figures, no passwords or tokens.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    OutlinedButton(onClick = { picker.launch(null) }, modifier = Modifier.fillMaxWidth()) {
+        Text(if (folder == null) "Choose sync folder" else "Change sync folder")
+    }
+    if (folder != null) {
+        OutlinedButton(
+            onClick = {
+                SnapshotExport.setFolder(context, null)
+                folder = null
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Stop desktop sync")
+        }
+    }
+}

@@ -1,0 +1,104 @@
+package com.lifeops.briefing.data
+
+import com.lifeops.briefing.Anchor
+import com.lifeops.briefing.Routine
+import com.lifeops.briefing.RoutineStatus
+import com.lifeops.briefing.status
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+/** File name the phone writes into the sync folder and desktop reads from it. */
+const val SNAPSHOT_FILE_NAME = "lifeops-snapshot.json"
+
+private const val SNAPSHOT_VERSION = 1
+
+data class SnapshotRoutine(
+    val id: String,
+    val title: String,
+    val timesPerWindow: Int,
+    val perDays: Int,
+    /** "window" or "since_last", as stored in the phone's database. */
+    val anchor: String,
+)
+
+data class SnapshotEvent(val domain: String, val timestampEpochMillis: Long)
+
+/**
+ * Read-only copy of what only the phone knows, for the desktop app. The phone is
+ * the single writer; desktop never writes this file back. It carries no tokens
+ * or keys, but it does carry task titles and money figures.
+ */
+data class PhoneSnapshot(
+    val exportedAtEpochMillis: Long,
+    val briefing: BriefingState,
+    val nextTasks: NextTasksState,
+    val routines: List<SnapshotRoutine>,
+    val history: List<SnapshotEvent>,
+) {
+    fun routineStatus(routine: SnapshotRoutine, now: LocalDateTime): RoutineStatus {
+        val anchor = if (routine.anchor == "since_last") Anchor.SINCE_LAST else Anchor.WINDOW
+        val timestamps = history.filter { it.domain == routine.id }.map { isoLocalDateTime(it.timestampEpochMillis) }
+        return status(Routine(routine.id, routine.timesPerWindow, routine.perDays, anchor), timestamps, now)
+    }
+
+    fun toJson(): String = JSONObject().apply {
+        put("version", SNAPSHOT_VERSION)
+        put("exportedAt", exportedAtEpochMillis)
+        put("briefing", JSONObject(briefing.toJson()))
+        put("nextTasks", JSONObject(nextTasks.toJson()))
+        put("routines", JSONArray(routines.map {
+            JSONObject().put("id", it.id).put("title", it.title).put("times", it.timesPerWindow)
+                .put("perDays", it.perDays).put("anchor", it.anchor)
+        }))
+        put("history", JSONArray(history.map {
+            JSONObject().put("domain", it.domain).put("at", it.timestampEpochMillis)
+        }))
+    }.toString()
+
+    companion object {
+        /** Throws [JSONException] for a half-synced, empty or newer-format file. */
+        fun fromJson(json: String): PhoneSnapshot {
+            val o = JSONObject(json)
+            val version = o.getInt("version")
+            if (version != SNAPSHOT_VERSION) throw JSONException("unsupported snapshot version $version")
+            val routines = o.getJSONArray("routines")
+            val history = o.getJSONArray("history")
+            return PhoneSnapshot(
+                exportedAtEpochMillis = o.getLong("exportedAt"),
+                briefing = BriefingState.fromJson(o.getJSONObject("briefing").toString()),
+                nextTasks = NextTasksState.fromJson(o.getJSONObject("nextTasks").toString()),
+                routines = (0 until routines.length()).map { routines.getJSONObject(it) }.map {
+                    SnapshotRoutine(it.getString("id"), it.getString("title"), it.getInt("times"),
+                        it.getInt("perDays"), it.getString("anchor"))
+                },
+                history = (0 until history.length()).map { history.getJSONObject(it) }.map {
+                    SnapshotEvent(it.getString("domain"), it.getLong("at"))
+                },
+            )
+        }
+    }
+}
+
+/** Epoch millis to the ISO local date-time string the routine rules parse. */
+fun isoLocalDateTime(epochMillis: Long): String =
+    Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).toLocalDateTime().toString()
+
+/** "4x a week", "Every 6 days": how a routine's cadence reads on screen. */
+fun cadenceLabel(anchor: String, timesPerWindow: Int, perDays: Int): String = when (anchor) {
+    "since_last" -> when (perDays) {
+        1 -> "Every day"
+        7 -> "Every week"
+        else -> "Every $perDays days"
+    }
+    else -> when {
+        timesPerWindow == 1 && perDays == 7 -> "Once a week"
+        timesPerWindow == 1 && perDays == 1 -> "Once a day"
+        perDays == 7 -> "${timesPerWindow}x a week"
+        perDays == 1 -> "${timesPerWindow}x a day"
+        else -> "${timesPerWindow}x every $perDays days"
+    }
+}

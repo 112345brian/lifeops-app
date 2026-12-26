@@ -1,0 +1,54 @@
+package com.lifeops.briefing.data
+
+import com.lifeops.briefing.PlatformTest
+import com.lifeops.briefing.RoutineStatus
+import org.json.JSONException
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+class PhoneSnapshotTest : PlatformTest() {
+    private val now = LocalDateTime.of(2026, 12, 26, 12, 0)
+    private fun millis(at: LocalDateTime) = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    private val gym = SnapshotRoutine("gym", "Gym", 4, 7, "window")
+    private val meal = SnapshotRoutine("meal", "Meal prep", 1, 6, "since_last")
+    private val snapshot = PhoneSnapshot(
+        exportedAtEpochMillis = millis(now),
+        briefing = BriefingState.empty().copy(attentionState = "watch", discretionaryCurrentDollars = 42),
+        nextTasks = NextTasksState(tasks = listOf(NextTask(id = "t1", title = "Essay \"draft\"\n2", start = null))),
+        routines = listOf(gym, meal),
+        history = listOf(SnapshotEvent("gym", millis(now.minusDays(1))), SnapshotEvent("meal", millis(now.minusDays(8)))),
+    )
+
+    @Test
+    fun `survives a round trip`() {
+        val read = PhoneSnapshot.fromJson(snapshot.toJson())
+        assertEquals(snapshot.toJson(), read.toJson())
+        assertEquals("watch", read.briefing.attentionState)
+        assertEquals("Essay \"draft\"\n2", read.nextTasks.tasks.single().title)
+        assertEquals(listOf(gym, meal), read.routines)
+    }
+
+    @Test
+    fun `routine status uses only that routine's history`() {
+        assertEquals(1, (snapshot.routineStatus(gym, now) as RoutineStatus.Window).timesThisWindow)
+        assertEquals(8, (snapshot.routineStatus(meal, now) as RoutineStatus.SinceLast).daysSinceLast)
+    }
+
+    @Test
+    fun `rejects empty, half-synced and newer-format files`() {
+        val full = snapshot.toJson()
+        for (bad in listOf("", "{}", full.dropLast(20), full.replace("\"version\":1", "\"version\":2"), "\u0000\u0000")) {
+            assertThrows(JSONException::class.java) { PhoneSnapshot.fromJson(bad) }
+        }
+    }
+
+    @Test
+    fun `cadence labels`() {
+        assertEquals("4x a week", cadenceLabel("window", 4, 7))
+        assertEquals("Every 6 days", cadenceLabel("since_last", 1, 6))
+    }
+}

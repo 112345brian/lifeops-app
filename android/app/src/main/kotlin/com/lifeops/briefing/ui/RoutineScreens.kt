@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.RoutineStatus
+import com.lifeops.briefing.data.cadenceLabel
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.data.RoutineEntity
@@ -68,20 +69,7 @@ import kotlinx.coroutines.launch
  *   describe a number the due-check doesn't actually use. "Every N days"
  *   describes the real rule instead.
  */
-fun RoutineEntity.cadenceLabel(): String = when (anchor) {
-    RoutineEntity.ANCHOR_SINCE_LAST -> when (perDays) {
-        1 -> "Every day"
-        7 -> "Every week"
-        else -> "Every $perDays days"
-    }
-    else -> when {
-        timesPerWindow == 1 && perDays == 7 -> "Once a week"
-        timesPerWindow == 1 && perDays == 1 -> "Once a day"
-        perDays == 7 -> "${timesPerWindow}x a week"
-        perDays == 1 -> "${timesPerWindow}x a day"
-        else -> "${timesPerWindow}x every $perDays days"
-    }
-}
+fun RoutineEntity.cadenceLabel(): String = cadenceLabel(anchor, timesPerWindow, perDays)
 
 /** List of every persisted [RoutineEntity] -- the "Recurring" tab. Tap one
  * to open [RoutineEditScreen]; the FAB starts a new one. */

@@ -2,8 +2,6 @@ package com.lifeops.briefing.data
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
-import java.time.Instant
-import java.time.ZoneId
 
 /**
  * Room persistence for one completion-history record -- the on-device
@@ -71,4 +69,4 @@ data class HistoryEventEntity(
  * system default zone, matching `history.py`'s own `datetime.now()` (also
  * naive/local, not UTC). */
 fun HistoryEventEntity.toIsoLocalDateTime(): String =
-    Instant.ofEpochMilli(timestampEpochMillis).atZone(ZoneId.systemDefault()).toLocalDateTime().toString()
+    isoLocalDateTime(timestampEpochMillis)
