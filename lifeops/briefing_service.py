@@ -78,6 +78,12 @@ def build(fs, yn, now):
         print(f"[notable_events] fetch/compute failed, showing none this run: {e}")
         notable = []
 
+    try:
+        summary = gather.job_search_input(now)
+        job_search = summary and {k: summary[k] for k in ("must_apply", "next_deadline")}
+    except Exception:
+        job_search = None
+
     facts = {"date": today.isoformat(), "weekday": now.strftime("%A"),
              "coursework_at_risk": [a.get("title") or "" for a in at_risk_items],
              "due_today": due_today,
@@ -94,7 +100,8 @@ def build(fs, yn, now):
              "weather_low_f": w.get("low_f"), "weather_condition": w.get("condition"),
              "sleep_minutes": sleep_min,
              "partner_days_since": partner_days_since, "friend_days_since": friend_days_since,
-             "partner_days_until": partner_days_until, "friend_days_until": friend_days_until}
+             "partner_days_until": partner_days_until, "friend_days_until": friend_days_until,
+             "job_search": job_search}
     facts["attention"] = attention.compute(facts)
     text = compose_text(facts["attention"]["headline"], today_event_names, newly_at_risk, notable)
     return {"date": today.isoformat(), "text": text, "facts": facts}

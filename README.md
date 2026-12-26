@@ -35,6 +35,12 @@ Every run's per-domain output is captured to `logs/last_run.json` and
 Completions are logged durably to `logs/history.jsonl` — that's the system's
 memory of what actually happened, not FlowSavvy's lossy task state.
 
+### Job search
+`bripe-job-search` posts a nightly `jobsearch:<json>` message to this app's signal topic
+(set its `LIFEOPS_NTFY_TOPIC` to your `NTFY_SIGNAL_TOPIC`). The panel and briefing show
+the must-apply count and the nearest deadline. Set `LIST_JOBSEARCH` to also get one
+FlowSavvy task per must-apply job, completed or deleted by a later summary.
+
 ## Layout
 - `lifeops/flowsavvy.py`, `ynab.py`, `ntfy.py`, `canvas.py` — REST clients
 - `lifeops/canvas_browser.py` — Canvas access via an authenticated Playwright

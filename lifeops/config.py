@@ -75,6 +75,8 @@ FCM_SERVICE_ACCOUNT_FILE = os.environ.get(
 # FlowSavvy ids (from your account; the connector already revealed these)
 LIST_PERSONAL = os.environ.get("LIST_PERSONAL", "")
 LIST_COURSE   = os.environ.get("LIST_COURSE", "")
+# Must-apply jobs from bripe-job-search (domains/jobsearch.py). Blank = that sync is off.
+LIST_JOBSEARCH = os.environ.get("LIST_JOBSEARCH", "")
 SH_EVENINGS   = os.environ.get("SH_EVENINGS", "")
 SH_PERSONAL   = os.environ.get("SH_PERSONAL", "")
 
@@ -163,6 +165,7 @@ SLEEP_OK_MIN = _env_int("SLEEP_OK_MIN", 330)  # min minutes of real sleep to cou
 # Intended order: hard deadlines (Canvas, bumped by load-watcher) > gym (fixed
 # block, immovable) > meal/coordination (normal) > chores (low).
 PRIO_MEAL = os.environ.get("PRIO_MEAL", "normal")
+PRIO_JOBSEARCH = os.environ.get("PRIO_JOBSEARCH", "high")
 
 # Event calendars that block evenings / drive social spend: "id:type,id:type"
 EVENT_CALS = dict(p.split(":") for p in os.environ.get("EVENT_CALS", "").split(",") if ":" in p)

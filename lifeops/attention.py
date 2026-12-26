@@ -5,7 +5,7 @@ pure so every client can trust the same ordered reasons and headline.
 """
 
 _RANK = {"ok": 0, "watch": 1, "risk": 2, "fucked": 3}
-_DOMAIN_PRIORITY = {"coursework": 0, "system": 1, "money": 2, "gym": 3}
+_DOMAIN_PRIORITY = {"coursework": 0, "system": 1, "money": 2, "gym": 3, "jobsearch": 4}
 
 
 def _reason(domain, severity, title, action, *, due=None):
@@ -75,6 +75,22 @@ def compute(facts, system=None):
     if gym is not None and target and gym <= max(0, target - 2):
         reasons.append(_reason("gym", "watch", "Gym cadence is behind target",
                                "Take the next viable gym slot."))
+
+    job_search = facts.get("job_search") or {}
+    must_apply = job_search.get("must_apply") or 0
+    if must_apply:
+        plural = "s" if must_apply != 1 else ""
+        reasons.append(_reason("jobsearch", "watch",
+                               f"{must_apply} must-apply job{plural} from last night's scrape",
+                               "Review the job tracker and apply to the top pick(s)."))
+    deadline = job_search.get("next_deadline") or {}
+    days = deadline.get("days_left")
+    if days is not None and days <= 4:   # bripe-job-search's own "urgent" threshold
+        severity = "risk" if days <= 2 else "watch"
+        reasons.append(_reason("jobsearch", severity,
+                               f"Deadline: {deadline.get('title') or 'Deadline'} closes in {days}d",
+                               "Submit the application or explicitly decide to skip it.",
+                               due=deadline.get("closes")))
 
     reasons.sort(key=lambda r: (-_RANK[r["severity"]],
                                 _DOMAIN_PRIORITY.get(r["domain"], 99)))

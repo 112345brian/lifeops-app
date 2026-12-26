@@ -106,7 +106,7 @@ def _send(msg_type, payload_dict, version):
 # Sending them anyway is what pushed real briefings over Android's 4KB FCM
 # data-message cap (confirmed 2026-07-2x: "Message is too large" send
 # failures on days with a longer overdue-coursework list).
-_BRIEFING_FACTS_DROP = ("overdue", "coursework_at_risk", "due_today")
+_BRIEFING_FACTS_DROP = ("overdue", "coursework_at_risk", "due_today", "job_search")
 
 
 def _trim_facts_for_push(facts):

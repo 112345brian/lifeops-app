@@ -25,10 +25,10 @@ SCHED_BLOCKS_FILE = os.path.join(ROOT, "private", "logs", "schedule_blocks.json"
 ENV               = str(config.ENV_FILE)
 
 ALL_DOMAINS  = ["gym", "ynab", "chore", "catchup", "homework", "spend", "social", "meal", "digest",
-                "canvas", "briefing", "deadlines", "cashflow"]
+                "canvas", "jobsearch", "briefing", "deadlines", "cashflow"]
 DOMAIN_ICON  = {"gym": "🏋️", "ynab": "💰", "chore": "🧹", "catchup": "⚡",
                 "homework": "📚", "spend": "💸", "social": "👫", "meal": "🍽️", "digest": "📝",
-                "canvas": "🎓", "briefing": "☀️", "deadlines": "⏰", "cashflow": "📈"}
+                "canvas": "🎓", "jobsearch": "💼", "briefing": "☀️", "deadlines": "⏰", "cashflow": "📈"}
 EDITABLE     = ["PARTNER_NAME", "PARTNER_TASK", "PARTNER_SIGNAL", "FRIENDS_TASK", "FRIEND_NAMES",
                 "DISCRETIONARY", "OUTING_COSTS", "YNAB_COVER_ORDER", "YNAB_NO_ASSIGN",
                 "EVENT_CALS", "SOCIAL_CAL", "BLOCK_CAL"]

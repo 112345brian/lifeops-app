@@ -83,6 +83,25 @@
 </div>
 {% endif %}
 
+{% if briefing and briefing.facts.job_search %}
+<!-- ── Job search (bripe-job-search's nightly summary) ── -->
+<div class="card section" id="jobsearch">
+  <div class="card-title">💼 Job search
+    <span class="muted" style="text-transform:none;font-weight:400;font-size:10px">
+      — {{ briefing.facts.job_search.must_apply }} must-apply
+    </span>
+  </div>
+  {% if briefing.facts.job_search.next_deadline %}
+  <div class="hist-row" style="align-items:center;gap:.5rem;">
+    <span class="hist-ts" style="min-width:3.5rem;">{{ briefing.facts.job_search.next_deadline.days_left }}d</span>
+    <span style="flex:1;">{{ briefing.facts.job_search.next_deadline.title }}</span>
+  </div>
+  {% else %}
+  <div class="gym-note muted">No deadline on the horizon.</div>
+  {% endif %}
+</div>
+{% endif %}
+
 <!-- ── Upcoming events (same data run_cashflow already swept -- gather.spend_input's
      next-21-days event list; this is the plain "what's coming up" view of it,
      the projection above is the money-impact view). Always shown (not gated

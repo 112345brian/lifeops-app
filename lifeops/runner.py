@@ -16,7 +16,7 @@ from .ynab import YNAB
 from .domains._shared import (_save_json_atomic, _alert_once, _push_with_ack,
                               _mark_push_acked, _utc_iso, _DIRTY)
 from .domains import canvas as canvas_domain
-from .domains import finance, household, social, planning
+from .domains import finance, household, jobsearch, social, planning
 
 # ntfy signal body -> history action
 _SIG = {"gym": "gym", "gym-nocount": "gym_skip",
@@ -187,6 +187,17 @@ def ingest(fs, now):
             new_token = raw_body.split(":", 1)[1].strip()
             if not fcm.register_token(new_token):
                 print("[ingest] token signal had a malformed/missing token, skipping")
+        elif body.startswith("jobsearch:"):
+            # Nightly summary from bripe-job-search (jobsearch/notify.py::push_lifeops).
+            # A bad payload is dropped so it can't break the other signals.
+            try:
+                payload = json.loads(raw_body.split(":", 1)[1])
+            except ValueError:
+                payload = None
+            if isinstance(payload, dict):
+                history.append("job_search_update", ts=ts, source="ntfy", meta=payload)
+            else:
+                print("[ingest] malformed jobsearch signal, skipping")
         elif body.startswith("ack:"):
             # Phone confirming it successfully persisted a pushed briefing/
             # next-tasks payload -- see fcm.py's _send and push_next_tasks
@@ -242,7 +253,8 @@ DOMAINS = {"gym": household.run_gym, "ynab": finance.run_ynab, "chore": househol
            "spend": finance.run_spend, "social": social.run_social,
            "meal": household.run_meal, "digest": planning.run_digest,
            "canvas": canvas_domain.run_canvas, "briefing": planning.run_briefing,
-           "deadlines": planning.run_deadlines, "cashflow": finance.run_cashflow}
+           "deadlines": planning.run_deadlines, "cashflow": finance.run_cashflow,
+           "jobsearch": jobsearch.run_jobsearch}
 
 # Tiers are keyed by latency need, not just cost. ingest() runs before every tier
 # (so phone signals + completions are recorded each cycle no matter which fires).
@@ -266,7 +278,7 @@ TIERS = {
     # homework/spend/gym state the other daily domains refresh, so it's ordered
     # last to brief on the freshest numbers.
     "daily": ["ynab", "homework", "social", "chore", "meal", "spend", "digest", "canvas",
-              "deadlines", "cashflow", "briefing"],
+              "jobsearch", "deadlines", "cashflow", "briefing"],
 }
 
 def _selected_domains(args, enabled):

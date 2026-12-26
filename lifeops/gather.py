@@ -367,6 +367,40 @@ def homework_input(fs, now):
                     "due_iso": due})
     return out
 
+def job_search_input(now, lookback_hours=36):
+    """The latest nightly job-search summary from bripe-job-search, cleaned up,
+    or None when there is none from the last `lookback_hours`. The payload comes
+    from outside, so every field is checked here and nowhere else.
+    ``must_apply_jobs`` is None unless the whole list is usable."""
+    events = history.events("job_search_update")
+    if not events:
+        return None
+    latest = max(reversed(events), key=lambda e: e["ts"])
+    try:
+        age_h = (now - datetime.datetime.fromisoformat(latest["ts"])).total_seconds() / 3600
+    except (ValueError, TypeError):
+        return None
+    meta = latest.get("meta")
+    if age_h > lookback_hours or not isinstance(meta, dict):
+        return None
+    jobs = meta.get("must_apply_jobs")
+    if not (isinstance(jobs, list) and all(isinstance(j, dict) and j.get("id") for j in jobs)):
+        jobs = None
+    count = meta.get("must_apply")
+    deadline = None
+    raw = meta.get("next_deadline")
+    if isinstance(raw, dict):
+        try:   # recomputed: the sender's count can be a day old by now
+            days = (datetime.date.fromisoformat(str(raw.get("closes"))) - now.date()).days
+        except ValueError:
+            days = raw.get("days_left")
+        if isinstance(days, int) and days >= 0:
+            deadline = {"title": str(raw.get("title") or "Deadline"), "days_left": days,
+                        "closes": raw.get("closes")}
+    return {"must_apply": count if isinstance(count, int) and count > 0 else 0,
+            "must_apply_jobs": jobs, "next_deadline": deadline}
+
+
 def deadline_input(fs, now):
     """All incomplete tasks with a real due date, across every list — the input
     for the generalized deadline-risk watchdog (homework_input is coursework-only).
