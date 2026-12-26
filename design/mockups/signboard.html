@@ -3,18 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Signboard: all screens</title>
-<meta name="claude:search" content="Clickable mockup of a personal daily dashboard with invented sample data, styled like airport signage, with a light and dark theme toggle. Shows phone screens for today, routines, settings and spending categories, two home-screen widgets and a desktop view.">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400..900&display=swap">
+<title>All screens, three themes</title>
+<meta name="claude:search" content="Clickable mockup of a personal daily dashboard with invented sample data, in three switchable looks (airport signage, daytime sky, two-ink punch card), each light or dark. Shows phone screens for today, routines, settings and spending categories, two home-screen widgets and a desktop view.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Overpass:wght@400..900&family=Schibsted+Grotesk:wght@400..800&display=swap">
 <style>
 :root{--page:#d9dbdf;--note:#14161a;--screen:#eceeea;--ink:#111417;--muted:#4c535b;--line:#d3d6d0;--panel:#fff;
 --sign:#ffcc00;--sign-ink:#111417;--btn:#111417;--btn-ink:#ffcc00;--board:#111417;--board-ink:#fff;--board-muted:#b9c0c8;--board-line:#3a3f45;
---gate:#0a3d91;--gate-ink:#fff;--frame:#101114;color-scheme:light}
+--gate:#0a3d91;--gate-ink:#fff;--frame:#101114;color-scheme:light;
+--font:"Overpass";--r:4px;--rb:6px;--accent:#ffcc00;--accent-ink:#111417;--late:#ffcc00;--late-ink:#111417;--time:#ffcc00;--nav:#111417;--nav-muted:#b9c0c8;--nav-on:#ffcc00;--gbtn:#fff;--gbtn-ink:#0a3d91;--wall:linear-gradient(#5d7894,#2f4057)}
 :root.dark{--page:#050607;--note:#e7e9e4;--screen:#121417;--ink:#f1f2ee;--muted:#aab1b9;--line:#30353b;--panel:#1c2025;
 --sign:#26292e;--sign-ink:#ffcc00;--btn:#ffcc00;--btn-ink:#111417;--board:#1c2025;--board-ink:#f1f2ee;--board-muted:#aab1b9;--board-line:#363c43;
---gate:#14336e;--gate-ink:#fff;--frame:#3a3f46;color-scheme:dark}
+--gate:#14336e;--gate-ink:#fff;--frame:#3a3f46;color-scheme:dark;--nav:#1c2025;--nav-muted:#aab1b9;--wall:linear-gradient(#1c2a3a,#0b1118)}
+:root[data-look=day]{--font:"Schibsted Grotesk";--r:99px;--rb:14px;--screen:#f7f9fc;--ink:#10213a;--muted:#4a5b74;--line:#dbe3ee;--panel:#fff;
+--sign:linear-gradient(#8fc4f4,#dff0ff);--sign-ink:#10213a;--btn:#10213a;--btn-ink:#fff;--board:#fff;--board-ink:#10213a;--board-muted:#4a5b74;--board-line:#dbe3ee;
+--gate:#2f5fd0;--gate-ink:#fff;--accent:#f2a100;--accent-ink:#10213a;--late:#f2a100;--late-ink:#10213a;--time:#2f5fd0;--nav:#fff;--nav-muted:#4a5b74;--nav-on:#2f5fd0;--gbtn:#fff;--gbtn-ink:#10213a;--wall:linear-gradient(#8fc4f4,#dff0ff)}
+:root.dark[data-look=day]{--screen:#0e1326;--ink:#eef2ff;--muted:#aab6d3;--line:#2a3354;--panel:#19203a;
+--sign:linear-gradient(#1b1a4b,#4c3d85);--sign-ink:#fff;--btn:#eef2ff;--btn-ink:#10213a;--board:#19203a;--board-ink:#eef2ff;--board-muted:#aab6d3;--board-line:#2a3354;
+--gate:#3b2d78;--time:#8fc4f4;--nav:#19203a;--nav-muted:#aab6d3;--nav-on:#8fc4f4;--wall:linear-gradient(#1b1a4b,#0e1326)}
+:root[data-look=punch]{--font:"Bricolage Grotesque";--r:99px;--rb:18px;--screen:#fdfdfc;--ink:#1f2a9c;--muted:#4a53a8;--line:#c5c9f2;--panel:#eef0fd;
+--sign:#fdfdfc;--sign-ink:#1f2a9c;--btn:#1f2a9c;--btn-ink:#fff;--board:#fdfdfc;--board-ink:#1f2a9c;--board-muted:#4a53a8;--board-line:#c5c9f2;
+--gate:#1f2a9c;--gate-ink:#fff;--accent:#ff7ab9;--accent-ink:#1f2a9c;--late:#ff7ab9;--late-ink:#1f2a9c;--time:#1f2a9c;--nav:#eef0fd;--nav-muted:#4a53a8;--nav-on:#1f2a9c;--gbtn:#fff;--gbtn-ink:#1f2a9c;--wall:#ffd3e6;--pill:#ffd3e6}
+:root.dark[data-look=punch]{--screen:#11133a;--ink:#eef0ff;--muted:#b4b9ee;--line:#353a7a;--panel:#1b1e52;
+--sign:#11133a;--sign-ink:#eef0ff;--btn:#ff7ab9;--btn-ink:#141a66;--board:#11133a;--board-ink:#eef0ff;--board-muted:#b4b9ee;--board-line:#353a7a;
+--gate:#2b37b5;--time:#ff7ab9;--nav:#1b1e52;--nav-muted:#b4b9ee;--nav-on:#ff7ab9;--wall:#2a1440;--pill:#43215a}
 *{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--page);color:var(--note);font:15px/1.4 "Overpass",system-ui,sans-serif;padding:24px 20px 60px}
+body{background:var(--page);color:var(--note);font:15px/1.4 var(--font),system-ui,sans-serif;padding:24px 20px 60px}
 button,input{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none}
 :focus-visible{outline:3px solid #7a5cff;outline-offset:2px}
@@ -23,49 +36,50 @@ h1{font-size:30px;font-weight:900;letter-spacing:-.02em;line-height:1.1}
 h2{font-size:21px;font-weight:900;max-width:1140px;margin:40px auto 14px}
 .seg{display:inline-flex;border:2px solid currentColor;border-radius:6px;overflow:hidden}
 .seg button{padding:6px 14px;font-weight:800}
-.seg button[aria-pressed=true]{background:var(--sign);color:var(--sign-ink)}
+.seg button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
+.segs{display:flex;flex-wrap:wrap;gap:10px}
 .row{display:flex;flex-wrap:wrap;gap:20px;justify-content:center;align-items:flex-start}
 figure{width:320px;max-width:100%}
 figcaption{font-weight:800;margin-bottom:8px}
 .phone{background:var(--screen);color:var(--ink);border:8px solid var(--frame);border-radius:38px;overflow:hidden;height:780px;display:flex;flex-direction:column}
 .scroll{flex:1;overflow-y:auto;scrollbar-width:thin}
-nav{display:grid;grid-template-columns:repeat(3,1fr);background:var(--board);color:var(--board-muted)}
+nav{display:grid;grid-template-columns:repeat(3,1fr);background:var(--nav);color:var(--nav-muted)}
 nav span{padding:14px 0 18px;text-align:center;font-weight:800;font-size:13px}
-nav span.on{color:#ffcc00;box-shadow:inset 0 4px #ffcc00}
+nav span.on{color:var(--nav-on);box-shadow:inset 0 4px var(--nav-on)}
 .sign{background:var(--sign);color:var(--sign-ink);padding:20px 16px 4px}
 .clock{display:flex;justify-content:space-between;font-weight:700;font-size:13px}
 .sign h3{font-size:34px;font-weight:900;line-height:1;letter-spacing:-.02em;margin:16px 0 12px}
 .reason{display:flex;gap:10px;align-items:center;justify-content:space-between;border-top:3px solid currentColor;padding:10px 0}
 .reason b{display:block;font-size:16px;font-weight:800;line-height:1.15}
 .reason small{font-size:12.5px}
-.go{background:var(--btn);color:var(--btn-ink);font-weight:800;border-radius:4px;padding:8px 11px;white-space:nowrap}
-.ghost{border:2px solid currentColor;font-weight:800;border-radius:4px;padding:6px 10px;white-space:nowrap}
+.go{background:var(--btn);color:var(--btn-ink);font-weight:800;border-radius:var(--r);padding:8px 11px;white-space:nowrap}
+.ghost{border:2px solid currentColor;font-weight:800;border-radius:var(--r);padding:6px 10px;white-space:nowrap}
 .clear{border-top:3px solid currentColor;padding:12px 0;font-weight:700}
 .sec{font-size:18px;font-weight:900;padding:16px 16px 8px}
-.board{background:var(--board);color:var(--board-ink);margin:0 10px;border-radius:6px;padding:2px 12px}
+.board{background:var(--board);color:var(--board-ink);margin:0 10px;border-radius:var(--rb);padding:2px 12px}
 .dep{display:grid;grid-template-columns:48px 1fr auto;gap:9px;align-items:center;padding:10px 0;border-bottom:1px solid var(--board-line)}
 .dep:last-child{border:0}
-.dep time{color:#ffcc00;font-weight:800;font-variant-numeric:tabular-nums}
+.dep time{color:var(--time);font-weight:800;font-variant-numeric:tabular-nums}
 .dep b{display:block;font-weight:700;line-height:1.2}
 .dep small{color:var(--board-muted);font-size:12px}
 .tick{width:28px;height:28px;border:3px solid currentColor;border-radius:4px;font-weight:900;line-height:1;color:inherit;flex:none}
 .tick span{visibility:hidden}
-.tick[aria-pressed=true]{background:#ffcc00;border-color:#ffcc00;color:#111417}
-.tick[aria-pressed=true] span{visibility:visible}
+.tick[aria-pressed=true],[aria-pressed=true]>.tick{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.tick[aria-pressed=true] span,[aria-pressed=true]>.tick span{visibility:visible}
 .done b{color:var(--board-muted);text-decoration:line-through}
 .gates{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px 10px 0}
-.gate{background:var(--gate);color:var(--gate-ink);border-radius:6px;padding:12px;display:flex;flex-direction:column;gap:5px}
+.gate{background:var(--gate);color:var(--gate-ink);border-radius:var(--rb);padding:12px;display:flex;flex-direction:column;gap:5px}
 .gate strong{font-size:32px;font-weight:900;line-height:1;font-variant-numeric:tabular-nums}
 .gate small{font-size:12px;line-height:1.3}
-.gate button{margin-top:auto;background:#fff;color:#0a3d91;border-radius:4px;padding:7px;font-weight:800}
+.gate button{margin-top:auto;background:var(--gbtn);color:var(--gbtn-ink);border-radius:var(--r);padding:7px;font-weight:800}
 .lane{display:flex;justify-content:space-between;gap:8px;padding:9px 16px;border-bottom:2px solid var(--line);font-weight:700}
 .lane em{font-style:normal;font-weight:600;text-align:right}
 .foot{font-size:12px;color:var(--muted);padding:12px 16px 18px}
 .title{font-size:28px;font-weight:900;padding:22px 16px 12px;line-height:1}
 /* routines */
-.card{margin:0 10px 10px;background:var(--panel);border-radius:6px;overflow:hidden}
+.card{margin:0 10px 10px;background:var(--panel);border-radius:var(--rb);overflow:hidden}
 .flag{display:flex;justify-content:space-between;gap:8px;padding:6px 12px;font-weight:900;font-size:13px;background:var(--gate);color:var(--gate-ink)}
-.flag.late{background:#ffcc00;color:#111417}
+.flag.late{background:var(--late);color:var(--late-ink)}
 .flag.ok{background:var(--line);color:var(--ink)}
 .body{padding:10px 12px 12px}
 .body b{font-size:19px;font-weight:900}
@@ -75,7 +89,7 @@ nav span.on{color:#ffcc00;box-shadow:inset 0 4px #ffcc00}
 .days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:9px 0}
 .days span{border:2px solid var(--line);border-radius:4px;text-align:center;font-weight:800;font-size:12px;padding:5px 0}
 .days span.on{background:var(--ink);border-color:var(--ink);color:var(--screen)}
-.days span.today{border-color:#d9a900}
+.days span.today{border-color:var(--accent)}
 .acts{display:flex;gap:8px}
 /* settings */
 .set{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 16px;border-bottom:2px solid var(--line);width:100%;text-align:left}
@@ -89,8 +103,7 @@ details summary{padding:12px 16px;font-weight:800;cursor:pointer}
 .total{background:var(--sign);color:var(--sign-ink);padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:10px}
 .total strong{font-size:28px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1}
 /* widgets */
-.home{background:linear-gradient(#5d7894,#2f4057);border-radius:24px;padding:22px;display:flex;flex-wrap:wrap;gap:18px;justify-content:center;align-items:flex-start;max-width:640px;margin:0 auto}
-.dark .home{background:linear-gradient(#1c2a3a,#0b1118)}
+.home{background:var(--wall);border-radius:24px;padding:22px;display:flex;flex-wrap:wrap;gap:18px;justify-content:center;align-items:flex-start;max-width:640px;margin:0 auto}
 .w{border-radius:22px;overflow:hidden;background:var(--screen);color:var(--ink);box-shadow:0 8px 20px #0005}
 .w4{width:340px;max-width:100%}
 .w4 .sign{padding:12px 14px 2px}
@@ -106,9 +119,9 @@ details summary{padding:12px 16px;font-weight:800;cursor:pointer}
 /* desktop */
 .wide{max-width:1140px;margin:0 auto;overflow-x:auto}
 .desk{min-width:900px;background:var(--screen);color:var(--ink);border:1px solid var(--frame);border-radius:12px;overflow:hidden;display:grid;grid-template-columns:150px 1fr}
-.side{background:var(--board);color:var(--board-muted);padding:18px 0;display:flex;flex-direction:column;font-weight:800}
+.side{background:var(--nav);color:var(--nav-muted);padding:18px 0;display:flex;flex-direction:column;font-weight:800}
 .side span{padding:10px 18px}
-.side span.on{color:#ffcc00;box-shadow:inset 4px 0 #ffcc00}
+.side span.on{color:var(--nav-on);box-shadow:inset 4px 0 var(--nav-on)}
 .side span:last-child{margin-top:auto}
 .desk .sign{display:grid;grid-template-columns:repeat(3,1fr);column-gap:18px;padding:18px 20px 8px}
 .desk .sign .clock,.desk .sign h3,.desk .sign .clear{grid-column:1/-1}
@@ -117,12 +130,28 @@ details summary{padding:12px 16px;font-weight:800;cursor:pointer}
 .cols .board,.cols .gates{margin:0;padding-left:12px}
 .cols .gates{padding:12px 0 0;margin:0}
 .cols .gate{padding:12px}
+/* per-look shapes */
+[data-look=day] .reason{border-top:1px solid #10213a33}
+[data-look=day].dark .reason{border-color:#ffffff33}
+[data-look=day] .board{border:1px solid var(--line)}
+[data-look=punch] :is(h1,h2,.sign h3,.title,.gate strong,.total strong,.w2 strong){font-weight:800;font-stretch:80%;letter-spacing:-.035em}
+[data-look=punch] .sign h3{font-size:44px;line-height:.94}
+[data-look=punch] .w4 .sign h3{font-size:28px}
+[data-look=punch] .desk .sign h3{font-size:44px}
+[data-look=punch] .reason{border:0;background:var(--pill);border-radius:99px;padding:8px 8px 8px 16px;margin-bottom:5px}
+[data-look=punch] .total{background:var(--pill)}
+[data-look=punch] .dep{border-bottom:2px dotted var(--board-line)}
+[data-look=punch] .dep:last-child{border:0}
+[data-look=punch] :is(.tick,.days span){border-radius:50%}
+[data-look=punch] .days span{aspect-ratio:1;display:grid;place-items:center;padding:0;border-style:dashed;font-size:11px}
+[data-look=punch] .days span.on{background:var(--accent);border:0;color:var(--accent-ink);transform:rotate(-9deg)}
+.set.stack{flex-direction:column;align-items:flex-start}
 </style>
 </head>
 <body>
 <header>
- <div><h1>Signboard</h1><p>Invented data. Everything that looks like a button works, and all screens share it.</p></div>
- <div class="seg" role="group" aria-label="Theme" data-theme-seg></div>
+ <div><h1>All screens</h1><p>Invented data. Everything that looks like a button works, and all screens share it.</p></div>
+ <div class="segs"><div class="seg" role="group" aria-label="Look" data-look-seg></div><div class="seg" role="group" aria-label="Light or dark" data-theme-seg></div></div>
 </header>
 
 <h2>Phone</h2>
@@ -142,7 +171,8 @@ details summary{padding:12px 16px;font-weight:800;cursor:pointer}
 <script>
 const s={lease:false,train:false,parcel:false,prep:false,prepSkip:false,logged:false,rest:false,friends:false,sam:false,
  cats:[["Groceries",186,1],["Eating out",74,1],["Fun",152,1],["Transport",60,0],["Household",38,0],["Clothes",90,0],["Gifts",45,0]]};
-let mode="auto"; try{mode=localStorage.getItem("mode")||"auto"}catch(e){}
+let mode="auto",look="sign"; try{mode=localStorage.getItem("mode")||"auto";look=localStorage.getItem("look")||"sign"}catch(e){}
+const skinButtons=()=>[["sign","Signboard"],["day","Daylight"],["punch","Punch card"]].map(([k,n])=>`<button data-skin="${k}" aria-pressed="${look===k}">${n}</button>`).join("");
 const $=id=>document.getElementById(id);
 const gym=()=>1+(s.logged?1:0);
 const money=()=>s.cats.reduce((t,c)=>t+(c[2]?c[1]:0),0);
@@ -201,11 +231,12 @@ function settings(){
   ${setRow("Friends","Every 14 days")}
   ${setRow("Sam","Every 3 days")}
   <div class="sec">Appearance</div>
-  <div class="set"><b>Theme</b><div class="seg">${themeButtons()}</div></div>
+  <div class="set stack"><b>Theme</b><div class="seg">${skinButtons()}</div></div>
+  <div class="set"><b>Light or dark</b><div class="seg">${themeButtons()}</div></div>
   <details><summary>Advanced</summary>${setRow("Panel address","Not set")}${setRow("FlowSavvy address","Default")}${setRow("YNAB budget ID","Filled from the budget you pick")}</details>`;
 }
 const cats=()=>`<div class="title">Spending categories</div><div class="total"><div><small>Left to spend</small><br><strong>$${money()}</strong></div><small>$${perDay()} a day</small></div>
- ${s.cats.map((c,i)=>`<button class="cat" data-cat="${i}" aria-pressed="${!!c[2]}"><span class="tick" aria-hidden="true" style="display:grid;place-items:center;${c[2]?"background:#ffcc00;border-color:#ffcc00;color:#111417":""}">${c[2]?"✓":""}</span>${c[0]}<em>$${c[1]}</em></button>`).join("")}
+ ${s.cats.map((c,i)=>`<button class="cat" data-cat="${i}" aria-pressed="${!!c[2]}"><span class="tick" aria-hidden="true" style="display:grid;place-items:center"><span>✓</span></span>${c[0]}<em>$${c[1]}</em></button>`).join("")}
  <div class="foot">Ticked categories add up everywhere, widgets included.</div>`;
 function widgets(){
   const r=reasons(), next=[["train","Book train to Harbour City"],["parcel","Pick up parcel"],["lease","Send lease form"]].find(t=>!s[t[0]]);
@@ -222,6 +253,8 @@ function theme(){
 }
 function render(){
   theme();
+  document.documentElement.dataset.look=look;
+  document.querySelector("[data-look-seg]").innerHTML=skinButtons();
   document.querySelector("[data-theme-seg]").innerHTML=themeButtons();
   const open=!!document.querySelector("#settings details[open]");
   $("today").innerHTML=sign()+'<div class="sec">Today</div>'+board()+gates()+'<div class="sec">Routines</div>'+lanes()+age;
@@ -233,11 +266,12 @@ function render(){
   $("desk").innerHTML=desk();
 }
 document.addEventListener("click",e=>{
-  const b=e.target.closest("[data-do],[data-cat],[data-mode]"); if(!b) return;
+  const b=e.target.closest("[data-do],[data-cat],[data-mode],[data-skin]"); if(!b) return;
   const host=b.closest("[id],header"), i=[...host.querySelectorAll("button")].indexOf(b);
   if(b.dataset.do) s[b.dataset.do]=!s[b.dataset.do];
   if(b.dataset.cat) s.cats[b.dataset.cat][2]^=1;
   if(b.dataset.mode){mode=b.dataset.mode; try{localStorage.setItem("mode",mode)}catch(_){}}
+  if(b.dataset.skin){look=b.dataset.skin; try{localStorage.setItem("look",look)}catch(_){}}
   render();
   (host.id?$(host.id):host).querySelectorAll("button")[i]?.focus({preventScroll:true});
 });
