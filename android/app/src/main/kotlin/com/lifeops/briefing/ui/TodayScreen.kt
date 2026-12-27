@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.PanelActivity
 import com.lifeops.briefing.WidgetConfigStore
+import com.lifeops.briefing.localTasksChanged
 import java.time.LocalDate
 import kotlinx.coroutines.launch
 
@@ -171,6 +172,7 @@ fun TodayScreen(modifier: Modifier = Modifier) {
                             try {
                                 if (owned.any { it.id == taskId }) {
                                     OwnedTaskRepository(db).setCompleted(taskId, true)
+                                    localTasksChanged(context)
                                 } else {
                                     TodayRepository.completeTask(context, taskId)
                                 }

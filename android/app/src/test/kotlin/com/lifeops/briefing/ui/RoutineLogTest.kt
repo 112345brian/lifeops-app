@@ -67,7 +67,9 @@ class RoutineLogTest {
         val remote = NextTasksState(tasks = listOf(NextTask("7", "Remote", null)))
         val owned = listOf(task("local:a"), task("local:b", priority = 2), task("local:done", done = true),
             task("flowsavvy:7", source = "7"), task("flowsavvy:8", source = "8"))
-        assertEquals(listOf("7", "local:b", "local:a", "flowsavvy:8"), withLocalTasks(remote, owned).tasks.map { it.id })
+        // The phone copy takes the place of its FlowSavvy original.
+        assertEquals(listOf("flowsavvy:7", "local:b", "local:a", "flowsavvy:8"), withLocalTasks(remote, owned).tasks.map { it.id })
+        assertEquals(emptyList<NextTask>(), withLocalTasks(remote, listOf(task("flowsavvy:7", done = true, source = "7"))).tasks)
         assertEquals(remote, withLocalTasks(remote, emptyList()))
     }
 

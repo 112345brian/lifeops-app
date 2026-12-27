@@ -14,6 +14,8 @@ import com.lifeops.briefing.WidgetConfigStore
 import com.lifeops.briefing.WidgetKeys
 import com.lifeops.briefing.authenticatedUrl
 import com.lifeops.briefing.data.BriefingState
+import com.lifeops.briefing.data.FLOWSAVVY_SOURCE
+import com.lifeops.briefing.data.supersededRemoteIds
 import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.data.OwnedTaskEntity
@@ -25,6 +27,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONException
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * Read/write model backing the Today and Attention screens. Deliberately
@@ -51,15 +55,24 @@ data class TodayData(
 }
 
 /**
- * [next] plus the outstanding tasks kept on this phone, highest priority first.
- * An imported task already on the board is not listed twice.
+ * [next] plus the outstanding tasks kept on this phone, highest priority then nearest
+ * deadline first. A task copied from FlowSavvy is listed once, as the phone's copy, so
+ * it is edited and finished here. Work that cannot start until a later day is left out.
  */
-fun withLocalTasks(next: NextTasksState, owned: List<OwnedTaskEntity>): NextTasksState {
-    val shown = next.tasks.map { it.id }.toSet()
-    val local = owned.filter { it.remainingDurationMillis > 0 && it.id !in shown && it.sourceId !in shown }
-        .sortedByDescending { it.priority }
+fun withLocalTasks(next: NextTasksState, owned: List<OwnedTaskEntity>, now: Long = System.currentTimeMillis()): NextTasksState {
+    val superseded = supersededRemoteIds(owned)
+    val tomorrow = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate().plusDays(1)
+        .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val open = owned.filter { it.remainingDurationMillis > 0 }
+    val copies = open.filter { it.sourceProvider == FLOWSAVVY_SOURCE }.associateBy { it.sourceId }
+    val remote = next.tasks.mapNotNull { task ->
+        if (task.id !in superseded) task else copies[task.id]?.let { task.copy(id = it.id, title = it.title) }
+    }
+    val shown = remote.map { it.id }.toSet()
+    val local = open.filter { it.id !in shown && it.earliestStartEpochMillis < tomorrow }
+        .sortedWith(compareByDescending<OwnedTaskEntity> { it.priority }.thenBy { it.deadlineEpochMillis ?: Long.MAX_VALUE })
         .map { NextTask(id = it.id, title = it.title, start = null) }
-    return next.copy(tasks = next.tasks + local)
+    return next.copy(tasks = remote + local)
 }
 
 object TodayRepository {

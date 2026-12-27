@@ -61,6 +61,10 @@ import com.lifeops.briefing.data.GymRing
 import com.lifeops.briefing.data.MoneyDisplayMode
 import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.NextTasksState
+import com.lifeops.briefing.data.LifeOpsDatabase
+import com.lifeops.briefing.ui.withLocalTasks
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import com.lifeops.briefing.data.NotableEvent
 import com.lifeops.briefing.data.TodayEvent
 import com.lifeops.briefing.data.WeatherInfo
@@ -187,7 +191,12 @@ class BriefingWidget : GlanceAppWidget() {
         // recompose repeatedly and this does a cross-process AppWidgetManager
         // lookup that shouldn't run on every recomposition.
         val fallbackConfig = presetDefaultConfig(context, id)
+        // Collected inside the composition so a running widget session sees task changes.
+        val ownedDao = LifeOpsDatabase.getInstance(context).ownedTaskDao()
+        val ownedNow = ownedDao.getAll()
+        val ownedFlow = ownedDao.observeAll()
         provideContent {
+            val owned by ownedFlow.collectAsState(ownedNow)
             val prefs = currentState<Preferences>()
             // One malformed persisted field (e.g. a task object missing its
             // required "id") must not blank the ENTIRE widget -- fall back
@@ -219,7 +228,7 @@ class BriefingWidget : GlanceAppWidget() {
             val phoneWeather = readCachedPhoneWeather(context)
 
             GlanceTheme {
-                BriefingContent(briefing, nextTasks, config, phoneWeather = phoneWeather)
+                BriefingContent(briefing, withLocalTasks(nextTasks, owned), config, phoneWeather = phoneWeather)
             }
         }
     }

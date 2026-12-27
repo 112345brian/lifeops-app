@@ -2,6 +2,7 @@ package com.lifeops.briefing.rules
 
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
+import com.lifeops.briefing.data.OwnedTaskRepository
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -83,9 +84,10 @@ internal class RuleActions(
                             else -> deadline(requireNotNull(args.text("due")) { "Blank due date" })
                         },
                         priority = if (args.has("priority")) args.getInt("priority") else task.priority,
-                        completed = if (args.has("done")) args.getBoolean("done") else task.completed,
                     ),
                 )
+                // Through the repository so that a repeating task gets its next instance.
+                if (args.has("done")) OwnedTaskRepository(db).setCompleted(task.id, args.getBoolean("done"))
             }
             // A task already gone is what was asked for.
             "delete_task" -> localTask(args)?.let { db.ownedTaskDao().deleteById(it.id) }

@@ -7,11 +7,12 @@ import java.util.UUID
  * switch is registered by constructing this repository. */
 class OwnedTaskRepository(private val database: LifeOpsDatabase) {
     suspend fun create(title: String, durationMillis: Long, earliestStartEpochMillis: Long,
-                       deadlineEpochMillis: Long? = null, priority: Int = 0): OwnedTaskEntity {
+                       deadlineEpochMillis: Long? = null, priority: Int = 0,
+                       recurrence: Recurrence? = null): OwnedTaskEntity {
         val task = OwnedTaskEntity(
-            id = "local:${UUID.randomUUID()}", title = title.trim(),
+            id = "local:${UUID.randomUUID()}", title = cleanTitle(title),
             estimatedDurationMillis = durationMillis, earliestStartEpochMillis = earliestStartEpochMillis,
-            deadlineEpochMillis = deadlineEpochMillis, priority = priority,
+            deadlineEpochMillis = deadlineEpochMillis, priority = priority, recurrenceJson = recurrence?.toJson(),
         )
         database.ownedTaskDao().insert(task)
         return task
@@ -27,6 +28,23 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
         val progress = task.completedDurationMillis + minOf(elapsedMillis, remaining)
         task.copy(completedDurationMillis = progress, completed = progress == task.estimatedDurationMillis)
             .also { database.ownedTaskDao().update(it) }
+            .also { if (it.completed) repeat(it) }
+    }
+
+    /** What the edit form saves. Progress is kept, so the estimate cannot drop below it. */
+    suspend fun edit(id: String, title: String, durationMillis: Long, deadlineEpochMillis: Long?,
+                     priority: Int, recurrence: Recurrence?): OwnedTaskEntity = database.withTransaction {
+        val task = requireNotNull(database.ownedTaskDao().getById(id)) { "Unknown task: $id" }
+        require(task.completed || durationMillis > task.completedDurationMillis) {
+            "${task.completedDurationMillis / 60_000} min already logged"
+        }
+        task.copy(
+            title = cleanTitle(title), estimatedDurationMillis = durationMillis,
+            completedDurationMillis = minOf(task.completedDurationMillis, durationMillis),
+            deadlineEpochMillis = deadlineEpochMillis, priority = priority,
+            // A rule this form cannot show is left alone.
+            recurrenceJson = recurrence?.toJson() ?: task.recurrenceJson.takeIf { Recurrence.parse(it) == null },
+        ).also { database.ownedTaskDao().update(it) }
     }
 
     /** Mark done without fabricating elapsed effort. Undo reopens the task and
@@ -36,7 +54,22 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
         task.copy(completed = completed, completedDurationMillis =
             if (!completed && task.completedDurationMillis == task.estimatedDurationMillis) 0 else task.completedDurationMillis)
             .also { database.ownedTaskDao().update(it) }
+            .also {
+                if (completed && !task.completed) repeat(it)
+                if (!completed && task.completed) unrepeat(it)
+            }
     }
+
+    private suspend fun repeat(done: OwnedTaskEntity) {
+        nextInstance(done, System.currentTimeMillis())?.let { database.ownedTaskDao().insertIfAbsent(listOf(it)) }
+    }
+
+    private suspend fun unrepeat(reopened: OwnedTaskEntity) {
+        val next = database.ownedTaskDao().getById(nextInstanceId(reopened.id)) ?: return
+        if (isUntouchedSuccessor(reopened, next)) database.ownedTaskDao().deleteById(next.id)
+    }
+
+    private fun cleanTitle(title: String) = title.replace("\u0000", "").trim().take(500)
 
     /** Caller previews and confirms each estimate/earliest start. Cache does
      * not expose a reliable typed estimate, so no duration is silently guessed.

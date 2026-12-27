@@ -1,5 +1,6 @@
 package com.lifeops.briefing.rules
 
+import com.lifeops.briefing.data.supersededRemoteIds
 import android.content.Context
 import android.util.Log
 import com.lifeops.briefing.Anchor
@@ -205,7 +206,9 @@ object RoutineRules {
             val array = fetched.optJSONArray(name) ?: return emptyList()
             return (0 until array.length()).map { array.getJSONObject(it) }
         }
-        val local = db.ownedTaskDao().getAll().map {
+        val owned = db.ownedTaskDao().getAll()
+        val superseded = supersededRemoteIds(owned)
+        val local = owned.map {
             JSONObject().put("id", it.id).put("title", it.title).put("due", it.deadlineEpochMillis?.let(::day))
                 .put("minutes", it.estimatedDurationMillis / 60_000).put("done", it.completed)
                 .put("priority", it.priority).put("local", it.sourceProvider == null)
@@ -228,7 +231,7 @@ object RoutineRules {
         return JSONObject()
             .put("blockedDays", JSONArray(db.blockedDayDao().getAll().map { it.date }))
             .put("events", JSONArray(list("events").filter { it.optString("date") >= today }))
-            .put("tasks", JSONArray(local + list("tasks")))
+            .put("tasks", JSONArray(local + list("tasks").filterNot { it.optString("id") in superseded }))
             .put("constraints", constraints)
             .put(
                 "gym",

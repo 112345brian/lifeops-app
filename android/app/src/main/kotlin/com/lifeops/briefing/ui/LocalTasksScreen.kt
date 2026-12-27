@@ -11,7 +11,6 @@ import com.lifeops.briefing.scheduling.Fit
 import com.lifeops.briefing.scheduling.Due
 import android.content.Context
 import java.time.ZoneOffset
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.rememberDatePickerState
@@ -20,7 +19,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.AlertDialog
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -31,6 +29,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.data.*
+import com.lifeops.briefing.FlowSavvyClient
+import com.lifeops.briefing.WidgetConfigStore
+import com.lifeops.briefing.localTasksChanged
+import androidx.compose.foundation.horizontalScroll
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.lifeops.briefing.scheduling.*
 import java.time.*
 import java.time.format.DateTimeFormatter
@@ -45,11 +50,9 @@ fun LocalTasksScreen() {
     val repository = remember(db) { OwnedTaskRepository(db) }
     val tasks by db.ownedTaskDao().observeAll().collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
-    var title by remember { mutableStateOf("") }
-    var minutes by remember { mutableStateOf("") }
-    var deadline by remember { mutableStateOf<LocalDateTime?>(null) }
     var deleting by remember { mutableStateOf<OwnedTaskEntity?>(null) }
-    var priority by remember { mutableStateOf(0) }
+    var editing by remember { mutableStateOf<OwnedTaskEntity?>(null) }
+    var imported by remember { mutableStateOf<String?>(null) }
     val prefs = remember(context) { context.getSharedPreferences("planning", Context.MODE_PRIVATE) }
     var hoursPerDay by remember { mutableStateOf(prefs.getInt("hoursPerDay", 3)) }
     var showSchedule by remember { mutableStateOf(prefs.getBoolean("daySchedule", false)) }
@@ -65,7 +68,8 @@ fun LocalTasksScreen() {
         if (busy) return
         busy = true
         scope.launch {
-            try { block(); message = null }
+            try { block(); message = null; localTasksChanged(context) }
+            catch (e: CancellationException) { throw e }
             catch (e: Exception) { message = e.message ?: "Couldn't save the task." }
             finally { busy = false }
         }
@@ -78,38 +82,30 @@ fun LocalTasksScreen() {
                 Text(if (adding) "Close" else "Add a task")
             }
             if (adding) {
-                OutlinedTextField(title, { title = it }, label = { Text("What needs doing?") }, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(15, 30, 60, 120).forEach { value ->
-                        FilterChip(selected = minutes == "$value", onClick = { minutes = "$value" },
-                            label = { Text(if (value < 60) "$value min" else "${value / 60} h") })
-                    }
-                }
-                OutlinedTextField(minutes, { minutes = it }, label = { Text("Time needed in minutes") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val due = deadline
-                    DateButton(due?.toLocalDate(), "Add deadline") { deadline = it.atTime(due?.toLocalTime() ?: LocalTime.of(17, 0)) }
-                    if (due != null) {
-                        TimeButton(due.toLocalTime()) { deadline = due.toLocalDate().atTime(it) }
-                        TextButton(onClick = { deadline = null }) { Text("Clear") }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0 to "Normal", 1 to "High", 2 to "Highest").forEach { (value, label) ->
-                        FilterChip(selected = priority == value, onClick = { priority = value }, label = { Text(label) })
-                    }
-                }
-                Button(enabled = !busy && title.isNotBlank(), onClick = {
+                TaskEditor(null, busy, onBadInput = { message = it }) { draft ->
                     command {
-                        val estimate = requireNotNull(minutes.toLongOrNull()?.takeIf { it in 1..525600 }) { "Enter a duration between 1 and 525600 minutes." }
-                        val due = deadline?.atZone(zone)?.toInstant()?.toEpochMilli()
-                        repository.create(title, Duration.ofMinutes(estimate).toMillis(), System.currentTimeMillis(), due, priority)
-                        title = ""; minutes = ""; deadline = null; adding = false
+                        repository.create(draft.title, draft.minutes * 60_000, System.currentTimeMillis(),
+                            draft.deadlineEpochMillis, draft.priority, draft.recurrence)
+                        adding = false
                     }
-                }) { Text("Add task") }
-                message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
             }
+            val url = WidgetConfigStore.getFlowSavvyBaseUrl(context)
+            val token = WidgetConfigStore.getFlowSavvyToken(context)
+            if (url != null && token != null) {
+                TextButton(enabled = !busy, onClick = {
+                    imported = null
+                    command {
+                        val result = withContext(Dispatchers.IO) {
+                            importFromFlowSavvy(db, flowSavvyList(FlowSavvyClient(url, token)))
+                        }
+                        imported = "Imported ${result.added}" +
+                            (if (result.finished > 0) ", ${result.finished} done" else "")
+                    }
+                }) { Text("Import from FlowSavvy") }
+                imported?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+            message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Text("By priority", style = MaterialTheme.typography.titleSmall)
             Text("Hours a day you can give these", style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -178,28 +174,52 @@ fun LocalTasksScreen() {
             }
             // Done last, then by priority; the deadline breaks ties.
             ordered.forEach { task ->
+                key(task.id) {
+                SwipeRow(onDone = if (task.completed) null else ({ command { repository.setCompleted(task.id, true) } })) {
                 Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
                     Column(Modifier.fillMaxWidth().padding(14.dp)) {
                         Text(task.title, style = MaterialTheme.typography.titleMedium)
                         Text(if (task.completed) "Done" else "${Duration.ofMillis(task.remainingDurationMillis).toMinutes()} min left",
                             style = MaterialTheme.typography.bodySmall)
+                        repeatLabel(task.recurrenceJson)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         verdicts[task.id]?.let { fit ->
                             Text(fit.label(), style = MaterialTheme.typography.titleSmall,
                                 color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                         }
                         task.deadlineEpochMillis?.let { Text("Due ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall) }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(enabled = !busy, onClick = { command { repository.setCompleted(task.id, !task.completed) } }) {
                                 Text(if (task.completed) "Undo done" else "Mark done")
                             }
+                            TextButton(enabled = !busy, onClick = { editing = task }) { Text("Edit") }
                             TextButton(enabled = !busy, onClick = { deleting = task }) { Text("Delete") }
                             if (!task.completed) TextButton(enabled = !busy, onClick = { command { repository.recordProgress(task.id, Duration.ofMinutes(15).toMillis()) } }) { Text("Log 15 min") }
                         }
                     }
                 }
+                }
+                }
             }
             Spacer(Modifier.height(16.dp))
         }
+    }
+    editing?.let { task ->
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    TaskEditor(task, busy, onBadInput = { message = it; editing = null }) { draft ->
+                        editing = null
+                        command {
+                            repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
+                                draft.priority, draft.recurrence)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },
+        )
     }
     deleting?.let { task ->
         AlertDialog(
@@ -229,7 +249,7 @@ private fun Fit.label(): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DateButton(value: LocalDate?, empty: String, onPick: (LocalDate) -> Unit) {
+internal fun DateButton(value: LocalDate?, empty: String, onPick: (LocalDate) -> Unit) {
     var open by remember { mutableStateOf(false) }
     OutlinedButton(onClick = { open = true }) {
         Text(value?.format(DateTimeFormatter.ofPattern("EEE MMM d")) ?: empty)
@@ -252,7 +272,7 @@ private fun DateButton(value: LocalDate?, empty: String, onPick: (LocalDate) -> 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TimeButton(value: LocalTime, onPick: (LocalTime) -> Unit) {
+internal fun TimeButton(value: LocalTime, onPick: (LocalTime) -> Unit) {
     var open by remember { mutableStateOf(false) }
     OutlinedButton(onClick = { open = true }) { Text(value.format(DateTimeFormatter.ofPattern("h:mm a"))) }
     if (open) {

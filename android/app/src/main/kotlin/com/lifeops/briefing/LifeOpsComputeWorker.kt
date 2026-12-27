@@ -24,7 +24,9 @@ import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.data.TaskCacheEntity
 import com.lifeops.briefing.data.TodayEvent
+import com.lifeops.briefing.data.shortOfTimeTitles
 import com.lifeops.briefing.data.toRoutine
+import com.lifeops.briefing.data.withOwnedTasks
 import com.lifeops.briefing.rules.RoutineRules
 import com.lifeops.briefing.rules.RuleStore
 import com.lifeops.briefing.rules.RuledRoutines
@@ -424,6 +426,7 @@ internal data class ComputeTickResult(
     val nudges: List<String>,
     val partnerDaysSince: Int? = null,
     val friendDaysSince: Int? = null,
+    val hasLocalTasks: Boolean = false,
 )
 
 /**
@@ -449,6 +452,7 @@ internal suspend fun runComputeTick(
     systemHealth: SystemHealth? = null,
     // The rule script's answer for this tick (rules/RoutineRules.kt); null is the built-in rules.
     rules: RuledRoutines? = null,
+    hoursPerDay: Int = 3,
 ): ComputeTickResult {
     val fetched = fetch.fetch(now)
 
@@ -464,10 +468,12 @@ internal suspend fun runComputeTick(
     }
     db.taskCacheDao().upsertAll(taskEntities)
 
-    val assignments = assignmentsFromTasks(fetched.incompleteTasks, now)
+    // Tasks kept on the phone count like any other, and replace their FlowSavvy originals.
+    val owned = db.ownedTaskDao().getAll()
+    val assignments = assignmentsFromTasks(withOwnedTasks(fetched.incompleteTasks, owned), now)
     val overdue = overdueItemsFrom(assignments)
     val dueToday = dueTodayTitles(assignments)
-    val courseworkAtRisk = courseworkAtRiskTitles(assignments)
+    val courseworkAtRisk = (courseworkAtRiskTitles(assignments) + shortOfTimeTitles(assignments, now, hoursPerDay)).distinct()
     val hoursNext7d = courseworkHoursNext7d(assignments)
 
     val gymRing = computeGymRing(db, now).let { rules?.apply(it) ?: it }
@@ -509,6 +515,7 @@ internal suspend fun runComputeTick(
         nudges = nudges,
         partnerDaysSince = daysSince(db.historyEventDao().getLastTimestampForDomain("partner"), now),
         friendDaysSince = daysSince(db.historyEventDao().getLastTimestampForDomain("friends"), now),
+        hasLocalTasks = owned.any { it.remainingDurationMillis > 0 },
     )
 }
 
@@ -581,7 +588,7 @@ internal suspend fun applyComputeTickResult(context: Context, result: ComputeTic
             discretionaryDollars = result.discretionaryDollars ?: current.discretionaryDollars,
             // Without a task account "0.0h" would read as a real, empty week.
             courseworkHoursNext7d = result.courseworkHoursNext7d
-                .takeIf { WidgetConfigStore.getFlowSavvyToken(context) != null },
+                .takeIf { result.hasLocalTasks || WidgetConfigStore.getFlowSavvyToken(context) != null },
             attentionState = result.attention.state.name.lowercase(),
             attentionSymbol = result.attention.symbol,
             attentionLabel = result.attention.label,
@@ -742,7 +749,8 @@ class LifeOpsComputeWorker(
             // ever writing fresh state).
             Log.i(TAG, "FlowSavvy is not configured: running a partial compute tick (no coursework/gym-plan/chore facts)")
             val rules = RoutineRules.tick(applicationContext, db, now)
-            val result = runComputeTick(db, EmptyFlowSavvyFetch, discretionaryDollars, now, systemHealth = systemHealth, rules = rules)
+            val result = runComputeTick(db, EmptyFlowSavvyFetch, discretionaryDollars, now, systemHealth = systemHealth, rules = rules,
+                hoursPerDay = planningHoursPerDay(applicationContext))
             applyComputeTickResult(applicationContext, result)
             publishGymPlanAlert(applicationContext, computeGymPlanRespectingBlocks(db, now).alert, now.toLocalDate())
             return Result.success()
@@ -820,7 +828,7 @@ class LifeOpsComputeWorker(
             val gymPlan = runGymPlanCycle(
                 db,
                 RealGymPlanFetch(client),
-                fetchResult.incompleteTasks,
+                withOwnedTasks(fetchResult.incompleteTasks, db.ownedTaskDao().getAll()),
                 RealGymTaskCreator(client),
                 RealGymTaskDeleter(client),
                 now,
@@ -832,7 +840,8 @@ class LifeOpsComputeWorker(
 
         RuleStore(applicationContext).saveFetched(fetchResult, now)
         val rules = RoutineRules.tick(applicationContext, db, now)
-        val result = runComputeTick(db, FlowSavvyFetch { fetchResult }, discretionaryDollars, now, systemHealth = systemHealth, rules = rules)
+        val result = runComputeTick(db, FlowSavvyFetch { fetchResult }, discretionaryDollars, now, systemHealth = systemHealth, rules = rules,
+            hoursPerDay = planningHoursPerDay(applicationContext))
 
         applyComputeTickResult(applicationContext, result)
         return Result.success()

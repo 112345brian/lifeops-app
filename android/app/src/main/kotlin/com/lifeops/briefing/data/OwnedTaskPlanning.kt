@@ -8,11 +8,11 @@ import org.json.JSONArray
 
 /** Completed tasks do not consume future effort. Completed prerequisite IDs
  * must come from the same local task snapshot used to build the plan.
- * Unsupported recurrence is surfaced, never silently treated as one-off work.
+ * A repeating task is planned as its open instance; unsupported recurrence is surfaced.
  * Pins use [{"startEpochMillis":123,"endEpochMillis":456}]. */
 fun OwnedTaskEntity.toPlanningTask(completedTaskIds: Set<String> = emptySet()): PlanningTask? {
     if (completed || remainingDurationMillis == 0L) return null
-    require(recurrenceJson.isNullOrBlank()) { "Expand recurring task '$title' before planning" }
+    require(recurrenceJson.isNullOrBlank() || Recurrence.parse(recurrenceJson) != null) { "Unsupported recurrence for '$title'" }
     try {
         val dependencyArray = JSONArray(dependenciesJson)
         val dependencies = (0 until dependencyArray.length()).map { index ->
