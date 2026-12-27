@@ -94,6 +94,7 @@ internal fun parseYnabCategories(data: JSONObject): List<YnabCategory> {
     val out = mutableListOf<YnabCategory>()
     for (i in 0 until groups.length()) {
         val group = groups.getJSONObject(i)
+        if (group.optString("name") == YNAB_INTERNAL_GROUP) continue
         val cats = group.optJSONArray("categories") ?: continue
         for (j in 0 until cats.length()) {
             val c = cats.getJSONObject(j)
@@ -147,6 +148,8 @@ internal fun parseYnabMonth(data: JSONObject): YnabMonth {
     for (i in 0 until cats.length()) {
         val c = cats.getJSONObject(i)
         if (c.optBoolean("hidden", false) || c.optBoolean("deleted", false)) continue
+        // YNAB's own categories cannot be budgeted, so covering one would never finish.
+        if (c.optString("category_group_name") == YNAB_INTERNAL_GROUP || c.optString("name") == "Uncategorized") continue
         out.add(
             YnabMonthCategory(
                 id = c.getString("id"),
@@ -321,12 +324,16 @@ internal fun resolveNovelPayees(
 ): NovelResolution {
     if (novel.isEmpty()) return NovelResolution(emptyList(), emptyList())
     val skip = noAssign.toSet()
-    val allowedNames = allCategories.filter { it.name !in skip }.map { it.name }
-    val nameToId = allCategories.associate { it.name to it.id }
+    // A name two categories share does not say which one, so those are left for the user.
+    val nameToId = allCategories.groupBy { it.name }
+        .filter { (name, same) -> name.isNotBlank() && same.size == 1 }
+        .mapValues { it.value.single().id }
+    val allowedNames = nameToId.keys.filter { it !in skip }
     val extraCategorize = mutableListOf<YnabCategorizeAction>()
     val extraApprove = mutableListOf<String>()
     for (nv in novel) {
         val cat = categorize(nv.payee ?: "", nv.amount, allowedNames) ?: continue
+        if (cat in skip) continue
         val cid = nameToId[cat] ?: continue
         extraCategorize.add(YnabCategorizeAction(nv.id, cid))
         if (abs(nv.amount) * 1000 < YNAB_REVIEW_THRESHOLD_MILLIUNITS) {
@@ -400,50 +407,6 @@ internal fun isYnabWriteDue(now: LocalDateTime, lastRunDate: String?): Boolean =
     lastRunDate != now.toLocalDate().toString()
 
 /**
- * Applies [cover]'s per-category absolute `budgeted` targets to YNAB, in an
- * order chosen to make a partial failure fail SAFE rather than fail
- * money-duplicating.
- *
- * [cover] each entry is a single absolute `budgeted` value per category
- * (`YnabEngine.kt`'s `cover()` collapses all draws from/to one category into
- * one final target, never multiple partial writes to the same category), so
- * the only ordering question is: across DIFFERENT categories in the same
- * batch, which do we write first?
- *
- * This file's own kdoc used to claim no special care was needed here beyond
- * "each individual PATCH is an absolute set, so it's idempotent" -- true per
- * write, but NOT sufficient for the batch as a whole, and this is a real bug
- * a review caught (not a hypothetical): [cover]'s decision is a STATE-BASED
- * diff recomputed fresh from `/months/current` on every tick, not a
- * diff-from-last-attempt. If a destination category's credit (raising its
- * `budgeted`, curing its overspend) is written BEFORE its funding source's
- * debit (lowering the source's `budgeted`), and the tick then fails/crashes
- * before the debit PATCH fires, the next tick's fresh snapshot sees the
- * destination as no longer overspent -- `cover()` finds no deficit there at
- * all and never retries debiting the source. Net effect: the destination
- * permanently keeps money it was credited, and the source is never actually
- * charged for it -- real money materialized from nothing, non-self-healing.
- *
- * Writing every DEBIT (a category whose new `budgeted` is LOWER than its
- * `oldBudgeted` from the same snapshot the plan was computed against) before
- * any CREDIT (higher) closes this: a partial failure can now only ever leave
- * a destination still accurately overspent (a debit succeeded, or hasn't run
- * yet, but the matching credit hasn't landed) -- never holding uncredited
- * money with no debited source. A retry's fresh snapshot then correctly
- * re-derives the real remaining deficit/availability and converges, instead
- * of silently duplicating or losing money. Entries with no change from
- * [oldMonth] (shouldn't occur in practice, since `cover()` only emits
- * entries it actually changed) are treated as debits (order doesn't matter
- * for a true no-op).
- */
-internal fun applyCoverMoves(budgetWrite: YnabBudgetWriteClient, cover: List<YnabCoverAction>, oldMonth: YnabMonth) {
-    val oldBudgetedById = oldMonth.categories.associate { it.id to it.budgeted }
-    val (debits, credits) = cover.partition { mv -> mv.budgeted <= (oldBudgetedById[mv.categoryId] ?: mv.budgeted) }
-    for (mv in debits) budgetWrite.setBudgeted(mv.categoryId, mv.budgeted)
-    for (mv in credits) budgetWrite.setBudgeted(mv.categoryId, mv.budgeted)
-}
-
-/**
  * The actual on-device YNAB read-decide-write tick. No-ops silently (mirrors
  * `run_ynab`'s own always-available-if-configured posture, and
  * [runWeeklyDigestIfDue]'s no-op shape) if: it already ran today, no YNAB
@@ -490,7 +453,7 @@ internal fun runYnabWriteTickIfDue(
 
     try {
         write.updateTransactions(decision.updates)
-        applyCoverMoves(budgetWrite, decision.cover, fetched.month)
+        coverOnce(gatePrefs, budgetWrite, decision.cover, fetched.month, now)
     } catch (e: Exception) {
         Log.e("YnabWrite", "YNAB write failed during write tick", e)
         return

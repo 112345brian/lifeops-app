@@ -65,6 +65,17 @@ class GymPlanCycleTest {
         }
     }
 
+    private class MemoryBooked : GymBookedStore {
+        private val gym = mutableSetOf<LocalDate>()
+        private val windDown = mutableSetOf<LocalDate>()
+        override fun gymDates() = gym.toSet()
+        override fun windDownDates() = windDown.toSet()
+        override fun addGym(date: LocalDate) { gym.add(date) }
+        override fun addWindDown(date: LocalDate) { windDown.add(date) }
+    }
+
+    private val booked = MemoryBooked()
+
     private class RecordingDeleter : GymTaskDeleter {
         val deleted = mutableListOf<String>()
         override fun delete(id: String) {
@@ -96,7 +107,7 @@ class GymPlanCycleTest {
         setGymTarget(2)
         val creator = RecordingCreator()
 
-        val plan = runGymPlanCycle(db, emptyFetch(), incompleteTasks = emptyList(), creator, RecordingDeleter(), now)
+        val plan = runGymPlanCycle(db, emptyFetch(), incompleteTasks = emptyList(), creator, RecordingDeleter(), now, booked = booked)
 
         // target=2, nothing done/scheduled yet -> 2 create actions, evening
         // slot first (GymSchedule.kt's declared slot order), consecutive-cap
@@ -123,7 +134,7 @@ class GymPlanCycleTest {
         )
         val creator = RecordingCreator()
 
-        val plan = runGymPlanCycle(db, emptyFetch(), incompleteTasks = emptyList(), creator, RecordingDeleter(), now)
+        val plan = runGymPlanCycle(db, emptyFetch(), incompleteTasks = emptyList(), creator, RecordingDeleter(), now, booked = booked)
 
         assertTrue(plan.actions.isEmpty())
         assertTrue(creator.created.isEmpty())
@@ -141,7 +152,7 @@ class GymPlanCycleTest {
         }
         val creator = RecordingCreator()
 
-        val plan = runGymPlanCycle(db, emptyFetch(), incompleteTasks = emptyList(), creator, RecordingDeleter(), now)
+        val plan = runGymPlanCycle(db, emptyFetch(), incompleteTasks = emptyList(), creator, RecordingDeleter(), now, booked = booked)
 
         val createDates = plan.actions.filterIsInstance<GymAction.Create>().map { it.date }
         assertEquals(listOf(today.plusDays(2)), createDates)
@@ -157,7 +168,7 @@ class GymPlanCycleTest {
         }
         val creator = RecordingCreator()
 
-        val plan = runGymPlanCycle(db, emptyFetch(), incompleteTasks = emptyList(), creator, RecordingDeleter(), now)
+        val plan = runGymPlanCycle(db, emptyFetch(), incompleteTasks = emptyList(), creator, RecordingDeleter(), now, booked = booked)
 
         assertTrue(plan.actions.isEmpty())
         assertTrue(creator.created.isEmpty())
@@ -172,7 +183,7 @@ class GymPlanCycleTest {
         val creator = RecordingCreator()
 
         // First tick: nothing scheduled yet -> books one evening slot today.
-        val firstPlan = runGymPlanCycle(db, emptyFetch(), incompleteTasks = emptyList(), creator, RecordingDeleter(), now)
+        val firstPlan = runGymPlanCycle(db, emptyFetch(), incompleteTasks = emptyList(), creator, RecordingDeleter(), now, booked = booked)
         assertEquals(1, firstPlan.actions.count { it is GymAction.Create })
         assertEquals(1, creator.created.size)
 
@@ -184,7 +195,7 @@ class GymPlanCycleTest {
                 RawGymScheduledTask(id = "g1", startDateTime = "${today}T19:00:00", endDateTime = "${today}T20:00:00"),
             ),
         )
-        val secondPlan = runGymPlanCycle(db, fetchWithScheduled, incompleteTasks = emptyList(), creator, RecordingDeleter(), now.plusMinutes(15))
+        val secondPlan = runGymPlanCycle(db, fetchWithScheduled, incompleteTasks = emptyList(), creator, RecordingDeleter(), now.plusMinutes(15), booked = booked)
 
         assertTrue(secondPlan.actions.none { it is GymAction.Create && it.date == today })
         assertEquals(1, creator.created.size) // still just the one from the first tick
@@ -195,6 +206,8 @@ class GymPlanCycleTest {
     @Test
     fun windDown_skippedWhenAnEntryAlreadyExistsForThatDate() = runBlocking {
         setGymTarget(1)
+        // Early enough that this morning's slot, and last night's wind-down, are still ahead.
+        val now = today.minusDays(1).atTime(20, 0)
         // Force a morning slot (which triggers a wind-down block the night
         // before) by blocking the evening window on every candidate day.
         val events = (0..6).map { offset ->
@@ -212,6 +225,7 @@ class GymPlanCycleTest {
             creator,
             RecordingDeleter(),
             now,
+            booked = booked,
         )
 
         // Sanity: this scenario really did produce a wind-down block.
@@ -230,6 +244,7 @@ class GymPlanCycleTest {
             creator2,
             RecordingDeleter(),
             now,
+            booked = booked,
         )
         assertTrue(creator2.created.none { it["title"] == "Wind down — early gym" && (it["startDateTime"] as String).startsWith(existingDate) })
     }
@@ -273,5 +288,100 @@ class GymPlanCycleTest {
         // 2, with no load) is not.
         assertTrue(days[2].deadlineHeavy)
         assertFalse(days[1].deadlineHeavy)
+    }
+
+    // ---- W3, W4, W8 ----
+
+    private suspend fun tick(
+        creator: GymTaskCreator,
+        at: LocalDateTime = now,
+        fetch: GymPlanFetch = emptyFetch(),
+        store: GymBookedStore = booked,
+        silenced: Boolean = false,
+    ) = runGymPlanCycle(db, fetch, emptyList(), creator, RecordingDeleter(), at, booked = store, silenced = silenced)
+
+    private fun RecordingCreator.startsOn(date: LocalDate) = created.count { (it["startDateTime"] as String).startsWith("$date") }
+
+    @Test
+    fun gymTickedOffInFlowSavvy_countsAsDone() = runBlocking {
+        setGymTarget(1)
+        val creator = RecordingCreator()
+        val done = GymPlanFetch {
+            GymPlanFetchResult(emptyList(), emptyList(), emptySet(), listOf(RawGymScheduledTask("g", "${today}T07:00:00", null)))
+        }
+
+        tick(creator, fetch = done)
+
+        assertTrue(creator.created.isEmpty())
+    }
+
+    @Test
+    fun deletedBlock_doesNotComeBackOrMove() = runBlocking {
+        setGymTarget(1)
+        val creator = RecordingCreator()
+        tick(creator)
+
+        tick(creator, now.plusMinutes(15)) // FlowSavvy no longer has it
+
+        assertEquals(1, creator.created.size)
+    }
+
+    @Test
+    fun blockBeyondTheSevenDayWindow_isNotBookedAgain() = runBlocking {
+        setGymTarget(1)
+        for (offset in 0..6) db.blockedDayDao().upsert(BlockedDayEntity(date = today.plusDays(offset.toLong()).toString()))
+        val creator = RecordingCreator()
+
+        tick(creator)
+        val first = creator.created.size
+        tick(creator, now.plusMinutes(15))
+
+        assertEquals(1, first)
+        assertEquals(1, creator.created.size)
+    }
+
+    @Test
+    fun silencedRoutine_booksNothing() = runBlocking {
+        setGymTarget(2)
+        val creator = RecordingCreator()
+        tick(creator, silenced = true)
+        assertTrue(creator.created.isEmpty())
+    }
+
+    @Test
+    fun skippedToday_booksNothingToday() = runBlocking {
+        setGymTarget(2)
+        db.historyEventDao().insert(
+            HistoryEventEntity(
+                domain = "gym_skip",
+                timestampEpochMillis = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+                eventType = HistoryEventEntity.EVENT_COMPLETED,
+            ),
+        )
+        val creator = RecordingCreator()
+
+        tick(creator)
+
+        assertEquals(0, creator.startsOn(today))
+    }
+
+    @Test
+    fun lateEvening_nothingIsCreatedInThePast() = runBlocking {
+        setGymTarget(4)
+        val creator = RecordingCreator()
+        val late = today.atTime(23, 0)
+
+        tick(creator, late)
+
+        assertTrue(creator.created.isNotEmpty())
+        assertTrue(creator.created.all { LocalDateTime.parse(it["startDateTime"] as String).isAfter(late) })
+    }
+
+    @Test
+    fun prefsStoreRemembersAcrossInstances() {
+        val context = RuntimeEnvironment.getApplication()
+        PrefsGymBookedStore(context).apply { addGym(today); addWindDown(today.minusDays(1)) }
+        assertEquals(setOf(today), PrefsGymBookedStore(context).gymDates())
+        assertEquals(setOf(today.minusDays(1)), PrefsGymBookedStore(context).windDownDates())
     }
 }

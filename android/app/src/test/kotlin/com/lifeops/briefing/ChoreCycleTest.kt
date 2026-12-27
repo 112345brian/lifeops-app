@@ -1,7 +1,10 @@
 package com.lifeops.briefing
 
 import androidx.room.Room
+import com.lifeops.briefing.data.ChoreCycleStateEntity
 import com.lifeops.briefing.data.LifeOpsDatabase
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
@@ -44,7 +47,11 @@ class ChoreCycleTest {
             RuntimeEnvironment.getApplication(),
             LifeOpsDatabase::class.java,
         ).allowMainThreadQueries().build()
+        // A ledger from an earlier run; a missing one is tested on its own.
+        runBlocking { db.choreCycleStateDao().upsert(ChoreCycleStateEntity(processedIdsJoined = "[]", lastRunEpochMillis = lastRun)) }
     }
+
+    private val lastRun = LocalDateTime.of(2026, 7, 25, 9, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
     @After
     fun tearDown() {
@@ -154,13 +161,13 @@ class ChoreCycleTest {
     // ---- modifiedAfter cursor plumbing ----
 
     @Test
-    fun modifiedAfterCursor_defaultsToEpochOnFirstRunThenAdvances() = runBlocking {
+    fun modifiedAfterCursor_startsAtTheLedgersAndAdvances() = runBlocking {
         val creator = RecordingCreator()
         var received: String? = null
         val fetch = ChoreCompletedFetch { _, modifiedAfterIso -> received = modifiedAfterIso; emptyList() }
 
         runChoreCycle(db, fetch, creator, now)
-        assertEquals("1970-01-01T00:00:00Z", received)
+        assertEquals(utcIsoSeconds(lastRun), received)
 
         val later = now.plusMinutes(15)
         runChoreCycle(db, fetch, creator, later)
@@ -214,4 +221,75 @@ class ChoreCycleTest {
         val epochMillis = LocalDateTime.of(2026, 8, 2, 9, 0, 0).atZone(ZoneId.of("UTC")).toInstant().toEpochMilli()
         assertEquals("2026-08-02T09:00:00Z", utcIsoSeconds(epochMillis))
     }
+
+    // ---- W2: no ledger ----
+
+    @Test
+    fun noLedger_recordsOldHistoryAndCreatesNothing() = runBlocking {
+        val creator = RecordingCreator()
+        val history = fixedFetch((1..10).map { laundryTask(id = "c$it") })
+        for (lost in listOf(null, "not json", "")) {
+            if (lost == null) db.clearAllTablesBlocking()
+            else db.choreCycleStateDao().upsert(ChoreCycleStateEntity(processedIdsJoined = lost, lastRunEpochMillis = lastRun))
+
+            assertEquals(0, runChoreCycle(db, history, creator, now))
+            assertEquals(0, runChoreCycle(db, history, creator, now.plusMinutes(15)))
+        }
+        assertTrue(creator.created.isEmpty())
+    }
+
+    @Test
+    fun noLedger_aChoreCompletedLaterStillCycles() = runBlocking {
+        db.clearAllTablesBlocking()
+        val creator = RecordingCreator()
+        runChoreCycle(db, fixedFetch(listOf(laundryTask(id = "old"))), creator, now)
+
+        val later = fixedFetch(listOf(laundryTask(id = "old"), laundryTask(id = "new", completedDate = "2026-08-02")))
+        assertEquals(1, runChoreCycle(db, later, creator, now.plusHours(1)))
+    }
+
+    @Test
+    fun completionFarBeforeTheLastRun_isIgnored() = runBlocking {
+        val creator = RecordingCreator()
+        assertEquals(0, runChoreCycle(db, fixedFetch(listOf(laundryTask(completedDate = "2026-03-01"))), creator, now))
+    }
+
+    // ---- W6: the create happened but was never answered ----
+
+    @Test
+    fun timedOutCreate_isFoundOnTheNextTick() = runBlocking {
+        val server = mutableListOf<Map<String, Any?>>()
+        val creator = object : ChoreTaskCreator {
+            override fun create(body: Map<String, Any?>) {
+                server.add(body)
+                throw java.net.SocketTimeoutException("no answer")
+            }
+
+            override fun exists(body: Map<String, Any?>, sourceId: String?) = server.any { it["title"] == body["title"] }
+        }
+        val fetch = fixedFetch(listOf(laundryTask()))
+
+        runCatching { runChoreCycle(db, fetch, creator, now) }
+        assertEquals(0, runChoreCycle(db, fetch, creator, now.plusMinutes(15)))
+        assertEquals(1, server.size)
+    }
+
+    // ---- W7: the worker is replaced mid-create ----
+
+    @Test
+    fun cancelledDuringCreate_stillRecordsIt() = runBlocking {
+        val job = Job()
+        var creates = 0
+        val creator = ChoreTaskCreator { creates++; job.cancel() }
+        val fetch = fixedFetch(listOf(laundryTask()))
+
+        launch(job) { runChoreCycle(db, fetch, creator, now) }.join()
+        runChoreCycle(db, fetch, creator, now.plusMinutes(15))
+
+        assertEquals(1, creates)
+    }
+}
+
+private fun LifeOpsDatabase.clearAllTablesBlocking() {
+    Thread { clearAllTables() }.apply { start() }.join()
 }
