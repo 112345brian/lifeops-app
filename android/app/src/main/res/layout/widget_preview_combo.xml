@@ -3,7 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:baselineAligned="false"
-    android:background="@drawable/widget_preview_bg"
+    android:background="@drawable/widget_preview_board_bg"
     android:orientation="horizontal">
 
     <LinearLayout
@@ -22,7 +22,6 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:background="@drawable/widget_preview_tile_bg"
                 android:gravity="center"
                 android:text="@string/widget_preview_money"
                 android:textColor="#FFFFFF"
@@ -33,7 +32,6 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:background="@drawable/widget_preview_tile_bg"
                 android:gravity="center"
                 android:text="@string/widget_preview_partner"
                 android:textColor="#FFFFFF"
@@ -45,7 +43,6 @@
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:background="@drawable/widget_preview_tile_bg"
             android:gravity="center"
             android:text="@string/widget_preview_coursework"
             android:textColor="#FFFFFF"
@@ -56,15 +53,14 @@
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:background="@drawable/widget_preview_weather_bg"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:padding="8dp">
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="4dp">
 
             <TextView
-                android:layout_width="0dp"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
+                android:maxLines="1"
                 android:text="@string/widget_preview_weather_temp"
                 android:textColor="#FFFFFF"
                 android:textSize="18sp"
@@ -73,7 +69,8 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:gravity="center"
+                android:ellipsize="end"
+                android:maxLines="1"
                 android:text="@string/widget_preview_weather_condition"
                 android:textColor="#FFFFFF"
                 android:textSize="11sp"
@@ -85,7 +82,6 @@
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="1"
-        android:background="@drawable/widget_preview_tile_bg"
         android:gravity="center"
         android:orientation="vertical"
         android:padding="6dp">

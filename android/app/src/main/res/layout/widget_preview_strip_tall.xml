@@ -9,7 +9,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:baselineAligned="false"
-    android:background="@drawable/widget_preview_bg"
+    android:background="@drawable/widget_preview_board_bg"
     android:orientation="vertical">
 
     <LinearLayout
@@ -23,7 +23,6 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="2"
-            android:background="@drawable/widget_preview_weather_bg"
             android:gravity="center"
             android:orientation="vertical">
 
@@ -41,7 +40,6 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:background="@drawable/widget_preview_tile_bg"
             android:gravity="center"
             android:text="@string/widget_preview_gym"
             android:textColor="#FFFFFF"
@@ -51,7 +49,6 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:background="@drawable/widget_preview_tile_bg"
             android:gravity="center"
             android:text="@string/widget_preview_money"
             android:textColor="#FFFFFF"
@@ -63,7 +60,6 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:background="@drawable/widget_preview_tile_bg"
         android:ellipsize="end"
         android:gravity="center_vertical"
         android:maxLines="1"

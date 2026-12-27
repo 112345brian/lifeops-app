@@ -1197,7 +1197,9 @@ private fun TileRow(
     val tileVerticalAlignment = if (expand) Alignment.CenterVertically else Alignment.Top
 
     Row(
-        modifier = rowModifier.padding(top = 4.dp),
+        // A tile that IS the whole widget gets no top gap: the launcher rounds
+        // the widget's bounds, so a panel starting lower has flat top corners.
+        modifier = rowModifier.padding(top = if (expand) 0.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         var addedFirst = false
@@ -2536,6 +2538,11 @@ private const val BASE_GYM_RING_STROKE_DP = 5
 private const val BASE_GYM_RING_EMOJI_SP = 22f
 private const val GYM_PROGRESS_RING_BITMAP_PX = 96
 private const val GYM_PROGRESS_RING_STROKE_PX = 10f
+
+/** Track of the ring drawn straight on [Sign.Screen], which is light or dark
+ * with the theme: a translucent mid grey shows on both. The white track on
+ * the blue gym card would vanish on the light screen. */
+internal val GYM_RING_SCREEN_TRACK = Color(0x80808890)
 private const val GYM_PROGRESS_ICON = "🏋"
 
 @Composable
@@ -2815,7 +2822,7 @@ private fun GymRingIndicator(gymRing: GymRing, scale: Float, solo: Boolean = fal
         sizePx = sizePx,
         strokeWidthPx = strokePx,
         fill = gymRing.fill,
-        trackColor = Color(0x33FFFFFF).toArgb(),
+        trackColor = GYM_RING_SCREEN_TRACK.toArgb(),
         fillColor = ringColor.toArgb(),
     )
     Box(
