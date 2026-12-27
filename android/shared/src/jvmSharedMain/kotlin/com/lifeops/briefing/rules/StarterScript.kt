@@ -1,36 +1,35 @@
 package com.lifeops.briefing.rules
 
-/** What the editor opens with. Safe to save as it stands: it only rests the gym. */
+/** What the Rules screen starts with. Only the gym rest rule is live. */
 val STARTER_SCRIPT = """
-// input: today, now, routines, history, facts, state
-// facts: blockedDays, events, tasks, gym, money, categories, sleepMinutes, weather
-// Helpers: lastDone(id), daysSince(id), doneToday(id), doneDays(id),
-//   countSince(id, days), addDays(day, n), daysBetween(a, b),
-//   isBlocked(day), eventsOn(day)
-function rules(input) {
-  const routines = {};
-  const nudges = [];
-  const actions = [];
-  const today = input.today;
+-- Lua. check() runs often; done() once per completion.
+-- Routines by name: gym, partner, friends, meal_prep
+--   due label next priority days count streak overdue done_today
+--   needed free_days target every last_done
+--   skip(text) count_since(other) has(tag)
+-- tagged(tag) routines() blocked(day) events(day) weekday(day)
+-- today add_days(day, n) days_between(a, b)
+-- money sleep_hours temperature weather coursework_hours
+-- nudge(text) notify(text) add_task(title, {minutes=, due=})
 
-  // Rest after two gym days in a row.
-  const gym = doneDays("gym");
-  if (gym.includes(addDays(today, -1)) && gym.includes(addDays(today, -2))) {
-    routines.gym = { due: false, label: "Rest day", next: addDays(today, 1) };
-  }
+function gym.check()
+  -- Rest after two days in a row.
+  if gym.streak >= 2 and not gym.done_today then
+    gym.skip("Rest day")
+    gym.next = add_days(today, 1)
+  end
+  -- for _, chore in ipairs(tagged("chore")) do
+  --   if chore.overdue > 3 then gym.priority = gym.priority - 1 end
+  -- end
+end
 
-  // Meal prep waits for a free day.
-  // if (isBlocked(today)) routines.meal = { due: false, next: addDays(today, 1) };
+-- function partner.check()
+--   if partner.days >= 10 then nudge("Plan a date") end
+-- end
 
-  // nudges.push({ key: "gym", text: "Gym today" });
-
-  // An action runs once per key; put the date in the key to repeat it.
-  // actions.push({ key: "call-" + today, type: "notify", args: { text: "Call home" } });
-  // actions.push({ key: "sheets-" + today, type: "create_task",
-  //   args: { title: "Wash sheets", minutes: 20, due: addDays(today, 2) } });
-  // update_task and delete_task take args.id; only tasks made on this phone.
-  // set_state stores args; read them back from input.state.
-
-  return { routines, nudges, actions };
-}
+-- function gym.done()
+--   if gym.count == gym.target then
+--     gym.good_weeks = (gym.good_weeks or 0) + 1
+--   end
+-- end
 """.trimStart()

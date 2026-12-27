@@ -193,7 +193,7 @@ class RoutineRulesTest {
         val sources = main.walk().filter { it.extension == "kt" }.toList()
         val runners = sources.filter { file ->
             val code = file.readText()
-            "RuleEngine" in code || "RuleOutput" in code || "JavaScriptRuntime" in code
+            "RuleEngine" in code || "RuleOutput" in code || "JavaScriptRuntime" in code || "LuaRuntime" in code || "RoutineScripts" in code
         }.map { it.name }
         assertEquals(listOf("RoutineRules.kt"), runners)
         val desktop = File("../desktop/src/main/kotlin").walk().filter { it.extension == "kt" }

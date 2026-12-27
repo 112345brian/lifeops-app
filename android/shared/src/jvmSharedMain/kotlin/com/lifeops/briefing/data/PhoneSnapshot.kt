@@ -34,7 +34,13 @@ data class SnapshotEvent(val domain: String, val timestampEpochMillis: Long)
 data class RoutineDay(val status: RoutineStatus, val skippedOn: LocalDate?, val doneDays: Set<LocalDate>)
 
 /** A routine whose state the phone's rule script changed, as of the export. */
-data class SnapshotRule(val due: Boolean, val skipped: Boolean, val label: String? = null, val next: String? = null)
+data class SnapshotRule(
+    val due: Boolean,
+    val skipped: Boolean,
+    val label: String? = null,
+    val next: String? = null,
+    val priority: Int = 0,
+)
 
 /**
  * Read-only copy of what only the phone knows, for the desktop app. The phone is
@@ -95,7 +101,8 @@ data class PhoneSnapshot(
         }))
         put("rules", JSONObject().also { all ->
             rules.forEach { (id, r) ->
-                all.put(id, JSONObject().put("due", r.due).put("skipped", r.skipped).put("label", r.label).put("next", r.next))
+                all.put(id, JSONObject().put("due", r.due).put("skipped", r.skipped).put("label", r.label).put("next", r.next)
+                    .put("priority", r.priority))
             }
         })
     }.toString()
@@ -123,7 +130,8 @@ data class PhoneSnapshot(
                     all.keys().asSequence().associateWith { id ->
                         val r = all.getJSONObject(id)
                         SnapshotRule(r.getBoolean("due"), r.getBoolean("skipped"),
-                            r.optString("label").takeIf { it.isNotEmpty() }, r.optString("next").takeIf { it.isNotEmpty() })
+                            r.optString("label").takeIf { it.isNotEmpty() }, r.optString("next").takeIf { it.isNotEmpty() },
+                            r.optInt("priority"))
                     }
                 }.orEmpty(),
                 calendar = o.optJSONArray("calendar")?.let { all ->

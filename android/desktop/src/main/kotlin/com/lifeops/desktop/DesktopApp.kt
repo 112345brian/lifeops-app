@@ -214,7 +214,7 @@ private fun RoutinesPage(snapshot: PhoneSnapshot, now: LocalDateTime) {
         isoLocalDateTime(snapshot.exportedAtEpochMillis).take(10) == now.toLocalDate().toString()
     }.orEmpty()
     LazyColumn {
-        items(snapshot.routines, key = { it.id }) { routine ->
+        items(snapshot.routines.sortedByDescending { rules[it.id]?.priority ?: 0 }, key = { it.id }) { routine ->
             val rule = rules[routine.id]
             val day = snapshot.routineDay(routine, now)
             RoutineCard(
