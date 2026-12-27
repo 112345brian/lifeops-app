@@ -62,6 +62,10 @@ data class RuledRoutines(
         )
     }
 
+    /** The script's own words for routine state, by routine id. */
+    fun labels(): Map<String, String> =
+        states.keys.mapNotNull { id -> changed(id)?.label?.takeIf { it.isNotBlank() }?.let { id to it } }.toMap()
+
     fun forSnapshot(): Map<String, SnapshotRule> = states.keys.mapNotNull { id ->
         changed(id)?.let {
             id to SnapshotRule(it.due, it.skipped, it.label, it.next?.takeIf { next -> next != builtin[id]?.next }?.toString())
@@ -92,9 +96,20 @@ object RoutineRules {
         now: LocalDateTime = LocalDateTime.now(),
         engine: RuleEngine = this.engine,
     ): Pair<List<RoutineView>, List<String>> {
+        val (views, ruled) = loadRuled(context, db, now, engine)
+        return views to ruled.nudges
+    }
+
+    /** [load], with the script's whole answer. */
+    suspend fun loadRuled(
+        context: Context,
+        db: LifeOpsDatabase = LifeOpsDatabase.getInstance(context),
+        now: LocalDateTime = LocalDateTime.now(),
+        engine: RuleEngine = this.engine,
+    ): Pair<List<RoutineView>, RuledRoutines> {
         val views = RoutineLog.load(db, now)
         val ruled = current(context, db, now, engine)
-        return views.map(ruled::apply).sortedWith(RoutineLog.order(now.toLocalDate())) to ruled.nudges
+        return views.map(ruled::apply).sortedWith(RoutineLog.order(now.toLocalDate())) to ruled
     }
 
     /** The script's answer now, without carrying out anything. Never throws. */
@@ -113,7 +128,10 @@ object RoutineRules {
         engine: RuleEngine = this.engine,
         notify: (String, String, String) -> Boolean = { key, title, text -> postRuleNotification(context, key, title, text) },
     ): RuledRoutines = actionLock.withLock {
-        val (ruled, actions) = run(context, db, now, engine) ?: return@withLock RuledRoutines()
+        val answer = run(context, db, now, engine)
+        // The widget reads these; no script, or a broken one, leaves none.
+        RuleStore(context).labels = answer?.first?.labels().orEmpty()
+        val (ruled, actions) = answer ?: return@withLock RuledRoutines()
         try {
             RuleActions(db, RuleStore(context), notify).run(actions, now)
         } catch (e: CancellationException) {

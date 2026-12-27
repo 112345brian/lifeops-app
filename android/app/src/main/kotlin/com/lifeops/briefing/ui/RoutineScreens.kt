@@ -93,6 +93,11 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
 
     fun log(routine: RoutineEntity, skipped: Boolean) {
         scope.launch {
+            if (!skipped && routines.any { it.routine.id == routine.id && it.alreadyDone() }) {
+                snackbar.currentSnackbarData?.dismiss()
+                snackbar.showSnackbar("${routine.title} is already done")
+                return@launch
+            }
             val event = RoutineLog.mark(context, routine.id, skipped)
             reload()
             snackbar.currentSnackbarData?.dismiss()

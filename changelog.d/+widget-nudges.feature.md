@@ -1,0 +1,1 @@
+Widgets show nudges where there is spare room, and the rule script's words for gym, partner and friends. Today on the phone shows the social and meal nudges too. Swiping done on a routine already done says so.

@@ -472,12 +472,7 @@ internal suspend fun runComputeTick(
 
     val gymRing = computeGymRing(db, now).let { rules?.apply(it) ?: it }
     val silenced = rules?.silenced.orEmpty()
-
-    val nudges = buildList {
-        addAll(computeSocialNudges(db, now, silenced))
-        computeMealNudge(db, now)?.takeUnless { "meal" in silenced }?.let { add(it) }
-        addAll(rules?.nudges.orEmpty())
-    }
+    val nudges = computedNudges(db, now, rules)
 
     val facts = AttentionFacts(
         overdue = overdue,

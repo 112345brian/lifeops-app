@@ -6,6 +6,8 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import com.lifeops.briefing.rules.RuleStore
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -218,8 +220,10 @@ class BriefingWidget : GlanceAppWidget() {
             // independently of whether the panel is configured at all.
             val phoneWeather = readCachedPhoneWeather(context)
 
+            val ruleLabels = RuleStore(context).labels
+
             GlanceTheme {
-                BriefingContent(briefing, nextTasks, config, phoneWeather = phoneWeather)
+                BriefingContent(briefing, nextTasks, config, phoneWeather = phoneWeather, ruleLabels = ruleLabels)
             }
         }
     }
@@ -309,12 +313,13 @@ internal fun BriefingContent(
     // source; nextTasks.weather (server, ~15-min refresh) and state's own
     // weather fields (server, once/day) are progressively staler fallbacks.
     phoneWeather: WeatherInfo? = null,
-) {
+    ruleLabels: Map<String, String> = emptyMap(),
+) = CompositionLocalProvider(LocalRuleLabels provides ruleLabels) {
     @Suppress("NAME_SHADOWING")
     val state = quietGym(state, nextTasks.gymRing)
     if (config.comboGrid) {
         ComboGridContent(state, nextTasks, config, phoneWeather)
-        return
+        return@CompositionLocalProvider
     }
     val placedSize = LocalSize.current
     val bucket = bucketFor(placedSize)
@@ -373,12 +378,6 @@ internal fun BriefingContent(
         // badge about unrelated coursework/money severity with no dots to
         // give it context (confirmed 2026-07-13, live device: user's
         // weather-only widget said "FUCKED" for no visible reason).
-        if (showBadge) {
-            AttentionHeader(state, compact = bucket == WidgetSizeBucket.SMALL,
-                showInlineDots = dotsInline, scale = scale,
-                reasonLines = bucket == WidgetSizeBucket.LARGE)
-        }
-
         // SMALL used to hard-stop right here, showing ONLY the badge --
         // correct for the full 7-section widget shrunk down, wrong for a
         // single-stat preset (e.g. "LifeOps Gym"), whose entire purpose is
@@ -422,6 +421,23 @@ internal fun BriefingContent(
         }
         val dynamicListCounts = allocateDynamicListCounts(
             heightDp - signChromeDp(state, bucket, dynamicSpecs.size), dynamicSpecs, reserveForStaleIndicator = state.fetchedAtEpochMillis != null)
+
+        if (showBadge) {
+            // The base layout assumes each list's minimum rows; a shorter or empty one leaves room.
+            val listSpare = listOf(
+                Triple(WidgetSection.TODAY_EVENTS, MIN_EVENTS_SHOWN, EVENT_ROW_HEIGHT_DP),
+                Triple(WidgetSection.UP_NEXT, MIN_TASKS_SHOWN, TASK_ROW_HEIGHT_DP),
+                Triple(WidgetSection.NOTABLE_EVENTS, MIN_EVENTS_SHOWN, EVENT_ROW_HEIGHT_DP),
+            ).filter { it.first in renderableOrder }
+                .sumOf { (section, min, row) -> (min - (dynamicListCounts[section] ?: 0)) * row }
+            val spare = heightDp - signChromeDp(state, bucket, dynamicSpecs.size) - LARGE_BASE_HEIGHT_DP + listSpare -
+                (if (state.fetchedAtEpochMillis != null) STALE_INDICATOR_RESERVED_DP else 0)
+            AttentionHeader(state, compact = bucket == WidgetSizeBucket.SMALL,
+                showInlineDots = dotsInline, scale = scale,
+                reasonLines = bucket == WidgetSizeBucket.LARGE,
+                signLines = state.nudges.take(
+                    nudgeLineCount(bucket, heightDp, spare, renderableOrder, state.nudges.size)))
+        }
 
         for (group in groupSectionsForRendering(renderableOrder)) {
             if (group.size > 1) {
@@ -629,6 +645,7 @@ private const val BASE_BADGE_FONT_SP = 17f
 @Composable
 private fun AttentionHeader(
     state: BriefingState, compact: Boolean, showInlineDots: Boolean, scale: Float, reasonLines: Boolean,
+    signLines: List<String>,
 ) {
     if (state.attentionState == null) return
     Column {
@@ -653,6 +670,17 @@ private fun AttentionHeader(
                         text = reason.title.orEmpty(), maxLines = 1,
                         style = TextStyle(fontSize = (13f * scale).sp, color = Sign.HeaderInk),
                     )
+                }
+            }
+            // One child, so a full sign stays under Glance's ten per container.
+            if (signLines.isNotEmpty()) {
+                Column {
+                    for (nudge in signLines) {
+                        Text(
+                            text = nudge, maxLines = 1,
+                            style = TextStyle(fontSize = (12f * scale).sp, color = Sign.HeaderInk),
+                        )
+                    }
                 }
             }
         }
@@ -1359,7 +1387,9 @@ private data class ComboCell(
  * [NotableEventLine] -- see its doc for why day/time are their own
  * fixed-width columns, not just leading text. */
 @Composable
-private fun ComboEventsTile(events: List<NotableEvent>, scale: Float, modifier: GlanceModifier = GlanceModifier) {
+private fun ComboEventsTile(
+    events: List<NotableEvent>, nudges: List<String>, scale: Float, modifier: GlanceModifier = GlanceModifier,
+) {
     Column(
         // Flat, not rounded -- see ComboGridContent's docstring: this tile
         // is an internal cell of ONE outer rounded/opaque card, not its own
@@ -1376,7 +1406,7 @@ private fun ComboEventsTile(events: List<NotableEvent>, scale: Float, modifier: 
         verticalAlignment = Alignment.Top,
     ) {
         Text(
-            text = "Coming up",
+            text = if (events.isEmpty() && nudges.isNotEmpty()) "Nudges" else "Coming up",
             maxLines = 1,
             style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (COMBO_EVENTS_HEADER_SP * scale).sp,
                 color = Sign.PanelInk),
@@ -1388,7 +1418,9 @@ private fun ComboEventsTile(events: List<NotableEvent>, scale: Float, modifier: 
         // leave a blank hole in an otherwise-solid combo card (confirmed
         // 2026-07-15: "what if we don't have any events there? ... this
         // widget should be dynamic").
-        if (events.isEmpty()) {
+        if (events.isEmpty() && nudges.isNotEmpty()) {
+            nudges.take(COMBO_EVENTS_SHOWN).forEach { NudgeLine(it, scale) }
+        } else if (events.isEmpty()) {
             Text(
                 text = "Nothing scheduled",
                 maxLines = 1,
@@ -1402,8 +1434,20 @@ private fun ComboEventsTile(events: List<NotableEvent>, scale: Float, modifier: 
                 NotableEventLine(event, scale, COMBO_TILE_VALUE_SP, modifier = GlanceModifier.padding(top = 4.dp))
             }
             OverflowIndicator(events.size - toShow.size)
+            // Events first: nudges only take the rows they leave free.
+            nudges.take(COMBO_EVENTS_SHOWN - toShow.size).forEach { NudgeLine(it, scale) }
         }
     }
+}
+
+@Composable
+private fun NudgeLine(text: String, scale: Float) {
+    Text(
+        text = text,
+        maxLines = 1,
+        modifier = GlanceModifier.padding(top = 4.dp),
+        style = TextStyle(fontSize = (COMBO_TILE_VALUE_SP * scale).sp, color = Sign.PanelInk),
+    )
 }
 
 // Same solid dark backdrop the family's SoloStatCard already uses
@@ -1459,11 +1503,16 @@ private fun ComboGridContent(
     val layout = comboLayoutFor(placedSize)
     val scale = effectiveWidgetScale(placedSize, config, solo = false, comboGrid = true)
     val compactCells = layout != ComboLayout.TALL_4X3
+    val ruleLabels = LocalRuleLabels.current
     val moneySeverity = state.reasons.firstOrNull { it.domain == "money" }?.severity
     val courseworkSeverity = state.reasons.firstOrNull { it.domain == "coursework" }?.severity
     val socialItems = listOfNotNull(
-        state.partnerDaysSince?.let { SocialItem("💜", "PARTNER", SocialMetric(it, state.partnerDaysUntil)) },
-        state.friendDaysSince?.let { SocialItem("👥", "FRIENDS", SocialMetric(it, state.friendDaysUntil)) },
+        state.partnerDaysSince?.let {
+            SocialItem("💜", "PARTNER", SocialMetric(it, state.partnerDaysUntil), tileWord(ruleLabels["partner"]))
+        },
+        state.friendDaysSince?.let {
+            SocialItem("👥", "FRIENDS", SocialMetric(it, state.friendDaysUntil), tileWord(ruleLabels["friends"]))
+        },
     )
     val cells = buildList {
         for (section in config.sectionOrder.filter {
@@ -1472,7 +1521,7 @@ private fun ComboGridContent(
             when (section) {
                 WidgetSection.GYM_RING -> when {
                     layout == ComboLayout.COMPACT_2X2 && nextTasks.gymRing != null ->
-                        add(ComboCell(section, stat = gymStatPresentation(nextTasks.gymRing!!),
+                        add(ComboCell(section, stat = gymStatPresentation(nextTasks.gymRing!!, ruleLabels["gym"]),
                             appPackage = config.gymAppPackage, compact = true))
                     nextTasks.gymRing != null -> add(ComboCell(section, gymRing = nextTasks.gymRing,
                         appPackage = config.gymAppPackage))
@@ -1504,12 +1553,17 @@ private fun ComboGridContent(
                 }
                 WidgetSection.WEATHER -> if (temperatureF != null) add(ComboCell(section,
                     appPackage = config.weatherAppPackage, compact = compactCells))
-                WidgetSection.NOTABLE_EVENTS -> if (state.notableEvents.isNotEmpty()) add(ComboCell(section))
+                // Without events, the tall grid's event cell holds nudges when no stat would lose its place.
+                WidgetSection.NOTABLE_EVENTS -> if (state.notableEvents.isNotEmpty() ||
+                    (layout == ComboLayout.TALL_4X3 && !config.stripLayout && state.nudges.isNotEmpty() &&
+                        config.sectionOrder.count { it !in config.hiddenSections &&
+                            it in WidgetDisplayConfig.COMBO_GRID_SUPPORTED_SECTIONS } <= 5)
+                ) add(ComboCell(section))
                 else -> Unit
             }
         }
     }
-    if (cells.isEmpty()) return
+    if (cells.isEmpty() && !(config.stripLayout && state.nudges.isNotEmpty())) return
     // Strip-family presets ("LifeOps Strip"/"LifeOps Strip Tall") don't go
     // through comboLayoutFor's general size-bucket system at all -- they're
     // a fixed weather(2x)/gym/money row, optionally with a second full-width
@@ -1667,7 +1721,8 @@ private fun StripFamilyContent(
 ) {
     val eventsCell = cells.firstOrNull { it.section == WidgetSection.NOTABLE_EVENTS }
     val topRowCells = cells.filter { it.section != WidgetSection.NOTABLE_EVENTS }
-    val showEventsRow = eventsCell != null && stripHasRoomForEventsRow(placedSize.height.value)
+    val hasSecondRow = eventsCell != null || state.nudges.isNotEmpty()
+    val showEventsRow = hasSecondRow && stripHasRoomForEventsRow(placedSize.height.value)
 
     if (showEventsRow) {
         Column(
@@ -1680,7 +1735,8 @@ private fun StripFamilyContent(
                 ComboStrip(topRowCells, state, temperatureF, highF, lowF, condition, scale)
             }
             ComboTileDividerHorizontal()
-            NextEventRow(state.notableEvents, scale, GlanceModifier.fillMaxWidth().defaultWeight())
+            NextEventRow(state.notableEvents, state.nudges.firstOrNull(), scale,
+                GlanceModifier.fillMaxWidth().defaultWeight())
         }
     } else {
         Row(
@@ -1709,7 +1765,7 @@ private const val STRIP_TALL_MIN_HEIGHT = 100
 internal fun stripHasRoomForEventsRow(placedHeightDp: Float): Boolean = placedHeightDp >= STRIP_TALL_MIN_HEIGHT
 
 @Composable
-private fun NextEventRow(events: List<NotableEvent>, scale: Float, modifier: GlanceModifier) {
+private fun NextEventRow(events: List<NotableEvent>, nudge: String?, scale: Float, modifier: GlanceModifier) {
     Row(
         modifier = modifier
             .background(ColorProvider(MONEY_SOLO_BG))
@@ -1717,7 +1773,9 @@ private fun NextEventRow(events: List<NotableEvent>, scale: Float, modifier: Gla
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val next = events.firstOrNull()
-        if (next == null) {
+        if (next == null && nudge != null) {
+            NudgeLine(nudge, scale)
+        } else if (next == null) {
             Text(
                 text = "Nothing scheduled",
                 maxLines = 1,
@@ -1837,7 +1895,7 @@ private fun ComboRenderCell(
             WeatherCard(it, highF, lowF, condition, scale, modifier = modifier, cornerRadiusDp = 0.dp,
                 appPackage = cell.appPackage, compact = cell.compact)
         }
-        WidgetSection.NOTABLE_EVENTS -> ComboEventsTile(state.notableEvents, scale, modifier = modifier)
+        WidgetSection.NOTABLE_EVENTS -> ComboEventsTile(state.notableEvents, state.nudges, scale, modifier = modifier)
         else -> cell.stat?.let { stat ->
             val target = if (cell.section == WidgetSection.MONEY_TILE) OpenExternalAppAction.TARGET_MONEY else null
             ComboStatTile(stat, scale,
@@ -1925,7 +1983,11 @@ internal data class SocialMetric(val daysSince: Int, val daysUntil: Int?) {
         }
 }
 
-internal data class SocialItem(val emoji: String, val label: String, val metric: SocialMetric)
+internal data class SocialItem(
+    val emoji: String, val label: String, val metric: SocialMetric,
+    /** A rule script's word for this routine's state. */
+    val word: String? = null,
+)
 
 /** "Xd ago" / "Yd next" social cadence cards -- two independent
  * figures (social_input tracks them separately, same as PARTNER_TASK vs.
@@ -1963,22 +2025,24 @@ internal data class SocialItem(val emoji: String, val label: String, val metric:
 private fun SocialSection(state: BriefingState, scale: Float, stacked: Boolean = false) {
     fun metric(daysSince: Int?, daysUntil: Int?): SocialMetric? =
         daysSince?.let { SocialMetric(it, daysUntil) }
+    val partnerWord = tileWord(LocalRuleLabels.current["partner"])
+    val friendsWord = tileWord(LocalRuleLabels.current["friends"])
     val partner = metric(state.partnerDaysSince, state.partnerDaysUntil)
     val friends = metric(state.friendDaysSince, state.friendDaysUntil)
     if (stacked) {
         socialFocusItem(
             listOfNotNull(
-                partner?.let { SocialItem("💜", "PARTNER", it) },
-                friends?.let { SocialItem("👥", "FRIENDS", it) },
+                partner?.let { SocialItem("💜", "PARTNER", it, partnerWord) },
+                friends?.let { SocialItem("👥", "FRIENDS", it, friendsWord) },
             )
         )?.let { SocialFocusTile(it, scale, modifier = GlanceModifier.fillMaxSize()) }
     } else {
         Row(modifier = GlanceModifier.fillMaxWidth().padding(top = 4.dp)) {
-            partner?.let { SocialTile("💜", it, scale, modifier = GlanceModifier.defaultWeight()) }
+            partner?.let { SocialTile("💜", it, scale, modifier = GlanceModifier.defaultWeight(), word = partnerWord) }
             if (partner != null && friends != null) {
                 Spacer(modifier = GlanceModifier.width(6.dp))
             }
-            friends?.let { SocialTile("👥", it, scale, modifier = GlanceModifier.defaultWeight()) }
+            friends?.let { SocialTile("👥", it, scale, modifier = GlanceModifier.defaultWeight(), word = friendsWord) }
         }
     }
 }
@@ -2007,7 +2071,7 @@ internal fun socialStatPresentation(items: List<SocialItem>, compact: Boolean): 
     return SoloStatPresentation(
         label = "SOCIAL",
         value = socialCompactValue(first),
-        status = if (planned) "NEXT" else "AGO",
+        status = focus.word ?: if (planned) "NEXT" else "AGO",
         accent = accent,
         secondary = socialCompactValue(second),
     )
@@ -2027,6 +2091,7 @@ private fun SocialTile(
     scale: Float,
     modifier: GlanceModifier = GlanceModifier,
     compact: Boolean = false,
+    word: String? = null,
 ) {
     val tileBg = if (metric.bgColor == Color(0x00000000)) {
         ColorProvider(MONEY_SOLO_BG)
@@ -2044,7 +2109,8 @@ private fun SocialTile(
         Text(text = emoji, style = TextStyle(fontSize = ((if (compact) 17f else 17f) * scale).sp))
         Spacer(modifier = GlanceModifier.width(if (compact) 2.dp else 4.dp))
         Text(
-            text = if (compact) metric.compactLabel else metric.fullLabel,
+            text = word?.let { "${metric.daysSince}d · $it" } ?: if (compact) metric.compactLabel else metric.fullLabel,
+            maxLines = 1,
             style = TextStyle(
                 fontWeight = FontWeight.Bold,
                 fontSize = ((if (compact) 17f else 15f) * scale).sp,
@@ -2076,7 +2142,7 @@ internal fun socialStatPresentation(item: SocialItem): SoloStatPresentation {
         else -> MONEY_SOLO_OK_ACCENT
     }
     val value = if (planned) "${metric.daysUntil}d" else "${metric.daysSince}d"
-    val status = if (planned) "NEXT" else "AGO"
+    val status = item.word ?: if (planned) "NEXT" else "AGO"
     return SoloStatPresentation(item.label, value, status, accent)
 }
 
@@ -2557,8 +2623,8 @@ private fun SoloGymFallbackTile(
     GymFallbackProgressCard(completed, target, scale, modifier, appPackage = appPackage)
 }
 
-internal fun gymStatPresentation(gymRing: GymRing): SoloStatPresentation {
-    val status = gymStatus(gymRing)
+internal fun gymStatPresentation(gymRing: GymRing, label: String? = null): SoloStatPresentation {
+    val status = tileWord(label) ?: gymStatus(gymRing)
     return SoloStatPresentation("GYM", "${gymRing.gymLast7d}/${gymRing.gymTarget}", status,
         gymAccent(gymRing.color))
 }
@@ -2663,7 +2729,7 @@ private fun GymProgressCard(
         Spacer(modifier = GlanceModifier.defaultWeight())
         if (!compact) {
             Text(
-                text = "GYM",
+                text = tileWord(LocalRuleLabels.current["gym"]) ?: "GYM",
                 maxLines = 1,
                 style = TextStyle(
                     fontWeight = FontWeight.Bold,

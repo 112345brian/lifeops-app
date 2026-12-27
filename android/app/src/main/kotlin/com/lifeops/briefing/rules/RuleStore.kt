@@ -28,6 +28,11 @@ class RuleStore(context: Context) {
         get() = prefs.getString("problem", null)
         set(value) { prefs.edit().putString("problem", value).apply() }
 
+    /** Script words for routine state as of the last tick, for the widget. */
+    var labels: Map<String, String>
+        get() = json("labels").let { o -> o.keys().asSequence().associateWith { o.optString(it) } }
+        set(value) { prefs.edit().putString("labels", JSONObject(value).toString()).apply() }
+
     var state: JSONObject
         get() = json("state")
         set(value) { prefs.edit().putString("state", value.toString()).commit() }
