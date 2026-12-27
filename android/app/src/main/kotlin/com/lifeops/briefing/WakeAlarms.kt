@@ -115,6 +115,8 @@ class WakeReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 Pomodoro.reschedule(app)
+                // A reboot drops the running timer's notification.
+                TimerNotice.sync(app)
                 // A tick under way does all of this itself; running beside it could make a task twice.
                 if (LifeOpsComputeWorker.tickMutex.tryLock()) {
                     try {
