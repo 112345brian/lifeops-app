@@ -2,7 +2,7 @@ package com.lifeops.briefing.rules
 
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
-import com.lifeops.briefing.data.OwnedTaskRepository
+import com.lifeops.briefing.data.reanchored
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -22,6 +22,7 @@ internal class RuleActions(
     private val db: LifeOpsDatabase,
     private val store: RuleStore,
     private val notify: (key: String, title: String, text: String) -> Boolean,
+    private val complete: suspend (id: String, done: Boolean) -> Unit,
 ) {
     suspend fun run(actions: List<RuleAction>, now: LocalDateTime) {
         val ran = LinkedHashSet(store.ran)
@@ -73,20 +74,21 @@ internal class RuleActions(
             "update_task" -> {
                 val task = requireNotNull(localTask(args)) { "No such task" }
                 val estimate = args.minutes()?.times(60_000) ?: task.estimatedDurationMillis
+                val due = when {
+                    !args.has("due") -> task.deadlineEpochMillis
+                    args.isNull("due") -> null
+                    else -> deadline(requireNotNull(args.text("due")) { "Blank due date" })
+                }
                 db.ownedTaskDao().update(
                     task.copy(
                         title = args.text("title") ?: task.title,
                         estimatedDurationMillis = estimate,
-                        deadlineEpochMillis = when {
-                            !args.has("due") -> task.deadlineEpochMillis
-                            args.isNull("due") -> null
-                            else -> deadline(requireNotNull(args.text("due")) { "Blank due date" })
-                        },
+                        deadlineEpochMillis = due,
+                        recurrenceJson = reanchored(task.recurrenceJson, task.deadlineEpochMillis, due),
                         priority = if (args.has("priority")) args.getInt("priority") else task.priority,
                     ),
                 )
-                // Through the repository so that a repeating task gets its next instance.
-                if (args.has("done")) OwnedTaskRepository(db).setCompleted(task.id, args.getBoolean("done"))
+                if (args.has("done")) complete(task.id, args.getBoolean("done"))
             }
             // A task already gone is what was asked for.
             "delete_task" -> localTask(args)?.let { db.ownedTaskDao().deleteById(it.id) }

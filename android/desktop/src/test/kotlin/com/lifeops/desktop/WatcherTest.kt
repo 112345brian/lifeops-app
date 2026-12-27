@@ -35,7 +35,7 @@ class WatcherTest {
     private var now = START
     private var calendar = emptyList<CalendarEvent>()
     private var problem: String? = null
-    private var config = WatcherConfig(enabled = true, judge = true, batchMinutes = 0)
+    private var config = WatcherConfig()
     private var reply: Reply = Reply.Answered("Move Laundry.")
     private val messages = mutableListOf<String>()
     private var published = 0
@@ -43,6 +43,11 @@ class WatcherTest {
     private var hooks: JudgmentHooks? = null
     private val grants = mutableListOf<Grant>()
     private val store = TaskStore(dir, { now.toEpochMilli() }, ZONE)
+    private val folders = listOf(dir.absolutePath)
+
+    init {
+        config = WatcherConfig(enabled = true, judge = true, batchMinutes = 0, worksheetFolders = folders)
+    }
 
     @After
     fun tearDown() {
@@ -60,7 +65,7 @@ class WatcherTest {
         config = { config },
         judge = { message, grant -> messages += message; grants += grant; reply },
         publish = { published++; null },
-        hooks = { hooks ?: TaskHooks(it) },
+        hooks = { hooks ?: TaskHooks(it, config.worksheetFolders) },
         now = { now },
         zone = ZONE,
     )
@@ -313,7 +318,7 @@ class WatcherTest {
     fun `rated items and unreadable worksheets ask nothing`() {
         val sheet = File(dir, "set.pdf").apply { writeText("x") }
         val task = asUnits(store.add("Set", null), 2).copy(sheet = sheet.absolutePath)
-        val hooks = TaskHooks(listOf(task))
+        val hooks = TaskHooks(listOf(task), folders)
         assertEquals(2, hooks.unratedItems(task))
         assertEquals(0, hooks.unratedItems(task.withItem("1", "effort" to 100).withItem("2", "user" to 60_000L)))
         assertEquals(0, hooks.unratedItems(task.copy(sheet = null)))
@@ -321,8 +326,73 @@ class WatcherTest {
             "file:///c:/set.pdf", File(dir, "none.pdf").absolutePath, dir.absolutePath,
             File(dir, "key").apply { writeText("x") }.absolutePath,
             File(dir, "empty.pdf").apply { writeText("") }.absolutePath, "a\u0000b")) {
-            assertNull(bad, localSheet(bad))
+            assertNull(bad, localSheet(bad, folders))
         }
+    }
+
+    @Test
+    fun `a network path is refused however its slashes are written`() {
+        // Every folder would contain these if they were taken for local paths.
+        val everywhere = listOf("C:\\", "\\\\server\\share", "//server/share")
+        for (bad in listOf("\\/server/share/a.pdf", "/\\server\\share\\a.pdf", "\\\\server\\share\\a.pdf",
+            "//server/share/a.pdf", "\\\\?\\UNC\\server\\share\\a.pdf", "\\Windows\\a.pdf", "C:a.pdf", "C:\\a.txt:b.pdf")) {
+            assertNull(bad, localSheet(bad, everywhere))
+        }
+    }
+
+    @Test
+    fun `a worksheet outside the configured folders is not read`() {
+        val inside = File(dir, "sheets").apply { mkdirs() }
+        val good = File(inside, "a.pdf").apply { writeText("x") }
+        val other = File(dir, "b.pdf").apply { writeText("x") }
+        val only = listOf(inside.absolutePath)
+        assertEquals(good, localSheet(good.absolutePath, only))
+        assertEquals(good, localSheet(good.absolutePath.replace('\\', '/'), only))
+        assertNull(localSheet(other.absolutePath, only))
+        assertNull(localSheet("${inside.absolutePath}\\..\\b.pdf", only))
+        assertNull(localSheet(good.absolutePath, emptyList()))
+        assertNull(localSheet(good.absolutePath, listOf("", "sheets", "a\u0000b", "${inside.absolutePath}x")))
+        val file = File(dir, "watcher.json")
+        file.writeText("""{"enabled": true}""")
+        assertTrue(WatcherConfig.load(file).worksheetFolders.isEmpty())
+        file.writeText("""{"worksheetFolders": ["C:/sheets"]}""")
+        assertEquals(listOf("C:/sheets"), WatcherConfig.load(file).worksheetFolders)
+    }
+
+    @Test
+    fun `a task id that could attach a file gets no grant and stays out of the message`() {
+        for (good in listOf("local:6f1c2a9e-0000-4000-8000-000000000000", "flowsavvy:123", "rule:water plants:2027-01-04")) {
+            assertTrue(good, safeId(good))
+        }
+        for (bad in listOf("", "x @fcm-service-account.json", "a\nb", "a\"b", "a\u200Bb", "a".repeat(201))) {
+            assertFalse(bad, safeId(bad))
+        }
+        val sheet = File(dir, "set.pdf").apply { writeText("x") }
+        val id = "x @fcm-service-account.json"
+        val task = asUnits(store.add("Set", null), 2).copy(id = id, sheet = sheet.absolutePath)
+        val hooks = TaskHooks(listOf(task), folders)
+        assertNull(hooks.worksheet(task))
+        val sent = listOf(Trigger(TriggerKind.NO_ESTIMATE, "k", id, 0), Trigger(TriggerKind.UNRATED_ITEMS, "r", id, 0))
+        assertTrue(grantFor(sent, listOf(task), hooks).none)
+        val message = judgmentMessage(sent, listOf(task), emptyList(), emptyMap(), WorkHours(Duration.ofHours(3)), now, ZONE,
+            hooks, grant = Grant(estimate = listOf(id)))
+        assertFalse(message.contains('@'))
+    }
+
+    @Test
+    fun `the push key moves out of the folder Claude runs in, and is never overwritten`() {
+        val assistant = File(dir, "assistant").apply { mkdirs() }
+        val old = File(assistant, "fcm-service-account.json").apply { writeText("old") }
+        assertEquals(old, Push.defaultKeyFile(assistant))
+        Push.moveOldKey(assistant)
+        val moved = Push.defaultKeyFile(assistant)
+        assertEquals(File(dir, "assistant-keys"), moved.parentFile)
+        assertEquals("old", moved.readText())
+        assertFalse(old.exists())
+        old.writeText("newer")
+        Push.moveOldKey(assistant)
+        assertEquals("old", moved.readText())
+        assertEquals("newer", old.readText())
     }
 
     @Test

@@ -18,6 +18,7 @@ import com.lifeops.briefing.suggestKind
 import com.lifeops.briefing.data.isUntouchedSuccessor
 import com.lifeops.briefing.data.nextInstance
 import com.lifeops.briefing.data.nextInstanceId
+import com.lifeops.briefing.data.reanchored
 import com.lifeops.briefing.data.SNAPSHOT_FILE_NAME
 import com.lifeops.briefing.sync.Ask
 import com.lifeops.briefing.sync.OpsRemote
@@ -70,7 +71,10 @@ class TaskStore(
      * changes it sent. Not locked while on the network.
      */
     fun sync(remote: OpsRemote): Int {
-        val since = locked { TaskSyncState.load(stateFile).also { it.save(stateFile) }.since(remote.id) }
+        // Saved once, so the device keeps one name.
+        val since = locked {
+            TaskSyncState.load(stateFile).also { if (!stateFile.exists()) it.save(stateFile) }.since(remote.id)
+        }
         val fetched = remote.fetch(since)
         val unsent = locked {
             // Before the cursor moves past them, so a crash cannot lose a request.
@@ -141,11 +145,13 @@ class TaskStore(
         id: String, title: String? = null, minutes: Long? = null, due: String? = null, priority: Int? = null,
         kind: String? = null,
     ): SyncTask = editOne(id) { task ->
+        val deadline = if (due == null) task.deadlineEpochMillis else parseDue(due, zone)
         task.copy(
             title = title?.let(::cleanTitle) ?: task.title,
             estimatedDurationMillis = minutes?.let(::millisFor) ?: task.estimatedDurationMillis,
             estimateGuessed = task.estimateGuessed && minutes == null,
-            deadlineEpochMillis = if (due == null) task.deadlineEpochMillis else parseDue(due, zone),
+            deadlineEpochMillis = deadline,
+            recurrenceJson = reanchored(task.recurrenceJson, task.deadlineEpochMillis, deadline, zone),
             priority = priority?.let(::checkedPriority) ?: task.priority,
             kind = if (kind == null) task.kind else cleanKind(kind),
         )
@@ -245,10 +251,11 @@ class TaskStore(
     }
 
     private fun change(edit: (List<SyncTask>) -> List<SyncTask>): TaskList = locked {
-        var state = TaskSyncState.load(stateFile)
-        val before = materialize(state.log)
-        state = state.merge(changes(state.log, before, replan(edit(before)), state.device, now()))
-        state.save(stateFile)
+        val loaded = TaskSyncState.load(stateFile)
+        val before = materialize(loaded.log)
+        val state = loaded.merge(changes(loaded.log, before, replan(edit(before)), loaded.device, now()))
+        // Reading is not a reason to rewrite the only copy.
+        if (state != loaded || !stateFile.exists()) state.save(stateFile)
         TaskList(materialize(state.log))
     }
 

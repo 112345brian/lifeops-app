@@ -21,8 +21,9 @@ function Read-Grant([string]$Path) {
     if (-not $Path) { return $grant }
     try {
         $json = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable
-        $grant.estimate = @($json['estimate'] | Where-Object { $_ -is [string] -and $_ })
-        $grant.rate = @($json['rate'] | Where-Object { $_ -is [string] -and $_ })
+        # Ids are synced text: an "@" would attach a file to the message.
+        $grant.estimate = @($json['estimate'] | Where-Object { $_ -is [string] -and $_ -match '^[^@\p{C}]{1,200}$' })
+        $grant.rate = @($json['rate'] | Where-Object { $_ -is [string] -and $_ -match '^[^@\p{C}]{1,200}$' })
         $grant.sheet = "$($json['sheet'])"
     }
     catch { return @{ estimate = @(); rate = @(); sheet = '' } }
@@ -55,13 +56,38 @@ function Get-ReadRule([string]$Path) {
     "Read(/$posix)"
 }
 
+# The folders watcher.json allows worksheets from. Anything unreadable allows none.
+function Get-WorksheetFolders([string]$RuntimeDir) {
+    try {
+        $config = Get-Content -LiteralPath (Join-Path $RuntimeDir 'watcher.json') -Raw | ConvertFrom-Json -AsHashtable
+        @($config['worksheetFolders'] | Where-Object { $_ -is [string] })
+    }
+    catch { @() }
+}
+
+# A full path on a drive, or $null. Slashes are unified before looking, so that
+# "\/host/share" is seen as the network path it is. Touches no file.
+function ConvertTo-DrivePath([string]$Path) {
+    $text = "$Path".Trim().Replace('/', '\')
+    if ($text -notmatch '^[A-Za-z]:\\[^:]*$') { return $null }
+    try { [IO.Path]::GetFullPath($text) } catch { $null }
+}
+
 # Copies the worksheet, alone, into a new folder that becomes the run's only working
 # directory. $null when it is not a file this run may be shown.
-function New-SheetStage([string]$Sheet, [string]$Root = [IO.Path]::GetTempPath()) {
-    if (-not $Sheet -or $Sheet.StartsWith('\\') -or $Sheet.StartsWith('//') -or -not [IO.Path]::IsPathFullyQualified($Sheet)) { return $null }
+function New-SheetStage([string]$Sheet, [string[]]$Folders, [string]$Root = [IO.Path]::GetTempPath()) {
+    $Sheet = ConvertTo-DrivePath $Sheet
+    if (-not $Sheet) { return $null }
+    # Before any look at the file: nothing outside the user's folders is touched.
+    $inside = @($Folders | ForEach-Object { ConvertTo-DrivePath $_ } | Where-Object {
+            $_ -and $Sheet.StartsWith($_.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)
+        })
+    if (-not $inside.Count) { return $null }
     $extension = [IO.Path]::GetExtension($Sheet).ToLowerInvariant()
     if ($extension -notin $script:SheetTypes -or -not (Test-Path -LiteralPath $Sheet -PathType Leaf)) { return $null }
-    $length = (Get-Item -LiteralPath $Sheet).Length
+    $item = Get-Item -LiteralPath $Sheet -Force
+    if ($item.LinkTarget) { return $null }
+    $length = $item.Length
     if ($length -eq 0 -or $length -gt $script:MaxSheetBytes) { return $null }
     $folder = Join-Path $Root "lifeops-sheet-$([guid]::NewGuid())"
     New-Item -ItemType Directory -Force $folder | Out-Null
@@ -76,8 +102,9 @@ function New-UnattendedSettings([string]$ScriptDir, $Grant, [string]$GrantFile) 
     $granted = @()
     if ($Grant) {
         $guard += " -GrantFile `"$($GrantFile.Replace('\', '/'))`""
+        # No allow rule for the granted writes: only the hook lets them through, so
+        # a hook that does not run allows none of them.
         $granted = @(Get-GrantedTools $Grant)
-        $allow += $granted
         if ($Grant.sheet) { $allow += Get-ReadRule $Grant.sheet }
     }
     [ordered]@{
@@ -85,10 +112,10 @@ function New-UnattendedSettings([string]$ScriptDir, $Grant, [string]$GrantFile) 
         permissions               = @{
             allow = $allow
             deny  = @('Bash', 'PowerShell', 'Monitor', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch') +
-                @($script:WriteTools | Where-Object { $_ -cnotin $granted })
+                @($script:WriteTools | Where-Object { $_ -cnotin $granted }) + 'Read(**/fcm-service-account.json)'
         }
         hooks                     = @{
-            PreToolUse = @(@{ matcher = '*'; hooks = @(@{ type = 'command'; command = $guard }) })
+            PreToolUse = @(@{ matcher = '*'; hooks = @(@{ type = 'command'; command = $guard; timeout = 30; onFailure = 'block' }) })
         }
     }
 }
@@ -134,7 +161,7 @@ function New-UnattendedArguments {
         '--tools', $builtIn                 # nothing, or Read for the one worksheet
         '--strict-mcp-config', '--mcp-config', $McpFile
         '--settings', $SettingsFile
-        '--allowedTools', (($script:ReadTools + $granted) -join ',')
+        '--allowedTools', ($script:ReadTools -join ',')
         '--disallowedTools', (@($script:WriteTools | Where-Object { $_ -cnotin $granted }) -join ',')
         '--permission-mode', 'dontAsk'
         '--permission-prompts', 'none'
@@ -180,6 +207,8 @@ function Invoke-WithInput([string]$Command, [string[]]$Arguments, [string]$Input
     $info.StandardInputEncoding = $info.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
     # Subscription login only, the same as the daily session.
     foreach ($name in 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN') { [void]$info.Environment.Remove($name) }
+    # The message carries synced text: an "@path" in it must not attach a file.
+    foreach ($name in 'CLAUDE_CODE_DISABLE_ATTACHMENTS', 'CLAUDE_CODE_DISABLE_FILE_MENTIONS') { $info.Environment[$name] = '1' }
     try { $process = [Diagnostics.Process]::Start($info) }
     catch { return $null }
     $out = $process.StandardOutput.ReadToEndAsync()
@@ -223,7 +252,7 @@ function Invoke-Judgment {
 
         $grant = Read-Grant $GrantFile
         if ($grant.sheet) {
-            $stage = New-SheetStage $grant.sheet
+            $stage = New-SheetStage $grant.sheet @(Get-WorksheetFolders $RuntimeDir)
             # Not "notstarted": the same file would be refused at every poll.
             if (-not $stage) { return @{ status = 'failed'; reason = 'The worksheet cannot be read.' } }
             $grant.sheet = $stage.file

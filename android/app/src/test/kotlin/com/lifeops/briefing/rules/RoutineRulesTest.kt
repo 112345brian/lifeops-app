@@ -95,6 +95,16 @@ class RoutineRulesTest {
         assertNull(db.ownedTaskDao().getById("rule:t"))
     }
 
+    @Test fun `moving a monthly task's due date moves its day of the month`() = runBlocking {
+        db.ownedTaskDao().insert(
+            OwnedTaskEntity("rent", "Rent", 60_000, earliestStartEpochMillis = 0,
+                deadlineEpochMillis = millis(LocalDateTime.of(2027, 1, 31, 17, 0)),
+                recurrenceJson = "{\"every\":1,\"unit\":\"month\",\"day\":31}"),
+        )
+        tick(actions("""{"key":"m","type":"update_task","args":{"id":"rent","due":"2027-01-15","done":true}}"""))
+        assertEquals(millis(LocalDateTime.of(2027, 2, 15, 23, 59)), db.ownedTaskDao().getById("rent~1")!!.deadlineEpochMillis)
+    }
+
     @Test fun `FlowSavvy copies are never changed, and bad arguments are reported`() = runBlocking {
         val copy = OwnedTaskEntity("flowsavvy:1", "Essay", 60_000, earliestStartEpochMillis = 0,
             sourceProvider = "flowsavvy", sourceId = "1")
@@ -183,14 +193,14 @@ class RoutineRulesTest {
         val sources = main.walk().filter { it.extension == "kt" }.toList()
         val runners = sources.filter { file ->
             val code = file.readText()
-            "RuleEngine" in code || "RuleOutput" in code || "JavaScriptRuntime" in code
+            "RuleEngine" in code || "RuleOutput" in code || "JavaScriptRuntime" in code || "LuaRuntime" in code || "RoutineScripts" in code
         }.map { it.name }
         assertEquals(listOf("RoutineRules.kt"), runners)
         val desktop = File("../desktop/src/main/kotlin").walk().filter { it.extension == "kt" }
         assertTrue(desktop.none { "RuleEngine" in it.readText() })
 
         val rules = sources.first { it.name == "RoutineRules.kt" }.readText()
-        assertTrue("RuleActions(db, RuleStore(context), notify).run(actions, now)" in rules)
+        assertTrue("RuleActions(db, RuleStore(context), notify) {" in rules)
         val worker = sources.first { it.name == "LifeOpsComputeWorker.kt" }.readText()
         // Both compute paths, and both FlowSavvy failures.
         assertEquals(4, Regex("RoutineRules\\.tick\\(").findAll(worker).count())

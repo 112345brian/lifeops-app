@@ -1,0 +1,38 @@
+package com.lifeops.briefing
+
+import android.content.Context
+import com.lifeops.briefing.data.LifeOpsDatabase
+import com.lifeops.briefing.data.OwnedTaskEntity
+import com.lifeops.briefing.data.OwnedTaskRepository
+
+/**
+ * The one way a task on this phone is finished or reopened: the widget, Today,
+ * the Tasks screen and rule scripts all come here.
+ */
+internal object TaskCompletion {
+    /** The running time is logged first; a repeating task gets its next instance. */
+    suspend fun set(context: Context, db: LifeOpsDatabase, id: String, completed: Boolean): OwnedTaskEntity {
+        val repository = OwnedTaskRepository(db)
+        if (completed) TaskTimers.stop(context, repository, id)
+        val task = repository.setCompleted(id, completed)
+        if (completed) {
+            Pomodoro.stopped(context, id)
+            Reminders.cancel(context, "deadline:$id")
+            TimerNotice.sync(context, db.ownedTaskDao())
+        }
+        return task
+    }
+
+    /** For tasks that arrived already done, from the computer or an import: whatever
+     * still runs for them stops. Part of [ReminderOutputs.sync]. */
+    suspend fun settle(context: Context, db: LifeOpsDatabase) {
+        val done = TaskTimers.all(context).keys.filter { db.ownedTaskDao().getById(it)?.completed == true }
+        if (done.isEmpty()) return
+        val repository = OwnedTaskRepository(db)
+        done.forEach {
+            TaskTimers.stop(context, repository, it)
+            Pomodoro.stopped(context, it)
+        }
+        TimerNotice.sync(context, db.ownedTaskDao())
+    }
+}

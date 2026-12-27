@@ -170,10 +170,20 @@ class LocalTaskFirstClassTest {
 
     @Test fun widgetCompletionHandlesOnlyPhoneTasks() = runBlocking {
         val task = repository.create("A", 60_000, 0)
-        assertFalse(completeOwnedTask(db, "123"))
-        assertTrue(completeOwnedTask(db, task.id))
-        assertTrue(completeOwnedTask(db, task.id))
+        assertFalse(completeOwnedTask(RuntimeEnvironment.getApplication(), db, "123"))
+        assertTrue(completeOwnedTask(RuntimeEnvironment.getApplication(), db, task.id))
+        assertTrue(completeOwnedTask(RuntimeEnvironment.getApplication(), db, task.id))
         assertTrue(byId(task.id)!!.completed)
+    }
+
+    /** Finishing also stops the timer and clears reminders, so nothing else calls the repository. */
+    @Test fun onlyTaskCompletionFinishesTasks() {
+        val sources = File("src/main/kotlin")
+        assertTrue(sources.isDirectory)
+        val callers = sources.walk()
+            .filter { it.extension == "kt" && it.name != "OwnedTaskRepository.kt" }
+            .filter { "setCompleted(" in it.readText() }.map { it.name }.toList()
+        assertEquals(listOf("TaskCompletion.kt"), callers)
     }
 
     /** Completion has to go through the repository, or a repeating task stops repeating. */

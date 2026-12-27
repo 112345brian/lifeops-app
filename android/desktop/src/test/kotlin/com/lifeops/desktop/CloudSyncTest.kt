@@ -13,6 +13,7 @@ import com.lifeops.briefing.sync.FirebaseProject
 import com.lifeops.briefing.sync.Firestore
 import com.lifeops.briefing.sync.SyncException
 import com.lifeops.briefing.sync.TaskOp
+import com.lifeops.briefing.sync.materialize
 import com.lifeops.briefing.sync.newSyncKey
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
@@ -37,6 +38,7 @@ private class FakeFirestore {
     /** Carries out commits, then hangs up without answering. */
     var loseReply = false
     var cutNextReply = false
+    var failDeletes = false
     var duplicateStatus = 409
 
     private val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
@@ -63,12 +65,24 @@ private class FakeFirestore {
         }
     }
 
+    private fun revoked(name: String) = name.replace(Regex("/(ops|snapshot)/[^/]+$"), "/revoked/mark") in docs
+
     private fun commit(exchange: HttpExchange, all: JSONArray) {
         time = time.plusMillis(1)
         val list = (0 until all.length()).map { all.getJSONObject(it) }
+        if (list.all { it.has("delete") }) {
+            val names = list.map { it.getString("delete") }
+            // Only what a revoked key holds can be deleted.
+            if (failDeletes || !names.all(::revoked)) return reply(exchange, 403, """{"error":{"status":"PERMISSION_DENIED"}}""")
+            names.forEach(docs::remove)
+            return reply(exchange, 200, "{}")
+        }
+        if (list.any { val name = it.getJSONObject("update").getString("name"); "/revoked/" !in name && revoked(name) }) {
+            return reply(exchange, 403, """{"error":{"status":"PERMISSION_DENIED"}}""")
+        }
         for (write in list) {
             val name = write.getJSONObject("update").getString("name")
-            val isOp = "/ops/" in name
+            val isOp = "/ops/" in name || "/revoked/" in name
             val exists = name in docs
             // The rules: operations are created once; only the two marks are overwritten.
             val allowed = if (isOp) !exists else name.substringAfterLast('/') in setOf("latest", "desktop")
@@ -114,7 +128,7 @@ private class FakeFirestore {
     private fun reply(exchange: HttpExchange, code: Int, text: String) {
         val bytes = text.toByteArray()
         exchange.sendResponseHeaders(code, bytes.size.toLong())
-        if (cutNextReply) {
+        if (cutNextReply && code == 200) {
             cutNextReply = false
             exchange.responseBody.write(bytes, 0, bytes.size / 2)
             exchange.responseBody.flush()
@@ -290,6 +304,66 @@ class CloudSyncTest {
         desk.add("Later", 30)
         assertNull(cloud.sync(desk))
         assertTrue(!File(dir, "phone-push-token").exists())
+    }
+
+    @Test
+    fun `an operation too big for one document is split, and nothing is stuck behind it`() {
+        val items = (1..40).associate { "item:$it:name" to "x".repeat(30_000) }
+        val base = mapOf("estimatedDurationMillis" to 60_000L, "earliestStartEpochMillis" to 0L)
+        val many = TaskOp("desk", 5, "local:many", base + ("title" to "Many") + items)
+        val long = TaskOp("desk", 6, "local:long", base + ("title" to "y".repeat(1_000_000)))
+        remote().create(listOf(many, long))
+        assertTrue(fake.docs.values.all { it.getJSONObject("line").getString("stringValue").length <= 900_000 })
+        val there = remote().fetch(null).ops
+        assertEquals(materialize(listOf(many)), materialize(there.filter { it.id == many.id }))
+        assertEquals("y".repeat(10_000), materialize(there).single { it.id == long.id }.title)
+        // Where the whole title still is, it wins over the cut one.
+        assertEquals(1_000_000, materialize(there + long).single { it.id == long.id }.title.length)
+    }
+
+    @Test
+    fun `revoking ends a key and empties it`() {
+        val old = remote()
+        old.announce()
+        old.putSnapshot("{}")
+        old.create((1..5).map { TaskOp("desk", it.toLong(), "t$it", null) })
+        old.revoke()
+        assertEquals(listOf("mark"), fake.docs.keys.map { it.substringAfterLast('/') })
+        old.revoke()
+        val refused = listOf<() -> Unit>(
+            { old.fetch(null) }, { old.announce() }, { old.create(listOf(TaskOp("x", 9, "t", null))) },
+        )
+        refused.forEach { assertEquals("Sync key revoked", runCatching(it).exceptionOrNull()?.message) }
+        assertEquals(1, fake.docs.size)
+    }
+
+    @Test
+    fun `a new key revokes the old one and takes the tasks along`() {
+        val dir = File(root, "desk")
+        val cloud = DesktopCloud(dir, cipher, project, fake.url)
+        val desk = store("desk")
+        desk.add("Mine", 30)
+        assertNull(cloud.sync(desk))
+        val first = cloud.key()
+        val phone = store("phone")
+        phone.add("Unread", 30)
+        phone.sync(remote(syncKey = first))
+
+        fake.failDeletes = true
+        assertTrue(cloud.newKey(desk) != null)
+        // Kept until the old one is surely revoked and emptied.
+        assertEquals(first, cloud.key())
+        fake.failDeletes = false
+
+        assertNull(cloud.newKey(desk))
+        val second = cloud.key()
+        assertTrue(first != second)
+        assertEquals(listOf("mark"), fake.docs.keys.filter { first in it }.map { it.substringAfterLast('/') })
+        val fresh = store("fresh")
+        fresh.sync(remote(syncKey = second))
+        assertEquals(setOf("Mine", "Unread"), fresh.titles())
+        assertTrue(remote(syncKey = second).paired())
+        assertEquals("Sync key revoked", runCatching { phone.sync(remote(syncKey = first)) }.exceptionOrNull()?.message)
     }
 
     @Test

@@ -2,15 +2,11 @@ package com.lifeops.briefing
 
 import org.json.JSONObject
 import java.io.IOException
-import java.net.ConnectException
 import java.net.HttpURLConnection
-import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
-import java.net.UnknownHostException
 import java.nio.charset.StandardCharsets
-import javax.net.ssl.SSLException
 import kotlin.math.pow
 
 /**
@@ -40,11 +36,10 @@ import kotlin.math.pow
  * This port keeps that asymmetry through two distinct exception types
  * ([FlowSavvyConnectionException] vs [FlowSavvyHttpException]) so the retry
  * decision is made on which one was thrown, not on a single catch-all:
- * - [FlowSavvyConnectionException]: the request never reached the server
- *   (`ConnectException`/`UnknownHostException`/`NoRouteToHostException`/
- *   `SSLException` while opening the connection or writing the request) --
- *   mirrors `requests.exceptions.ConnectionError`. Always safe to retry,
- *   including for POST/PUT.
+ * - [FlowSavvyConnectionException]: the connection could not be opened (safe
+ *   to retry for any verb), or a GET/PUT/DELETE failed before an answer. A
+ *   POST that failed after connecting is [FlowSavvyUnconfirmedException]
+ *   and is not retried.
  * - [FlowSavvyHttpException]: a response WAS received with a non-2xx status
  *   -- mirrors `requests.raise_for_status()`'s `HTTPError`. Retried ONLY for
  *   HTTP 429 (the server explicitly rejected the request before doing
@@ -92,6 +87,9 @@ import kotlin.math.pow
  * Always safe to retry, per this file's top-level kdoc.
  */
 class FlowSavvyConnectionException(message: String, cause: Throwable? = null) : IOException(message, cause)
+
+/** A POST was sent but not answered. The server may have applied it, so it is never retried. */
+class FlowSavvyUnconfirmedException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 /**
  * Thrown when the server DID respond, with a non-2xx status. [retryAfterSeconds]
@@ -172,8 +170,8 @@ private fun buildUrl(base: String, path: String, params: Map<String, Any?> = emp
 }
 
 /** Low-level request/response cycle. Throws [FlowSavvyConnectionException]
- * for a transport-level failure (never reached the server) and
- * [FlowSavvyHttpException] for a received non-2xx response -- see this
+ * or [FlowSavvyUnconfirmedException] for a transport-level failure (see the
+ * top-level kdoc) and [FlowSavvyHttpException] for a received non-2xx response -- see this
  * file's top-level kdoc for why the distinction matters. A plain
  * [SocketTimeoutException] is deliberately let through unwrapped (see kdoc). */
 private fun rawRequest(
@@ -182,49 +180,33 @@ private fun rawRequest(
     body: String?,
     headers: Map<String, String>,
 ): String {
+    val payload = body?.toByteArray(StandardCharsets.UTF_8)
     val connection = (URL(url).openConnection() as HttpURLConnection).apply {
         requestMethod = method
-        if (body != null) doOutput = true
+        if (payload != null) doOutput = true
+        // Also stops the platform from quietly re-sending a POST by itself.
+        if (payload != null && method == "POST") setFixedLengthStreamingMode(payload.size)
         connectTimeout = 30_000
         readTimeout = 30_000
         headers.forEach { (k, v) -> setRequestProperty(k, v) }
     }
     try {
+        // Nothing has been sent yet, so a failure here is safe to retry for every verb.
+        try {
+            connection.connect()
+        } catch (e: SocketTimeoutException) {
+            throw e
+        } catch (e: IOException) {
+            throw FlowSavvyConnectionException("connection failed calling $method $url: ${e.message}", e)
+        }
         val code = try {
-            // The body write (for POST/PUT -- the exact non-idempotent
-            // writes this file's retry policy exists to protect) used to
-            // sit OUTSIDE this classifying try/catch, wrapped only by the
-            // outer `try`/`finally`. A connection failure during the write
-            // itself (refused/reset before any bytes reached the server)
-            // therefore threw a raw, unclassified IOException that neither
-            // FlowSavvyConnectionException nor FlowSavvyHttpException, so
-            // withFlowSavvyRetry's catch clauses never saw it and never
-            // retried -- exactly the "connection failures are always safe
-            // to retry regardless of verb" guarantee this file's kdoc
-            // claims, silently not holding for writes. Moving the write
-            // inside this same block gives it the identical classification
-            // (and thus identical retry behavior) as a connect-time or
-            // response-time failure.
-            if (body != null) {
-                connection.outputStream.use { it.write(body.toByteArray(StandardCharsets.UTF_8)) }
-            }
+            if (payload != null) connection.outputStream.use { it.write(payload) }
             connection.responseCode
         } catch (e: SocketTimeoutException) {
             throw e
-        } catch (e: ConnectException) {
-            throw FlowSavvyConnectionException("connection failed calling $method $url: ${e.message}", e)
-        } catch (e: UnknownHostException) {
-            throw FlowSavvyConnectionException("connection failed calling $method $url: ${e.message}", e)
-        } catch (e: NoRouteToHostException) {
-            throw FlowSavvyConnectionException("connection failed calling $method $url: ${e.message}", e)
-        } catch (e: SSLException) {
-            throw FlowSavvyConnectionException("connection failed calling $method $url: ${e.message}", e)
         } catch (e: IOException) {
-            // Any other transport-level IOException (e.g. "Connection
-            // reset", "unexpected end of stream") before a response was
-            // obtained -- still "never reached/finished with the server"
-            // in spirit, so it gets the same safe-to-retry treatment as
-            // requests.exceptions.ConnectionError.
+            // The server may have the request by now. Only a POST is unsafe to repeat.
+            if (method == "POST") throw FlowSavvyUnconfirmedException("no answer to $method $url: ${e.message}", e)
             throw FlowSavvyConnectionException("connection failed calling $method $url: ${e.message}", e)
         }
         if (code !in 200..299) {

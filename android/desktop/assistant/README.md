@@ -4,7 +4,7 @@ A new Claude Code session each day on the home computer, loaded with your contex
 
 ## Setup
 
-Needs PowerShell 7 and Claude Code signed in with your subscription (not an API key). Run from the main checkout, not a `.claude\worktrees` copy.
+Needs PowerShell 7 and Claude Code 2.1.299 or later, signed in with your subscription (not an API key). Run from the main checkout, not a `.claude\worktrees` copy.
 
 1. Copy `config.example.json` to `%LOCALAPPDATA%\LifeOps\assistant\config.json`. Task tools work once you run `./gradlew :desktop:mcpInstall` from `android/` (or set `lifeopsMcpServer`).
 2. `pwsh -File Start-Assistant.ps1 -DryRun` creates the context file and prints the command.
@@ -44,7 +44,7 @@ A background program, without a window, that looks for new, changed or removed t
 2. Copy `watcher.example.json` to `%LOCALAPPDATA%\LifeOps\assistant\watcher.json` and set `"enabled": true`. Leave `"judge": false` to try the arithmetic alone.
 3. Dry run, from `android\desktop` (no network, no Claude, nothing kept):
    `java -cp "build\mcp\lib\*" com.lifeops.desktop.WatcherMainKt --dry-run`
-4. Set `"judge": true` to let it ask Claude.
+4. Set `"judge": true` to let it ask Claude. To have worksheets rated, list their folders: `"worksheetFolders": ["C:/Users/you/Documents/worksheets"]`. Full paths on a drive; subfolders count. The default is none, since a task's sheet path can be written by anyone with the sync key.
 5. `pwsh -File Register-Watcher.ps1` (try `-WhatIf` first) starts it at logon. Run from the main checkout. Start it at once with `Start-ScheduledTask 'LifeOps watcher'`.
 
 Stop: `"enabled": false` (it exits at its next poll). Remove with `Unregister-ScheduledTask -TaskName 'LifeOps watcher'`.
@@ -54,7 +54,7 @@ Stop: `"enabled": false` (it exits at its next poll). Remove with `Unregister-Sc
 Without this the phone catches up when opened, every 30 seconds while on screen, and at its background tick. With it, the computer wakes the closed app after it changes a task or has an answer.
 
 1. [Firebase console](https://console.firebase.google.com), the app's project, gear, **Project settings**, **Service accounts**, **Generate new private key**. It downloads a JSON file.
-2. Save it as `%LOCALAPPDATA%\LifeOps\assistant\fcm-service-account.json`. That key can administer the whole Firebase project: keep it there only, never in the repository or a synced folder. To revoke it, delete the key in the same console page (or Google Cloud, IAM, Service accounts).
+2. Save it as `%LOCALAPPDATA%\LifeOps\assistant-keys\fcm-service-account.json` (with `LIFEOPS_ASSISTANT_DIR` set, that folder's name plus `-keys`). A key saved in the old place, beside `watcher.json`, is moved there when the watcher starts. That key can administer the whole Firebase project: keep it there only, never in the repository or a synced folder. To revoke it, delete the key in the same console page (or Google Cloud, IAM, Service accounts).
 3. If pushes do not arrive, in the Google Cloud console enable **Firebase Cloud Messaging API** for the project.
 4. Restart the watcher, the desktop window and Claude. Open the app on the phone once, so it can tell the computer where to push.
 
@@ -68,7 +68,7 @@ Only for these, each once:
 
 - A task became short, and two or more tasks of the same lowest priority could make room. With only one such task, the answer is arithmetic.
 - A new task whose estimate is only guessed, of a kind with fewer than three timed tasks.
-- A task with unrated steps or items and a worksheet: a file on this computer (pdf, txt, md, tex, png, jpg, up to 20 MB). Links and network paths are not rated automatically, since that would take a network tool; ask in the daily session.
+- A task with unrated steps or items and a worksheet: a file on this computer (pdf, txt, md, tex, png, jpg, up to 20 MB) inside a folder listed in `worksheetFolders` (below). Links and network paths are not rated automatically, since that would take a network tool; ask in the daily session.
 
 It looks every `pollSeconds` (30). A question waits `batchMinutes` (10) so that several changes make one message, and is dropped if it answers itself. At most `maxCallsPerDay` (4) calls. A call that fails is not repeated; one that could not start waits.
 
@@ -85,6 +85,8 @@ Lateness and today's plan are plain arithmetic and are recomputed as you look; t
 - The message goes into today's session (`claude -p --resume`), or starts it. If that session is open, a copy is asked instead and nothing is written to it, so the answer is not in the open chat.
 - The run can call `list_tasks`, `deadline_fit`, `list_events` and `task_stats`. No shell, web, FlowSavvy, YNAB or other task changes.
 - For a task asked about for its estimate it may also call `set_estimate`, on that task only. Your own numbers are never replaced.
+- A guard hook checks every tool call. If it cannot run or times out, the call is refused; `set_estimate` and `rate_items` have no allow rule of their own, so only the hook lets them through.
+- `@path` in the message attaches nothing, and a task id with `@` or hidden characters gets no grant.
 - A worksheet is rated in a run of its own: a copy of that one file is put alone in a new temporary folder, which is the run's only working directory (`--restricted` keeps the file tools inside it), and a hook allows `Read` of exactly that copy and `rate_items` on that task. The run gets no context file, is not kept in today's session, and the folder is deleted afterwards. The worksheet is treated as untrusted data.
 - Task and event titles are sent as data, marked as not to be obeyed. When the session was not open, the message and answer stay in today's conversation.
 - The answer is a suggestion: shown on the desktop's Today page for a day, and as a phone notification at the phone's next background tick (needs a placed widget). Nothing acts on it. All of them are in `%APPDATA%\LifeOps\tasks\suggestions.jsonl`; `watcher.log` is beside it.

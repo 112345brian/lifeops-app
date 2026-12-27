@@ -324,6 +324,57 @@ class ReminderOutputsTest {
         untouched()
     }
 
+    private fun mine(title: String): Long = fake.add("events", "calendar_id" to own.single()["_id"], "title" to title,
+        "dtstart" to at("2027-01-05T12:00:00").toEpochMilli(), "dtend" to at("2027-01-05T14:00:00").toEpochMilli())
+
+    @Test fun eventsTheUserAddsToOurCalendarAreLeftAlone() {
+        calendarOn()
+        ReminderSettings.setRemoveFinished(context, true)
+        put(task("a", "2027-01-08T18:00:00"))
+        sync()
+        mine("Dentist")
+        val added = fake.events.single { it["title"] == "Dentist" }.toMap()
+        val before = fake.writes.size
+        sync(at("2027-01-06T09:00:00"))
+        assertEquals(added, fake.events.single { it["title"] == "Dentist" })
+        assertTrue(fake.writes.drop(before).none { it.second["_id"] == added["_id"] })
+
+        // Switched off: our entries go, theirs and the calendar it sits in stay.
+        ReminderSettings.setCalendar(context, false)
+        sync()
+        assertEquals(listOf("Dentist"), entries.map { it["title"] })
+        ReminderSettings.setCalendar(context, true)
+        sync()
+        assertEquals(1, own.size)
+        assertNotNull(entry("due:a"))
+    }
+
+    @Test fun withThePermissionTakenBackNothingAsksToBeTidied() {
+        calendarOn()
+        put(task("a", "2027-01-08T18:00:00"))
+        sync()
+        assertNotNull(LifeOpsCalendar.nextExpiry(context))
+        shadowOf(context).denyPermissions(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+        sync(at("2027-01-09T00:00:00"))
+        assertNull(LifeOpsCalendar.nextExpiry(context))
+    }
+
+    @Test fun aRoutineTheScriptWillSilenceGetsNoEntry() = runBlocking {
+        db.routineDao().upsert(com.lifeops.briefing.data.RoutineEntity(
+            id = "plants", title = "Plants", timesPerWindow = 1, perDays = 3, anchor = "since_last",
+            onDue = com.lifeops.briefing.data.RoutineEntity.ON_DUE_NOTIFY,
+        ))
+        db.historyEventDao().insert(com.lifeops.briefing.data.HistoryEventEntity(
+            domain = "plants", timestampEpochMillis = at("2027-01-03T09:00:00").toEpochMilli(), eventType = "completed",
+        ))
+        val asked = mutableListOf<Instant>()
+        suspend fun keys(quiet: Set<String>) =
+            routineMoments(db, now, zone) { asked += it; quiet }.map { it.key }.filter { it.startsWith("routine:plants") }
+        assertEquals(listOf("routine:plants:2027-01-06"), keys(emptySet()))
+        assertEquals(emptyList<String>(), keys(setOf("plants")))
+        assertTrue("asked about the morning it comes due", at("2027-01-06T08:00:00") in asked)
+    }
+
     @Test fun onlyTheDeadlineAlertsTwiceOverWhenBothAreOn() {
         calendarOn()
         put(task("a", "2027-01-08T18:00:00"))
@@ -464,9 +515,24 @@ class ReminderOutputsTest {
         val task = OwnedTaskRepository(db).create("Essay", 3_600_000, 0)
         TaskTimers.start(context, task.id, 1_000)
         TimerNotice.sync(context, db.ownedTaskDao())
-        db.ownedTaskDao().update(task.copy(completed = true))
+        ReminderSettings.setNotify(context, false)
         sync()
         assertEquals(setOf(task.id), shown)
+    }
+
+    /** Done on the computer, or imported as done: nothing keeps running for it. */
+    @Test fun aTaskThatArrivesDoneStopsItsTimer() = runBlocking {
+        val task = OwnedTaskRepository(db).create("Essay", 3_600_000, 0)
+        Pomodoro.save(context, PomodoroSettings(on = true))
+        TaskTimers.start(context, task.id, System.currentTimeMillis() - 120_000)
+        Pomodoro.started(context, OwnedTaskRepository(db), task.id, System.currentTimeMillis() - 120_000)
+        TimerNotice.sync(context, db.ownedTaskDao())
+        db.ownedTaskDao().update(task.copy(completed = true))
+        sync()
+        assertTrue(TaskTimers.all(context).isEmpty())
+        assertNull(Pomodoro.current(context))
+        assertFalse(task.id in shown)
+        assertTrue(db.ownedTaskDao().getById(task.id)!!.spentDurationMillis in 120_000L..180_000L)
     }
 
     /** Taps on the phone and changes from the computer both end in one of these two. */

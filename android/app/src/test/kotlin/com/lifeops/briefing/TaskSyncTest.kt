@@ -6,6 +6,9 @@ import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.OwnedTaskRepository
 import com.lifeops.briefing.sync.Fetched
+import com.lifeops.briefing.sync.FirebaseProject
+import com.lifeops.briefing.sync.Firestore
+import com.lifeops.briefing.sync.newSyncKey
 import com.lifeops.briefing.sync.OpsRemote
 import com.lifeops.briefing.sync.SyncException
 import com.lifeops.briefing.sync.SyncTask
@@ -54,9 +57,13 @@ class TaskSyncTest {
     @Before
     fun setUp() {
         val context = RuntimeEnvironment.getApplication()
-        db = Room.inMemoryDatabaseBuilder(context, LifeOpsDatabase::class.java).allowMainThreadQueries().build()
+        db = emptyDatabase()
         stateFile = File(context.noBackupFilesDir, "task-sync-test.jsonl").also { it.delete() }
     }
+
+    private fun emptyDatabase() =
+        Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), LifeOpsDatabase::class.java)
+            .allowMainThreadQueries().build()
 
     @After
     fun tearDown() = db.close()
@@ -220,6 +227,59 @@ class TaskSyncTest {
         sync()
         assertEquals(1, desktopTasks().size)
         assertEquals(1, cloud.docs.size)
+    }
+
+    @Test
+    fun `a lost database takes its tasks back and deletes nothing`() = runBlocking {
+        val repository = OwnedTaskRepository(db)
+        repository.create("A", 60_000, 0)
+        repository.create("B", 60_000, 0)
+        sync()
+        for (offlineFirst in listOf(true, false)) {
+            db.close()
+            db = emptyDatabase()
+            if (offlineFirst) {
+                cloud.offline = true
+                assertTrue(runCatching { sync() }.isFailure)
+                cloud.offline = false
+            }
+            sync()
+            assertEquals(setOf("A", "B"), phoneTasks().map { it.title }.toSet())
+            assertEquals(2, desktopTasks().size)
+        }
+        // Deleting everything on purpose still counts.
+        phoneTasks().forEach { db.ownedTaskDao().deleteById(it.id) }
+        sync()
+        assertTrue(desktopTasks().isEmpty())
+    }
+
+    @Test
+    fun `a sync cut off after writing the table does not claim the computer's changes`() = runBlocking {
+        val repository = OwnedTaskRepository(db)
+        repository.create("A", 60_000, 0)
+        val gone = repository.create("Gone", 60_000, 0)
+        sync()
+        val base = TaskSyncState.load(stateFile).base
+        desktop { list -> list.filter { it.id != gone.id }.map { it.copy(title = "first") } }
+        sync()
+        // As left by a crash before the last save: log merged, base from before.
+        TaskSyncState.load(stateFile).copy(base = base).save(stateFile)
+        desktop { list -> list.map { it.copy(title = "second") } }
+        val deletes = cloud.ops.count { it.set == null }
+        clock += 1_000
+        sync()
+        assertEquals("second", phoneTasks().single().title)
+        assertEquals("second", desktopTasks().single().title)
+        assertEquals(deletes, cloud.ops.count { it.set == null })
+    }
+
+    @Test
+    fun `revoking turns sync off only when it worked`() {
+        val context = RuntimeEnvironment.getApplication()
+        assertEquals("Sync is off", PhoneCloud.revoke(context, null))
+        val unreachable = Firestore(FirebaseProject("demo", "k"), newSyncKey(), "http://127.0.0.1:1")
+        assertEquals("Offline", PhoneCloud.revoke(context, unreachable))
+        assertEquals("Offline", PhoneCloud.problem(context))
     }
 
     @Test

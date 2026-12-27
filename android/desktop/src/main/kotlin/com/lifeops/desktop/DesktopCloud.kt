@@ -64,6 +64,28 @@ class DesktopCloud(
         return fresh
     }
 
+    /**
+     * Revokes the current key, deleting what is stored under it, and makes another
+     * for the phone. The old one stays unless that worked, so it can be tried
+     * again. Null when it worked.
+     */
+    @Synchronized
+    fun newKey(store: TaskStore): String? {
+        val project = project ?: return "Sync is off: no google-services.json in this build"
+        try {
+            val old = Firestore(project, key(), endpoint)
+            // What the phone sent and was not read yet. It fails if already revoked.
+            runCatching { store.sync(old) }
+            old.revoke()
+            writeAtomically(File(dir, "sync-key"), cipher.encrypt(newSyncKey()))
+        } catch (e: Exception) {
+            return e.message ?: "Sync failed"
+        }
+        announced = false
+        snapshotAt = null
+        return sync(store)
+    }
+
     /** Null when it worked, otherwise what to show. The phone's snapshot is read at most every five minutes. */
     @Synchronized
     fun sync(store: TaskStore, freshSnapshot: Boolean = false): String? {

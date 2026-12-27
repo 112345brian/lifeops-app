@@ -264,6 +264,10 @@ function New-SessionSettings {
     $scripts = $ScriptDir.Replace('\', '/')
     $runtime = $RuntimeDir.Replace('\', '/')
     $hook = { param($file) @{ type = 'command'; command = "pwsh -NoProfile -NonInteractive -File `"$scripts/$file`" -RuntimeDir `"$runtime`"" } }
+    # A guard that cannot run or times out refuses the call, instead of letting it through.
+    $guard = & $hook 'Guard-Tools.ps1'
+    $guard.timeout = 30
+    $guard.onFailure = 'block'
     # Backstop for the guard hook, in case it fails to run.
     $ask = @(
         foreach ($t in 'create_task', 'create_event', 'create_list', 'create_scheduling_hours', 'update_task', 'update_event',
@@ -276,7 +280,7 @@ function New-SessionSettings {
         disableClaudeAiConnectors = -not $Connectors
         permissions               = @{ allow = @(Get-LifeOpsReadTools); deny = @('Bash', 'PowerShell', 'Monitor'); ask = $ask }
         hooks                     = @{
-            PreToolUse = @(@{ matcher = '*'; hooks = @(& $hook 'Guard-Tools.ps1') })
+            PreToolUse = @(@{ matcher = '*'; hooks = @($guard) })
             Stop       = @(@{ hooks = @(& $hook 'Save-Handoff.ps1') })
         }
     }

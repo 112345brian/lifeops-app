@@ -29,7 +29,14 @@ data class RuleInput(
     val state: JSONObject = JSONObject(),
 )
 
-data class RuleState(val due: Boolean, val skipped: Boolean, val next: LocalDate? = null, val label: String? = null)
+/** [priority] is 0 unless a script sets it; higher sorts first. */
+data class RuleState(
+    val due: Boolean,
+    val skipped: Boolean,
+    val next: LocalDate? = null,
+    val label: String? = null,
+    val priority: Int = 0,
+)
 
 data class RuleNudge(val key: String, val text: String)
 
@@ -108,6 +115,7 @@ class RuleEngine(private val runtime: ScriptRuntime) {
                 skipped = if (o.has("skipped")) o.getBoolean("skipped") else base.skipped,
                 next = if (o.has("next")) o.text("next")?.let(LocalDate::parse) else base.next,
                 label = o.text("label")?.take(40),
+                priority = o.optInt("priority", base.priority),
             )
         }
         val nudges = answer.objects("nudges").mapNotNull { n ->

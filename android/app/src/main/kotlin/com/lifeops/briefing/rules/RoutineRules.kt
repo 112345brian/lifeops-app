@@ -1,5 +1,6 @@
 package com.lifeops.briefing.rules
 
+import com.lifeops.briefing.TaskCompletion
 import com.lifeops.briefing.data.supersededRemoteIds
 import android.content.Context
 import android.util.Log
@@ -48,6 +49,7 @@ data class RuledRoutines(
             skipped = state.skipped,
             skippedOn = view.skippedOn.takeIf { state.skipped },
             label = state.label,
+            priority = state.priority,
             next = state.next.takeIf { it != builtin[view.routine.id]?.next },
         )
     }
@@ -70,7 +72,8 @@ data class RuledRoutines(
 
     fun forSnapshot(): Map<String, SnapshotRule> = states.keys.mapNotNull { id ->
         changed(id)?.let {
-            id to SnapshotRule(it.due, it.skipped, it.label, it.next?.takeIf { next -> next != builtin[id]?.next }?.toString())
+            val next = it.next?.takeIf { next -> next != builtin[id]?.next }?.toString()
+            id to SnapshotRule(it.due, it.skipped, it.label, next, it.priority)
         }
     }.toMap()
 }
@@ -88,7 +91,7 @@ data class RulePreview(
  * this object: [tick] carries them out, and everything else only reads.
  */
 object RoutineRules {
-    private val engine = RuleEngine(JavaScriptRuntime())
+    private val engine = RuleEngine(RoutineScripts())
     private val actionLock = Mutex()
 
     /** Routines as screens show them, with the script's nudges. */
@@ -135,7 +138,8 @@ object RoutineRules {
         RuleStore(context).labels = answer?.first?.labels().orEmpty()
         val (ruled, actions) = answer ?: return@withLock RuledRoutines()
         try {
-            RuleActions(db, RuleStore(context), notify).run(actions, now)
+            RuleActions(db, RuleStore(context), notify) { id, done -> TaskCompletion.set(context, db, id, done) }
+                .run(actions, now)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -160,11 +164,20 @@ object RoutineRules {
                 val words = listOfNotNull(
                     s.label ?: if (s.skipped) "Skipped" else if (s.due) "Due" else "On track",
                     s.next?.let { "next $it" },
+                    s.priority.takeIf { it != 0 }?.let { "priority $it" },
                 )
                 r.title to words.joinToString(" · ")
             },
             nudges = out.nudges.map { it.text },
-            actions = out.actions.map { "${it.type} ${it.key}" },
+            // Lua keys are bookkeeping: show what would be done instead.
+            actions = out.actions.filterNot { it.key.startsWith("lua:state:") }.map { a ->
+                val what = if (a.key.startsWith("lua:")) {
+                    a.args.optString("title").ifBlank { a.args.optString("text") }
+                } else {
+                    a.key
+                }
+                "${a.type} $what"
+            },
             error = out.error,
         )
     }

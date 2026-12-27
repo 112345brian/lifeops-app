@@ -259,6 +259,8 @@ private const val MORNING_CONDITION = "allowMorning && sleepOk && !priorNightBlo
  * per rolling 7-day window" semantics), times=[GymRules.target], and the
  * two [TimeSlot]s in evening-then-morning declared order (see this file's
  * kdoc for why that order matters). */
+internal const val GYM_MORNING_START = "05:10"
+
 private fun gymRoutine(rules: GymRules): Routine = Routine(
     id = "gym",
     times = rules.target,
@@ -266,7 +268,7 @@ private fun gymRoutine(rules: GymRules): Routine = Routine(
     anchor = Anchor.WINDOW,
     slots = listOf(
         TimeSlot(start = rules.eveningStart, end = rules.eveningEnd, kind = "evening", condition = EVENING_CONDITION),
-        TimeSlot(start = "05:10", end = "06:10", kind = "morning", condition = MORNING_CONDITION),
+        TimeSlot(start = GYM_MORNING_START, end = "06:10", kind = "morning", condition = MORNING_CONDITION),
     ),
 )
 

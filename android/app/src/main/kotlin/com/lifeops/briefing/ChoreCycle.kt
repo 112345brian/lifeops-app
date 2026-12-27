@@ -2,6 +2,10 @@ package com.lifeops.briefing
 
 import com.lifeops.briefing.data.ChoreCycleStateEntity
 import com.lifeops.briefing.data.LifeOpsDatabase
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -58,8 +62,8 @@ import java.time.ZoneOffset
  * size optimization -- correctness comes entirely from the by-id check).
  *
  * Unlike the Python source, the ledger is saved after each successful create,
- * not once per batch. What remains: a create the server applied but never
- * answered can still be repeated.
+ * not once per batch. A create the server applied but never answered is found
+ * by [ChoreTaskCreator.exists]. Without a ledger, history is only recorded.
  */
 
 /** One completed FlowSavvy task's raw fields this cycle needs -- mirrors
@@ -92,6 +96,9 @@ internal fun interface ChoreCompletedFetch {
  * verifiable without a real network call. */
 internal fun interface ChoreTaskCreator {
     fun create(body: Map<String, Any?>)
+
+    /** True when [body]'s occurrence is already there, open or done; [sourceId] is the completion it follows. */
+    fun exists(body: Map<String, Any?>, sourceId: String?): Boolean = false
 }
 
 /** has()-and-not-null()-safe String read -- same hazard/guard
@@ -114,6 +121,8 @@ private fun JSONObject.optIntOrNull(key: String): Int? =
  * unchanged -- this is only the same pre-filter optimization, not a
  * duplicate/looser validation. */
 private const val CYCLE_TAG_MARKER = "[cycle:"
+
+private val CYCLE_TAG = Regex("""\[cycle:\d+d\]""")
 
 /** Ports the completed-task field extraction `run_chore`'s own
  * `completed.append({...})` performs, field for field:
@@ -167,6 +176,23 @@ internal class RealChoreTaskCreator(private val client: FlowSavvyClient) : Chore
     override fun create(body: Map<String, Any?>) {
         client.createTask(body)
     }
+
+    // A create can be applied and never answered, so look before creating.
+    override fun exists(body: Map<String, Any?>, sourceId: String?): Boolean {
+        val title = body["title"] as String
+        val tag = CYCLE_TAG.find(body["notes"] as? String ?: "")?.value ?: return false
+        val due = (body["dueDateTime"] as String).take(10)
+        return listOf(false, true).any { completed ->
+            val items = client.listItems(mapOf("itemType" to "task", "query" to title, "completed" to completed))
+                .optJSONArray("items") ?: JSONArray()
+            (0 until items.length()).map(items::getJSONObject).any { o ->
+                o.optStringOrNull("id") != sourceId &&
+                    o.optStringOrNull("title") == title &&
+                    o.optStringOrNull("notes")?.contains(tag) == true &&
+                    o.optStringOrNull("dueDateTime")?.take(10) == due
+            }
+        }
+    }
 }
 
 /** `Instant` (epoch millis) -> `_utc_iso()`'s exact string shape
@@ -179,12 +205,13 @@ internal fun utcIsoSeconds(epochMillis: Long): String {
 
 private fun encodeProcessedIds(ids: List<String>): String = JSONArray(ids).toString()
 
-private fun decodeProcessedIds(json: String): List<String> =
+/** Null when unreadable: the ledger is lost. */
+private fun decodeProcessedIds(json: String): List<String>? =
     try {
         val arr = JSONArray(json)
         (0 until arr.length()).map { arr.getString(it) }
     } catch (e: JSONException) {
-        emptyList()
+        null
     }
 
 /**
@@ -209,10 +236,24 @@ internal suspend fun runChoreCycle(
     now: LocalDateTime = LocalDateTime.now(),
 ): Int {
     val state = db.choreCycleStateDao().get()
-    val processed = state?.processedIdsJoined?.let(::decodeProcessedIds) ?: emptyList()
-    val modifiedAfterIso = state?.lastRunEpochMillis?.let(::utcIsoSeconds) ?: "1970-01-01T00:00:00Z"
+    val processed = state?.processedIdsJoined?.let(::decodeProcessedIds)
+    val lastRun = state?.lastRunEpochMillis?.takeIf { it > 0 }
+    val nowMillis = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
-    val completedRaw = fetch.fetch(now, modifiedAfterIso)
+    if (processed == null || lastRun == null) {
+        // No usable ledger (new install, lost or unreadable data): take what is already
+        // completed as handled, and create nothing from it.
+        val old = fetch.fetch(now, "1970-01-01T00:00:00Z").mapNotNull { it.id }
+        db.choreCycleStateDao().upsert(
+            ChoreCycleStateEntity(processedIdsJoined = encodeProcessedIds(old.takeLast(300)), lastRunEpochMillis = nowMillis),
+        )
+        return 0
+    }
+
+    // Anything completed well before the last run was seen then. The margin covers time zones.
+    val oldest = Instant.ofEpochMilli(lastRun).atZone(ZoneId.systemDefault()).toLocalDate().minusDays(2).toString()
+    val completedRaw = fetch.fetch(now, utcIsoSeconds(lastRun))
+        .filter { (it.completedDate ?: oldest) >= oldest }
     val completed = completedRaw.map {
         CompletedChore(
             id = it.id,
@@ -231,41 +272,40 @@ internal suspend fun runChoreCycle(
     // One completion at a time, saving after each create, so a failure part-way
     // does not re-create the earlier ones on retry. The fetch cursor only moves
     // once everything succeeded.
-    var ledger = processed
+    var ledger: List<String> = processed
     var created = 0
     for (chore in completed) {
+        currentCoroutineContext().ensureActive()
         val result = plan(ChorePlanInput(completed = listOf(chore), processed = ledger))
         ledger = result.processed
         for (c in result.creates) {
-            creator.create(
-                mapOf(
-                    "title" to c.title,
-                    "listId" to c.listId,
-                    "durationMinutes" to c.durationMinutes,
-                    "minLengthMinutes" to c.minLengthMinutes,
-                    "priority" to c.priority,
-                    "schedulingHoursId" to c.schedulingHoursId,
-                    "notes" to c.notes,
-                    "dueDateTime" to c.dueDateTime,
-                    "canBeStartedAt" to c.canBeStartedAt,
-                    "isAutoIgnored" to false,
-                ),
+            val body = mapOf(
+                "title" to c.title,
+                "listId" to c.listId,
+                "durationMinutes" to c.durationMinutes,
+                "minLengthMinutes" to c.minLengthMinutes,
+                "priority" to c.priority,
+                "schedulingHoursId" to c.schedulingHoursId,
+                "notes" to c.notes,
+                "dueDateTime" to c.dueDateTime,
+                "canBeStartedAt" to c.canBeStartedAt,
+                "isAutoIgnored" to false,
             )
-            created++
-            db.choreCycleStateDao().upsert(
-                ChoreCycleStateEntity(
-                    processedIdsJoined = encodeProcessedIds(ledger),
-                    lastRunEpochMillis = state?.lastRunEpochMillis ?: 0L,
-                ),
-            )
+            // Replacing the worker must not cancel between the create and its record.
+            withContext(NonCancellable) {
+                if (!creator.exists(body, chore.id)) {
+                    creator.create(body)
+                    created++
+                }
+                db.choreCycleStateDao().upsert(
+                    ChoreCycleStateEntity(processedIdsJoined = encodeProcessedIds(ledger), lastRunEpochMillis = lastRun),
+                )
+            }
         }
     }
 
     db.choreCycleStateDao().upsert(
-        ChoreCycleStateEntity(
-            processedIdsJoined = encodeProcessedIds(ledger),
-            lastRunEpochMillis = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
-        ),
+        ChoreCycleStateEntity(processedIdsJoined = encodeProcessedIds(ledger), lastRunEpochMillis = nowMillis),
     )
 
     return created

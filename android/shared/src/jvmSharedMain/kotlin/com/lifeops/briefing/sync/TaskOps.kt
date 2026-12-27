@@ -268,7 +268,12 @@ fun changes(
         val previous = old[task.id]?.fields()
         var seed: Long? = null
         val set = when {
-            previous != null -> task.fields().filter { (k, v) -> previous[k] != v }
+            previous != null -> {
+                // What the log already says was not changed here: a sync cut short
+                // leaves the table ahead of [before].
+                val known = said[task.id]?.fields().orEmpty()
+                task.fields().filter { (k, v) -> previous[k] != v && !(k in known && known[k] == v) }
+            }
             // A repeat undone and then finished again.
             task.id in deleted && task.id !in said && isRepeat(task) -> task.fields() + (REVIVE to true)
             task.id in deleted -> return@mapNotNull null
@@ -290,6 +295,6 @@ fun changes(
         if (set.isEmpty()) null else TaskOp(device, seed ?: ++clock, task.id, set)
     }
     val kept = after.mapTo(mutableSetOf()) { it.id }
-    val deletes = before.filter { it.id !in kept }.map { TaskOp(device, ++clock, it.id, null) }
+    val deletes = before.filter { it.id !in kept && (it.id in said || it.id !in deleted) }.map { TaskOp(device, ++clock, it.id, null) }
     return puts + deletes
 }

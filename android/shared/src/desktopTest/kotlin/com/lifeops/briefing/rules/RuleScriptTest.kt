@@ -16,7 +16,7 @@ import java.time.LocalDateTime
 /** One script per kind of routine behaviour the app has, plus how a bad script is contained. */
 class RuleScriptTest {
     private val now = LocalDateTime.parse("2026-12-26T10:00:00") // a Saturday
-    private val engine = RuleEngine(JavaScriptRuntime(timeoutMillis = 500))
+    private val engine = RuleEngine(RoutineScripts(javaScript = JavaScriptRuntime(timeoutMillis = 500)))
     private val routines = listOf(
         RuleRoutine("gym", "Gym", 4, 7, Anchor.WINDOW),
         RuleRoutine("bathroom", "Clean bathroom", 1, 14, Anchor.SINCE_LAST),

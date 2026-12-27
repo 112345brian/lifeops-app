@@ -30,6 +30,8 @@ data class RoutineView(
     /** The rule script's own word and date, when it has them. */
     val label: String? = null,
     val next: LocalDate? = null,
+    /** Set by the rule script; higher sorts first. */
+    val priority: Int = 0,
     /** Whether history holds a skip that counts, whatever a script shows. */
     val loggedSkip: Boolean = skipped,
 ) {
@@ -84,7 +86,7 @@ object RoutineLog {
     }
 
     fun order(today: LocalDate): Comparator<RoutineView> =
-        compareBy({ it.skipped || !it.status.due || today in it.doneDays }, { it.routine.title })
+        compareBy({ it.skipped || !it.status.due || today in it.doneDays }, { -it.priority }, { it.routine.title })
 
     /** Returns the new event's id, for undo. */
     suspend fun record(db: LifeOpsDatabase, routineId: String, skipped: Boolean, atEpochMillis: Long = System.currentTimeMillis()): Long =

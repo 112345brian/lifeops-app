@@ -1,8 +1,8 @@
 package com.lifeops.briefing
 
-import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.temporal.ChronoUnit
 
 /**
  * Kotlin port of `lifeops/routine.py` -- the shared "is this recurring thing
@@ -335,12 +335,9 @@ fun status(routine: Routine, eventTimestamps: List<String>, now: LocalDateTime):
             // max() over parsed datetimes, not the raw strings -- see the
             // kdoc above.
             val last = eventTimestamps.map(::parse).maxOrNull()
-            // Duration.between(...).toDays() truncates toward zero, which
-            // is equivalent to Python's timedelta.days (floor division) for
-            // any non-negative duration -- the only case this primitive is
-            // ever fed (a completion can't be in the future relative to
-            // `now`).
-            val daysSince = last?.let { Duration.between(it, now).toDays().toInt() }
+            // Calendar days, as nextDueDate counts them: done at 21:00, a
+            // 7-day routine is due on the morning of day 7, not that evening.
+            val daysSince = last?.let { ChronoUnit.DAYS.between(it.toLocalDate(), now.toLocalDate()).toInt() }
             statusSinceLast(routine, daysSince)
         }
         Anchor.WINDOW -> {
