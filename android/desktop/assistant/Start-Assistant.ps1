@@ -56,8 +56,16 @@ try {
         -MaxChars $config.promptMaxChars -HandoffMaxChars $config.handoffMaxChars | Set-Content -LiteralPath $promptFile
     New-SessionSettings $PSScriptRoot $runtime ([bool]$config.claudeAiConnectors) | ConvertTo-Json -Depth 8 |
         Set-Content -LiteralPath $settingsFile
+    if (-not $config.lifeopsMcpServer) {
+        # The server built by `gradlew :desktop:mcpInstall`, if it is there.
+        $lib = Join-Path $PSScriptRoot '..\build\mcp\lib'
+        $java = if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME 'bin\java.exe' } else { (Get-Command java -ErrorAction Ignore).Source }
+        if ($java -and (Test-Path -LiteralPath $lib)) {
+            $config.lifeopsMcpServer = @{ command = $java; args = @('-cp', (Join-Path (Resolve-Path $lib) '*'), 'com.lifeops.desktop.McpServerKt') }
+        }
+    }
     Get-McpConfig $config.lifeopsMcpServer | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $mcpFile
-    if (-not $config.lifeopsMcpServer) { Write-Warning 'lifeopsMcpServer is not set in config.json: no task tools.' }
+    if (-not $config.lifeopsMcpServer) { Write-Warning 'No task server: run gradlew :desktop:mcpInstall, or set lifeopsMcpServer in config.json.' }
 
     $flag = if (Test-TranscriptExists $session.SessionId) { '--resume' } else { '--session-id' }
     $claudeArgs = @(

@@ -6,7 +6,7 @@ A new Claude Code session each day on the home computer, loaded with your contex
 
 Needs PowerShell 7 and Claude Code signed in with your subscription (not an API key). Run from the main checkout, not a `.claude\worktrees` copy.
 
-1. Copy `config.example.json` to `%LOCALAPPDATA%\LifeOps\assistant\config.json`. Set `lifeopsMcpServer`.
+1. Copy `config.example.json` to `%LOCALAPPDATA%\LifeOps\assistant\config.json`. Task tools work once you run `./gradlew :desktop:mcpInstall` from `android/` (or set `lifeopsMcpServer`).
 2. `pwsh -File Start-Assistant.ps1 -DryRun` creates the context file and prints the command.
 3. Fill in the Facts section of the context file (`~\MEGA` or `~\Documents\MEGA`, under `lifeops\assistant-context.md`).
 4. `pwsh -File Start-Assistant.ps1` once by hand. Accept the folder trust and Remote Control prompts, then check the session shows in the Claude app and `/mcp` lists lifeops.
