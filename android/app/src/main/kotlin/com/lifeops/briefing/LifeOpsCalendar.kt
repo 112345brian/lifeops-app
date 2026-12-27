@@ -14,8 +14,10 @@ import androidx.core.content.ContextCompat
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.PhoneCalendar
+import com.lifeops.briefing.rules.RoutineRules
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneId
 
 /**
@@ -40,9 +42,14 @@ internal object LifeOpsCalendar {
         ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
     }
 
-    /** When the next entry is over and needs tidying; null with none. */
+    /** When the next entry is over and needs tidying; null with none, or with no
+     * permission to tidy it. */
     fun nextExpiry(context: Context): Instant? =
-        prefs(context).getLong("expiry", 0).takeIf { it > 0 }?.let(Instant::ofEpochMilli)
+        prefs(context).getLong("expiry", 0).takeIf { it > 0 && hasPermission(context) }?.let(Instant::ofEpochMilli)
+
+    /** What this app's own entries are filed under. Anything else in the calendar
+     * was put there by the user and is never changed or removed. */
+    private val KEYS = listOf("due:", "tight:", "short:", "routine:")
 
     /** Our own calendar ids: they are never busy time, uploaded or listed. */
     fun ids(context: Context): Set<Long> = context.contentResolver.query(
@@ -57,9 +64,19 @@ internal object LifeOpsCalendar {
         .appendQueryParameter(Calendars.ACCOUNT_TYPE, TYPE)
         .build()
 
+    /** Takes our entries out, and the calendar itself unless the user has events in it. */
     private fun drop(context: Context, calendar: Long) {
-        context.contentResolver.delete(own(ContentUris.withAppendedId(Calendars.CONTENT_URI, calendar)), null, null)
+        val (ours, theirs) = entries(context, calendar).partition(::isOurs)
+        if (theirs.isEmpty()) {
+            context.contentResolver.delete(own(ContentUris.withAppendedId(Calendars.CONTENT_URI, calendar)), null, null)
+            return
+        }
+        ours.forEach {
+            context.contentResolver.delete(own(ContentUris.withAppendedId(Events.CONTENT_URI, it.id)), null, null)
+        }
     }
+
+    private fun isOurs(entry: Entry) = KEYS.any(entry.key::startsWith)
 
     private fun create(context: Context): Long? {
         val values = ContentValues().apply {
@@ -106,8 +123,11 @@ internal object LifeOpsCalendar {
         val last = tasks.filter { !it.completed }.mapNotNull { it.deadlineEpochMillis }.maxOrNull()
             ?.let(Instant::ofEpochMilli)
         val busy = if (last != null && last > now) PhoneCalendar.busy(context, now, last) else emptyList()
-        val wanted = (taskMoments(tasks, planningHours(context), now, zone, busy) + routineMoments(db, now, zone))
-            .associateBy { it.key }
+        // What the rule script would say on the morning itself, as the notifier asks it.
+        val routines = routineMoments(db, now, zone) { at ->
+            RoutineRules.current(context, db, LocalDateTime.ofInstant(maxOf(at, now), zone)).silenced
+        }
+        val wanted = (taskMoments(tasks, planningHours(context), now, zone, busy) + routines).associateBy { it.key }
         val open = tasks.filter { !it.completed && it.deadlineEpochMillis != null }.map { it.id }.toSet()
         apply(context, calendar, wanted, open, now, zone)
     }
@@ -127,7 +147,7 @@ internal object LifeOpsCalendar {
             expiry = expiry?.let { minOf(it, end) } ?: end
         }
 
-        for (entry in entries(context, calendar)) {
+        for (entry in entries(context, calendar).filter(::isOurs)) {
             val uri = own(ContentUris.withAppendedId(Events.CONTENT_URI, entry.id))
             val moment = wanted[entry.key]?.takeIf { entry.key !in present }
             // A deadline is exact; a computed moment has some play.

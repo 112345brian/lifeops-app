@@ -7,6 +7,11 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.glance.appwidget.updateAll
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.PhoneCalendar
@@ -16,6 +21,7 @@ import com.lifeops.briefing.scheduling.WorkHours
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -69,6 +75,15 @@ internal fun nextMoment(
     return minOf(next, high)
 }
 
+/** An entry long over that is still not tidied is one tidying cannot fix. */
+private val STALE = Duration.ofMinutes(5)
+
+/** [next], or sooner when a calendar entry is about to be over. Pure. */
+internal fun wakeAt(next: Instant, expiry: Instant?, now: Instant): Instant {
+    val tidy = expiry?.takeIf { it > now.minus(STALE) }?.coerceAtLeast(now.plusSeconds(60))
+    return listOfNotNull(next, tidy).min()
+}
+
 /**
  * One alarm on the phone for the next such moment, so notifications and widgets
  * keep up with the app closed, with no server or network. Setting it again
@@ -100,12 +115,68 @@ internal object WakeAlarms {
             val busy = PhoneCalendar.busy(context, now, now.plus(HORIZON))
             val next = nextMoment(tasks, planningHours(context), now, ZoneId.systemDefault(), busy)
             // Also wake when a calendar entry is over, to take it out.
-            val expiry = LifeOpsCalendar.nextExpiry(context)?.coerceAtLeast(now.plusSeconds(60))
-            schedule(context, listOfNotNull(next, expiry).min())
+            schedule(context, wakeAt(next, LifeOpsCalendar.nextExpiry(context), now))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w("WakeAlarms", "could not schedule", e)
+        }
+    }
+}
+
+/** What a wake looks at; only under [LifeOpsComputeWorker.tickMutex]. */
+private suspend fun catchUp(context: Context, routines: Boolean) {
+    DeadlineReminders.checkFromConfig(context)
+    if (routines) runRoutinesOnDue(context)
+    BriefingWidget().updateAll(context)
+}
+
+/**
+ * What the alarm does. A receiver can be killed at any point, so the next alarm
+ * is set before anything else, and nothing here goes to the network: routines
+ * that send tasks to FlowSavvy, and a wake that lands during a tick, are left to
+ * [WakeWorker].
+ */
+internal suspend fun handleWake(
+    context: Context,
+    online: Boolean = routineTaskCreator(
+        context, WidgetConfigStore.getFlowSavvyBaseUrl(context), WidgetConfigStore.getFlowSavvyToken(context),
+    ) != null,
+    enqueue: () -> Unit = { WakeWorker.enqueue(context) },
+) {
+    WakeAlarms.reschedule(context)
+    Pomodoro.reschedule(context)
+    // A reboot drops the running timer's notification.
+    TimerNotice.sync(context)
+    // A tick under way does all of this itself; running beside it could make a task twice.
+    val free = LifeOpsComputeWorker.tickMutex.tryLock()
+    if (free) {
+        try {
+            catchUp(context, routines = !online)
+        } finally {
+            LifeOpsComputeWorker.tickMutex.unlock()
+        }
+    }
+    // The tick under way may be past its checks already, so look again after it.
+    if (online || !free) enqueue()
+    WakeAlarms.reschedule(context)
+}
+
+/** A wake's work where it may take its time: it waits for a running tick. */
+class WakeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        LifeOpsComputeWorker.tickMutex.withLock { catchUp(applicationContext, routines = true) }
+        WakeAlarms.reschedule(applicationContext)
+        return Result.success()
+    }
+
+    companion object {
+        private const val NAME = "lifeops_wake"
+
+        fun enqueue(context: Context) {
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, OneTimeWorkRequestBuilder<WakeWorker>().build(),
+            )
         }
     }
 }
@@ -117,20 +188,7 @@ class WakeReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                Pomodoro.reschedule(app)
-                // A reboot drops the running timer's notification.
-                TimerNotice.sync(app)
-                // A tick under way does all of this itself; running beside it could make a task twice.
-                if (LifeOpsComputeWorker.tickMutex.tryLock()) {
-                    try {
-                        DeadlineReminders.checkFromConfig(app)
-                        runRoutinesOnDue(app)
-                        BriefingWidget().updateAll(app)
-                    } finally {
-                        LifeOpsComputeWorker.tickMutex.unlock()
-                    }
-                }
-                WakeAlarms.reschedule(app)
+                handleWake(app)
             } catch (e: Exception) {
                 Log.w("WakeReceiver", "could not catch up", e)
             } finally {

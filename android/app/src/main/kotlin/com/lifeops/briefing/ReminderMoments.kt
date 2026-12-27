@@ -87,9 +87,11 @@ internal suspend fun routinesWithDefaults(db: LifeOpsDatabase): List<RoutineEnti
  * the last completion have a date; "N in any period" ones are left out.
  */
 internal suspend fun routineMoments(
-    db: LifeOpsDatabase, now: Instant, zone: ZoneId, silenced: Set<String> = emptySet(),
+    db: LifeOpsDatabase, now: Instant, zone: ZoneId,
+    /** Routines the rule script will have stopped asking about at a given moment. */
+    silenced: suspend (Instant) -> Set<String> = { emptySet() },
 ): List<Moment> = routinesWithDefaults(db).mapNotNull { entity ->
-    if (entity.onDue != RoutineEntity.ON_DUE_NOTIFY || entity.id in silenced) return@mapNotNull null
+    if (entity.onDue != RoutineEntity.ON_DUE_NOTIFY) return@mapNotNull null
     val routine = entity.toRoutine()
     if (routine.anchor != Anchor.SINCE_LAST) return@mapNotNull null
     val done = db.historyEventDao().getTimestampsIsoForDomain(entity.id)
@@ -98,5 +100,6 @@ internal suspend fun routineMoments(
     val at = day.atTime(8, 0)
     val skips = db.historyEventDao().getTimestampsIsoForDomain("${entity.id}_skip")
     if (isSkipped(routine.times, routine.perDays, skips, done, at)) return@mapNotNull null
+    if (entity.id in silenced(at.atZone(zone).toInstant())) return@mapNotNull null
     Moment("routine:${entity.id}:$day", entity.title.ifBlank { entity.id }, at.atZone(zone).toInstant(), day.toString())
 }

@@ -2,7 +2,6 @@ package com.lifeops.briefing.rules
 
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
-import com.lifeops.briefing.data.OwnedTaskRepository
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -22,6 +21,7 @@ internal class RuleActions(
     private val db: LifeOpsDatabase,
     private val store: RuleStore,
     private val notify: (key: String, title: String, text: String) -> Boolean,
+    private val complete: suspend (id: String, done: Boolean) -> Unit,
 ) {
     suspend fun run(actions: List<RuleAction>, now: LocalDateTime) {
         val ran = LinkedHashSet(store.ran)
@@ -85,8 +85,7 @@ internal class RuleActions(
                         priority = if (args.has("priority")) args.getInt("priority") else task.priority,
                     ),
                 )
-                // Through the repository so that a repeating task gets its next instance.
-                if (args.has("done")) OwnedTaskRepository(db).setCompleted(task.id, args.getBoolean("done"))
+                if (args.has("done")) complete(task.id, args.getBoolean("done"))
             }
             // A task already gone is what was asked for.
             "delete_task" -> localTask(args)?.let { db.ownedTaskDao().deleteById(it.id) }
