@@ -76,7 +76,7 @@ class ShareActivity : ComponentActivity() {
                                     withContext(NonCancellable) {
                                         repository.create(draft.title, draft.minutes * 60_000, System.currentTimeMillis(),
                                             draft.deadlineEpochMillis, draft.priority, draft.recurrence, draft.kind,
-                                            draft.estimateGuessed)
+                                            draft.estimateGuessed, draft.options)
                                         localTasksChanged(applicationContext)
                                     }
                                     finish()

@@ -190,6 +190,7 @@ internal fun assignmentsFromTasks(tasks: List<RawTaskItem>, now: LocalDateTime):
         Assignment(
             startsInHours = starts?.let { Duration.between(now, it).toMinutes() / 60.0 },
             priority = t.priority,
+            hours = t.hours,
             title = t.title ?: "",
             dueInHours = hours,
             dueInDays = hours / 24.0,
@@ -482,11 +483,13 @@ internal suspend fun runComputeTick(
     // Tasks kept on the phone count like any other, and replace their FlowSavvy originals.
     val owned = db.ownedTaskDao().getAll()
     val assignments = assignmentsFromTasks(withOwnedTasks(fetched.incompleteTasks, owned), now)
-    val overdue = overdueItemsFrom(assignments)
-    val dueToday = dueTodayTitles(assignments)
+    // Work not yet available takes its share of time but is not named or counted.
+    val ready = assignments.filter { (it.startsInHours ?: 0.0) <= 0 }
+    val overdue = overdueItemsFrom(ready)
+    val dueToday = dueTodayTitles(ready)
     // A title that is short of time is listed once, with how late it would be.
     val short = shortOfTime(assignments, now, hours, busy = busy)
-    val courseworkAtRisk = (courseworkAtRiskTitles(assignments) - short.map { it.title }.toSet() +
+    val courseworkAtRisk = (courseworkAtRiskTitles(ready) - short.map { it.title }.toSet() +
         short.map { it.reason }).distinct()
     val hoursNext7d = courseworkHoursNext7d(assignments)
 
@@ -634,11 +637,13 @@ internal suspend fun runRoutinesOnDue(context: Context) {
     val token = WidgetConfigStore.getFlowSavvyToken(context)
     val db = LifeOpsDatabase.getInstance(context)
     val now = LocalDateTime.now()
+    val rules = RoutineRules.current(context, db, now)
     runRoutineOnDue(
         context, db, now,
         gymPlanned = url != null && token != null,
         flowSavvy = routineTaskCreator(context, url, token),
-        silenced = RoutineRules.current(context, db, now).silenced,
+        silenced = rules.silenced,
+        gates = rules.states.mapValues { it.value.gate },
     )
 }
 

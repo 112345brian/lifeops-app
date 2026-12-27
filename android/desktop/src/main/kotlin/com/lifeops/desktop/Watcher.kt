@@ -13,6 +13,8 @@ import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.scheduling.busySpans
 import com.lifeops.briefing.scheduling.dayPlan
 import com.lifeops.briefing.scheduling.howShort
+import com.lifeops.briefing.availability.isAvailable
+import com.lifeops.briefing.scheduling.toDue
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.writeAtomically
 import org.json.JSONArray
@@ -231,7 +233,9 @@ fun evaluate(
     val nowMillis = now.toEpochMilli()
     val busy = busySpans(calendar)
     val verdicts = syncFits(tasks, hours, now, zone, busy)
-    val open = tasks.filter { it.remainingDurationMillis > 0 }
+    val unfinished = tasks.filter { it.remainingDurationMillis > 0 }
+    // Nothing is asked or said about work that is not available yet.
+    val open = unfinished.filter { it.isAvailable(nowMillis) }
     val byId = open.associateBy { it.id }
 
     val signatures = tasks.associate { it.id to signature(it) }
@@ -250,7 +254,7 @@ fun evaluate(
     )
 
     fun lateKey(task: SyncTask) = "late:${task.id}:${task.deadlineEpochMillis}"
-    val shortIds = verdicts.filterValues { it.short && !it.overdue }.keys
+    val shortIds = verdicts.filterValues { it.short && !it.overdue }.keys.filter { it in byId }.toSet()
     val late = shortIds.map { lateKey(byId.getValue(it)) }.toSet()
 
     /** The least important tasks competing for the time before [task] is due. */
@@ -314,12 +318,9 @@ private fun todayPlan(
 ): List<Pair<String, TimeSpan>> {
     val today = now.atZone(zone).toLocalDate()
     val window = TimeSpan(today.atTime(8, 0).atZone(zone).toInstant(), today.atTime(22, 0).atZone(zone).toInstant())
-    val ordered = open.sortedWith(syncTaskOrder(verdicts)).map {
-        Due(it.id, Duration.ofMillis(it.remainingDurationMillis), Instant.MAX,
-            Instant.ofEpochMilli(it.earliestStartEpochMillis), it.priority)
-    }
+    val ordered = open.sortedWith(syncTaskOrder(verdicts)).map { it.toDue(Instant.MAX) }
     var left = hours.on(today)
-    return dayPlan(ordered, window, now, busy).mapNotNull { (id, span) ->
+    return dayPlan(ordered, window, now, busy, zone).mapNotNull { (id, span) ->
         val length = minOf(left, span.duration)
         left -= length
         if (length <= Duration.ZERO) null else id to TimeSpan(span.start, span.start + length)

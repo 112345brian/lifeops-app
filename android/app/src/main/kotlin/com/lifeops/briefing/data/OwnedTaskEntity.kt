@@ -39,6 +39,12 @@ data class OwnedTaskEntity(
     @ColumnInfo(defaultValue = "0") val claudeMillis: Long = 0,
     val claudeWhy: String? = null,
     val sheet: String? = null,
+    val listName: String? = null,
+    /** Scheduling hours such as "mon-fri 09:00-17:00"; null for any time. */
+    val hoursSpec: String? = null,
+    @ColumnInfo(defaultValue = "0") val wholeBlock: Boolean = false,
+    /** A missed repeat moves on to the next one. */
+    @ColumnInfo(defaultValue = "0") val dropIfMissed: Boolean = false,
 ) {
     init {
         require(id.isNotBlank()) { "Task ID must not be blank" }

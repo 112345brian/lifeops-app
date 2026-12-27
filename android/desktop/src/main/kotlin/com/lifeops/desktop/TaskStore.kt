@@ -2,6 +2,11 @@ package com.lifeops.desktop
 
 import com.lifeops.briefing.DEFAULT_ESTIMATE_MILLIS
 import com.lifeops.briefing.MAX_LOG_MILLIS
+import com.lifeops.briefing.availability.RoutineGate
+import com.lifeops.briefing.availability.WeeklyWindows
+import com.lifeops.briefing.availability.completedAs
+import com.lifeops.briefing.availability.requireCanFinish
+import com.lifeops.briefing.data.withLead
 import com.lifeops.briefing.addLogEntry
 import com.lifeops.briefing.cleanKind
 import com.lifeops.briefing.cleanPart
@@ -120,18 +125,22 @@ class TaskStore(
      * With no [minutes] the estimate is learned; with no [kind] one is suggested. */
     fun add(
         title: String, minutes: Long?, due: String? = null, priority: Int = 0, kind: String? = null,
-        recurrenceJson: String? = null,
+        recurrenceJson: String? = null, availableFrom: String? = null, listName: String? = null, hours: String? = null,
     ): SyncTask {
         val name = cleanTitle(title)
         val id = "local:${UUID.randomUUID()}"
+        val from = parseAvailable(availableFrom, zone)
+        val deadline = parseDue(due, zone)
         val task = SyncTask(
             id = id,
             title = name,
             estimatedDurationMillis = minutes?.let(::millisFor) ?: DEFAULT_ESTIMATE_MILLIS,
-            earliestStartEpochMillis = now(),
-            deadlineEpochMillis = parseDue(due, zone),
+            earliestStartEpochMillis = from ?: now(),
+            deadlineEpochMillis = deadline,
             priority = checkedPriority(priority),
-            recurrenceJson = recurrenceJson,
+            recurrenceJson = if (from == null) recurrenceJson else withLead(recurrenceJson, from, deadline, zone),
+            listName = cleanList(listName),
+            hoursSpec = cleanHours(hours),
             estimateGuessed = minutes == null,
         )
         val saved = change { tasks ->
@@ -143,15 +152,21 @@ class TaskStore(
     /** Null leaves a field as it is; a blank [due] or [kind] removes it. */
     fun edit(
         id: String, title: String? = null, minutes: Long? = null, due: String? = null, priority: Int? = null,
-        kind: String? = null,
+        kind: String? = null, availableFrom: String? = null, listName: String? = null, hours: String? = null,
     ): SyncTask = editOne(id) { task ->
         val deadline = if (due == null) task.deadlineEpochMillis else parseDue(due, zone)
+        // Blank makes it available now.
+        val from = availableFrom?.let { parseAvailable(it, zone) ?: minOf(now(), task.earliestStartEpochMillis) }
+        val rule = reanchored(task.recurrenceJson, task.deadlineEpochMillis, deadline, zone)
         task.copy(
+            earliestStartEpochMillis = from ?: task.earliestStartEpochMillis,
+            listName = if (listName == null) task.listName else cleanList(listName),
+            hoursSpec = if (hours == null) task.hoursSpec else cleanHours(hours),
             title = title?.let(::cleanTitle) ?: task.title,
             estimatedDurationMillis = minutes?.let(::millisFor) ?: task.estimatedDurationMillis,
             estimateGuessed = task.estimateGuessed && minutes == null,
             deadlineEpochMillis = deadline,
-            recurrenceJson = reanchored(task.recurrenceJson, task.deadlineEpochMillis, deadline, zone),
+            recurrenceJson = if (availableFrom == null) rule else withLead(rule, parseAvailable(availableFrom, zone), deadline, zone),
             priority = priority?.let(::checkedPriority) ?: task.priority,
             kind = if (kind == null) task.kind else cleanKind(kind),
         )
@@ -160,11 +175,13 @@ class TaskStore(
     /** Same effect as the phone: time spent is kept either way, finishing a repeating
      * task makes the next one, and reopening takes back a next one nobody touched. */
     fun setCompleted(id: String, completed: Boolean): SyncTask {
+        // Refused before the timer is touched.
+        if (completed) requireCanFinish(requireNotNull(list().tasks.find { it.id == id }) { "No such task" }, now())
         if (completed) stopTimer(id)
         var result: SyncTask? = null
         change { tasks ->
             val task = requireNotNull(tasks.find { it.id == id }) { "No such task" }
-            val changed = task.copy(completed = completed).also { result = it }
+            val changed = task.completedAs(completed, now()).also { result = it }
             val all = tasks.map { if (it.id == id) changed else it }
             val next = all.find { it.id == nextInstanceId(id) }
             when {
@@ -324,6 +341,17 @@ fun parseDue(due: String?, zone: ZoneId = ZoneId.systemDefault()): Long? {
     }
     return at.atZone(zone).toInstant().toEpochMilli()
 }
+
+/** "2027-01-04" (start of that day) or "2027-01-04 18:00"; null when blank. */
+fun parseAvailable(text: String?, zone: ZoneId = ZoneId.systemDefault()): Long? {
+    if (text.isNullOrBlank()) return null
+    val at = requireNotNull(RoutineGate.parseTime(text.trim())) { "Available from must look like 2027-01-04 or 2027-01-04 18:00" }
+    return at.atZone(zone).toInstant().toEpochMilli()
+}
+
+fun cleanList(name: String?): String? = name?.trim()?.take(60)?.takeIf { it.isNotEmpty() }
+
+fun cleanHours(text: String?): String? = WeeklyWindows.parse(text)?.text()
 
 /** A deadline back in the form [parseDue] reads. */
 fun dueText(epochMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String =

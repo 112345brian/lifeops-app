@@ -2,6 +2,8 @@ package com.lifeops.briefing.data
 
 import androidx.room.withTransaction
 import com.lifeops.briefing.MAX_LOG_MILLIS
+import com.lifeops.briefing.availability.WeeklyWindows
+import com.lifeops.briefing.availability.completedAs
 import com.lifeops.briefing.addLogEntry
 import com.lifeops.briefing.cleanKind
 import com.lifeops.briefing.cleanPart
@@ -21,13 +23,14 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
     suspend fun create(title: String, durationMillis: Long, earliestStartEpochMillis: Long,
                        deadlineEpochMillis: Long? = null, priority: Int = 0,
                        recurrence: Recurrence? = null, kind: String? = null,
-                       estimateGuessed: Boolean = false): OwnedTaskEntity {
-        val task = OwnedTaskEntity(
+                       estimateGuessed: Boolean = false, options: TaskOptions? = null): OwnedTaskEntity {
+        var task = OwnedTaskEntity(
             id = "local:${UUID.randomUUID()}", title = cleanTitle(title),
             estimatedDurationMillis = durationMillis, earliestStartEpochMillis = earliestStartEpochMillis,
             deadlineEpochMillis = deadlineEpochMillis, priority = priority, recurrenceJson = recurrence?.toJson(),
             kind = cleanKind(kind), estimateGuessed = estimateGuessed,
         )
+        if (options != null) task = task.with(options, System.currentTimeMillis())
         database.ownedTaskDao().insert(task)
         applyLearned()
         return database.ownedTaskDao().getById(task.id) ?: task
@@ -92,7 +95,9 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
     /** What the edit form saves. Time spent is kept whatever the new estimate. */
     suspend fun edit(id: String, title: String, durationMillis: Long, deadlineEpochMillis: Long?,
                      priority: Int, recurrence: Recurrence?, kind: String? = null,
-                     estimateGuessed: Boolean? = null): OwnedTaskEntity = database.withTransaction {
+                     estimateGuessed: Boolean? = null,
+                     /** Null leaves what [TaskOptions] covers. */
+                     options: TaskOptions? = null): OwnedTaskEntity = database.withTransaction {
         val task = requireNotNull(database.ownedTaskDao().getById(id)) { "Unknown task: $id" }
         task.copy(
             title = cleanTitle(title), estimatedDurationMillis = durationMillis,
@@ -102,13 +107,42 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
             estimateGuessed = estimateGuessed ?: (task.estimateGuessed && durationMillis == task.estimatedDurationMillis),
             // A rule this form cannot show is left alone.
             recurrenceJson = recurrence?.toJson() ?: task.recurrenceJson.takeIf { Recurrence.parse(it) == null },
-        ).also { database.ownedTaskDao().update(it) }
+        ).let { if (options == null) it else it.with(options, System.currentTimeMillis()) }
+            .also { database.ownedTaskDao().update(it) }
+    }
+
+    private fun OwnedTaskEntity.with(options: TaskOptions, now: Long): OwnedTaskEntity {
+        val from = options.availableFrom
+        return copy(
+            earliestStartEpochMillis = from ?: minOf(earliestStartEpochMillis, now),
+            recurrenceJson = withLead(recurrenceJson, from, deadlineEpochMillis),
+            listName = options.listName?.trim()?.take(60)?.takeIf { it.isNotEmpty() },
+            hoursSpec = WeeklyWindows.parse(options.hours)?.text(),
+            wholeBlock = options.wholeBlock,
+            dropIfMissed = options.dropIfMissed,
+            minimumBlockMillis = options.minimumBlockMillis,
+        )
+    }
+
+    /** Repeats that drop when missed move on to the next one. Returns how many did. */
+    suspend fun rollMissed(now: Long, running: Set<String> = emptySet()): Int = database.withTransaction {
+        var rolled = 0
+        for (task in database.ownedTaskDao().getAll()) {
+            val deadline = task.deadlineEpochMillis ?: continue
+            if (!task.dropIfMissed || task.completed || deadline >= now || task.id in running) continue
+            val next = nextInstance(task, now) ?: continue
+            database.ownedTaskDao().deleteById(task.id)
+            database.ownedTaskDao().insertIfAbsent(listOf(next))
+            rolled++
+        }
+        rolled
     }
 
     /** Mark done without fabricating elapsed effort; undo keeps what was spent. */
-    suspend fun setCompleted(id: String, completed: Boolean): OwnedTaskEntity = database.withTransaction {
+    suspend fun setCompleted(id: String, completed: Boolean, now: Long = System.currentTimeMillis()): OwnedTaskEntity =
+        database.withTransaction {
         val task = requireNotNull(database.ownedTaskDao().getById(id)) { "Unknown task: $id" }
-        task.copy(completed = completed)
+        task.toSync().completedAs(completed, now).toEntity()
             .also { database.ownedTaskDao().update(it) }
             .also {
                 if (completed && !task.completed) repeat(it)
@@ -148,6 +182,17 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
         ImportResult(inserted = ids.count { it != -1L }, alreadyPresent = ids.count { it == -1L })
     }
 }
+
+/** The scheduling choices the edit form holds beyond title, time and repeat. */
+data class TaskOptions(
+    /** Null means available now. */
+    val availableFrom: Long? = null,
+    val listName: String? = null,
+    val hours: String? = null,
+    val wholeBlock: Boolean = false,
+    val dropIfMissed: Boolean = false,
+    val minimumBlockMillis: Long = 15 * 60_000L,
+)
 
 data class ReviewedCacheTask(val cacheId: String, val durationMillis: Long,
                              val earliestStartEpochMillis: Long, val priority: Int = 0)

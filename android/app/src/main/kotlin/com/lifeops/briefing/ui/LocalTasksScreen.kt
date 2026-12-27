@@ -71,6 +71,8 @@ fun LocalTasksScreen() {
     var until by remember { mutableStateOf(LocalTime.ofSecondOfDay(prefs.getInt("dayUntil", 17 * 3600).toLong())) }
     var adding by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var shownList by remember { mutableStateOf<String?>(null) }
+    var showUpcoming by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val tick = rememberTimerTick(context)
     val timers = remember(tick, busy) { TaskTimers.all(context) }
@@ -104,7 +106,8 @@ fun LocalTasksScreen() {
                 TaskEditor(null, busy, past = past, onBadInput = { message = it }) { draft ->
                     command {
                         repository.create(draft.title, draft.minutes * 60_000, System.currentTimeMillis(),
-                            draft.deadlineEpochMillis, draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed)
+                            draft.deadlineEpochMillis, draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed,
+                            draft.options)
                         adding = false
                     }
                 }
@@ -116,7 +119,13 @@ fun LocalTasksScreen() {
                     imported = null
                     command {
                         val result = withContext(Dispatchers.IO) {
-                            importFromFlowSavvy(db, flowSavvyList(FlowSavvyClient(url, token)))
+                            val client = FlowSavvyClient(url, token)
+                            // Without lists or hours the tasks still come over.
+                            val lists = runCatching { client.listLists() }.getOrDefault(org.json.JSONObject())
+                            val hourSets = runCatching { flowSavvyHours(client.listSchedulingHours()) }
+                                .getOrDefault(emptyMap())
+                            importFromFlowSavvy(db, flowSavvyList(client), listNames = flowSavvyListNames(lists),
+                                hoursById = hourSets, listHours = flowSavvyListHours(lists))
                         }
                         imported = "Imported ${result.added}" +
                             (if (result.finished > 0) ", ${result.finished} done" else "")
@@ -148,7 +157,10 @@ fun LocalTasksScreen() {
                 }
             }
             val hours = planningHours(context).copy(perDay = Duration.ofHours(hoursPerDay.toLong()))
+            // Work not yet available takes its share of time but is not listed or counted.
+            val (available, upcoming) = tasks.partition { it.completed || it.isAvailable(now.toEpochMilli()) }
             val verdicts = ownedFits(tasks, hours, now, zone, busyTime)
+                .filterKeys { id -> available.any { it.id == id } }
             if (verdicts.isNotEmpty()) {
                 val short = verdicts.values.count { it.short }
                 Text(
@@ -162,7 +174,9 @@ fun LocalTasksScreen() {
                 }
             }
             if (tasks.isEmpty()) Text("No tasks yet.")
-            val ordered = tasks.sortedWith(ownedTaskOrder(verdicts))
+            val ordered = available.sortedWith(ownedTaskOrder(verdicts))
+            val lists = tasks.mapNotNull { it.listName }.distinct().sorted()
+            val inList = shownList?.takeIf { it in lists }
             fun lingering(task: OwnedTaskEntity) = isLingering(task.deadlineEpochMillis,
                 task.earliestStartEpochMillis, task.completed, now.toEpochMilli())
             Row(
@@ -185,13 +199,12 @@ fun LocalTasksScreen() {
                 } else {
                     val today = LocalDate.now()
                     val blocks = dayPlan(
-                        ordered.filter { !it.completed && it.remainingDurationMillis > 0 && !lingering(it) }.map {
-                            Due(it.id, Duration.ofMillis(it.remainingDurationMillis), Instant.MAX,
-                                Instant.ofEpochMilli(it.earliestStartEpochMillis))
-                        },
+                        ordered.filter { !it.completed && it.remainingDurationMillis > 0 && !lingering(it) }
+                            .map { it.toDue(Instant.MAX) },
                         TimeSpan(today.atTime(from).atZone(zone).toInstant(), today.atTime(until).atZone(zone).toInstant()),
                         now,
                         busyTime,
+                        zone,
                     )
                     if (blocks.isEmpty()) Text("Nothing to schedule in the rest of today.")
                     val names = tasks.associate { it.id to it.title }
@@ -202,7 +215,15 @@ fun LocalTasksScreen() {
                 }
                 HorizontalDivider()
             }
-            ordered.forEach { task ->
+            if (lists.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = inList == null, onClick = { shownList = null }, label = { Text("All") })
+                    lists.forEach { name ->
+                        FilterChip(selected = inList == name, onClick = { shownList = name }, label = { Text(name) })
+                    }
+                }
+            }
+            ordered.filter { inList == null || it.listName == inList }.forEach { task ->
                 key(task.id) {
                 SwipeRow(onDone = if (task.completed) null else ({ command {
                     TaskCompletion.set(context, db, task.id, true)
@@ -231,7 +252,7 @@ fun LocalTasksScreen() {
                         started?.let {
                             Text("Timing since ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall)
                         }
-                        task.kind?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        listOfNotNull(task.listName, task.kind).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
                         repeatLabel(task.recurrenceJson)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         verdicts[task.id]?.let { fit ->
                             Text(fit.label(task.id) { id -> tasks.find { it.id == id }?.title }, style = MaterialTheme.typography.titleSmall,
@@ -283,6 +304,19 @@ fun LocalTasksScreen() {
                 }
                 }
             }
+            if (upcoming.isNotEmpty()) {
+                TextButton(onClick = { showUpcoming = !showUpcoming }) { Text("Upcoming (${upcoming.size})") }
+                if (showUpcoming) {
+                    upcoming.sortedBy { it.earliestStartEpochMillis }.forEach { task ->
+                        val opens = stamp.format(Instant.ofEpochMilli(task.earliestStartEpochMillis).atZone(zone))
+                        Text("${task.title} · $opens")
+                        Row {
+                            TextButton(enabled = !busy, onClick = { editing = task }) { Text("Edit") }
+                            TextButton(enabled = !busy, onClick = { deleting = task }) { Text("Delete") }
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -314,7 +348,7 @@ fun LocalTasksScreen() {
                         editing = null
                         command {
                             repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
-                                draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed)
+                                draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, draft.options)
                         }
                     }
                 }

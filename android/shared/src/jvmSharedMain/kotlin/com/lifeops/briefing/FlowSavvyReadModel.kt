@@ -32,6 +32,8 @@ data class RawTaskItem(
     /** When work can start, as local date-time text; null means now. */
     val earliestDateTime: String? = null,
     val priority: Int = 0,
+    /** Weekly scheduling hours, for tasks kept on the phone. */
+    val hours: String? = null,
 )
 
 data class FlowSavvyFetchResult(
@@ -109,7 +111,15 @@ fun parseTaskItem(o: JSONObject): RawTaskItem = RawTaskItem(
     progressMinutes = if (o.has("progressMinutes") && !o.isNull("progressMinutes")) o.optInt("progressMinutes") else null,
     completed = o.optBoolean("completed", false),
     earliestDateTime = o.optStringOrNull("canBeStartedAt"),
+    priority = flowSavvyPriority(o.optStringOrNull("priority")),
 )
+
+/** FlowSavvy's "low", "normal", "high" and "asap" on this app's 0 to 2. */
+fun flowSavvyPriority(name: String?): Int = when (name) {
+    "asap" -> 2
+    "high" -> 1
+    else -> 0
+}
 
 /** Real network-backed [FlowSavvyFetch]. Mirrors `gather.py`'s
  * `_upcoming_schedule` (21-day window) and `deadline_input`'s

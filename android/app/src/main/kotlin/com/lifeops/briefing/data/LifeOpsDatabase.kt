@@ -49,7 +49,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         RoutineEntity::class, HistoryEventEntity::class, TaskCacheEntity::class,
         BlockedDayEntity::class, ChoreCycleStateEntity::class, OwnedTaskEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class LifeOpsDatabase : RoomDatabase() {
@@ -125,6 +125,16 @@ abstract class LifeOpsDatabase : RoomDatabase() {
             }
         }
 
+        /** v6 -> v7: lists, scheduling hours and two task flags. */
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `listName` TEXT")
+                db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `hoursSpec` TEXT")
+                db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `wholeBlock` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `dropIfMissed` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile
         private var instance: LifeOpsDatabase? = null
 
@@ -139,7 +149,7 @@ abstract class LifeOpsDatabase : RoomDatabase() {
                     context.applicationContext,
                     LifeOpsDatabase::class.java,
                     DATABASE_NAME,
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build().also { instance = it }
             }
         }
     }

@@ -48,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.RoutineStatus
+import com.lifeops.briefing.availability.NotAvailableException
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.data.RoutineEntity
@@ -100,7 +101,14 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
                 snackbar.showSnackbar("${routine.title} is already done")
                 return@launch
             }
-            val event = RoutineLog.mark(context, routine.id, skipped)
+            val event = try {
+                RoutineLog.mark(context, routine.id, skipped, routines.firstOrNull { it.routine.id == routine.id }?.gate)
+            } catch (e: NotAvailableException) {
+                reload()
+                snackbar.currentSnackbarData?.dismiss()
+                snackbar.showSnackbar(e.message.orEmpty())
+                return@launch
+            }
             reload()
             snackbar.currentSnackbarData?.dismiss()
             if (skipped && routines.none { it.routine.id == routine.id && it.loggedSkip }) {
@@ -132,7 +140,8 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
             if (routines.isEmpty()) {
                 item { Text("No routines yet. Tap + to create one.", Modifier.padding(16.dp)) }
             }
-            items(routines, key = { it.routine.id }) { view ->
+            val (open, upcoming) = routines.partition { it.isOpen() }
+            items(open, key = { it.routine.id }) { view ->
                 val routine = view.routine
                 RoutineCard(
                     title = routine.title,
@@ -149,6 +158,15 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
                     label = view.label,
                     next = view.next,
                 )
+            }
+            if (upcoming.isNotEmpty()) {
+                item { Text("Upcoming", Modifier.padding(16.dp), style = MaterialTheme.typography.titleSmall) }
+                items(upcoming, key = { it.routine.id }) { view ->
+                    val opens = view.gate.opensAt(LocalDateTime.now())?.let { "Opens ${windowTime(it)}" }
+                    TextButton(onClick = { onOpenRoutine(view.routine.id) }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                        Text(listOfNotNull(view.routine.title, opens).joinToString(" · "))
+                    }
+                }
             }
             item {
                 Spacer(Modifier.height(88.dp)) // room for the add button
@@ -295,6 +313,8 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                         label = { Text("Schedule a task") },
                     )
                 }
+                Spacer(Modifier.height(12.dp))
+                AvailabilityFields(constraintsJson) { constraintsJson = it }
             } else {
                 OutlinedTextField(
                     value = constraintsJson,

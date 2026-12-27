@@ -1,7 +1,10 @@
 package com.lifeops.briefing.scheduling
 
+import com.lifeops.briefing.availability.WeeklyWindows
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 /**
  * The optional "schedule for the day": fills the window with [tasks] in the
@@ -11,6 +14,7 @@ import java.time.Instant
  */
 fun dayPlan(
     tasks: List<Due>, window: TimeSpan, now: Instant, busy: List<TimeSpan> = emptyList(),
+    zone: ZoneId = ZoneId.systemDefault(),
 ): List<Pair<String, TimeSpan>> {
     val gaps = mutableListOf<TimeSpan>()
     var free = maxOf(window.start, now)
@@ -20,8 +24,17 @@ fun dayPlan(
         free = maxOf(free, span.end)
     }
     if (free < window.end) gaps += TimeSpan(free, window.end)
-    // Cut the free time where something becomes startable, so it can be placed from then.
-    for (start in tasks.map { it.earliest }.distinct().sorted()) {
+    // Each task's own hours, within this window.
+    fun at(local: LocalDateTime) = local.atZone(zone).toInstant()
+    val open = tasks.map { task ->
+        WeeklyWindows.read(task.hours)?.spans(
+            LocalDateTime.ofInstant(window.start, zone), LocalDateTime.ofInstant(window.end, zone),
+        )?.map { at(it.start) to at(it.end) }
+    }
+    // Cut the free time where something becomes startable or its hours begin, so
+    // it can be placed from then.
+    val cuts = tasks.map { it.earliest } + open.flatMap { it.orEmpty().map { span -> span.first } }
+    for (start in cuts.distinct().sorted()) {
         val i = gaps.indexOfFirst { it.start < start && start < it.end }
         if (i < 0) continue
         val gap = gaps[i]
@@ -35,9 +48,11 @@ fun dayPlan(
         var cursor = gap.start
         tasks.forEachIndexed { i, task ->
             if (task.earliest > cursor) return@forEachIndexed
-            val length = minOf(remaining[i], Duration.between(cursor, gap.end))
+            val hours = open[i]?.let { spans -> spans.firstOrNull { cursor >= it.first && cursor < it.second } ?: return@forEachIndexed }
+            val end = if (hours == null) gap.end else minOf(gap.end, hours.second)
+            val length = minOf(remaining[i], Duration.between(cursor, end))
             // A sliver at the end of a free stretch is not worth starting on.
-            if (length <= Duration.ZERO || (length < remaining[i] && length < Duration.ofMinutes(15))) return@forEachIndexed
+            if (length <= Duration.ZERO || (length < remaining[i] && (task.whole || length < task.minBlock))) return@forEachIndexed
             val last = blocks.lastOrNull()
             if (last != null && last.first == task.id && last.second.end == cursor) {
                 blocks[blocks.lastIndex] = task.id to TimeSpan(last.second.start, cursor + length)

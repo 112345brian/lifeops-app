@@ -2,6 +2,9 @@ package com.lifeops.briefing
 
 import android.content.Context
 import android.util.Log
+import com.lifeops.briefing.availability.RoutineGate
+import com.lifeops.briefing.availability.Span
+import com.lifeops.briefing.ui.windowTime
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.RoutineDefaults
@@ -79,13 +82,16 @@ internal suspend fun runRoutineOnDue(
     flowSavvy: RoutineTaskCreator? = null,
     /** Routines the rule script says to stop asking about. */
     silenced: Set<String> = emptySet(),
+    /** Windows a rule script set, over the ones stored with the routine. */
+    gates: Map<String, RoutineGate> = emptyMap(),
 ) {
     // Defaults are only written when the Routines screen is first opened.
     val saved = db.routineDao().getAll()
     val routines = saved + RoutineDefaults.ALL.filter { d -> saved.none { it.id == d.id } }
     for (entity in routines) {
         try {
-            runOnDue(context, db, entity, now, gymPlanned, flowSavvy, entity.id in silenced)
+            val gate = gates[entity.id] ?: RoutineGate.of(entity.constraintsJson)
+            runOnDue(context, db, entity, now, gymPlanned, flowSavvy, entity.id in silenced || !gate.openAt(now), gate)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -102,6 +108,7 @@ private suspend fun runOnDue(
     gymPlanned: Boolean,
     flowSavvy: RoutineTaskCreator?,
     quiet: Boolean,
+    gate: RoutineGate,
 ) {
     val routine = entity.toRoutine()
     val done = db.historyEventDao().getTimestampsIsoForDomain(entity.id)
@@ -110,19 +117,27 @@ private suspend fun runOnDue(
     val lastDone = done.maxOfOrNull { it.take(10) }
     // A several-times routine stays "due" after today's session; do not nag about it today.
     val doneToday = lastDone == now.toLocalDate().toString()
-    val due = status.due && !doneToday && !quiet &&
-        !isSkipped(routine.times, routine.perDays, skips, done, now) &&
-        !(entity.id in SILENT_UNTIL_LOGGED && done.isEmpty())
+    // A windowed routine asks once per opening, until ticked or skipped there.
+    val span = gate.span(now)
+    val due = if (gate.windowed) {
+        !quiet && !gate.answered(done + skips, now)
+    } else {
+        status.due && !doneToday && !quiet &&
+            !isSkipped(routine.times, routine.perDays, skips, done, now) &&
+            !(entity.id in SILENT_UNTIL_LOGGED && done.isEmpty())
+    }
     val key = "routine:${entity.id}"
     if (!due) {
         Reminders.cancel(context, key)
         return
     }
     val count = (status as? RoutineStatus.Window)?.timesThisWindow ?: ""
-    val instance = "${lastDone ?: "never"}|${skips.maxOfOrNull { it.take(10) } ?: ""}|$count"
+    val instance = span?.let { "window|${it.start}" }
+        ?: "${lastDone ?: "never"}|${skips.maxOfOrNull { it.take(10) } ?: ""}|$count"
     fun notifyDue() {
         // A refused post is not recorded, so the next tick tries again.
-        Reminders.postOnce(context, key, instance, entity.title, "${entity.title} is due.")
+        val text = span?.let { "Due ${windowTime(it.end)}" } ?: "${entity.title} is due."
+        Reminders.postOnce(context, key, instance, entity.title, text)
     }
     when (entity.onDue) {
         RoutineEntity.ON_DUE_NOTIFY -> notifyDue()
@@ -134,11 +149,11 @@ private suspend fun runOnDue(
             try {
                 if (flowSavvy != null) {
                     val marker = "[routine:${entity.id}]"
-                    if (!flowSavvy.hasOpenTask(entity.title, marker)) flowSavvy.create(remoteTask(entity, marker, now))
+                    if (!flowSavvy.hasOpenTask(entity.title, marker)) flowSavvy.create(remoteTask(entity, marker, now, span))
                 } else {
                     val open = db.ownedTaskDao().getAll()
                         .any { !it.completed && it.sourceProvider == TASK_SOURCE && it.sourceId == entity.id }
-                    if (!open) db.ownedTaskDao().insert(routineTask(entity, now))
+                    if (!open) db.ownedTaskDao().insert(routineTask(entity, now, span))
                 }
             } catch (e: Exception) {
                 notifyDue()
@@ -151,15 +166,15 @@ private suspend fun runOnDue(
 
 private fun dueDay(now: LocalDateTime): LocalDate = now.toLocalDate().let { if (now.hour < 20) it else it.plusDays(1) }
 
-private fun remoteTask(entity: RoutineEntity, marker: String, now: LocalDateTime): Map<String, Any?> = mapOf(
+private fun remoteTask(entity: RoutineEntity, marker: String, now: LocalDateTime, span: Span?): Map<String, Any?> = mapOf(
     "title" to entity.title.ifBlank { entity.id },
     "notes" to marker,
     "durationMinutes" to TASK_MINUTES,
-    "canBeStartedAt" to "${now.toLocalDate()}T00:00:00",
-    "dueDateTime" to "${dueDay(now)}T20:00:00",
+    "canBeStartedAt" to (span?.start?.let { "$it:00".take(19) } ?: "${now.toLocalDate()}T00:00:00"),
+    "dueDateTime" to (span?.end?.let { "$it:00".take(19) } ?: "${dueDay(now)}T20:00:00"),
 )
 
-private fun routineTask(entity: RoutineEntity, now: LocalDateTime): OwnedTaskEntity {
+private fun routineTask(entity: RoutineEntity, now: LocalDateTime, span: Span?): OwnedTaskEntity {
     val today: LocalDate = now.toLocalDate()
     val due = dueDay(now)
     fun millis(at: LocalDateTime) = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -167,8 +182,8 @@ private fun routineTask(entity: RoutineEntity, now: LocalDateTime): OwnedTaskEnt
         id = "local:${UUID.randomUUID()}",
         title = entity.title.ifBlank { entity.id },
         estimatedDurationMillis = TASK_MINUTES * 60_000L,
-        earliestStartEpochMillis = millis(today.atStartOfDay()),
-        deadlineEpochMillis = millis(due.atTime(20, 0)),
+        earliestStartEpochMillis = millis(span?.start ?: today.atStartOfDay()),
+        deadlineEpochMillis = millis(span?.end ?: due.atTime(20, 0)),
         sourceProvider = TASK_SOURCE,
         sourceId = entity.id,
     )

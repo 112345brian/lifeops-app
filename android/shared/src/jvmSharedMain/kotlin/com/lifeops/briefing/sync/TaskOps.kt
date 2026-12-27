@@ -61,6 +61,14 @@ data class SyncTask(
     val claudeWhy: String? = null,
     /** Path or link to the worksheet. */
     val sheet: String? = null,
+    /** The list it is filed in, or null. */
+    val listName: String? = null,
+    /** Weekly scheduling hours ("mon-fri 09:00-17:00"); null for any time. */
+    val hoursSpec: String? = null,
+    /** To be done in one sitting, never split. */
+    val wholeBlock: Boolean = false,
+    /** A repeat that is missed moves on to the next one instead of staying overdue. */
+    val dropIfMissed: Boolean = false,
 ) {
     val spentDurationMillis: Long
         get() = spentMillis(completedDurationMillis, spentJson)
@@ -90,6 +98,10 @@ data class SyncTask(
         "claudeMillis" to claudeMillis,
         "claudeWhy" to claudeWhy,
         "sheet" to sheet,
+        "listName" to listName,
+        "hoursSpec" to hoursSpec,
+        "wholeBlock" to wholeBlock,
+        "dropIfMissed" to dropIfMissed,
     ) + logEntries(spentJson).mapKeys { SPENT + it.key } + partMarks(partsJson).mapKeys { PART + it.key } +
         itemMap(itemsJson).flatMap { (id, props) -> props.map { "$ITEM$id:${it.key}" to it.value.wire() } }
 
@@ -164,9 +176,9 @@ data class TaskOp(val device: String, val at: Long, val id: String, val set: Map
                 "earliestStartEpochMillis" -> number(Long.MIN_VALUE..Long.MAX_VALUE)
                 "deadlineEpochMillis" -> if (raw == null) Checked(null) else number(Long.MIN_VALUE..Long.MAX_VALUE)
                 "priority" -> number(Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong())
-                "completed", "splittable", "estimateGuessed", REVIVE -> flag()
+                "completed", "splittable", "estimateGuessed", "wholeBlock", "dropIfMissed", REVIVE -> flag()
                 "dependenciesJson", "pinnedBlocksJson" -> text()
-                "recurrenceJson", "sourceProvider", "sourceId", "sourceJson", "kind", "shape", "claudeWhy", "sheet" -> optionalText()
+                "recurrenceJson", "sourceProvider", "sourceId", "sourceJson", "kind", "shape", "claudeWhy", "sheet", "listName", "hoursSpec" -> optionalText()
                 "claudeMillis" -> number(0..Long.MAX_VALUE / 1000)
                 else -> when {
                     key.startsWith(SPENT) && key.length > SPENT.length -> number(0..MAX_LOG_MILLIS)
@@ -234,6 +246,10 @@ fun materialize(ops: Collection<TaskOp>): List<SyncTask> =
             claudeMillis = fields["claudeMillis"] as? Long ?: 0,
             claudeWhy = fields["claudeWhy"] as? String,
             sheet = fields["sheet"] as? String,
+            listName = fields["listName"] as? String,
+            hoursSpec = fields["hoursSpec"] as? String,
+            wholeBlock = fields["wholeBlock"] as? Boolean ?: false,
+            dropIfMissed = fields["dropIfMissed"] as? Boolean ?: false,
             itemsJson = itemsJson(
                 fields.entries.filter { it.key.startsWith(ITEM) && it.value != null }
                     .groupBy { it.key.removePrefix(ITEM).substringBeforeLast(':') }

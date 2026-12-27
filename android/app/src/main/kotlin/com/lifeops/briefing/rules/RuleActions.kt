@@ -1,6 +1,8 @@
 package com.lifeops.briefing.rules
 
+import com.lifeops.briefing.availability.RoutineGate
 import com.lifeops.briefing.data.LifeOpsDatabase
+import com.lifeops.briefing.data.withLead
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.reanchored
 import org.json.JSONObject
@@ -65,7 +67,7 @@ internal class RuleActions(
                     id = "rule:${action.key}",
                     title = requireNotNull(args.text("title")) { "create_task needs a title" },
                     estimatedDurationMillis = (args.minutes() ?: 30) * 60_000,
-                    earliestStartEpochMillis = now.epochMillis(),
+                    earliestStartEpochMillis = args.text("available_from")?.let(::opening) ?: now.epochMillis(),
                     deadlineEpochMillis = args.text("due")?.let(::deadline),
                     priority = args.optInt("priority", 0),
                 )
@@ -79,12 +81,19 @@ internal class RuleActions(
                     args.isNull("due") -> null
                     else -> deadline(requireNotNull(args.text("due")) { "Blank due date" })
                 }
+                val from = if (args.has("available_from")) {
+                    args.text("available_from")?.let(::opening) ?: minOf(now.epochMillis(), task.earliestStartEpochMillis)
+                } else {
+                    null
+                }
+                val rule = reanchored(task.recurrenceJson, task.deadlineEpochMillis, due)
                 db.ownedTaskDao().update(
                     task.copy(
+                        earliestStartEpochMillis = from ?: task.earliestStartEpochMillis,
                         title = args.text("title") ?: task.title,
                         estimatedDurationMillis = estimate,
                         deadlineEpochMillis = due,
-                        recurrenceJson = reanchored(task.recurrenceJson, task.deadlineEpochMillis, due),
+                        recurrenceJson = if (from == null) rule else withLead(rule, from.takeIf { args.text("available_from") != null }, due),
                         priority = if (args.has("priority")) args.getInt("priority") else task.priority,
                     ),
                 )
@@ -108,6 +117,10 @@ internal class RuleActions(
 
     private fun JSONObject.minutes(): Long? =
         if (isNull("minutes")) null else getLong("minutes").also { require(it in 1..MAX_MINUTES) { "Bad minutes: $it" } }
+
+    /** "2027-01-04" means from the start of that day. */
+    private fun opening(value: String): Long =
+        requireNotNull(RoutineGate.parseTime(value)) { "Bad available_from: $value" }.epochMillis()
 
     /** "2027-01-04" means by the end of that day; a full date-time means then. */
     private fun deadline(value: String): Long =

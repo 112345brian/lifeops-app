@@ -3,6 +3,8 @@ package com.lifeops.briefing.rules
 import com.lifeops.briefing.Anchor
 import com.lifeops.briefing.Routine
 import com.lifeops.briefing.RoutineStatus
+import com.lifeops.briefing.availability.RoutineGate
+import com.lifeops.briefing.availability.WeeklyWindows
 import com.lifeops.briefing.isSkipped
 import com.lifeops.briefing.status
 import org.json.JSONArray
@@ -10,7 +12,12 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalDateTime
 
-data class RuleRoutine(val id: String, val title: String, val times: Int, val perDays: Int, val anchor: Anchor)
+data class RuleRoutine(
+    val id: String, val title: String, val times: Int, val perDays: Int, val anchor: Anchor,
+    /** See [RoutineGate]. */
+    val window: String? = null,
+    val notBefore: LocalDateTime? = null,
+)
 
 /** One thing that happened to a routine; [at] is an ISO local date-time. */
 data class RuleEvent(val routine: String, val at: String, val skipped: Boolean = false)
@@ -36,7 +43,13 @@ data class RuleState(
     val next: LocalDate? = null,
     val label: String? = null,
     val priority: Int = 0,
-)
+    val window: String? = null,
+    val notBefore: LocalDateTime? = null,
+    /** False while it cannot be seen or ticked; [due] is then false too. */
+    val open: Boolean = true,
+) {
+    val gate: RoutineGate get() = RoutineGate(window, notBefore)
+}
 
 data class RuleNudge(val key: String, val text: String)
 
@@ -67,7 +80,7 @@ class RuleEngine(private val runtime: ScriptRuntime) {
         val builtin = builtinStates(input)
         if (script.isNullOrBlank()) return RuleOutput(builtin)
         return try {
-            merge(builtin, JSONObject(runtime.run(script, encode(input, builtin))))
+            merge(input, builtin, JSONObject(runtime.run(script, encode(input, builtin))))
         } catch (e: kotlin.coroutines.cancellation.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -76,14 +89,32 @@ class RuleEngine(private val runtime: ScriptRuntime) {
     }
 
     private fun builtinStates(input: RuleInput): Map<String, RuleState> = input.routines.associate { r ->
+        val gate = RoutineGate(r.window, r.notBefore)
+        r.id to gated(input, r, gate, RuleState(due = false, skipped = false, window = r.window, notBefore = r.notBefore))
+    }
+
+    /** What the history says about [r] under [gate]. A windowed routine is due
+     * whenever its window is open and nothing has answered it yet. */
+    private fun gated(input: RuleInput, r: RuleRoutine, gate: RoutineGate, base: RuleState): RuleState {
         val mine = input.history.filter { it.routine == r.id }
         val done = mine.filterNot { it.skipped }.map { it.at }.filter(::isTime)
+        val skips = mine.filter { it.skipped }.map { it.at }
         val result = status(Routine(r.id, r.times, r.perDays, r.anchor), done, input.now)
-        val skipped = isSkipped(r.times, r.perDays, mine.filter { it.skipped }.map { it.at }, done, input.now)
-        val next = (result as? RoutineStatus.SinceLast)?.let {
-            done.maxOfOrNull { at -> LocalDateTime.parse(at).toLocalDate() }?.plusDays(r.perDays.toLong())
+        val open = gate.openAt(input.now)
+        val skipped = if (gate.windowed) {
+            gate.answered(skips, input.now)
+        } else {
+            isSkipped(r.times, r.perDays, skips, done, input.now)
         }
-        r.id to RuleState(due = result.due && !skipped, skipped = skipped, next = next)
+        val due = open && !skipped && if (gate.windowed) !gate.answered(done, input.now) else result.due
+        val next = if (gate.windowed) {
+            gate.opensAt(input.now)?.toLocalDate()
+        } else {
+            (result as? RoutineStatus.SinceLast)?.let {
+                done.maxOfOrNull { at -> LocalDateTime.parse(at).toLocalDate() }?.plusDays(r.perDays.toLong())
+            }
+        }
+        return base.copy(due = due, skipped = skipped, next = next, open = open)
     }
 
     private fun isTime(value: String) = runCatching { LocalDateTime.parse(value) }.isSuccess
@@ -96,6 +127,9 @@ class RuleEngine(private val runtime: ScriptRuntime) {
             JSONObject().put("id", r.id).put("title", r.title).put("times", r.times).put("perDays", r.perDays)
                 .put("anchor", r.anchor.name.lowercase()).put("due", state.due).put("skipped", state.skipped)
                 .put("next", state.next?.toString() ?: JSONObject.NULL)
+                .put("window", r.window ?: JSONObject.NULL)
+                .put("notBefore", r.notBefore?.toString() ?: JSONObject.NULL)
+                .put("open", state.open)
         }))
         .put("history", JSONArray(input.history.map {
             JSONObject().put("routine", it.routine).put("at", it.at).put("kind", if (it.skipped) "skip" else "done")
@@ -104,19 +138,38 @@ class RuleEngine(private val runtime: ScriptRuntime) {
         .put("state", input.state)
         .toString()
 
-    private fun merge(builtin: Map<String, RuleState>, answer: JSONObject): RuleOutput {
+    private fun merge(input: RuleInput, builtin: Map<String, RuleState>, answer: JSONObject): RuleOutput {
         val states = builtin.toMutableMap()
         val overrides = answer.optJSONObject("routines")
         overrides?.keys()?.forEach { id ->
             val base = states[id] ?: return@forEach
             val o = overrides.getJSONObject(id)
-            states[id] = RuleState(
-                due = if (o.has("due")) o.getBoolean("due") else base.due,
-                skipped = if (o.has("skipped")) o.getBoolean("skipped") else base.skipped,
-                next = if (o.has("next")) o.text("next")?.let(LocalDate::parse) else base.next,
+            // JavaScript clears with null, Lua with false.
+            fun changed(name: String): String? = (o.opt(name) as? String)?.takeIf { it.isNotBlank() }
+            var window = base.window
+            var notBefore = base.notBefore
+            if (o.has("window")) {
+                window = changed("window")?.also { WeeklyWindows.parse(it) }
+            }
+            if (o.has("notBefore")) {
+                notBefore = changed("notBefore")?.let {
+                    requireNotNull(RoutineGate.parseTime(it)) { "not_before must look like 2027-01-04 18:00" }
+                }
+            }
+            var next = base.copy(window = window, notBefore = notBefore)
+            // A new window or date changes what the history means.
+            if (window != base.window || notBefore != base.notBefore) {
+                next = gated(input, input.routines.first { it.id == id }, next.gate, next)
+            }
+            next = next.copy(
+                due = if (o.has("due")) o.getBoolean("due") else next.due,
+                skipped = if (o.has("skipped")) o.getBoolean("skipped") else next.skipped,
+                next = if (o.has("next")) o.text("next")?.let(LocalDate::parse) else next.next,
                 label = o.text("label")?.take(40),
                 priority = o.optInt("priority", base.priority),
             )
+            // No script can make a closed routine due.
+            states[id] = if (next.open) next else next.copy(due = false)
         }
         val nudges = answer.objects("nudges").mapNotNull { n ->
             val key = n.text("key") ?: return@mapNotNull null

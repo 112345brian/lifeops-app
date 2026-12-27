@@ -2,6 +2,7 @@ package com.lifeops.briefing.ui
 
 import android.content.Context
 import com.lifeops.briefing.data.ownedFits
+import com.lifeops.briefing.data.isAvailable
 import com.lifeops.briefing.data.ownedTaskOrder
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
@@ -61,22 +62,20 @@ data class TodayData(
 /**
  * [next] plus the outstanding tasks kept on this phone, overdue first, then short of
  * time with [hours], then by priority. A task copied from FlowSavvy is listed once, as the phone's copy, so
- * it is edited and finished here. Work that cannot start until a later day is left out.
+ * it is edited and finished here. Work not yet available is left out.
  */
 fun withLocalTasks(
     next: NextTasksState, owned: List<OwnedTaskEntity>, hours: WorkHours,
     now: Long = System.currentTimeMillis(), busy: List<TimeSpan> = emptyList(),
 ): NextTasksState {
     val superseded = supersededRemoteIds(owned)
-    val tomorrow = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate().plusDays(1)
-        .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
     val open = owned.filter { it.remainingDurationMillis > 0 }
     val copies = open.filter { it.sourceProvider == FLOWSAVVY_SOURCE }.associateBy { it.sourceId }
     val remote = next.tasks.mapNotNull { task ->
-        if (task.id !in superseded) task else copies[task.id]?.let { task.copy(id = it.id, title = it.title) }
+        if (task.id !in superseded) task else copies[task.id]?.takeIf { it.isAvailable(now) }?.let { task.copy(id = it.id, title = it.title) }
     }
     val shown = remote.map { it.id }.toSet()
-    val local = open.filter { it.id !in shown && it.earliestStartEpochMillis < tomorrow }
+    val local = open.filter { it.id !in shown && it.isAvailable(now) }
         .sortedWith(ownedTaskOrder(ownedFits(owned, hours, Instant.ofEpochMilli(now), ZoneId.systemDefault(), busy)))
         .map { NextTask(id = it.id, title = it.title, start = null) }
     return next.copy(tasks = remote + local)

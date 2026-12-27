@@ -3,6 +3,7 @@ package com.lifeops.briefing
 import android.content.Context
 import android.util.Log
 import kotlin.coroutines.cancellation.CancellationException
+import com.lifeops.briefing.availability.RoutineGate
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.PhoneCalendar
 import com.lifeops.briefing.data.PhoneSnapshot
@@ -45,15 +46,18 @@ object SnapshotExport {
                 return
             }
             val db = LifeOpsDatabase.getInstance(context)
+            val ruled = RoutineRules.current(context, db, LocalDateTime.now())
             val snapshot = PhoneSnapshot(
                 exportedAtEpochMillis = System.currentTimeMillis(),
                 briefing = today.briefing,
                 nextTasks = today.nextTasks,
                 routines = db.routineDao().getAll().map {
-                    SnapshotRoutine(it.id, it.title, it.timesPerWindow, it.perDays, it.anchor)
+                    // A script's window or start date wins over the stored one.
+                    val gate = ruled.states[it.id]?.gate ?: RoutineGate.of(it.constraintsJson)
+                    SnapshotRoutine(it.id, it.title, it.timesPerWindow, it.perDays, it.anchor, gate.window, gate.notBefore?.toString())
                 },
                 history = db.historyEventDao().getAll().map { SnapshotEvent(it.domain, it.timestampEpochMillis) },
-                rules = RoutineRules.current(context, db, LocalDateTime.now()).forSnapshot(),
+                rules = ruled.forSnapshot(),
                 calendar = events,
             )
             send(context, remote, snapshot)

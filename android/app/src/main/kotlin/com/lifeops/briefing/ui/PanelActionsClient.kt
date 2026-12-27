@@ -85,13 +85,7 @@ object PanelActionsClient {
     suspend fun logGym(context: Context): JSONObject = withContext(Dispatchers.IO) {
         val db = LifeOpsDatabase.getInstance(context)
         val now = LocalDateTime.now()
-        db.historyEventDao().insert(
-            HistoryEventEntity(
-                domain = "gym",
-                timestampEpochMillis = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
-                eventType = HistoryEventEntity.EVENT_COMPLETED,
-            ),
-        )
+        RoutineLog.record(db, "gym", skipped = false, atEpochMillis = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
         refreshGymStateForAllWidgets(context, db, now)
         val ring = computeGymRing(db, now)
         JSONObject().apply {
@@ -115,13 +109,7 @@ object PanelActionsClient {
     suspend fun skipGym(context: Context): JSONObject = withContext(Dispatchers.IO) {
         val db = LifeOpsDatabase.getInstance(context)
         val now = LocalDateTime.now()
-        db.historyEventDao().insert(
-            HistoryEventEntity(
-                domain = "gym_skip",
-                timestampEpochMillis = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
-                eventType = HistoryEventEntity.EVENT_SKIPPED,
-            ),
-        )
+        RoutineLog.record(db, "gym", skipped = true, atEpochMillis = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
         refreshGymStateForAllWidgets(context, db, now)
         val ring = computeGymRing(db, now)
         JSONObject().apply {

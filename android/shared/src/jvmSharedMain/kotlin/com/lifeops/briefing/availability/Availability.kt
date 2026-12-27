@@ -1,0 +1,94 @@
+package com.lifeops.briefing.availability
+
+import com.lifeops.briefing.sync.SyncTask
+import org.json.JSONObject
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/*
+ * Whether a task or routine can be seen and ticked yet. Every way of finishing
+ * or skipping one goes through this file: tasks through [completedAs], routines
+ * through [RoutineGate.require]. AvailabilityCallersTest keeps it that way.
+ */
+
+class NotAvailableException(message: String) : IllegalArgumentException(message)
+
+private val WHEN = DateTimeFormatter.ofPattern("EEE MMM d, h:mm a", Locale.US)
+
+fun availableWords(at: LocalDateTime): String = at.format(WHEN)
+
+fun isAvailable(earliestStartEpochMillis: Long, now: Long): Boolean = earliestStartEpochMillis <= now
+
+fun SyncTask.isAvailable(now: Long): Boolean = isAvailable(earliestStartEpochMillis, now)
+
+/** Throws unless [task] may be finished at [now]. Reopening is always allowed. */
+fun requireCanFinish(task: SyncTask, now: Long) {
+    if (task.completed || task.isAvailable(now)) return
+    val at = java.time.Instant.ofEpochMilli(task.earliestStartEpochMillis)
+        .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+    throw NotAvailableException("Not available until ${availableWords(at)}")
+}
+
+/** The one way a task's done flag changes on either device. */
+fun SyncTask.completedAs(completed: Boolean, now: Long): SyncTask {
+    if (completed) requireCanFinish(this, now)
+    return copy(completed = completed)
+}
+
+/** When a routine can be seen and ticked: inside [window] if it has one, and not before [notBefore]. */
+data class RoutineGate(val window: String? = null, val notBefore: LocalDateTime? = null) {
+    private val weekly: WeeklyWindows? = WeeklyWindows.read(window)
+
+    val windowed: Boolean get() = weekly != null
+
+    fun openAt(now: LocalDateTime): Boolean =
+        (notBefore == null || now >= notBefore) && (weekly == null || weekly.openAt(now) != null)
+
+    /** The window stretch open at [now]; null without a window or outside it. */
+    fun span(now: LocalDateTime): Span? = if (openAt(now)) weekly?.openAt(now) else null
+
+    /** While closed, when it next opens; null while open. */
+    fun opensAt(now: LocalDateTime): LocalDateTime? {
+        if (openAt(now)) return null
+        val from = if (notBefore != null && notBefore > now) notBefore else now
+        if (weekly == null) return notBefore
+        return weekly.openAt(from)?.let { from } ?: weekly.nextAfter(from)?.start
+    }
+
+    /** The next time [openAt] changes, for alarms. */
+    fun nextChange(now: LocalDateTime): LocalDateTime? =
+        if (openAt(now)) weekly?.openAt(now)?.end?.plusMinutes(1) else opensAt(now)
+
+    /** Whether an event at one of [times] already answered the stretch open at [now]. */
+    fun answered(times: List<String>, now: LocalDateTime): Boolean {
+        val span = span(now) ?: return false
+        return times.any { runCatching { LocalDateTime.parse(it) >= span.start }.getOrDefault(false) }
+    }
+
+    fun require(name: String, at: LocalDateTime) {
+        if (openAt(at)) return
+        val opens = opensAt(at)?.let { "until ${availableWords(it)}" } ?: "now"
+        throw NotAvailableException("$name is not available $opens")
+    }
+
+    companion object {
+        const val WINDOW = "window"
+        const val NOT_BEFORE = "not_before"
+
+        fun parseTime(text: String?): LocalDateTime? = text?.takeIf { it.isNotBlank() }?.let {
+            runCatching {
+                if (it.length == 10) java.time.LocalDate.parse(it).atStartOfDay() else LocalDateTime.parse(it.replace(' ', 'T'))
+            }.getOrNull()
+        }
+
+        /** Reads the two keys from a routine's constraints JSON. */
+        fun of(constraintsJson: String?): RoutineGate {
+            val json = runCatching { JSONObject(constraintsJson.orEmpty()) }.getOrNull() ?: return RoutineGate()
+            return RoutineGate(
+                json.optString(WINDOW).takeIf { it.isNotBlank() },
+                parseTime(json.optString(NOT_BEFORE)),
+            )
+        }
+    }
+}

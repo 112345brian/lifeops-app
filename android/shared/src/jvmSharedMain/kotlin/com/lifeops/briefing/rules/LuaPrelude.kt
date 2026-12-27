@@ -24,7 +24,8 @@ local current          -- the routine whose check is running
 local upto = input.now -- history after this is ignored, while done() replays
 local replaying = false
 
-local DERIVED = { due = true, label = true, next = true, skipped = true, priority = true }
+local DERIVED = { due = true, label = true, next = true, skipped = true, priority = true, window = true,
+  not_before = true }
 
 local function slug(name)
   local s = name:lower():gsub("[^%w]+", "_"):gsub("^_+", ""):gsub("_+${'$'}", "")
@@ -104,6 +105,7 @@ function computed.overdue(d)
   return max(0, days_between(at:sub(1, 10), as_of()) - d.per)
 end
 function computed.tags(d) return d.tags end
+function computed.open(d) return d.open end
 
 -- Runs a routine's check once, so what others read from it is its final answer.
 local function settle(d)
@@ -196,7 +198,8 @@ for _, r in ipairs(input.routines) do
   local d = {
     id = r.id, title = r.title, times = r.times, per = r.perDays, anchor = r.anchor,
     base_due = r.due, history = {}, tags = (constraints[r.id] or {}).tags or {},
-    out = { due = r.due, skipped = r.skipped, next = r.next, priority = 0 }, forced = {}, touched = {},
+    out = { due = r.due, skipped = r.skipped, next = r.next, priority = 0, window = r.window,
+      not_before = r.notBefore }, open = r.open, forced = {}, touched = {},
   }
   d.name = slug(r.title) ~= "" and slug(r.title) or r.id
   d.handle = handle_for(d)
@@ -352,6 +355,7 @@ return function()
         local value = d.out[key]
         if value == nil then value = false end
         if key == "next" and value == false then change.clear_next = true
+        elseif key == "not_before" then change.notBefore = value
         elseif key ~= "label" or value then change[key] = value end
       end
       out.routines[d.id] = change

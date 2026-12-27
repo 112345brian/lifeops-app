@@ -29,6 +29,7 @@ fun withOwnedTasks(remote: List<RawTaskItem>, owned: List<OwnedTaskEntity>, zone
             progressMinutes = ((it.estimatedDurationMillis - it.remainingDurationMillis) / 60_000).toInt(),
             earliestDateTime = LocalDateTime.ofInstant(Instant.ofEpochMilli(it.earliestStartEpochMillis), zone).toString(),
             priority = it.priority,
+            hours = it.hoursSpec,
         )
     }
 }
@@ -45,13 +46,14 @@ fun shortOfTime(assignments: List<Assignment>, now: LocalDateTime, hours: WorkHo
     val verdicts = fits(
         due.map {
             Due(it.index.toString(), Duration.ofMinutes(it.value.remainingMin!!.toLong()),
-                after(it.value.dueInHours!!), it.value.startsInHours?.let(::after) ?: start, it.value.priority)
+                after(it.value.dueInHours!!), it.value.startsInHours?.let(::after) ?: start, it.value.priority, it.value.hours)
         },
         start, hours, zone, busy,
     )
     return due.mapNotNull { entry ->
         val fit = verdicts.getValue(entry.index.toString())
-        if (!fit.short || fit.overdue) return@mapNotNull null
+        // Not available yet: it holds its share of the hours but is not named.
+        if (!fit.short || fit.overdue || (entry.value.startsInHours ?: 0.0) > 0) return@mapNotNull null
         val title = entry.value.title ?: ""
         entry.value.dueInHours!! to ShortTask(title, "$title, ${fit.howShort().replaceFirstChar { it.lowercase() }}")
     }.sortedBy { it.first }.map { it.second }
