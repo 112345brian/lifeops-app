@@ -1,5 +1,7 @@
 package com.lifeops.briefing
 
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.isSystemInDarkTheme
 import com.lifeops.briefing.ui.Signboard
 import android.app.Activity
 import android.appwidget.AppWidgetManager
@@ -138,6 +140,16 @@ class WidgetConfigActivity : ComponentActivity() {
         val presetDefault = WidgetPresets.defaultConfigFor(providerClassName)
 
         setContent {
+            // Same story as the nav bar: Compose's own insets read 0 here, so
+            // the status bar height comes from the platform resource.
+            val statusBarHeightDp = remember {
+                val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+                (if (id > 0) resources.getDimension(id) / resources.displayMetrics.density else 24f).dp
+            }
+            val dark = isSystemInDarkTheme()
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !dark
+            }
             var navBarHeightDp by remember { mutableStateOf(navigationBarHeightDp()) }
             DisposableEffect(Unit) {
                 val decorView = window.decorView
@@ -159,12 +171,12 @@ class WidgetConfigActivity : ComponentActivity() {
             }
             com.lifeops.briefing.ui.LifeOpsTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    WidgetConfigScreen(
+                    Box(Modifier.padding(top = statusBarHeightDp)) { WidgetConfigScreen(
                         loadInitial = { loadInitialState(appWidgetId, glanceId, presetDefault) },
                         onSave = { config -> saveAndFinish(appWidgetId, glanceId, config) },
                         navBarHeightDp = navBarHeightDp,
                         providerClassName = providerClassName,
-                    )
+                    ) }
                 }
             }
         }
@@ -844,7 +856,7 @@ private fun WidgetPreview(
     moneyDisplayMode: MoneyDisplayMode,
     ynabCategoryName: String,
 ) {
-    val usingSample = state?.text == null
+    val usingSample = state?.fetchedAtEpochMillis == null
     val previewState = if (usingSample) SAMPLE_STATE else state
     val previewTasks = if (usingSample) SAMPLE_TASKS else (nextTasks ?: NextTasksState.empty())
     val visible = order.filter { it !in hidden }
@@ -865,8 +877,7 @@ private fun WidgetPreview(
     // full manual control over what shows; the preview's job is to render
     // that choice honestly, not re-guess it from an incidental placement size.
     val renderableOrder = visible.filter { section ->
-        !(section == WidgetSection.SEVERITY_DOTS && dotsInline) &&
-            !(previewState.text == null && section in TEXT_GATED_SECTIONS)
+        !(section == WidgetSection.SEVERITY_DOTS && dotsInline)
     }
 
     Column(
@@ -883,7 +894,7 @@ private fun WidgetPreview(
                 color = PREVIEW_ON_BG_DIM, fontSize = 10.sp,
             )
         }
-        Row(
+        if (WidgetSection.SEVERITY_DOTS !in hidden) Row(
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Signboard.Yellow)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -978,7 +989,7 @@ private fun ComboGridPreview(
     wideStrip: Boolean = false,
     stripShowsEventsRow: Boolean = false,
 ) {
-    val usingSample = state?.text == null
+    val usingSample = state?.fetchedAtEpochMillis == null
     val previewState = if (usingSample) SAMPLE_STATE else state
     Column(verticalArrangement = Arrangement.spacedBy((6 * scale).dp)) {
         if (usingSample) {

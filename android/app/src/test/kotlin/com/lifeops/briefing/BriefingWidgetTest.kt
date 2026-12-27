@@ -446,17 +446,14 @@ class BriefingWidgetTest {
         provideComposable {
             GlanceTheme {
                 BriefingContent(
-                    // temperatureF wouldn't actually be set with text still
-                    // null in practice (both come from the same facts
-                    // snapshot -- see TEXT_GATED_SECTIONS' docstring), but
-                    // this isolates that the gate itself still applies.
+                    // The phone never writes briefing text, so data must show without it.
                     state = BriefingState(date = "2026-07-12", text = null, temperatureF = 73),
                     nextTasks = NextTasksState.empty(),
                 )
             }
         }
 
-        onNode(hasText("73", true)).assertDoesNotExist()
+        onNode(hasText("73", true)).assertExists()
     }
 
     @Test
@@ -715,8 +712,7 @@ class BriefingWidgetTest {
             }
         }
 
-        onNode(hasText("No briefing yet", true)).assertExists()
-        onNode(hasText("Only task", true)).assertExists()
+                onNode(hasText("Only task", true)).assertExists()
         onNode(hasText("Papa's BBQ", true)).assertExists()
     }
 

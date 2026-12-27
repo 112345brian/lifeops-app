@@ -13,7 +13,7 @@
         android:paddingHorizontal="8dp"
         android:paddingVertical="4dp"
         android:text="@string/widget_preview_briefing_status"
-        android:textColor="#DAE5FF"
+        android:textColor="#111417"
         android:textSize="13sp"
         android:textStyle="bold" />
 
@@ -31,7 +31,7 @@
             android:background="@drawable/widget_preview_tile_bg"
             android:gravity="center"
             android:text="@string/widget_preview_gym"
-            android:textColor="#E4E2E9"
+            android:textColor="#FFFFFF"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -43,7 +43,7 @@
             android:background="@drawable/widget_preview_tile_bg"
             android:gravity="center"
             android:text="@string/widget_preview_money"
-            android:textColor="#E4E2E9"
+            android:textColor="#FFFFFF"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -54,7 +54,7 @@
             android:background="@drawable/widget_preview_tile_bg"
             android:gravity="center"
             android:text="@string/widget_preview_coursework"
-            android:textColor="#E4E2E9"
+            android:textColor="#FFFFFF"
             android:textSize="14sp"
             android:textStyle="bold" />
     </LinearLayout>
@@ -66,7 +66,7 @@
         android:ellipsize="end"
         android:maxLines="3"
         android:text="@string/widget_preview_briefing_text"
-        android:textColor="#E4E2E9"
+        android:textColor="#FFFFFF"
         android:textSize="13sp" />
 
     <TextView
@@ -74,6 +74,6 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:text="@string/widget_preview_up_next"
-        android:textColor="#A4A2AE"
+        android:textColor="#CFDAF2"
         android:textSize="12sp" />
 </LinearLayout>

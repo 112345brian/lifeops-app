@@ -10,6 +10,7 @@ import com.lifeops.briefing.data.toIsoLocalDateTime
 import com.lifeops.briefing.data.toRoutine
 import com.lifeops.briefing.isSkipped
 import com.lifeops.briefing.refreshGymStateForAllWidgets
+import com.lifeops.briefing.refreshSocialStateForAllWidgets
 import com.lifeops.briefing.status
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -48,13 +49,20 @@ object RoutineLog {
     suspend fun mark(context: Context, routineId: String, skipped: Boolean): Long {
         val db = LifeOpsDatabase.getInstance(context)
         val id = record(db, routineId, skipped)
-        if (routineId == "gym") refreshGymStateForAllWidgets(context, db, LocalDateTime.now())
+        refreshWidgets(context, db, routineId)
         return id
     }
 
     suspend fun undo(context: Context, routineId: String, eventId: Long) {
         val db = LifeOpsDatabase.getInstance(context)
         db.historyEventDao().deleteById(eventId)
-        if (routineId == "gym") refreshGymStateForAllWidgets(context, db, LocalDateTime.now())
+        refreshWidgets(context, db, routineId)
+    }
+
+    private suspend fun refreshWidgets(context: Context, db: LifeOpsDatabase, routineId: String) {
+        when (routineId) {
+            "gym" -> refreshGymStateForAllWidgets(context, db, LocalDateTime.now())
+            "partner", "friends" -> refreshSocialStateForAllWidgets(context, db, LocalDateTime.now())
+        }
     }
 }

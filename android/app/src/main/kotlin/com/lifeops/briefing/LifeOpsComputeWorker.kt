@@ -253,6 +253,23 @@ internal suspend fun computeGymRing(db: LifeOpsDatabase, now: LocalDateTime): Gy
     )
 }
 
+/** Puts today's partner and friends counts on every placed widget as soon as one is logged. */
+internal suspend fun refreshSocialStateForAllWidgets(context: Context, db: LifeOpsDatabase, now: LocalDateTime) {
+    val partner = daysSince(db.historyEventDao().getLastTimestampForDomain("partner"), now)
+    val friends = daysSince(db.historyEventDao().getLastTimestampForDomain("friends"), now)
+    for (glanceId in GlanceAppWidgetManager(context).getGlanceIds(BriefingWidget::class.java)) {
+        val current = try {
+            getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId)[WidgetKeys.BRIEFING_JSON]
+                ?.let { BriefingState.fromJson(it) }
+        } catch (e: JSONException) {
+            null
+        } ?: BriefingState.empty()
+        val updated = current.copy(partnerDaysSince = partner, friendDaysSince = friends)
+        updateAppWidgetState(context, glanceId) { prefs -> prefs[WidgetKeys.BRIEFING_JSON] = updated.toJson() }
+        BriefingWidget().update(context, glanceId)
+    }
+}
+
 /**
  * Recomputes just the gym-adherence ring ([computeGymRing]) against
  * whatever [HistoryEventDao] rows exist RIGHT NOW, and pushes it into every
@@ -406,6 +423,8 @@ internal data class ComputeTickResult(
     val discretionaryDollars: Int?,
     val courseworkHoursNext7d: Double,
     val nudges: List<String>,
+    val partnerDaysSince: Int? = null,
+    val friendDaysSince: Int? = null,
 )
 
 /**
@@ -485,6 +504,8 @@ internal suspend fun runComputeTick(
         discretionaryDollars = discretionaryDollars,
         courseworkHoursNext7d = hoursNext7d,
         nudges = nudges,
+        partnerDaysSince = daysSince(db.historyEventDao().getLastTimestampForDomain("partner"), now),
+        friendDaysSince = daysSince(db.historyEventDao().getLastTimestampForDomain("friends"), now),
     )
 }
 
@@ -555,7 +576,9 @@ internal suspend fun applyComputeTickResult(context: Context, result: ComputeTic
             gymLast7d = result.gymLast7d,
             gymTarget = result.gymTarget,
             discretionaryDollars = result.discretionaryDollars ?: current.discretionaryDollars,
-            courseworkHoursNext7d = result.courseworkHoursNext7d,
+            // Without a task account "0.0h" would read as a real, empty week.
+            courseworkHoursNext7d = result.courseworkHoursNext7d
+                .takeIf { WidgetConfigStore.getFlowSavvyToken(context) != null },
             attentionState = result.attention.state.name.lowercase(),
             attentionSymbol = result.attention.symbol,
             attentionLabel = result.attention.label,
@@ -570,6 +593,8 @@ internal suspend fun applyComputeTickResult(context: Context, result: ComputeTic
                 )
             },
             nudges = result.nudges,
+            partnerDaysSince = result.partnerDaysSince ?: current.partnerDaysSince,
+            friendDaysSince = result.friendDaysSince ?: current.friendDaysSince,
             fetchedAtEpochMillis = System.currentTimeMillis(),
         )
         updateAppWidgetState(context, glanceId) { prefs ->

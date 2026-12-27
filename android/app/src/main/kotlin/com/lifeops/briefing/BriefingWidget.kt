@@ -330,7 +330,6 @@ internal fun BriefingContent(
     val showBadge = WidgetSection.SEVERITY_DOTS !in config.hiddenSections
     val renderableOrder = visibleOrder.filter { section ->
         !(section == WidgetSection.SEVERITY_DOTS && dotsInline) &&
-            !(state.text == null && section in TEXT_GATED_SECTIONS) &&
             // At SMALL, only the compact sections render -- the
             // richer/wider ones (paragraph/events/up-next) still need
             // at least MEDIUM room. WEATHER and SOCIAL are allowed
@@ -393,28 +392,6 @@ internal fun BriefingContent(
         // because this branch discarded its only content at that size).
         // Not shown at SMALL -- no room for it, and it's about the
         // paragraph specifically, which never renders below MEDIUM anyway.
-        if (bucket != WidgetSizeBucket.SMALL && state.text == null &&
-            WidgetSection.BRIEFING_PARAGRAPH in visibleOrder) {
-            // Only the paragraph/money/coursework-tiles/freshness-line are
-            // gated behind a real briefing having arrived at least once --
-            // today's real calendar events, upcoming tasks, AND the gym ring
-            // (pulled independently via LifeOpsComputeWorker, not part of
-            // this LLM-generated snapshot) are all independent of briefing
-            // text and must keep rendering below, not get swallowed by this
-            // placeholder. Gated on BRIEFING_PARAGRAPH being visible at all,
-            // not just on state.text -- a single-stat preset widget (e.g.
-            // "LifeOps Gym") never shows the paragraph section in the first
-            // place, so it has nothing to wait on and shouldn't show a
-            // placeholder about a briefing it never displays (confirmed
-            // 2026-07-13: this placeholder was swallowing the gym ring on a
-            // freshly-placed Gym-only widget for up to a day, since
-            // GYM_RING used to be unconditionally text-gated below).
-            Text(
-                text = "No briefing yet — tap to configure",
-                style = TextStyle(color = Sign.Muted),
-            )
-        }
-
         // Shared height budget across every dynamic (unboundedly-sized) list
         // section enabled in THIS instance -- see allocateDynamicListCounts's
         // docstring for why this must be computed ONCE, jointly, rather than
@@ -444,7 +421,7 @@ internal fun BriefingContent(
             }
         }
         val dynamicListCounts = allocateDynamicListCounts(
-            heightDp - signChromeDp(state, bucket, dynamicSpecs.size), dynamicSpecs, reserveForStaleIndicator = state.text != null)
+            heightDp - signChromeDp(state, bucket, dynamicSpecs.size), dynamicSpecs, reserveForStaleIndicator = state.fetchedAtEpochMillis != null)
 
         for (group in groupSectionsForRendering(renderableOrder)) {
             if (group.size > 1) {
@@ -507,6 +484,8 @@ internal fun BriefingContent(
                             scale,
                             modifier = if (solo) GlanceModifier.fillMaxSize() else GlanceModifier.padding(top = 4.dp),
                             appPackage = config.weatherAppPackage)
+                    } else if (solo) {
+                        NoDataTile("WEATHER", scale)
                     }
                 }
                 WidgetSection.SOCIAL ->
@@ -523,32 +502,17 @@ internal fun BriefingContent(
                         // lot of vertical content already, and stacking
                         // there would cost an extra row it doesn't need.
                         SocialSection(state, scale, stacked = solo)
+                    } else if (solo) {
+                        NoDataTile("SOCIAL", scale)
                     }
             }
         }
-        if (bucket != WidgetSizeBucket.SMALL && state.text != null) {
+        if (bucket != WidgetSizeBucket.SMALL && state.fetchedAtEpochMillis != null) {
             StaleIndicator(state.fetchedAtEpochMillis)
         }
     }
 }
 
-/** Sections whose DATA only exists once a real briefing has arrived at
- * least once -- money/coursework/weather/sleep/social figures are all
- * fields on the same [BriefingState] JSON snapshot as [BriefingState.text],
- * so they're never populated independently of it. TODAY_EVENTS/UP_NEXT/
- * GYM_RING are deliberately NOT here: TODAY_EVENTS/UP_NEXT were always
- * independent of briefing text (see EventsSection's docstring), and
- * GYM_RING's primary source
- * ([nextTasks.gymRing][com.lifeops.briefing.data.NextTasksState]) is pulled
- * independently via LifeOpsComputeWorker -- gating it here used to
- * swallow a freshly-placed widget's gym ring for up to a day whenever no
- * briefing had landed yet, which is exactly the only content a single-stat
- * "LifeOps Gym" preset widget has (confirmed 2026-07-13). */
-internal val TEXT_GATED_SECTIONS = setOf(
-    WidgetSection.BRIEFING_PARAGRAPH,
-    WidgetSection.MONEY_TILE, WidgetSection.COURSEWORK_TILE, WidgetSection.WEATHER,
-    WidgetSection.SLEEP_TILE, WidgetSection.SOCIAL,
-)
 
 private const val LARGE_BASE_HEIGHT_DP = 250
 internal const val TASK_ROW_HEIGHT_DP = 34
@@ -1171,13 +1135,28 @@ private fun SoloableTileRow(
     section: WidgetSection, state: BriefingState, gymRing: GymRing?, scale: Float, solo: Boolean,
     config: WidgetDisplayConfig,
 ) {
-    if (solo) {
+    val empty = when (section) {
+        WidgetSection.MONEY_TILE -> "MONEY".takeIf { state.discretionaryDollars == null && state.discretionaryCurrentDollars == null }
+        WidgetSection.COURSEWORK_TILE -> "COURSEWORK".takeIf { state.courseworkHoursNext7d == null }
+        WidgetSection.SLEEP_TILE -> "SLEEP".takeIf { state.sleepMinutes == null }
+        else -> null
+    }
+    if (solo && empty != null) {
+        NoDataTile(empty, scale)
+    } else if (solo) {
         Box(modifier = GlanceModifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             TileRow(listOf(section), state, gymRing, scale, expand = true, config = config)
         }
     } else {
         TileRow(listOf(section), state, gymRing, scale, config = config)
     }
+}
+
+/** A widget with nothing to show yet says so instead of being a blank rectangle. */
+@Composable
+private fun NoDataTile(label: String, scale: Float) {
+    SoloStatCard(label = label, value = "\u2013", status = "NO DATA", accent = MONEY_SOLO_OK_ACCENT,
+        scale = scale, modifier = GlanceModifier.fillMaxSize())
 }
 
 /** Renders a contiguous run of gym-ring/money/coursework as one shared row
