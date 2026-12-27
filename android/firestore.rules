@@ -26,6 +26,16 @@ service cloud.firestore {
         && request.resource.data.line is string
         && request.resource.data.u == request.time;
     }
+    // Chunks of files attached on the phone, unencrypted. The computer deletes
+    // them once it has them.
+    match /lifeops/{key}/files/{part} {
+      allow get, list, delete: if key.size() >= 32;
+      allow create: if key.size() >= 32 && !revoked(key)
+        && request.resource.data.keys().hasOnly(['data', 'u'])
+        && request.resource.data.data is bytes
+        && request.resource.data.data.size() <= 716800
+        && request.resource.data.u == request.time;
+    }
     // The phone's snapshot and the computer's mark, each overwritten in place.
     match /lifeops/{key}/snapshot/{name} {
       allow get: if key.size() >= 32;

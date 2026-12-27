@@ -1,5 +1,9 @@
 package com.lifeops.briefing.sync
 
+import com.lifeops.briefing.attach.Attachment
+import com.lifeops.briefing.attach.CHUNK_BYTES
+import com.lifeops.briefing.attach.FileRemote
+import com.lifeops.briefing.attach.chunkCount
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -34,6 +38,8 @@ class Fetched(
     val pushToken: String? = null,
     /** Routine windows changed on the computer; only the phone acts on them. */
     val routineEdits: List<RoutineEdit> = emptyList(),
+    /** Attachments and what became of proposals, that came in the same way. */
+    val notes: List<Attachment> = emptyList(),
 )
 
 /** Where operations are shared. Every call throws [IOException] on failure. */
@@ -81,7 +87,7 @@ class Firestore(
     key: String,
     private val endpoint: String = "https://firestore.googleapis.com",
     private val pageSize: Int = 300,
-) : OpsRemote {
+) : OpsRemote, FileRemote {
     init {
         require(isSyncKey(key)) { "That is not a sync key" }
     }
@@ -127,7 +133,54 @@ class Firestore(
             if (names.isNotEmpty()) delete(names)
         } while (names.size == pageSize)
         delete(listOf("$space/snapshot/latest", "$space/snapshot/desktop"))
+        deleteAllFiles()
     }
+
+    /** Chunks the computer never took. Rules from before attachments refuse to list them: there are none. */
+    private fun deleteAllFiles() {
+        val query = JSONObject()
+            .put("from", JSONArray().put(JSONObject().put("collectionId", "files")))
+            .put("orderBy", JSONArray().put(order("__name__")))
+            .put("limit", BATCH)
+        do {
+            val reply = request("POST", "$space:runQuery", JSONObject().put("structuredQuery", query))
+            if (reply.code == 403) return
+            if (reply.code != 200) throw failure(reply)
+            val names = parsing {
+                val rows = JSONArray(reply.body)
+                (0 until rows.length()).mapNotNull { rows.getJSONObject(it).optJSONObject("document")?.getString("name") }
+            }
+            if (names.isNotEmpty()) delete(names)
+        } while (names.size == BATCH)
+    }
+
+    override fun putFile(id: String, bytes: ByteArray) {
+        // One request each, to stay well inside the size one may have.
+        for (n in 0 until chunkCount(bytes.size.toLong())) {
+            val chunk = bytes.copyOfRange(n * CHUNK_BYTES, minOf(bytes.size, (n + 1) * CHUNK_BYTES))
+            val name = "$space/files/$id-$n"
+            val data = JSONObject().put("data", JSONObject().put("bytesValue", Base64.getEncoder().encodeToString(chunk)))
+            val reply = commit(listOf(write(name, data).put("currentDocument", JSONObject().put("exists", false))))
+            if (reply.code == 200 || reply.code == 409) continue
+            // A rule that only allows creating can answer 403 for a document that exists.
+            if (reply.code != 403 || get(name) == null) throw failure(reply)
+        }
+    }
+
+    override fun getFile(id: String, chunks: Int): ByteArray? {
+        val out = ByteArrayOutputStream()
+        for (n in 0 until chunks) {
+            val doc = get("$space/files/$id-$n") ?: return null
+            out.write(parsing { Base64.getDecoder().decode(doc.getJSONObject("fields").getJSONObject("data").getString("bytesValue")) })
+        }
+        return out.toByteArray()
+    }
+
+    override fun deleteFile(id: String, chunks: Int) {
+        if (chunks > 0) delete((0 until chunks).map { "$space/files/$id-$it" })
+    }
+
+    override fun note(note: Attachment) = post("att-${note.id}", note.toLine())
 
     /** False too under rules that do not know about revoking. */
     private fun revoked(): Boolean = request("GET", "$space/revoked/mark", null).code == 200
@@ -144,6 +197,7 @@ class Firestore(
         val asks = mutableListOf<Ask>()
         val routineEdits = mutableListOf<RoutineEdit>()
         var pushToken: String? = null
+        val notes = mutableListOf<Attachment>()
         var newest: Instant? = null
         var readTime: Instant? = null
         var startAt: JSONObject? = null
@@ -189,13 +243,15 @@ class Firestore(
                         ids.add(name.substringAfterLast('/'))
                     } else {
                         // Rows come oldest first, so the last address wins.
-                        Ask.parse(line)?.let(asks::add) ?: RoutineEdit.parse(line)?.let(routineEdits::add)
+                        Ask.parse(line)?.let(asks::add)
+                            ?: RoutineEdit.parse(line)?.let(routineEdits::add)
+                            ?: Attachment.parse(line)?.let(notes::add)
                             ?: parsePushToken(line)?.let { pushToken = it }
                     }
                 }
             }
         } while (count == pageSize)
-        return Fetched(ops, ids, cursor(since, newest, readTime), asks, pushToken, routineEdits)
+        return Fetched(ops, ids, cursor(since, newest, readTime), asks, pushToken, routineEdits, notes)
     }
 
     /** Sends a request to the computer. */

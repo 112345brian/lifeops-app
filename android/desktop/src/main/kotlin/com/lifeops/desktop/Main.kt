@@ -2,6 +2,11 @@ package com.lifeops.desktop
 
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.RoutineEdit
+import com.lifeops.briefing.attach.Proposal
+import com.lifeops.briefing.attach.ProposalState
+import com.lifeops.briefing.attach.ProposedStep
+import com.lifeops.briefing.attach.acceptProposal
+import com.lifeops.briefing.ui.BreakdownActions
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.LocalDateTime
 
 private const val REFRESH_EVERY_MS = 5 * 60 * 1000L
@@ -55,6 +61,14 @@ fun main() = application {
 
         var asks by remember { mutableStateOf(emptyMap<String?, String>()) }
         fun readAskLines(): Map<String?, String> = askLines(TaskStore.defaultStateDir(), System.currentTimeMillis())
+        var breakdowns by remember { mutableStateOf(DesktopBreakdowns()) }
+        var attachProblem by remember { mutableStateOf<Pair<String, String>?>(null) }
+        val attachments = remember { AttachmentStore() }
+        suspend fun readBreakdowns() {
+            breakdowns = withContext(Dispatchers.IO) {
+                runCatching { loadBreakdowns(TaskStore.defaultStateDir(), System.currentTimeMillis()) }.getOrDefault(breakdowns)
+            }
+        }
         /** Runs one change, if any, then reads the tasks again. */
         suspend fun tasksAfter(change: TaskStore.() -> Unit) {
             shared = withContext(Dispatchers.IO) {
@@ -101,7 +115,41 @@ fun main() = application {
                 tasksAfter {}
                 suggestion = withContext(Dispatchers.IO) { Suggestion.load(TaskStore.defaultStateDir()) }
                 asks = withContext(Dispatchers.IO) { readAskLines() }
+                readBreakdowns()
                 delay(TASKS_EVERY_MS)
+            }
+        }
+        /** One change about [task]'s attachments, then the phone is told. */
+        fun attaching(task: String, change: () -> Unit) {
+            scope.launch {
+                val failure = withContext(Dispatchers.IO) { runCatching(change).exceptionOrNull() }
+                attachProblem = failure?.let { task to (it.message ?: "Could not save") }
+                tasksAfter {}
+                readBreakdowns()
+                syncNow()
+            }
+        }
+        fun addFiles(task: String, files: List<File>) = attaching(task) {
+            // One that cannot be attached does not keep the others out.
+            val problems = files.mapNotNull { file ->
+                runCatching { attachments.addFile(task, file) }.exceptionOrNull()?.let { "${file.name}: ${it.message}" }
+            }
+            require(problems.isEmpty()) { problems.joinToString(", ") }
+        }
+        fun actions(task: String) = object : BreakdownActions {
+            override fun breakDown() = attaching(task) { store.ask(task, System.currentTimeMillis(), breakdown = true) }
+            override fun pickFiles() {
+                chooseFiles().takeIf { it.isNotEmpty() }?.let { addFiles(task, it) }
+            }
+            override fun addLink(url: String) = attaching(task) { attachments.addLink(task, url) }
+            override fun addNote(text: String) = attaching(task) { attachments.addNote(task, text) }
+            override fun remove(id: String) = attaching(task) { attachments.remove(id) }
+            override fun accept(proposal: Proposal, kept: List<ProposedStep>) = attaching(task) {
+                store.update(task) { acceptProposal(it, proposal.shape, kept) }
+                attachments.decide(proposal.id, ProposalState.ACCEPTED)
+            }
+            override fun reject(proposal: Proposal) = attaching(task) {
+                attachments.decide(proposal.id, ProposalState.REJECTED)
             }
         }
         val tasks = remember(config) {
@@ -166,6 +214,7 @@ fun main() = application {
                 suggestion = suggestion?.takeIf { System.currentTimeMillis() - it.at < SUGGESTION_SHOWN_MS }?.text,
                 asks = asks,
                 commands = commands,
+                breakdowns = DesktopBreakdownHost(breakdowns, ::actions, ::addFiles, attachProblem),
                 completingTaskId = completing,
                 routineEdits = routineEdits,
                 onRoutineEdit = { routine, window, notBefore ->

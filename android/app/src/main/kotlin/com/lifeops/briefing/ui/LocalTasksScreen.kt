@@ -313,6 +313,7 @@ fun LocalTasksScreen() {
                             if (!task.completed) TextButton(enabled = !busy, onClick = { command { repository.recordProgress(task.id, Duration.ofMinutes(15).toMillis()) } }) { Text("Log 15 min") }
                         }
                         if (!task.completed) AskClaude(task.id)
+                        if (!task.completed) PhoneBreakdown(task.id, repository)
                     }
                 }
                 }

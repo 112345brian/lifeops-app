@@ -16,6 +16,8 @@ import java.io.IOException
 private const val KEPT = 10
 /** Past this an unanswered request is no longer looked for. */
 private const val LOOKED_FOR_MS = 2 * 60 * 60 * 1000L
+/** Steps stay worth having for a day. */
+private const val STEPS_LOOKED_FOR_MS = 24 * 60 * 60 * 1000L
 
 /** One request made on this phone and what the computer last said about it. */
 data class Asked(val ask: Ask, val status: AskStatus? = null)
@@ -50,12 +52,16 @@ object PhoneAsks {
         state.value = kept
     }
 
-    /** Sends the tasks first, so the computer judges what is on this phone now. */
-    suspend fun send(context: Context, task: String?) = withContext(Dispatchers.IO) {
-        val ask = Ask.new(task)
+    /**
+     * Sends the tasks first, so the computer judges what is on this phone now; with
+     * [breakdown], also the attachments still waiting here.
+     */
+    suspend fun send(context: Context, task: String?, breakdown: Boolean = false) = withContext(Dispatchers.IO) {
+        val ask = Ask.new(task, breakdown = breakdown)
         save(context, load(context) + Asked(ask))
         TaskSync.syncIfConfigured(context)
         val problem = try {
+            if (breakdown) PhoneBreakdowns.flush(context)
             val remote = PhoneCloud.remote(context)
             if (remote == null) "Sync is off." else null.also { remote.ask(ask) }
         } catch (e: IOException) {
@@ -66,7 +72,10 @@ object PhoneAsks {
 
     /** One read, and only while a request is still open. */
     suspend fun refresh(context: Context, now: Long = System.currentTimeMillis()) = withContext(Dispatchers.IO) {
-        if (load(context).none { it.status?.finished != true && now - it.ask.at < LOOKED_FOR_MS }) {
+        val open = load(context).any {
+            it.status?.finished != true && now - it.ask.at < if (it.ask.breakdown) STEPS_LOOKED_FOR_MS else LOOKED_FOR_MS
+        }
+        if (!open) {
             // Still redraws, so that silence turns into "computer off" on screen.
             return@withContext
         }
@@ -75,7 +84,10 @@ object PhoneAsks {
     }
 
     /** Takes in the computer's document. */
-    fun received(context: Context, outbox: JSONObject) = record(context, askStatuses(outbox.optJSONArray("asks")))
+    fun received(context: Context, outbox: JSONObject) {
+        PhoneBreakdowns.received(context, outbox)
+        record(context, askStatuses(outbox.optJSONArray("asks")))
+    }
 
     private fun record(context: Context, statuses: List<AskStatus>) {
         if (statuses.isEmpty()) return

@@ -1,6 +1,7 @@
 package com.lifeops.briefing.ui
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,6 +13,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -24,6 +26,9 @@ import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskRepository
 import com.lifeops.briefing.data.toPast
+import com.lifeops.briefing.PhoneBreakdowns
+import com.lifeops.briefing.PhoneCloud
+import com.lifeops.briefing.attach.cleanLink
 import com.lifeops.briefing.localTasksChanged
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -44,7 +49,22 @@ internal fun sharedTaskText(text: CharSequence?, subject: CharSequence?): String
     return joined.take(500).trim()
 }
 
-/** Share target: a filled add sheet. Nothing is saved until Add is pressed. */
+/** The files another app shared, if it shared any rather than text. */
+@Suppress("DEPRECATION")
+internal fun sharedFiles(intent: Intent?): List<Uri> = when (intent?.action) {
+    // Safe calls: an action compared with a Java constant does not smart-cast the intent.
+    Intent.ACTION_SEND -> listOfNotNull(intent?.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+    Intent.ACTION_SEND_MULTIPLE -> intent?.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+    else -> emptyList()
+}
+
+/** The first web link in shared text. */
+internal fun sharedLink(text: String): String? = Regex("https?://\\S+").find(text)?.value?.let(::cleanLink)
+
+/**
+ * Share target: a filled add sheet, or for a file the task to attach it to. Nothing
+ * is saved until Add or a task is pressed.
+ */
 class ShareActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,7 +72,9 @@ class ShareActivity : ComponentActivity() {
         val shared = intent?.takeIf { it.action == Intent.ACTION_SEND }?.let {
             sharedTaskText(it.getCharSequenceExtra(Intent.EXTRA_TEXT), it.getCharSequenceExtra(Intent.EXTRA_SUBJECT))
         }.orEmpty()
-        if (shared.isEmpty()) return finish()
+        val files = sharedFiles(intent)
+        val link = if (files.isEmpty()) sharedLink(shared) else null
+        if (shared.isEmpty() && files.isEmpty()) return finish()
         ThemePref.load(this)
         val db = LifeOpsDatabase.getInstance(this)
         val repository = OwnedTaskRepository(db)
@@ -68,6 +90,36 @@ class ShareActivity : ComponentActivity() {
                 ) {
                     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        var attaching by remember { mutableStateOf(files.isNotEmpty()) }
+                        if (link != null && PhoneCloud.isOn(applicationContext)) {
+                            TextButton(onClick = { attaching = !attaching }) {
+                                Text(if (attaching) "New task instead" else "Attach link to a task")
+                            }
+                        }
+                        if (attaching) {
+                            if (!PhoneCloud.isOn(applicationContext)) Text("Turn on sync to attach files.")
+                            else tasks.filter { !it.completed }.forEach { task ->
+                                TextButton(enabled = !busy, onClick = {
+                                    busy = true
+                                    scope.launch {
+                                        // The files are only readable while this screen lives.
+                                        val problem = withContext(NonCancellable) {
+                                            if (link != null) {
+                                                PhoneBreakdowns.addLink(applicationContext, task.id, link)
+                                                null
+                                            } else {
+                                                PhoneBreakdowns.addFiles(applicationContext, task.id, files)
+                                            }
+                                        }
+                                        if (problem == null) finish() else {
+                                            message = problem
+                                            busy = false
+                                        }
+                                    }
+                                }) { Text(task.title) }
+                            }
+                            return@Column
+                        }
                         TaskEditor(null, busy, initialText = shared, past = tasks.map { it.toPast() }, onBadInput = { message = it }) { draft ->
                             busy = true
                             scope.launch {

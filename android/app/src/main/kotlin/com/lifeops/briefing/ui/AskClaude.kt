@@ -27,7 +27,7 @@ internal fun AskClaude(task: String?, modifier: Modifier = Modifier) {
     if (!PhoneCloud.isOn(context)) return
     val scope = rememberCoroutineScope()
     val asks by PhoneAsks.all(context).collectAsState()
-    val last = asks.orEmpty().lastOrNull { it.ask.task == task }
+    val last = asks.orEmpty().lastOrNull { it.ask.task == task && !it.ask.breakdown }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(last) {
         while (last != null && last.status?.finished != true) {

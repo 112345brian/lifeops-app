@@ -1,5 +1,9 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.attach.Attachment
+import com.lifeops.briefing.attach.CHUNK_BYTES
+import com.lifeops.briefing.attach.Kind
+import com.lifeops.briefing.attach.sha256Hex
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.data.PhoneSnapshot
@@ -20,6 +24,7 @@ import com.sun.net.httpserver.HttpServer
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -65,15 +70,15 @@ private class FakeFirestore {
         }
     }
 
-    private fun revoked(name: String) = name.replace(Regex("/(ops|snapshot)/[^/]+$"), "/revoked/mark") in docs
+    private fun revoked(name: String) = name.replace(Regex("/(ops|snapshot|files)/[^/]+$"), "/revoked/mark") in docs
 
     private fun commit(exchange: HttpExchange, all: JSONArray) {
         time = time.plusMillis(1)
         val list = (0 until all.length()).map { all.getJSONObject(it) }
         if (list.all { it.has("delete") }) {
             val names = list.map { it.getString("delete") }
-            // Only what a revoked key holds can be deleted.
-            if (failDeletes || !names.all(::revoked)) return reply(exchange, 403, """{"error":{"status":"PERMISSION_DENIED"}}""")
+            // Only file chunks, and what a revoked key holds, can be deleted.
+            if (failDeletes || !names.all { "/files/" in it || revoked(it) }) return reply(exchange, 403, """{"error":{"status":"PERMISSION_DENIED"}}""")
             names.forEach(docs::remove)
             return reply(exchange, 200, "{}")
         }
@@ -82,7 +87,7 @@ private class FakeFirestore {
         }
         for (write in list) {
             val name = write.getJSONObject("update").getString("name")
-            val isOp = "/ops/" in name || "/revoked/" in name
+            val isOp = "/ops/" in name || "/revoked/" in name || "/files/" in name
             val exists = name in docs
             // The rules: operations are created once; only the two marks are overwritten.
             val allowed = if (isOp) !exists else name.substringAfterLast('/') in setOf("latest", "desktop")
@@ -108,7 +113,8 @@ private class FakeFirestore {
         val after = query.optJSONObject("startAt")?.getJSONArray("values")?.let {
             Instant.parse(it.getJSONObject(0).getString("timestampValue")) to it.getJSONObject(1).getString("referenceValue")
         }
-        val rows = docs.entries.filter { it.key.startsWith("$parent/ops/") }
+        val collection = query.getJSONArray("from").getJSONObject(0).getString("collectionId")
+        val rows = docs.entries.filter { it.key.startsWith("$parent/$collection/") }
             .sortedWith(compareBy<Map.Entry<String, JSONObject>> { stamp(it.value) }.thenBy { it.key })
             .filter { since == null || stamp(it.value) > since }
             .filter { after == null || stamp(it.value) > after.first || (stamp(it.value) == after.first && it.key > after.second) }
@@ -157,6 +163,30 @@ class CloudSyncTest {
     fun tearDown() {
         fake.stop()
         root.deleteRecursively()
+    }
+
+    @Test
+    fun `a file travels in chunks, is deleted once here, and a revoked key keeps none`() {
+        val phone = remote()
+        val computer = remote()
+        val bytes = ByteArray(CHUNK_BYTES * 2 + 5) { (it % 251).toByte() }
+        val id = "0123456789abcdef"
+        phone.putFile(id, bytes)
+        phone.putFile(id, bytes)
+        assertEquals(3, fake.docs.keys.count { "/files/" in it })
+        phone.note(Attachment(id, "t1", 5, Kind.FILE, "a.pdf", size = bytes.size.toLong(), chunks = 3, sha = sha256Hex(bytes)))
+        val fetched = computer.fetch(null)
+        assertTrue(fetched.ops.isEmpty())
+        assertEquals("a.pdf", fetched.notes.single().name)
+        val store = AttachmentStore(File(root, "files")) { 10 }
+        store.receive(fetched.notes)
+        assertTrue(store.pending("t1"))
+        assertTrue(store.pull(computer))
+        assertArrayEquals(bytes, store.localFiles("t1").single().second.readBytes())
+        assertEquals(0, fake.docs.keys.count { "/files/" in it })
+        phone.putFile("fedcba9876543210", bytes)
+        phone.revoke()
+        assertEquals(0, fake.docs.keys.count { "/files/" in it })
     }
 
     @Test

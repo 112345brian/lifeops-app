@@ -80,6 +80,18 @@ The line under the button says what became of it: asking, looking, the answer, o
 
 Lateness and today's plan are plain arithmetic and are recomputed as you look; they need no request.
 
+### Break down a task
+
+"Break down" on a task (phone or desktop) asks Claude on this computer for steps, or problem items, each with a time and a one-line reason, plus questions when the brief is unclear. Nothing changes until you press Accept; you can edit or remove lines first. Accepted steps are ordinary steps, so the time they really take corrects later estimates, and a number you change counts as yours.
+
+Attach files (PDF, images, text, Markdown, LaTeX, CSV, Word `.docx`, `.odt`; 10 MB a file, 30 MB and 20 attachments a task), links and notes: on the phone with "Attach" or the share sheet, on the desktop with "Add file" or by dropping onto the task. It needs `"judge": true`, the watcher running and counts towards `maxManualPerDay`. Adding or removing an attachment on a task that already has a proposal asks again by itself, two minutes after the last change.
+
+- The run sees copies of that task's files, alone in a temporary folder, and may only `Read` them. It has no task tools, no web, no context file and no session. Its reply can only become a proposal for that task.
+- It is also sent the task's title, due date and steps, the links and notes, and up to 15 finished pieces of work of the same kind with their real times.
+- Links are stored and shown to Claude as text. Nothing opens them.
+- **Stored unencrypted:** files, links, notes and proposals in `%APPDATA%\LifeOps\tasks` (`attachments` folder and `attachments.json`); on the phone in the app's private storage until sent; in Firestore, where file chunks stay until this computer has them, and links and notes stay among the task changes until the sync key is replaced. Anyone with the sync key, or access to the Firebase project, can read them.
+- With the computer off, a phone's files wait in Firestore and the request says so after 2 minutes. A request the computer sees within a day is still answered.
+
 ### What it may do
 
 - The message goes into today's session (`claude -p --resume`), or starts it. If that session is open, a copy is asked instead and nothing is written to it, so the answer is not in the open chat.

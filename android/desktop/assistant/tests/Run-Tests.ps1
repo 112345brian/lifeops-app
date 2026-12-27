@@ -377,6 +377,49 @@ Test 'worksheets come only from the configured folders' {
     Set-Content (Join-Path $case 'watcher.json') '{"worksheetFolders":'
     Assert (-not @(Get-WorksheetFolders $case).Count) 'damaged config'
 }
+Test 'a breakdown run sees only that task''s copies, no task tools and no context' {
+    $folder = Join-Path $case 'attachments\abc'; New-Item -ItemType Directory -Force $folder | Out-Null
+    $one = Join-Path $folder 'aaaaaaaa.pdf'; Set-Content $one 'brief'
+    $two = Join-Path $folder 'bbbbbbbb.txt'; Set-Content $two 'notes'
+    Set-Content (Join-Path $folder 'other.pdf') 'not listed'
+    Set-Content (Join-Path $case 'grant.json') (@{ breakdown = 't1'; files = @($one, $two); estimate = @('t1'); sheet = $one } | ConvertTo-Json)
+    $body = "Set-Content '$case\cwd.txt' (@((Get-Location).Path) + @((Get-ChildItem -LiteralPath (Get-Location).Path).Name))`n" +
+        "@{ type = 'result'; is_error = `$false; result = ('x' * 9000) } | ConvertTo-Json -Compress"
+    $r = Judge (New-FakeClaude $body) @{ GrantFile = (Join-Path $case 'grant.json') }
+    Assert ($r.status -eq 'answered' -and $r.text.Length -eq 9000) "$($r.status) $($r['reason'])"
+    $s = Seen
+    $cwd, $files = Get-Content (Join-Path $case 'cwd.txt')
+    Assert ((@($files) -join ',') -eq 'attachment1.pdf,attachment2.txt') "files $files"
+    Assert (-not (Test-Path -LiteralPath $cwd)) 'copies removed'
+    Assert ((After $s.args '--tools') -eq 'Read') 'only Read built in'
+    Assert ($s.args -notcontains '--allowedTools' -and (After $s.args '--disallowedTools') -match 'list_tasks') 'no task tools'
+    Assert ($s.args -contains '--no-session-persistence' -and $s.args -notcontains '--resume') 'alone'
+    Assert ((Get-Content (Join-Path $case 'unattended-mcp.json') -Raw) -notmatch 'lifeops') 'no task server'
+    Assert (-not (Get-Content (Join-Path $case 'unattended-prompt.md') -Raw).Contains('My fact')) 'no context file'
+    $allow = (Get-Content (Join-Path $case 'unattended-settings.json') -Raw | ConvertFrom-Json).permissions.allow
+    Assert (@($allow).Count -eq 2 -and @($allow | Where-Object { $_ -notmatch '^Read\(//' }).Count -eq 0) "$allow"
+}
+Test 'a breakdown guard allows reading its files and nothing else' {
+    $file = Join-Path $case 'a.pdf'; Set-Content $file 'x'
+    $grantFile = Join-Path $case 'grant.json'
+    @{ breakdown = 't1'; files = @($file); estimate = @('t1'); rate = @('t1') } | ConvertTo-Json | Set-Content $grantFile
+    $g = Read-Grant $grantFile
+    Assert ((Get-UnattendedDecision 'Read' @{ file_path = $file } $g) -eq 'allow') 'own file'
+    foreach ($bad in @(@('Read', @{ file_path = $grantFile }), @('mcp__lifeops__list_tasks', @{}),
+            @('mcp__lifeops__set_estimate', @{ id = 't1' }), @('mcp__lifeops__set_steps', @{ id = 't1' }))) {
+        Assert ((Get-UnattendedDecision $bad[0] $bad[1] $g) -eq 'deny') $bad[0]
+    }
+}
+Test 'attachments come only from one task folder of the app' {
+    $mine = Join-Path $case 'attachments\a'; $other = Join-Path $case 'attachments\b'
+    New-Item -ItemType Directory -Force $mine, $other | Out-Null
+    foreach ($f in "$mine\a.pdf", "$mine\a.exe", "$other\b.pdf", "$case\c.pdf") { Set-Content $f 'x' }
+    foreach ($bad in @(@("$case\c.pdf"), @("$mine\a.pdf", "$other\b.pdf"), @("$mine\a.exe"), @("$mine\..\..\c.pdf"),
+            @("$mine\none.pdf"), @('\\server\share\attachments\a\a.pdf'))) {
+        Assert ($null -eq (New-AttachmentStage $bad $case)) "$bad"
+    }
+    Assert ((New-AttachmentStage @("$mine\a.pdf") $case).files.Count -eq 1) 'allowed'
+}
 Test 'the script prints one line the watcher can read' {
     $env:LIFEOPS_ASSISTANT_DIR = $case
     New-Context

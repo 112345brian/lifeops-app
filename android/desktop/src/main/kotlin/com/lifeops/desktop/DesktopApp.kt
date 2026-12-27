@@ -106,6 +106,7 @@ fun DesktopApp(
     /** Routine windows changed here, by routine; shown until the phone's data is newer. */
     routineEdits: Map<String, RoutineEdit> = emptyMap(),
     onRoutineEdit: ((String, String, String) -> Unit)? = null,
+    breakdowns: DesktopBreakdownHost? = null,
 ) {
     Surface(modifier = Modifier.fillMaxSize()) {
         Row {
@@ -141,7 +142,7 @@ fun DesktopApp(
                         Page.TASKS -> TasksPage(shared.tasks, commands, config.workHours.including(shared.hourSets),
                             { onSaveConfig(config.copy(hoursPerDay = it)) },
                             Instant.ofEpochMilli(nowEpochMillis),
-                            busySpans(state.snapshot?.calendar.orEmpty()), shared.timers, asks = asks)
+                            busySpans(state.snapshot?.calendar.orEmpty()), shared.timers, asks = asks, breakdowns = breakdowns)
                         Page.ATTENTION -> state.snapshot?.let { AttentionScreen(it.quietBriefing(now)) } ?: NothingYet()
                         Page.ROUTINES -> state.snapshot?.let { RoutinesPage(it, now, routineEdits, onRoutineEdit) } ?: NothingYet()
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours)
