@@ -50,6 +50,15 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.lifeops.briefing.TaskSync
+import com.lifeops.briefing.data.LifeOpsDatabase
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import com.lifeops.briefing.data.BriefingState
 
 /**
@@ -62,6 +71,19 @@ import com.lifeops.briefing.data.BriefingState
  * [SystemScreen] -- see that file and PanelActivity.kt's kdoc.
  */
 class MainActivity : ComponentActivity() {
+    /** On opening, and after each change to a local task. */
+    private fun syncTasksWhileOpen() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                LifeOpsDatabase.getInstance(this@MainActivity).ownedTaskDao().observeAll().collectLatest {
+                    delay(1_000)
+                    // The sync's own writes restart this block; let it finish.
+                    withContext(NonCancellable) { TaskSync.syncIfConfigured(applicationContext) }
+                }
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Match system icons to the same system appearance used by LifeOpsTheme.
@@ -71,6 +93,7 @@ class MainActivity : ComponentActivity() {
         )
         ThemePref.load(this)
         com.lifeops.briefing.Reminders.requestPermissionOnce(this)
+        syncTasksWhileOpen()
         setContent {
             val dark = ThemePref.isDark()
             // The system bar icons follow the chosen theme, not only the system's.

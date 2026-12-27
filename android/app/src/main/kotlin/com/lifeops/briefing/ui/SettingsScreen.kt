@@ -445,7 +445,7 @@ private fun DesktopSyncRow(context: Context) {
     Column(Modifier.fillMaxWidth().padding(16.dp)) {
         RowText(
             "Desktop sync",
-            folder?.let { "Writing to ${it.lastPathSegment?.substringAfter(':')}" }
+            folder?.let { "Syncing with ${it.lastPathSegment?.substringAfter(':')}" }
                 ?: "Off. The file holds task titles and money figures, no passwords.",
         )
         Row {

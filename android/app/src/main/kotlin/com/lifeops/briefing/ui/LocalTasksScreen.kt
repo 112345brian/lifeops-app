@@ -7,7 +7,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Switch
 import androidx.compose.foundation.selection.toggleable
 import com.lifeops.briefing.scheduling.fits
-import com.lifeops.briefing.scheduling.Fit
+import com.lifeops.briefing.scheduling.label
 import com.lifeops.briefing.scheduling.Due
 import android.content.Context
 import java.time.ZoneOffset
@@ -211,19 +211,6 @@ fun LocalTasksScreen() {
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } },
         )
-    }
-}
-
-private fun Fit.label(): String {
-    fun Duration.words(): String {
-        val minutes = abs().toMinutes()
-        return if (minutes < 60) "$minutes min" else "${minutes / 60} h" + (minutes % 60).let { if (it == 0L) "" else " $it min" }
-    }
-    return when {
-        overdue -> "Overdue"
-        short -> "Short by ${spare.words()}"
-        tight -> "Tight, ${spare.words()} to spare"
-        else -> "Enough time, ${spare.words()} to spare"
     }
 }
 

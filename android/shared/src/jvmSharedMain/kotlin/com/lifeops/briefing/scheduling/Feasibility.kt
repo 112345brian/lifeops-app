@@ -38,3 +38,17 @@ private fun capacity(from: Instant, to: Instant, perDay: Duration, zone: ZoneId)
     }
     return total
 }
+
+/** The verdict in words, the same on phone and desktop. */
+fun Fit.label(): String {
+    fun Duration.words(): String {
+        val minutes = abs().toMinutes()
+        return if (minutes < 60) "$minutes min" else "${minutes / 60} h" + (minutes % 60).let { if (it == 0L) "" else " $it min" }
+    }
+    return when {
+        overdue -> "Overdue"
+        short -> "Short by ${spare.words()}"
+        tight -> "Tight, ${spare.words()} to spare"
+        else -> "Enough time, ${spare.words()} to spare"
+    }
+}
