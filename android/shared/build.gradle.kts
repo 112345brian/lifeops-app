@@ -44,9 +44,10 @@ kotlin {
             api(compose.material3)
             api(compose.ui)
         }
-        // Runs the user's routine scripts (QuickJS, JavaScript).
+        // Runs the user's routine scripts: Lua (LuaJ), and older JavaScript ones (QuickJS).
         jvmSharedMain.dependencies {
             implementation("io.github.dokar3:quickjs-kt:1.1.4")
+            implementation("org.luaj:luaj-jse:3.0.1")
         }
         getByName("desktopMain").resources.srcDir("src/androidMain/res")
         getByName("desktopMain").dependencies {

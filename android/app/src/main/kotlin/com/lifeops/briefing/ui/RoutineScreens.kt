@@ -57,6 +57,8 @@ import com.lifeops.briefing.rules.RoutineRules
 import com.lifeops.briefing.status
 import java.time.LocalDateTime
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Human-readable cadence phrasing for a [RoutineEntity], replacing the old
@@ -169,6 +171,7 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
     var anchor by remember { mutableStateOf(RoutineEntity.ANCHOR_WINDOW) }
     var onDue by remember { mutableStateOf(RoutineEntity.ON_DUE_NOTIFY) }
     var constraintsJson by remember { mutableStateOf("") }
+    var tags by remember { mutableStateOf("") }
     var advanced by remember { mutableStateOf(false) }
     var loaded by remember { mutableStateOf(routineId == null) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -184,6 +187,7 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                 anchor = existing.anchor
                 onDue = existing.onDue
                 constraintsJson = existing.constraintsJson ?: ""
+                tags = tagsOf(constraintsJson)
             }
             loaded = true
         }
@@ -208,7 +212,14 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(text = "Advanced view", style = MaterialTheme.typography.labelLarge)
-                Switch(checked = advanced, onCheckedChange = { advanced = it })
+                Switch(
+                    checked = advanced,
+                    onCheckedChange = {
+                        // Both views show the tags.
+                        if (it) constraintsJson = withTags(constraintsJson, tags) else tags = tagsOf(constraintsJson)
+                        advanced = it
+                    },
+                )
             }
             Spacer(Modifier.height(12.dp))
 
@@ -226,6 +237,14 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                     value = title,
                     onValueChange = { title = it },
                     label = { Text("Title") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = tags,
+                    onValueChange = { tags = it },
+                    label = { Text("Tags") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -309,7 +328,8 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                                 perDays = days,
                                 anchor = anchor,
                                 onDue = onDue,
-                                constraintsJson = constraintsJson.ifBlank { null },
+                                constraintsJson = (if (advanced) constraintsJson else withTags(constraintsJson, tags))
+                                    .ifBlank { null },
                             ),
                         )
                         onSaved()
@@ -341,3 +361,21 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
     }
 }
 
+/** A routine's tags, kept in its constraints for rule scripts. */
+internal fun tagsOf(constraintsJson: String): String {
+    val tags = runCatching { JSONObject(constraintsJson).optJSONArray("tags") }.getOrNull() ?: return ""
+    return (0 until tags.length()).joinToString(", ") { tags.optString(it) }
+}
+
+/** [constraintsJson] with [tags] (comma or space separated); text that is not JSON is left as typed. */
+internal fun withTags(constraintsJson: String, tags: String): String {
+    val json = if (constraintsJson.isBlank()) {
+        JSONObject()
+    } else {
+        runCatching { JSONObject(constraintsJson) }.getOrNull() ?: return constraintsJson
+    }
+    val words = tags.split(',', ' ').map { it.trim().removePrefix("#") }.filter { it.isNotEmpty() }.distinct()
+    if (words.joinToString(", ") == tagsOf(constraintsJson)) return constraintsJson
+    if (words.isEmpty()) json.remove("tags") else json.put("tags", JSONArray(words))
+    return if (json.length() == 0) "" else json.toString()
+}
