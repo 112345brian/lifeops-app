@@ -11,6 +11,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.lifeops.briefing.ReminderSettings
 import com.lifeops.briefing.ui.MainActivity
 
 private const val CHANNEL = "rules"
@@ -23,7 +24,7 @@ internal fun postRuleNotification(context: Context, key: String, title: String, 
         return false
     }
     val manager = NotificationManagerCompat.from(context)
-    if (!manager.areNotificationsEnabled()) return false
+    if (!manager.areNotificationsEnabled() || !ReminderSettings.notify(context)) return false
     context.getSystemService(NotificationManager::class.java)
         .createNotificationChannel(NotificationChannel(CHANNEL, "Rules", NotificationManager.IMPORTANCE_DEFAULT))
     val open = PendingIntent.getActivity(

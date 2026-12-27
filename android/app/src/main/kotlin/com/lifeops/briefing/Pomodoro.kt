@@ -29,7 +29,7 @@ data class PomodoroSettings(
  * never counts as time on the task.
  */
 object Pomodoro {
-    private const val KEY = "pomodoro"
+    internal const val KEY = "pomodoro"
     private const val ACTION_END = "com.lifeops.briefing.POMODORO_END"
     private const val ACTION_NEXT = "com.lifeops.briefing.POMODORO_NEXT"
 

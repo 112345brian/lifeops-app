@@ -98,7 +98,10 @@ internal object WakeAlarms {
             val tasks = LifeOpsDatabase.getInstance(context).ownedTaskDao().getAll()
             val now = Instant.now()
             val busy = PhoneCalendar.busy(context, now, now.plus(HORIZON))
-            schedule(context, nextMoment(tasks, planningHours(context), now, ZoneId.systemDefault(), busy))
+            val next = nextMoment(tasks, planningHours(context), now, ZoneId.systemDefault(), busy)
+            // Also wake when a calendar entry is over, to take it out.
+            val expiry = LifeOpsCalendar.nextExpiry(context)?.coerceAtLeast(now.plusSeconds(60))
+            schedule(context, listOfNotNull(next, expiry).min())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

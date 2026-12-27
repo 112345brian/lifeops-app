@@ -229,6 +229,7 @@ fun SettingsScreen(context: Context, onClose: () -> Unit, onOpenAttention: (() -
             DesktopSyncRow(context)
             Rule()
             CalendarRow(context)
+            ReminderRows(context)
             Rule()
             onOpenAttention?.let { ValueRow("Attention", "", it) }
             onOpenHistory?.let { ValueRow("History", "", it) }

@@ -8,6 +8,7 @@ import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Instances
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.lifeops.briefing.LifeOpsCalendar
 import com.lifeops.briefing.scheduling.CalendarEvent
 import com.lifeops.briefing.scheduling.busyEvenings
 import com.lifeops.briefing.scheduling.busySpans
@@ -59,9 +60,10 @@ object PhoneCalendar {
                 arrayOf(Calendars._ID, Calendars.CALENDAR_DISPLAY_NAME, Calendars.ACCOUNT_NAME),
                 "${Calendars.VISIBLE} = 1", null, Calendars.CALENDAR_DISPLAY_NAME,
             )?.use { c ->
+                val own = LifeOpsCalendar.ids(context)
                 buildList {
                     while (c.moveToNext()) add(DeviceCalendar(c.getLong(0), c.getString(1).orEmpty(), c.getString(2).orEmpty()))
-                }
+                }.filterNot { it.id in own }
             }.orEmpty()
         } catch (e: Exception) {
             Log.w(TAG, "could not list calendars", e)
@@ -72,7 +74,8 @@ object PhoneCalendar {
     /** Every occurrence, recurring ones expanded by the system, touching [from]..[to]. */
     fun events(context: Context, from: Instant, to: Instant, zone: ZoneId = ZoneId.systemDefault()): List<CalendarEvent> {
         if (!isOn(context) || !hasPermission(context)) return emptyList()
-        val skip = excluded(context)
+        // Our own reminders are not busy time.
+        val skip = excluded(context) + runCatching { LifeOpsCalendar.ids(context) }.getOrDefault(emptySet())
         // All-day rows sit on UTC midnights, so ask a day wide and trim below.
         val uri = Instances.CONTENT_URI.buildUpon().let {
             ContentUris.appendId(it, from.toEpochMilli() - DAY_MILLIS)

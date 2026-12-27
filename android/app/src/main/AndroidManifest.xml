@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Phone calendar events, asked for only when turned on in Settings. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- Only for the app's own "LifeOps" calendar, asked for when that is turned on. -->
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <!-- Routine, gym, weekly-digest and rule-script notifications. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Pomodoro block ends; without the user's grant the alarm is only approximate. -->

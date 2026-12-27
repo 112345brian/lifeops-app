@@ -41,6 +41,7 @@ internal object Reminders {
         action: NotificationCompat.Action? = null,
     ): Boolean {
         if (prefs(context).getString(key, null) == instance) return true
+        if (key != Pomodoro.KEY && !ReminderSettings.notify(context)) return false
         ensureChannel(context)
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return false
@@ -71,6 +72,17 @@ internal object Reminders {
     /** Takes a notification off the shade without forgetting it was sent. */
     fun cancel(context: Context, key: String) {
         NotificationManagerCompat.from(context).cancel(key, 0)
+    }
+
+    /** The keys of the reminders now on the shade. */
+    fun posted(context: Context): List<String> = context.getSystemService(NotificationManager::class.java)
+        .activeNotifications.filter { it.notification.channelId == CHANNEL_ID }.mapNotNull { it.tag }
+
+    /** Clears reminder and rule notifications. The timer and Pomodoro stay. */
+    fun dismissAll(context: Context) {
+        context.getSystemService(NotificationManager::class.java).activeNotifications
+            .filter { it.notification.channelId.let { c -> c == CHANNEL_ID || c == "rules" } && it.tag != Pomodoro.KEY }
+            .forEach { NotificationManagerCompat.from(context).cancel(it.tag, it.id) }
     }
 
     /** Lets the same instance be posted again. */

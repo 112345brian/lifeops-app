@@ -45,6 +45,7 @@ internal object DeadlineReminders {
                 ?.let(Instant::ofEpochMilli)
             val busy = if (last != null && last > now) PhoneCalendar.busy(context, now, last) else emptyList()
             check(context, tasks, now, planningHours(context), busy = busy)
+            ReminderOutputs.sync(context, db, now)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -80,6 +81,8 @@ internal object DeadlineReminders {
             val said = prefs.getString(SAID + task.id, null)
             val saidLevel = said?.takeIf { it.substringBefore('|') == "${task.deadlineEpochMillis}" }
                 ?.substringAfter('|')?.toIntOrNull() ?: 0
+            // Short eased to tight: what is on the shade is no longer true.
+            if (level < saidLevel) Reminders.cancel(context, key(task.id))
             if (level <= saidLevel) continue
             val tomorrow = NotificationCompat.Action(0, "Tomorrow", snoozeIntent(context, task.id))
             if (Reminders.postOnce(context, key(task.id), instance, task.title, fit.label(task.id, titles::get), tomorrow)) {
@@ -89,6 +92,22 @@ internal object DeadlineReminders {
         // Done, deleted or fine again: off the shade, but still remembered.
         prefs.all.keys.filter { it.startsWith(SAID) }.map { it.removePrefix(SAID) }
             .filter { it !in showing }.forEach { Reminders.cancel(context, key(it)) }
+    }
+
+    /** Takes down reminders for tasks done, deleted, moved or past their deadline. Posts nothing. */
+    fun dismissStale(context: Context, tasks: List<OwnedTaskEntity>, now: Instant) {
+        val byId = tasks.associateBy { it.id }
+        prefs(context).all.forEach { (name, value) ->
+            if (!name.startsWith(SAID)) return@forEach
+            val id = name.removePrefix(SAID)
+            val task = byId[id]
+            val deadline = task?.deadlineEpochMillis
+            if (task == null || task.completed || deadline == null || deadline <= now.toEpochMilli() ||
+                (value as? String)?.substringBefore('|') != "$deadline"
+            ) {
+                Reminders.cancel(context, key(id))
+            }
+        }
     }
 
     private fun snoozeIntent(context: Context, id: String): PendingIntent = PendingIntent.getBroadcast(
