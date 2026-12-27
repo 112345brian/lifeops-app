@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -96,6 +97,8 @@ fun TasksPage(
     timers: Map<String, Long> = emptyMap(),
     /** What became of the last request about each task. */
     asks: Map<String?, String> = emptyMap(),
+    /** Attachments and proposals; null where there is nothing to attach to. */
+    breakdowns: DesktopBreakdownHost? = null,
 ) {
     var editing by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<SyncTask?>(null) }
@@ -140,7 +143,9 @@ fun TasksPage(
         }
         if (tasks.isEmpty()) Text("No tasks yet.")
         available.filter { inList == null || it.listName == inList }.sortedWith(syncTaskOrder(verdicts)).forEach { task ->
-            Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
+            key(task.id) {
+            val drop = breakdowns?.let { attachmentDrop(task.id, it) } ?: Modifier
+            Surface(drop, color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
                 Column(Modifier.fillMaxWidth().padding(14.dp)) {
                     if (editing == task.id) {
                         TaskForm(task, "Save", past) { title, minutes, due, priority, kind, _, from, name ->
@@ -175,6 +180,7 @@ fun TasksPage(
                             Text("Due ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall)
                         }
                         asks[task.id]?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        if (!done) breakdowns?.let { DesktopBreakdown(task.id, it) }
                         FlowRow {
                             if (!done) TextButton(onClick = { commands?.ask(task.id) }) { Text("Ask Claude") }
                             TextButton(onClick = { commands?.setCompleted(task.id, !done) }) {
@@ -195,6 +201,7 @@ fun TasksPage(
                         }
                     }
                 }
+            }
             }
         }
         if (upcoming.isNotEmpty()) {

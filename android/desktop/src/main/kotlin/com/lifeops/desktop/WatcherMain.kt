@@ -1,9 +1,12 @@
 package com.lifeops.desktop
 
 import com.lifeops.briefing.data.PhoneSnapshot
+import com.lifeops.briefing.attach.parseProposal
+import com.lifeops.briefing.attach.signature
 import com.lifeops.briefing.isDone
 import com.lifeops.briefing.items
 import com.lifeops.briefing.scheduling.CalendarEvent
+import com.lifeops.briefing.sync.Ask
 import com.lifeops.briefing.sync.AskState
 import com.lifeops.briefing.sync.AskStatus
 import com.lifeops.briefing.scheduling.WorkHours
@@ -88,6 +91,8 @@ class ScriptJudge(
     private val model: String = "",
     private val shell: String = "pwsh",
     private val timeoutSeconds: Long = 420,
+    /** Reading several files takes longer. */
+    private val breakdownTimeoutSeconds: Long = 720,
 ) : Judge {
     override fun ask(message: String, grant: Grant): Reply {
         if (!script.isFile) return Reply.NotStarted("No script at $script")
@@ -111,7 +116,7 @@ class ScriptJudge(
         } catch (e: IOException) {
             return Reply.NotStarted("Could not start $shell: ${e.message}")
         }
-        if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+        if (!process.waitFor(if (grant.breakdown == null) timeoutSeconds else breakdownTimeoutSeconds, TimeUnit.SECONDS)) {
             process.descendants().forEach { it.destroyForcibly() }
             process.destroyForcibly()
             return Reply.Failed("Timed out")
@@ -141,6 +146,8 @@ private const val ASK_EXPIRES_MS = 60 * 60_000L
 /** Older ones are history, not even worth refusing. */
 private const val ASK_KEPT_MS = 24 * 60 * 60_000L
 private const val MAX_ASKED_TASKS = 30
+/** Attachments must have stayed as they are this long before a proposal is redone. */
+private const val RERUN_SETTLE_MS = 2 * 60_000L
 
 const val SUGGESTION_FILE_NAME = "suggestion.json"
 private const val MAX_SUGGESTION = 1500
@@ -174,6 +181,7 @@ class Watcher(
     private val zone: ZoneId = ZoneId.systemDefault(),
 ) {
     private val stateFile = File(stateDir, "watch-state.json")
+    private val attachments = AttachmentStore(stateDir) { now().toEpochMilli() }
 
     fun poll(): Poll {
         val config = config()
@@ -194,6 +202,9 @@ class Watcher(
         var state = evaluation.state
         state.save(stateFile)
         writeAtomically(File(stateDir, "plan.json"), planJson(evaluation, at, zone))
+
+        attachments.prune(list.tasks.mapTo(mutableSetOf()) { it.id })
+        if (config.judge && state.manualCalls < config.maxManualPerDay) redoChanged(list.tasks, at)
 
         // The user's own request comes first, without waiting for a batch.
         handleAsk(config, evaluation, list.tasks, calendar, hours, hooks, at)?.let {
@@ -249,7 +260,15 @@ class Watcher(
         }
         statuses = loadStatuses(stateDir).associateBy { it.id }.values.toList()
         val done = statuses.filter { it.state != AskState.WAITING }.mapTo(mutableSetOf()) { it.id }
-        val ask = readAsks(stateDir).filter { it.id !in done && now - it.at < ASK_KEPT_MS }.minByOrNull { it.at } ?: return null
+        val asked = readAsks(stateDir).filter { it.id !in done && now - it.at < ASK_KEPT_MS }.sortedBy { it.at }
+        // A breakdown waits for its files without holding up other requests.
+        val (early, ready) = asked.partition { it.breakdown && it.task != null && attachments.pending(it.task!!) }
+        var told: String? = null
+        early.filter { waiting -> statuses.none { it.id == waiting.id } }.forEach {
+            saveStatus(stateDir, AskStatus(it.id, AskState.WAITING, now, "for the files", it.task))
+            told = publish()
+        }
+        val ask = ready.firstOrNull() ?: return told?.let { null to it }
         val before = statuses.find { it.id == ask.id }
 
         fun set(state: AskState, text: String): String? {
@@ -258,12 +277,17 @@ class Watcher(
         }
         fun refuse(why: String) = null to set(AskState.FAILED, why)
 
-        if (now - ask.at > ASK_EXPIRES_MS) return refuse("Too old by the time the computer saw it. Ask again.")
+        // Steps are not out of date after an hour the way an answer about the day is.
+        if (now - ask.at > if (ask.breakdown) ASK_KEPT_MS else ASK_EXPIRES_MS) return refuse("Too old by the time the computer saw it. Ask again.")
         if (!config.judge) return refuse("Asking Claude is turned off on the computer.")
         val state = WatchState.load(stateFile)
         if (state.manualCalls >= config.maxManualPerDay) return refuse("Daily limit of ${config.maxManualPerDay} reached.")
         val open = tasks.filter { it.remainingDurationMillis > 0 }
         val task = ask.task?.let { id -> open.find { it.id == id } ?: return refuse("That task is done or gone.") }
+        if (ask.breakdown) {
+            if (task == null) return refuse("No task named.")
+            return breakDown(ask, task, tasks, state, before, at)
+        }
 
         val others = if (task != null) emptyList()
         else open.sortedWith(syncTaskOrder(evaluation.fits)).take(MAX_ASKED_TASKS).map { it.id }
@@ -295,6 +319,72 @@ class Watcher(
                 record(at, listOf(trigger), "answered", text)
                 suggest(at, text)
                 set(AskState.ANSWERED, text)
+            }
+        }
+    }
+
+    /** A proposal made from other attachments than there are now is asked for again. */
+    private fun redoChanged(tasks: List<SyncTask>, at: Instant) {
+        val millis = at.toEpochMilli()
+        val statuses = loadStatuses(stateDir).associateBy { it.id }
+        val open = tasks.filter { it.remainingDurationMillis > 0 }.mapTo(mutableSetOf()) { it.id }
+        val queued = readAsks(stateDir)
+            .filter { it.breakdown && millis - it.at < ASK_KEPT_MS && statuses[it.id]?.finished != true }
+            .mapTo(mutableSetOf()) { it.task }
+        for (proposal in attachments.proposals()) {
+            val task = proposal.task
+            val current = attachments.signatureOf(task)
+            if (task !in open || task in queued || current == proposal.signature || attachments.pending(task) ||
+                millis - attachments.changedAt(task) < RERUN_SETTLE_MS
+            ) continue
+            appendAsks(stateDir, listOf(Ask.new(task, millis, breakdown = true)))
+            // Asked once for this set, whatever comes of it.
+            attachments.save(proposal.copy(signature = current))
+        }
+    }
+
+    /**
+     * One run for one task: it sees copies of that task's files and no tools, and
+     * its reply can only become a proposal for that task.
+     */
+    private fun breakDown(
+        ask: Ask, task: SyncTask, tasks: List<SyncTask>, state: WatchState, before: AskStatus?, at: Instant,
+    ): Pair<Reply?, String?> {
+        val now = at.toEpochMilli()
+        fun set(status: AskState, text: String): String? {
+            saveStatus(stateDir, AskStatus(ask.id, status, now, text, ask.task))
+            return publish()
+        }
+        val attached = attachments.list(task.id)
+        val files = attachments.localFiles(task.id)
+        val message = breakdownMessage(task, attached, files.map { it.first }, tasks, at, zone)
+        val grant = Grant(breakdown = task.id, files = files.map { it.second })
+        val trigger = Trigger(TriggerKind.ASKED, "breakdown:${ask.id}", task.id, ask.at)
+
+        state.copy(manualCalls = state.manualCalls + 1).save(stateFile)
+        set(AskState.WORKING, "")
+        val reply = judge.ask(message, grant)
+        return reply to when (reply) {
+            is Reply.NotStarted -> {
+                state.save(stateFile)
+                saveStatus(stateDir, AskStatus(ask.id, AskState.WAITING, now, reply.reason, ask.task))
+                if (before?.text == reply.reason) null else publish()
+            }
+            is Reply.Failed -> {
+                record(at, listOf(trigger), "failed", reply.reason)
+                set(AskState.FAILED, reply.reason.ifBlank { "No answer" })
+            }
+            is Reply.Answered -> {
+                val proposal = parseProposal(reply.text, task.id, now, signature(attached))
+                if (proposal == null) {
+                    record(at, listOf(trigger), "failed", "No usable proposal")
+                    set(AskState.FAILED, "No usable proposal")
+                } else {
+                    attachments.save(proposal)
+                    val text = if (proposal.steps.isEmpty()) "Claude has questions" else "${proposal.steps.size} steps proposed"
+                    record(at, listOf(trigger), "answered", text)
+                    set(AskState.ANSWERED, text)
+                }
             }
         }
     }

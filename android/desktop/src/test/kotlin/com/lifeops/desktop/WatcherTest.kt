@@ -1,6 +1,8 @@
 package com.lifeops.desktop
 
 import com.lifeops.briefing.asUnits
+import com.lifeops.briefing.attach.Attachment
+import com.lifeops.briefing.attach.Kind
 import com.lifeops.briefing.withItem
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.NextTasksState
@@ -521,6 +523,61 @@ class WatcherTest {
         assertTrue(missing is Reply.NotStarted)
         val script = File(dir, "s.ps1").apply { writeText("") }
         assertTrue(ScriptJudge(script, dir, shell = "no-such-shell").ask("x", Grant()) is Reply.NotStarted)
+    }
+
+    @Test
+    fun `a breakdown sees only that task's files and can only make a proposal for it`() {
+        val essay = store.add("Essay", 120, "2027-01-09 22:00")
+        store.add("Secret other task", 30)
+        val attachments = AttachmentStore(dir) { now.toEpochMilli() }
+        attachments.addFile(essay.id, File(dir, "brief.txt").apply { writeText("Write 2000 words.") })
+        attachments.addLink(essay.id, "https://example.com/rubric")
+        poll()
+        store.ask(essay.id, now.toEpochMilli(), breakdown = true)
+        reply = Reply.Answered(
+            "```json\n{\"shape\":\"steps\",\"task\":\"other\",\"steps\":[{\"name\":\"Outline\",\"minutes\":40,\"why\":\"short\"}]}\n```",
+        )
+        poll()
+        val grant = grants.single()
+        assertEquals(essay.id, grant.breakdown)
+        assertEquals(listOf("txt"), grant.files.map { it.extension })
+        assertTrue(grant.estimate.isEmpty() && grant.rate.isEmpty() && grant.sheet == null)
+        val message = messages.single()
+        assertTrue(message.contains("https://example.com/rubric"))
+        assertFalse(message.contains("Secret other task"))
+        val proposal = attachments.proposal(essay.id)!!
+        assertEquals(listOf("Outline"), proposal.steps.map { it.name })
+        assertEquals(AskState.ANSWERED, loadStatuses(dir).single().state)
+        assertEquals(1, WatchState.load(File(dir, "watch-state.json")).manualCalls)
+        // Nothing changes until it is accepted.
+        assertNull(store.list().tasks.first { it.id == essay.id }.shape)
+
+        // Another attachment asks again, once, after it has settled.
+        attachments.addNote(essay.id, "It is due in APA style.")
+        poll()
+        assertEquals(1, messages.size)
+        now = now.plusSeconds(600)
+        poll()
+        poll()
+        assertEquals(2, messages.size)
+    }
+
+    @Test
+    fun `a breakdown waits for its files and an unusable reply is not a proposal`() {
+        val essay = store.add("Essay", 120)
+        val attachments = AttachmentStore(dir) { now.toEpochMilli() }
+        attachments.receive(listOf(Attachment("0123456789abcdef", essay.id, now.toEpochMilli(), Kind.FILE, "a.pdf",
+            size = 3, chunks = 1, sha = "0".repeat(64))))
+        poll()
+        store.ask(essay.id, now.toEpochMilli(), breakdown = true)
+        poll()
+        assertTrue(messages.isEmpty())
+        assertEquals(AskState.WAITING, loadStatuses(dir).single().state)
+        attachments.remove("0123456789abcdef")
+        reply = Reply.Answered("I could not tell.")
+        poll()
+        assertEquals(AskState.FAILED, loadStatuses(dir).single().state)
+        assertNull(attachments.proposal(essay.id))
     }
 
     @Test

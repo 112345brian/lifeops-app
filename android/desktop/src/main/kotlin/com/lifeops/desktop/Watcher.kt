@@ -68,13 +68,21 @@ class TaskHooks(
 
 /**
  * What one unattended run may do beyond reading tasks: revise the estimate of
- * [estimate], rate the items of [rate], and read [sheet].
+ * [estimate], rate the items of [rate], and read [sheet]. A run that breaks down
+ * the task [breakdown] gets none of the tools at all, only reading [files].
  */
-data class Grant(val estimate: List<String> = emptyList(), val rate: List<String> = emptyList(), val sheet: File? = null) {
-    val none get() = estimate.isEmpty() && rate.isEmpty() && sheet == null
+data class Grant(
+    val estimate: List<String> = emptyList(),
+    val rate: List<String> = emptyList(),
+    val sheet: File? = null,
+    val breakdown: String? = null,
+    val files: List<File> = emptyList(),
+) {
+    val none get() = estimate.isEmpty() && rate.isEmpty() && sheet == null && breakdown == null
 
     fun toJson(): String = JSONObject().put("estimate", JSONArray(estimate)).put("rate", JSONArray(rate))
-        .putOpt("sheet", sheet?.absolutePath).toString()
+        .putOpt("sheet", sheet?.absolutePath).putOpt("breakdown", breakdown)
+        .put("files", JSONArray(files.map { it.absolutePath })).toString()
 }
 
 fun grantFor(sent: List<Trigger>, tasks: List<SyncTask>, hooks: JudgmentHooks): Grant {

@@ -14,19 +14,24 @@ import java.util.UUID
  * its own document.
  */
 
-/** A request to judge one task again, or the whole plan when [task] is null. */
-data class Ask(val id: String, val at: Long, val task: String? = null) {
-    fun toLine(): String = JSONObject().put("v", "ask").put("id", id).put("t", at).putOpt("task", task).toString()
+/**
+ * A request to judge one task again, or the whole plan when [task] is null. With
+ * [breakdown] it asks for proposed steps for [task] instead.
+ */
+data class Ask(val id: String, val at: Long, val task: String? = null, val breakdown: Boolean = false) {
+    fun toLine(): String = JSONObject().put("v", "ask").put("id", id).put("t", at).putOpt("task", task)
+        .also { if (breakdown) it.put("b", true) }.toString()
 
     companion object {
-        fun new(task: String?, at: Long = System.currentTimeMillis()) = Ask(UUID.randomUUID().toString(), at, task)
+        fun new(task: String?, at: Long = System.currentTimeMillis(), breakdown: Boolean = false) =
+            Ask(UUID.randomUUID().toString(), at, task, breakdown)
 
         fun parse(line: String): Ask? = try {
             val o = JSONTokener(line.trim()).nextValue() as? JSONObject
             val id = o?.optString("id").orEmpty()
             val at = o?.optLong("t") ?: 0
             if (o?.optString("v") != "ask" || id.isBlank() || id.length > 64 || at <= 0) null
-            else Ask(id, at, o.optString("task").takeIf { it.isNotBlank() })
+            else Ask(id, at, o.optString("task").takeIf { it.isNotBlank() }, o.optBoolean("b"))
         } catch (e: JSONException) {
             null
         }

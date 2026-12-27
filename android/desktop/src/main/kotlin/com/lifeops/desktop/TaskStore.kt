@@ -67,7 +67,8 @@ class TaskStore(
     private val stateFile = File(stateDir, "tasks-state.jsonl")
 
     /** A request made on this computer, for the watcher to act on. */
-    fun ask(task: String?, at: Long) = locked { appendAsks(stateDir, listOf(Ask.new(task, at))) }
+    fun ask(task: String?, at: Long, breakdown: Boolean = false) =
+        locked { appendAsks(stateDir, listOf(Ask.new(task, at, breakdown))) }
 
     fun list(): TaskList = change { it }.copy(timers = timers())
 
@@ -84,6 +85,7 @@ class TaskStore(
         val unsent = locked {
             // Before the cursor moves past them, so a crash cannot lose a request.
             appendAsks(stateDir, fetched.asks)
+            AttachmentStore(stateDir, now).receive(fetched.notes)
             fetched.pushToken?.let { writeAtomically(File(stateDir, PUSH_TOKEN_FILE), it) }
             val state = TaskSyncState.load(stateFile).received(remote.id, fetched)
             state.save(stateFile)

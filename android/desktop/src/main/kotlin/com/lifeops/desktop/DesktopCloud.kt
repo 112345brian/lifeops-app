@@ -36,6 +36,7 @@ class DesktopCloud(
 ) {
     val snapshotFile = File(dir, SNAPSHOT_FILE_NAME)
     private var announced = false
+    private var toldPhone: String? = null
     private var snapshotAt: Long? = null
 
     /** When the last sync that worked finished, in this run. */
@@ -82,6 +83,7 @@ class DesktopCloud(
             return e.message ?: "Sync failed"
         }
         announced = false
+        toldPhone = null
         snapshotAt = null
         return sync(store)
     }
@@ -93,11 +95,20 @@ class DesktopCloud(
         return try {
             val remote = Firestore(project, key(), endpoint)
             if (!announced) {
+                toldPhone = told()
                 remote.announce(outbox(dir))
                 announced = true
             }
             // Changes made here reach a closed app; quietly, as they need no answer.
             if (store.sync(remote) > 0) push(urgent = false)
+            // Files from the phone; then tell it what is here now.
+            AttachmentStore(dir).pull(remote)
+            val current = told()
+            if (current != toldPhone) {
+                remote.announce(outbox(dir))
+                toldPhone = current
+                push(urgent = false)
+            }
             val at = snapshotAt
             if (freshSnapshot || at == null || now() - at >= SNAPSHOT_EVERY_MS) {
                 remote.getSnapshot()?.let {
@@ -115,6 +126,9 @@ class DesktopCloud(
             "Sync failed: ${e.message ?: e.javaClass.simpleName}"
         }
     }
+
+    /** What the phone is shown about attachments and proposals. */
+    private fun told(): String = AttachmentStore(dir).let { it.outboxFiles().toString() + it.outboxProposals() }
 
     /** Sends a new suggestion, and what became of requests, to where the phone reads it. Null when it worked. */
     @Synchronized

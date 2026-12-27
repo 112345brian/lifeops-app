@@ -97,6 +97,7 @@ fun DesktopApp(
     suggestion: String? = null,
     /** The last request per task, null for the whole plan, as a line to show. */
     asks: Map<String?, String> = emptyMap(),
+    breakdowns: DesktopBreakdownHost? = null,
 ) {
     Surface(modifier = Modifier.fillMaxSize()) {
         Row {
@@ -132,7 +133,7 @@ fun DesktopApp(
                         Page.TASKS -> TasksPage(shared.tasks, commands, config.workHours,
                             { onSaveConfig(config.copy(hoursPerDay = it)) },
                             Instant.ofEpochMilli(nowEpochMillis),
-                            busySpans(state.snapshot?.calendar.orEmpty()), shared.timers, asks = asks)
+                            busySpans(state.snapshot?.calendar.orEmpty()), shared.timers, asks = asks, breakdowns = breakdowns)
                         Page.ATTENTION -> state.snapshot?.let { AttentionScreen(it.quietBriefing(now)) } ?: NothingYet()
                         Page.ROUTINES -> state.snapshot?.let { RoutinesPage(it, now) } ?: NothingYet()
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig)

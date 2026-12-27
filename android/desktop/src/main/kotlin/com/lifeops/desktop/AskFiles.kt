@@ -47,16 +47,23 @@ fun saveStatus(dir: File, status: AskStatus) {
 fun outbox(dir: File): String? {
     val suggestion = Suggestion.load(dir)
     val statuses = loadStatuses(dir).takeLast(SENT)
-    if (suggestion == null && statuses.isEmpty()) return null
+    val attachments = AttachmentStore(dir)
+    val files = attachments.outboxFiles()
+    val proposals = attachments.outboxProposals()
+    if (suggestion == null && statuses.isEmpty() && files.length() == 0 && proposals.length() == 0) return null
     val json = suggestion?.let { JSONObject(it.toJson()) } ?: JSONObject()
-    return json.put("asks", JSONArray(statuses.map { it.toJson() })).toString()
+    return json.put("asks", JSONArray(statuses.map { it.toJson() }))
+        .put("files", files).put("proposals", proposals).toString()
 }
 
-/** The last request of the past day about each task (null: the whole plan), as a line to show. */
-fun askLines(dir: File, now: Long): Map<String?, String> {
+/**
+ * The last request of the past day about each task (null: the whole plan), as a
+ * line to show. With [breakdown], the requests for steps instead.
+ */
+fun askLines(dir: File, now: Long, breakdown: Boolean = false): Map<String?, String> {
     val statuses = loadStatuses(dir).associateBy { it.id }
     val running = watcherRunning(dir)
-    return readAsks(dir).filter { now - it.at < 24 * 60 * 60_000L }.sortedBy { it.at }.associate { ask ->
+    return readAsks(dir).filter { it.breakdown == breakdown && now - it.at < 24 * 60 * 60_000L }.sortedBy { it.at }.associate { ask ->
         val status = statuses[ask.id]
         ask.task to if (status == null && !running) "Watcher not running on this computer." else askLine(ask, status, now)
     }

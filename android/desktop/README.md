@@ -40,7 +40,10 @@ Credentials, that key needs Cloud Firestore API among its allowed APIs and no
 
 Nobody signs in. The 40-character sync key is the secret: anyone who has it, and
 the API key, can read your task titles, money figures and calendar titles, and
-add changes. Keys cannot be listed. Google stores the data. To start over with a
+add changes. Keys cannot be listed. Google stores the data. That includes what
+you attach to tasks for "Break down", unencrypted (see
+[`assistant/README.md`](assistant/README.md#break-down-a-task)). Attachments need
+the current rules: publish `../firestore.rules` again. To start over with a
 new key, delete `%APPDATA%\LifeOps\tasks\sync-key`, paste the new one into
 the phone, and delete the old `lifeops/<key>` collection in the console.
 
