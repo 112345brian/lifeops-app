@@ -90,7 +90,7 @@ class CalendarEventsTest {
     fun `a full day offers less and a short appointment does not`() {
         val due = listOf(Due("a", Duration.ofHours(3), local("2026-12-28T00:00:00")))
         fun spare(vararg events: CalendarEvent) =
-            fits(due, now, Duration.ofHours(3), zone, busySpans(events.toList())).getValue("a").spare
+            fits(due, now, WorkHours(Duration.ofHours(3)), zone, busySpans(events.toList())).getValue("a").spare
         assertEquals(Duration.ofHours(3), spare())
         assertEquals(Duration.ofHours(3), spare(event("dentist", "2026-12-26T11:00:00", "2026-12-26T12:00:00")))
         // 09:00-22:00 is left today and 12 h of it are taken.

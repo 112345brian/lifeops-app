@@ -6,7 +6,6 @@ import com.lifeops.briefing.scheduling.TimeSpan
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Switch
 import androidx.compose.foundation.selection.toggleable
-import com.lifeops.briefing.scheduling.fits
 import com.lifeops.briefing.scheduling.label
 import com.lifeops.briefing.scheduling.Due
 import android.content.Context
@@ -32,6 +31,7 @@ import com.lifeops.briefing.data.*
 import com.lifeops.briefing.FlowSavvyClient
 import com.lifeops.briefing.WidgetConfigStore
 import com.lifeops.briefing.localTasksChanged
+import com.lifeops.briefing.planningHours
 import androidx.compose.foundation.horizontalScroll
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -122,14 +122,8 @@ fun LocalTasksScreen() {
                 val endOfToday = LocalDate.now().plusDays(1).atStartOfDay(zone).toInstant()
                 PhoneCalendar.busy(context, now, maxOf(endOfToday, lastDeadline?.let(Instant::ofEpochMilli) ?: endOfToday))
             }
-            val verdicts = fits(
-                tasks.filter { !it.completed && it.remainingDurationMillis > 0 }.mapNotNull { task ->
-                    task.deadlineEpochMillis?.let {
-                        Due(task.id, Duration.ofMillis(task.remainingDurationMillis), Instant.ofEpochMilli(it))
-                    }
-                },
-                now, Duration.ofHours(hoursPerDay.toLong()), zone, busyTime,
-            )
+            val hours = planningHours(context).copy(perDay = Duration.ofHours(hoursPerDay.toLong()))
+            val verdicts = ownedFits(tasks, hours, now, zone, busyTime)
             if (verdicts.isNotEmpty()) {
                 val short = verdicts.values.count { it.short }
                 Text(
@@ -143,8 +137,9 @@ fun LocalTasksScreen() {
                 }
             }
             if (tasks.isEmpty()) Text("No tasks yet.")
-            val ordered = tasks.sortedWith(compareBy<OwnedTaskEntity> { it.completed }.thenByDescending { it.priority }
-                .thenBy { it.deadlineEpochMillis ?: Long.MAX_VALUE })
+            val ordered = tasks.sortedWith(ownedTaskOrder(verdicts))
+            fun lingering(task: OwnedTaskEntity) = isLingering(task.deadlineEpochMillis,
+                task.earliestStartEpochMillis, task.completed, now.toEpochMilli())
             Row(
                 modifier = Modifier.fillMaxWidth().toggleable(value = showSchedule, role = Role.Switch) {
                     showSchedule = it
@@ -165,8 +160,9 @@ fun LocalTasksScreen() {
                 } else {
                     val today = LocalDate.now()
                     val blocks = dayPlan(
-                        ordered.filter { !it.completed && it.remainingDurationMillis > 0 }.map {
-                            Due(it.id, Duration.ofMillis(it.remainingDurationMillis), Instant.MAX)
+                        ordered.filter { !it.completed && it.remainingDurationMillis > 0 && !lingering(it) }.map {
+                            Due(it.id, Duration.ofMillis(it.remainingDurationMillis), Instant.MAX,
+                                Instant.ofEpochMilli(it.earliestStartEpochMillis))
                         },
                         TimeSpan(today.atTime(from).atZone(zone).toInstant(), today.atTime(until).atZone(zone).toInstant()),
                         now,
@@ -181,7 +177,6 @@ fun LocalTasksScreen() {
                 }
                 HorizontalDivider()
             }
-            // Done last, then by priority; the deadline breaks ties.
             ordered.forEach { task ->
                 key(task.id) {
                 SwipeRow(onDone = if (task.completed) null else ({ command { repository.setCompleted(task.id, true) } })) {
@@ -190,9 +185,10 @@ fun LocalTasksScreen() {
                         Text(task.title, style = MaterialTheme.typography.titleMedium)
                         Text(if (task.completed) "Done" else "${Duration.ofMillis(task.remainingDurationMillis).toMinutes()} min left",
                             style = MaterialTheme.typography.bodySmall)
+                        if (lingering(task)) Text("Lingering", style = MaterialTheme.typography.bodySmall)
                         repeatLabel(task.recurrenceJson)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         verdicts[task.id]?.let { fit ->
-                            Text(fit.label(), style = MaterialTheme.typography.titleSmall,
+                            Text(fit.label(task.id) { id -> tasks.find { it.id == id }?.title }, style = MaterialTheme.typography.titleSmall,
                                 color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                         }
                         task.deadlineEpochMillis?.let { Text("Due ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall) }

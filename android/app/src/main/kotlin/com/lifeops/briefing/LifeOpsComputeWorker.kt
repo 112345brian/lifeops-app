@@ -27,7 +27,8 @@ import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.data.TaskCacheEntity
 import com.lifeops.briefing.data.TodayEvent
-import com.lifeops.briefing.data.shortOfTimeTitles
+import com.lifeops.briefing.data.shortOfTime
+import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.data.toRoutine
 import com.lifeops.briefing.data.withOwnedTasks
 import com.lifeops.briefing.rules.RoutineRules
@@ -185,7 +186,10 @@ internal fun assignmentsFromTasks(tasks: List<RawTaskItem>, now: LocalDateTime):
         if (hours < -24 * 120) return@mapNotNull null
         val dur = (t.durationMinutes ?: 0).toDouble()
         val prog = (t.progressMinutes ?: 0).toDouble()
+        val starts = t.earliestDateTime?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
         Assignment(
+            startsInHours = starts?.let { Duration.between(now, it).toMinutes() / 60.0 },
+            priority = t.priority,
             title = t.title ?: "",
             dueInHours = hours,
             dueInDays = hours / 24.0,
@@ -457,7 +461,7 @@ internal suspend fun runComputeTick(
     systemHealth: SystemHealth? = null,
     // The rule script's answer for this tick (rules/RoutineRules.kt); null is the built-in rules.
     rules: RuledRoutines? = null,
-    hoursPerDay: Int = 3,
+    hours: WorkHours = WorkHours(Duration.ofHours(3)),
     // Phone calendar time that is already taken.
     busy: List<TimeSpan> = emptyList(),
 ): ComputeTickResult {
@@ -480,7 +484,10 @@ internal suspend fun runComputeTick(
     val assignments = assignmentsFromTasks(withOwnedTasks(fetched.incompleteTasks, owned), now)
     val overdue = overdueItemsFrom(assignments)
     val dueToday = dueTodayTitles(assignments)
-    val courseworkAtRisk = (courseworkAtRiskTitles(assignments) + shortOfTimeTitles(assignments, now, hoursPerDay, busy = busy)).distinct()
+    // A title that is short of time is listed once, with how late it would be.
+    val short = shortOfTime(assignments, now, hours, busy = busy)
+    val courseworkAtRisk = (courseworkAtRiskTitles(assignments) - short.map { it.title }.toSet() +
+        short.map { it.reason }).distinct()
     val hoursNext7d = courseworkHoursNext7d(assignments)
 
     val gymRing = computeGymRing(db, now).let { rules?.apply(it) ?: it }
@@ -756,7 +763,7 @@ class LifeOpsComputeWorker(
             Log.i(TAG, "FlowSavvy is not configured: running a partial compute tick (no coursework/gym-plan/chore facts)")
             val rules = RoutineRules.tick(applicationContext, db, now)
             val result = runComputeTick(db, EmptyFlowSavvyFetch, discretionaryDollars, now, systemHealth = systemHealth, rules = rules,
-                hoursPerDay = planningHoursPerDay(applicationContext), busy = upcomingBusy())
+                hours = planningHours(applicationContext), busy = upcomingBusy())
             applyComputeTickResult(applicationContext, result)
             val evenings = PhoneCalendar.gymEvenings(applicationContext, now.toLocalDate())
             publishGymPlanAlert(applicationContext, computeGymPlanRespectingBlocks(db, now, busyEvenings = evenings).alert, now.toLocalDate())
@@ -849,7 +856,7 @@ class LifeOpsComputeWorker(
         RuleStore(applicationContext).saveFetched(fetchResult, now)
         val rules = RoutineRules.tick(applicationContext, db, now)
         val result = runComputeTick(db, FlowSavvyFetch { fetchResult }, discretionaryDollars, now, systemHealth = systemHealth, rules = rules,
-            hoursPerDay = planningHoursPerDay(applicationContext), busy = upcomingBusy())
+            hours = planningHours(applicationContext), busy = upcomingBusy())
 
         applyComputeTickResult(applicationContext, result)
         return Result.success()

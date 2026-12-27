@@ -48,6 +48,8 @@ import androidx.compose.ui.text.AnnotatedString
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.scheduling.busySpans
+import com.lifeops.briefing.scheduling.WorkHours
+import com.lifeops.briefing.ui.WorkHoursEditor
 import com.lifeops.briefing.scheduling.mergeTodayEvents
 import com.lifeops.briefing.scheduling.todayEvents
 import java.time.ZoneId
@@ -110,8 +112,8 @@ fun DesktopApp(
                     }
                     Spacer(Modifier.height(12.dp))
                     when (page) {
-                        Page.TODAY -> TodayPage(state, shared.tasks, completingTaskId, commands, onComplete, now)
-                        Page.TASKS -> TasksPage(shared.tasks, commands, config.hoursPerDay,
+                        Page.TODAY -> TodayPage(state, shared.tasks, config.workHours, completingTaskId, commands, onComplete, now)
+                        Page.TASKS -> TasksPage(shared.tasks, commands, config.workHours,
                             { onSaveConfig(config.copy(hoursPerDay = it)) },
                             Instant.ofEpochMilli(nowEpochMillis),
                             busySpans(state.snapshot?.calendar.orEmpty()))
@@ -150,7 +152,7 @@ private fun NothingYet() {
 }
 
 @Composable
-private fun TodayPage(state: DesktopState, shared: List<SyncTask>, completingTaskId: String?, commands: TaskCommands?, onComplete: ((String) -> Unit)?, now: LocalDateTime) {
+private fun TodayPage(state: DesktopState, shared: List<SyncTask>, hours: WorkHours, completingTaskId: String?, commands: TaskCommands?, onComplete: ((String) -> Unit)?, now: LocalDateTime) {
     var note by remember { mutableStateOf<String?>(null) }
     // With shared tasks on the board every row has a live tick, so say why one did nothing.
     val remote = onComplete ?: if (shared.isEmpty()) null else { _: String -> note = "Connect FlowSavvy to tick that off." }
@@ -158,7 +160,10 @@ private fun TodayPage(state: DesktopState, shared: List<SyncTask>, completingTas
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         TodaySummary(
             briefing = state.snapshot?.quietBriefing(now) ?: BriefingState.empty(),
-            nextTasks = withPhoneEvents(withSharedTasks(state.tasks, shared), state.snapshot, now),
+            nextTasks = withPhoneEvents(
+                withSharedTasks(state.tasks, shared, hours, now.atZone(ZoneId.systemDefault()).toInstant(),
+                    busySpans(state.snapshot?.calendar.orEmpty())),
+                state.snapshot, now),
             notice = "Waiting for the phone's first sync.".takeIf { state.snapshot == null },
             completingTaskId = completingTaskId,
             onComplete = completer(shared, commands, remote),
@@ -214,6 +219,17 @@ private fun RoutinesPage(snapshot: PhoneSnapshot, now: LocalDateTime) {
 }
 
 @Composable
+private fun DayOffField(onPick: (LocalDate) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val date = runCatching { LocalDate.parse(text.trim()) }.getOrNull()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(text, { text = it }, label = { Text("Day off (2027-01-04)") }, singleLine = true,
+            modifier = Modifier.weight(1f))
+        TextButton(enabled = date != null, onClick = { date?.let(onPick); text = "" }) { Text("Add") }
+    }
+}
+
+@Composable
 private fun SettingsPage(config: DesktopConfig, syncKey: String, onSave: (DesktopConfig) -> Unit) {
     var url by remember(config) { mutableStateOf(config.flowSavvyUrl) }
     var token by remember(config) { mutableStateOf(config.flowSavvyToken) }
@@ -245,6 +261,12 @@ private fun SettingsPage(config: DesktopConfig, syncKey: String, onSave: (Deskto
             saved = true
         }) { Text("Save") }
         if (saved) Text("Saved.", style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(24.dp))
+        Text("Hours", style = MaterialTheme.typography.titleMedium)
+        Column(Modifier.widthIn(max = 420.dp)) {
+            WorkHoursEditor(config.workHours, LocalDate.now(),
+                { onSave(config.copy(hoursByDay = it.encode())) }) { pick -> DayOffField(pick) }
+        }
     }
 }
 

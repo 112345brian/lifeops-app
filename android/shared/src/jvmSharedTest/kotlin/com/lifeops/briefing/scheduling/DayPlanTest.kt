@@ -7,6 +7,14 @@ import java.time.Instant
 
 class DayPlanTest {
     private fun at(time: String) = Instant.parse("2026-12-26T$time:00Z")
+    @Test
+    fun `nothing is placed before it can start`() {
+        val later = task("later", 60).copy(earliest = at("10:00"))
+        val plan = dayPlan(listOf(later, task("now", 180)), window, at("08:00"))
+        assertEquals(listOf("now" to TimeSpan(at("09:00"), at("10:00")), "later" to TimeSpan(at("10:00"), at("11:00")),
+            "now" to TimeSpan(at("11:00"), at("12:00"))), plan)
+    }
+
     private fun task(id: String, minutes: Long) = Due(id, Duration.ofMinutes(minutes), at("23:00"))
     private val window = TimeSpan(at("09:00"), at("12:00"))
 

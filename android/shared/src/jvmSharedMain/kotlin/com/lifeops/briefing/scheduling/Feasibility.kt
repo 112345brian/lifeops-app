@@ -2,14 +2,30 @@ package com.lifeops.briefing.scheduling
 
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
-/** Effort still owed on one task and when it is owed by. */
-data class Due(val id: String, val remaining: Duration, val deadline: Instant)
+/** Effort still owed on one task, when it can start and when it is owed by. */
+data class Due(
+    val id: String,
+    val remaining: Duration,
+    val deadline: Instant,
+    val earliest: Instant = Instant.MIN,
+    val priority: Int = 0,
+)
 
 /** Time to spare once this task and everything due before it is done; negative is a shortfall. */
-data class Fit(val spare: Duration, val needed: Duration, val overdue: Boolean) {
+data class Fit(
+    val spare: Duration,
+    val needed: Duration,
+    val overdue: Boolean,
+    /** Days past the deadline the work would finish; null when it fits or never would. */
+    val lateDays: Long? = null,
+    /** When short: the lowest-priority task competing for the same time, possibly this one. */
+    val move: String? = null,
+) {
     val short: Boolean get() = overdue || spare.isNegative
     /** Fits, but with less than a quarter of the work to spare. */
     val tight: Boolean get() = !short && spare < needed.dividedBy(4)
@@ -17,59 +33,126 @@ data class Fit(val spare: Duration, val needed: Duration, val overdue: Boolean) 
 
 /**
  * Answers "is there enough time?" without saying when to do anything. Each day
- * offers [perDay], less whatever part of today has already gone. Work due
- * earlier is counted first, so a deadline fits only if everything due by then
- * does. A day with [busy] time offers no more than is left free of it between
- * 08:00 and 22:00, so a full calendar lowers the day and a short appointment
- * does not. [busy] must not overlap itself (see [busySpans]).
+ * offers what [hours] says, less whatever part of today has already gone. Work
+ * due earlier is counted first, so a deadline fits only if everything due by
+ * then does. Work that cannot start until later only has the time from then:
+ * for each such start, everything that has to be done between it and the
+ * deadline must fit between them. A day with [busy] time offers no more than is
+ * left free of it between 08:00 and 22:00, so a full calendar lowers the day and
+ * a short appointment does not. [busy] must not overlap itself (see [busySpans]).
  */
 fun fits(
-    tasks: List<Due>, now: Instant, perDay: Duration, zone: ZoneId, busy: List<TimeSpan> = emptyList(),
+    tasks: List<Due>, now: Instant, hours: WorkHours, zone: ZoneId, busy: List<TimeSpan> = emptyList(),
 ): Map<String, Fit> {
-    var needed = Duration.ZERO
-    return tasks.sortedWith(compareBy<Due> { it.deadline }.thenBy { it.id }).associate { task ->
-        needed += task.remaining
-        task.id to Fit(capacity(now, task.deadline, perDay, zone, busy) - needed, needed, task.deadline <= now)
+    val calendar = Capacity(now, hours, zone, busy)
+    val ordered = tasks.sortedWith(compareBy<Due> { it.deadline }.thenBy { it.id })
+    val starts = ordered.map { maxOf(it.earliest, now) }
+    // Work that has to happen at or after each possible start, counted in deadline order.
+    val needed = starts.toSortedSet().plus(now).associateWith { Duration.ZERO }.toMutableMap()
+    return ordered.withIndex().associate { (index, task) ->
+        val own = starts[index]
+        for (entry in needed) if (entry.key <= own) entry.setValue(entry.value + task.remaining)
+        val relevant = needed.filterKeys { it <= own }
+        val spares = relevant.mapValues { (from, work) -> calendar.between(from, task.deadline) - work }
+        val binding = spares.minBy { it.value }
+        val overdue = task.deadline <= now
+        val short = !overdue && binding.value.isNegative
+        var lateDays: Long? = null
+        var move: String? = null
+        if (short) {
+            // The last start to run out of time decides when it can all be done.
+            val finishes = relevant.filterKeys { spares.getValue(it).isNegative }
+                .map { (from, work) -> calendar.finishDate(from, work) }
+            if (finishes.none { it == null }) {
+                val due = task.deadline.minusMillis(1).atZone(zone).toLocalDate()
+                lateDays = maxOf(1, ChronoUnit.DAYS.between(due, finishes.filterNotNull().max()))
+            }
+            move = (0..index).filter { starts[it] >= binding.key }.map { ordered[it] }.minWith(
+                compareBy<Due> { it.priority }.thenBy { it.remaining < binding.value.negated() }
+                    .thenByDescending { it.deadline }.thenBy { it.id },
+            ).id
+        }
+        task.id to Fit(binding.value, needed.getValue(binding.key), overdue, lateDays, move)
     }
 }
 
 private val DAY_START = LocalTime.of(8, 0)
 private val DAY_END = LocalTime.of(22, 0)
+/** How far ahead to look for when late work would be done. */
+private const val HORIZON_DAYS = 1100
 
-private fun capacity(from: Instant, to: Instant, perDay: Duration, zone: ZoneId, busy: List<TimeSpan>): Duration {
-    var total = Duration.ZERO
-    var cursor = from
-    while (cursor < to) {
-        val midnight = cursor.atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant()
-        val end = minOf(midnight, to)
-        var offered = minOf(perDay, Duration.between(cursor, end))
-        val date = cursor.atZone(zone).toLocalDate()
-        val open = maxOf(cursor, date.atTime(DAY_START).atZone(zone).toInstant())
-        val close = minOf(end, date.atTime(DAY_END).atZone(zone).toInstant())
-        if (open < close) {
-            val taken = busy.fold(Duration.ZERO) { sum, span ->
-                val start = maxOf(span.start, open)
-                val stop = minOf(span.end, close)
-                if (start < stop) sum + Duration.between(start, stop) else sum
-            }
-            if (!taken.isZero) offered = minOf(offered, Duration.between(open, close) - taken)
+/** The time on offer between two moments, remembering whole days already worked out. */
+private class Capacity(
+    now: Instant, private val hours: WorkHours, private val zone: ZoneId, private val busy: List<TimeSpan>,
+) {
+    private val first: LocalDate = now.atZone(zone).toLocalDate()
+    /** Entry k is the time on offer in the k whole days from [first]. */
+    private val totals = mutableListOf(Duration.ZERO)
+
+    private fun midnight(date: LocalDate): Instant = date.atStartOfDay(zone).toInstant()
+
+    /** The time on offer in one stretch that does not cross midnight. */
+    private fun part(from: Instant, to: Instant): Duration {
+        val date = from.atZone(zone).toLocalDate()
+        val offered = minOf(hours.on(date), Duration.between(from, to))
+        val open = maxOf(from, date.atTime(DAY_START).atZone(zone).toInstant())
+        val close = minOf(to, date.atTime(DAY_END).atZone(zone).toInstant())
+        if (open >= close) return offered
+        val taken = busy.fold(Duration.ZERO) { sum, span ->
+            val start = maxOf(span.start, open)
+            val stop = minOf(span.end, close)
+            if (start < stop) sum + Duration.between(start, stop) else sum
         }
-        total += offered
-        cursor = midnight
+        return if (taken.isZero) offered else minOf(offered, Duration.between(open, close) - taken)
     }
-    return total
+
+    private fun upTo(days: Int): Duration {
+        while (totals.size <= days) {
+            val date = first.plusDays(totals.size - 1L)
+            totals += totals.last() + part(midnight(date), midnight(date.plusDays(1)))
+        }
+        return totals[days]
+    }
+
+    private fun index(date: LocalDate): Int = ChronoUnit.DAYS.between(first, date).toInt()
+
+    /** [from] must not be before now. */
+    fun between(from: Instant, to: Instant): Duration {
+        if (from >= to) return Duration.ZERO
+        val start = from.atZone(zone).toLocalDate()
+        val end = to.atZone(zone).toLocalDate()
+        if (start == end) return part(from, to)
+        val last = midnight(end)
+        return part(from, midnight(start.plusDays(1))) + (upTo(index(end)) - upTo(index(start) + 1)) +
+            if (to > last) part(last, to) else Duration.ZERO
+    }
+
+    /** The day by which [work] started at [from] is done; null if not within [HORIZON_DAYS]. */
+    fun finishDate(from: Instant, work: Duration): LocalDate? {
+        var date = from.atZone(zone).toLocalDate()
+        var done = part(from, midnight(date.plusDays(1)))
+        repeat(HORIZON_DAYS) {
+            if (done >= work) return date
+            date = date.plusDays(1)
+            done += part(midnight(date), midnight(date.plusDays(1)))
+        }
+        return null
+    }
 }
 
-/** The verdict in words, the same on phone and desktop. */
-fun Fit.label(): String {
-    fun Duration.words(): String {
-        val minutes = abs().toMinutes()
-        return if (minutes < 60) "$minutes min" else "${minutes / 60} h" + (minutes % 60).let { if (it == 0L) "" else " $it min" }
-    }
-    return when {
-        overdue -> "Overdue"
-        short -> "Short by ${spare.words()}"
-        tight -> "Tight, ${spare.words()} to spare"
-        else -> "Enough time, ${spare.words()} to spare"
-    }
+/** A length of time as "45 min", "3 h" or "2 h 30 min". */
+fun Duration.words(): String {
+    val minutes = abs().toMinutes()
+    return if (minutes < 60) "$minutes min" else "${minutes / 60} h" + (minutes % 60).let { if (it == 0L) "" else " $it min" }
+}
+
+/** "late by 2 days", or how much time is missing when it would never be done. */
+fun Fit.howShort(): String = lateDays?.let { "Late by $it ${if (it == 1L) "day" else "days"}" } ?: "Short by ${spare.words()}"
+
+/** The verdict in words, the same on phone and desktop. [id] is the task it is shown on. */
+fun Fit.label(id: String, title: (String) -> String?): String = when {
+    overdue -> "Overdue"
+    short -> howShort() + (move?.let { other -> if (other == id) ". Move this" else title(other)?.let { ". Move $it" } } ?: "")
+    tight -> "Tight, ${spare.words()} to spare"
+    else -> "Enough time, ${spare.words()} to spare"
 }

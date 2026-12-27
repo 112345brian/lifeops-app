@@ -89,6 +89,8 @@ data class Assignment(
     val dueInDays: Double? = null,
     val remainingMin: Double? = null,
     val progress: Double? = null,
+    val startsInHours: Double? = null,
+    val priority: Int = 0,
 )
 
 /** One `(message, severity)` alert, mirroring the Python tuple shape verbatim. */
