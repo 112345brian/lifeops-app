@@ -1,12 +1,12 @@
 package com.lifeops.desktop
 
-import com.lifeops.briefing.sync.SyncFolder
+import com.lifeops.briefing.data.SNAPSHOT_FILE_NAME
+import com.lifeops.briefing.sync.OpsRemote
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.TaskSyncState
 import com.lifeops.briefing.sync.changes
-import com.lifeops.briefing.sync.isOpsFile
 import com.lifeops.briefing.sync.materialize
-import com.lifeops.briefing.sync.writeAtomically
+import com.lifeops.briefing.sync.parseOps
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -17,21 +17,63 @@ import java.time.ZoneId
 import java.time.format.DateTimeParseException
 import java.util.UUID
 
-/** The tasks shared with the phone. [problem] says why they may be out of step. */
+/** The tasks shared with the phone. [problem] says why the last change may be missing. */
 data class TaskList(val tasks: List<SyncTask> = emptyList(), val problem: String? = null)
 
 /**
  * The computer's side of task sync, used by the window and by the MCP server.
- * Every call reads the synced folder first; a file lock keeps the two processes
- * from overwriting each other's changes. Nothing here reaches FlowSavvy.
+ * Changes are kept here and work offline; [sync] shares them. A file lock keeps
+ * the two processes from overwriting each other's changes. Nothing here reaches
+ * FlowSavvy.
  */
 class TaskStore(
-    private val syncDir: () -> File,
     private val stateDir: File = defaultStateDir(),
     private val now: () -> Long = System::currentTimeMillis,
     private val zone: ZoneId = ZoneId.systemDefault(),
 ) {
+    private val stateFile = File(stateDir, "tasks-state.jsonl")
+
     fun list(): TaskList = change { it }
+
+    /** Takes what is new from [remote] and sends what it lacks. Not locked while on the network. */
+    fun sync(remote: OpsRemote) {
+        val since = locked { TaskSyncState.load(stateFile).also { it.save(stateFile) }.since(remote.id) }
+        val fetched = remote.fetch(since)
+        val unsent = locked {
+            val state = TaskSyncState.load(stateFile).received(remote.id, fetched)
+            state.save(stateFile)
+            state.unsent(remote.id)
+        }
+        if (unsent.isEmpty()) return
+        remote.create(unsent)
+        locked { TaskSyncState.load(stateFile).sent(remote.id, unsent).save(stateFile) }
+    }
+
+    /**
+     * Once: takes in the operations the earlier folder-based sync left in
+     * [folder], so a change the phone made there that was never read here is not
+     * lost. The files stay where they are.
+     */
+    fun importFolder(folder: File) = locked {
+        val done = File(stateDir, "folder-imported")
+        val files = if (done.exists()) null else folder.listFiles()
+        if (files != null) {
+            try {
+                val ops = files.filter { it.isFile && isOpsFile(it.name) }.flatMap { parseOps(it.readText()) }
+                if (ops.isNotEmpty()) TaskSyncState.load(stateFile).merge(ops).save(stateFile)
+                val snapshot = File(folder, SNAPSHOT_FILE_NAME)
+                val copy = File(stateDir, SNAPSHOT_FILE_NAME)
+                if (snapshot.isFile && !copy.exists()) snapshot.copyTo(copy)
+                done.writeText("")
+            } catch (e: IOException) {
+                // Still syncing or locked; tried again next start.
+            }
+        }
+    }
+
+    /** Operations files, including the copies a sync app makes on a conflict. */
+    private fun isOpsFile(name: String): Boolean =
+        name.startsWith("tasks-ops-") && ".jsonl" in name && !name.endsWith(".tmp")
 
     /** [due] is "2027-01-04" (end of that day) or "2027-01-04 17:00"; blank for none. */
     fun add(title: String, minutes: Long, due: String? = null, priority: Int = 0): SyncTask {
@@ -90,32 +132,11 @@ class TaskStore(
     }
 
     private fun change(edit: (List<SyncTask>) -> List<SyncTask>): TaskList = locked {
-        val stateFile = File(stateDir, "tasks-state.jsonl")
-        val dir = syncDir()
-        val folder = DiskFolder(dir)
-        var problem: String? = null
         var state = TaskSyncState.load(stateFile)
-        if (!dir.isDirectory) {
-            problem = "No sync folder at ${dir.path}."
-        } else {
-            try {
-                state = state.pull(folder)
-            } catch (e: IOException) {
-                problem = "Could not read the sync folder: ${e.message}"
-            }
-        }
         val before = materialize(state.log)
         state = state.merge(changes(state.log, before, edit(before), state.device, now()))
-        // Saved here first; the synced file is rebuilt from it if this publish fails.
         state.save(stateFile)
-        if (problem == null) {
-            try {
-                state.publish(folder)
-            } catch (e: IOException) {
-                problem = "Saved here, not yet in the sync folder: ${e.message}"
-            }
-        }
-        TaskList(materialize(state.log), problem)
+        TaskList(materialize(state.log))
     }
 
     private fun <T> locked(block: () -> T): T = synchronized(LOCK) {
@@ -123,22 +144,6 @@ class TaskStore(
         RandomAccessFile(File(stateDir, "tasks.lock"), "rw").use { file ->
             file.channel.lock().use { block() }
         }
-    }
-
-    private class DiskFolder(private val dir: File) : SyncFolder {
-        override fun read(): Map<String, String> {
-            val files = dir.listFiles() ?: throw IOException("cannot list ${dir.path}")
-            return files.filter { it.isFile && isOpsFile(it.name) }.mapNotNull { file ->
-                // One locked or half-downloaded file must not stop the others.
-                try {
-                    file.name to file.readText()
-                } catch (e: IOException) {
-                    null
-                }
-            }.toMap()
-        }
-
-        override fun write(name: String, content: String) = writeAtomically(File(dir, name), content)
     }
 
     companion object {

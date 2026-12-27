@@ -2,6 +2,10 @@ package com.lifeops.briefing.data
 
 import com.lifeops.briefing.PlatformTest
 import com.lifeops.briefing.RoutineStatus
+import com.lifeops.briefing.scheduling.CalendarEvent
+import com.lifeops.briefing.scheduling.TimeSpan
+import java.time.Instant
+import org.json.JSONObject
 import org.json.JSONException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -30,6 +34,15 @@ class PhoneSnapshotTest : PlatformTest() {
         assertEquals("watch", read.briefing.attentionState)
         assertEquals("Essay \"draft\"\n2", read.nextTasks.tasks.single().title)
         assertEquals(listOf(gym, meal), read.routines)
+    }
+
+    @Test
+    fun `calendar events survive, and a snapshot without them still reads`() {
+        val event = CalendarEvent("Exam", TimeSpan(Instant.ofEpochSecond(60), Instant.ofEpochSecond(120)), false, true)
+        val withEvents = snapshot.copy(calendar = listOf(event))
+        assertEquals(listOf(event), PhoneSnapshot.fromJson(withEvents.toJson()).calendar)
+        val older = JSONObject(snapshot.toJson()).apply { remove("calendar") }.toString()
+        assertEquals(emptyList<CalendarEvent>(), PhoneSnapshot.fromJson(older).calendar)
     }
 
     @Test

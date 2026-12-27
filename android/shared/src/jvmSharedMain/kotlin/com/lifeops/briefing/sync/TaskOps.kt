@@ -5,8 +5,8 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 /*
- * Phone-local tasks shared between devices through a synced folder. Each device
- * writes only its own operations file; every device merges all of them.
+ * Phone-local tasks shared between devices as an append-only set of operations.
+ * Every device merges all of them.
  *
  * Merge rule: a delete is final. Otherwise each field takes the value with the
  * highest (time, device, value). Merging is a set union, so file order,

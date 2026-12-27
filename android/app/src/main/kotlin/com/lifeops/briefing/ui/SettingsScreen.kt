@@ -62,7 +62,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.google.firebase.messaging.FirebaseMessaging
 import com.lifeops.briefing.LifeOpsComputeWorker
-import com.lifeops.briefing.SnapshotExport
+import com.lifeops.briefing.PhoneCloud
+import com.lifeops.briefing.TaskSync
 import com.lifeops.briefing.WidgetConfigStore
 import com.lifeops.briefing.ScheduledTaskSetting
 import com.lifeops.briefing.fetchYnabCategoryBalances
@@ -429,37 +430,48 @@ private fun LocationRow(context: Context) {
     }
 }
 
-/** Folder the desktop app's snapshot is written to; see [SnapshotExport]. */
+/** The key from the computer that turns sync on; see [PhoneCloud]. */
 @Composable
 private fun DesktopSyncRow(context: Context) {
-    var folder by remember { mutableStateOf(SnapshotExport.folder(context)) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            context.contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-            )
-            SnapshotExport.setFolder(context, uri)
-            folder = uri
+    var on by remember { mutableStateOf(PhoneCloud.isOn(context)) }
+    var status by remember { mutableStateOf(PhoneCloud.status(context)) }
+    var key by remember { mutableStateOf("") }
+    var syncing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun sync() {
+        syncing = true
+        scope.launch {
+            TaskSync.syncIfConfigured(context)
+            status = PhoneCloud.status(context)
+            syncing = false
             LifeOpsComputeWorker.enqueueOnce(context)
         }
     }
     Column(Modifier.fillMaxWidth().padding(16.dp)) {
-        RowText(
-            "Desktop sync",
-            folder?.let { "Syncing with ${it.lastPathSegment?.substringAfter(':')}" }
-                ?: "Off. The file holds task titles and money figures, no passwords.",
-        )
-        Row {
-            TextButton(onClick = { picker.launch(null) }) {
-                Text(if (folder == null) "Choose folder" else "Change folder")
-            }
-            if (folder != null) {
+        RowText("Computer sync", if (syncing) "Syncing" else status)
+        if (on) {
+            Row {
+                TextButton(onClick = { sync() }, enabled = !syncing) { Text("Sync now") }
                 TextButton(onClick = {
-                    SnapshotExport.setFolder(context, null)
-                    folder = null
+                    PhoneCloud.setKey(context, null)
+                    on = false
+                    status = PhoneCloud.status(context)
                 }) { Text("Stop") }
             }
+        } else {
+            OutlinedTextField(
+                key, { key = it }, label = { Text("Sync key") }, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
+            )
+            TextButton(onClick = {
+                if (PhoneCloud.setKey(context, key)) {
+                    on = true
+                    key = ""
+                    sync()
+                } else {
+                    status = "Not a sync key"
+                }
+            }, enabled = key.isNotBlank()) { Text("Connect") }
         }
     }
 }

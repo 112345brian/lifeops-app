@@ -1,0 +1,102 @@
+package com.lifeops.desktop
+
+import com.lifeops.briefing.data.PhoneSnapshot
+import com.lifeops.briefing.data.SNAPSHOT_FILE_NAME
+import com.lifeops.briefing.sync.FirebaseProject
+import com.lifeops.briefing.sync.Firestore
+import com.lifeops.briefing.sync.SyncException
+import com.lifeops.briefing.sync.isSyncKey
+import com.lifeops.briefing.sync.newSyncKey
+import com.lifeops.briefing.sync.writeAtomically
+import java.io.File
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
+import java.util.Properties
+
+/** Written into the build from android/app/google-services.json; null without it. */
+fun bundledFirebaseProject(): FirebaseProject? {
+    val p = Properties()
+    DesktopCloud::class.java.getResourceAsStream("/firebase.properties")?.use(p::load) ?: return null
+    val id = p.getProperty("projectId")
+    val key = p.getProperty("apiKey")
+    return if (id.isNullOrBlank() || key.isNullOrBlank()) null else FirebaseProject(id, key)
+}
+
+/**
+ * The computer's side of syncing with the phone through Firestore: it makes the
+ * sync key, shares the tasks and keeps a copy of the phone's snapshot.
+ */
+class DesktopCloud(
+    private val dir: File = TaskStore.defaultStateDir(),
+    private val cipher: SecretCipher = DpapiCipher,
+    private val project: FirebaseProject? = bundledFirebaseProject(),
+    private val endpoint: String = "https://firestore.googleapis.com",
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    val snapshotFile = File(dir, SNAPSHOT_FILE_NAME)
+    private var announced = false
+    private var snapshotAt: Long? = null
+
+    /** When the last sync that worked finished, in this run. */
+    var lastSynced: Long? = null
+        private set
+
+    /** The key to paste into the phone, made on first use and kept encrypted. */
+    fun key(): String {
+        val file = File(dir, "sync-key")
+        fun read() = if (file.isFile) {
+            runCatching { cipher.decrypt(file.readText().trim()) }.getOrNull()?.takeIf(::isSyncKey)
+        } else {
+            null
+        }
+        read()?.let { return it }
+        dir.mkdirs()
+        val fresh = newSyncKey()
+        try {
+            // A file that cannot be decrypted here came from another machine or user.
+            if (file.isFile) file.delete()
+            Files.writeString(Files.createFile(file.toPath()), cipher.encrypt(fresh))
+        } catch (e: FileAlreadyExistsException) {
+            // The window and the MCP server started together; take the other's key.
+            return read() ?: fresh
+        }
+        return fresh
+    }
+
+    /** Null when it worked, otherwise what to show. The phone's snapshot is read at most every five minutes. */
+    @Synchronized
+    fun sync(store: TaskStore, freshSnapshot: Boolean = false): String? {
+        val project = project ?: return "Sync is off: no google-services.json in this build"
+        return try {
+            val remote = Firestore(project, key(), endpoint)
+            if (!announced) {
+                remote.announce()
+                announced = true
+            }
+            store.sync(remote)
+            val at = snapshotAt
+            if (freshSnapshot || at == null || now() - at >= SNAPSHOT_EVERY_MS) {
+                remote.getSnapshot()?.let {
+                    // Checked first, so a bad one never replaces a good one.
+                    PhoneSnapshot.fromJson(it)
+                    writeAtomically(snapshotFile, it)
+                }
+                snapshotAt = now()
+            }
+            lastSynced = now()
+            null
+        } catch (e: SyncException) {
+            e.message
+        } catch (e: Exception) {
+            "Sync failed: ${e.message ?: e.javaClass.simpleName}"
+        }
+    }
+
+    /** The phone's last snapshot, if one has arrived. */
+    fun snapshot(): PhoneSnapshot? =
+        runCatching { PhoneSnapshot.fromJson(snapshotFile.readText()) }.getOrNull()
+
+    private companion object {
+        const val SNAPSHOT_EVERY_MS = 5 * 60 * 1000L
+    }
+}

@@ -17,12 +17,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.time.LocalDateTime
 
 private const val REFRESH_EVERY_MS = 5 * 60 * 1000L
 /** Local files only, so changes from the phone or the MCP server show up soon. */
 private const val TASKS_EVERY_MS = 20 * 1000L
+private const val SYNC_EVERY_MS = 60 * 1000L
 
 fun main() = application {
     Window(
@@ -37,7 +37,10 @@ fun main() = application {
         var completing by remember { mutableStateOf<String?>(null) }
         val scope = rememberCoroutineScope()
         var shared by remember { mutableStateOf(TaskList()) }
-        val store = remember(config) { TaskStore(syncDir = { config.syncDir }) }
+        val store = remember { TaskStore().also { it.importFolder(settings.oldSyncDir()) } }
+        val cloud = remember { DesktopCloud() }
+        val syncKey = remember { runCatching { cloud.key() }.getOrDefault("") }
+        var syncProblem by remember { mutableStateOf<String?>(null) }
 
         /** Runs one change, if any, then reads the tasks again. */
         suspend fun tasksAfter(change: TaskStore.() -> Unit) {
@@ -48,10 +51,15 @@ fun main() = application {
                 if (failure == null) list else list.copy(problem = "Could not save: ${failure.message}")
             }
         }
+        /** Shares the tasks with the phone, then shows what came back. */
+        suspend fun syncNow(freshSnapshot: Boolean = false) {
+            syncProblem = withContext(Dispatchers.IO) { cloud.sync(store, freshSnapshot) }
+            tasksAfter {}
+        }
         val commands = remember(store) {
             object : TaskCommands {
                 private fun run(change: TaskStore.() -> Unit) {
-                    scope.launch { tasksAfter(change) }
+                    scope.launch { tasksAfter(change); syncNow() }
                 }
                 override fun add(title: String, minutes: Long, due: String, priority: Int) =
                     run { add(title, minutes, due, priority) }
@@ -77,7 +85,16 @@ fun main() = application {
 
         suspend fun reload() {
             state = withContext(Dispatchers.IO) {
-                refresh(state, File(config.snapshotPath), tasks, LocalDateTime.now())
+                refresh(state, cloud.snapshotFile, tasks, LocalDateTime.now())
+            }
+        }
+
+        LaunchedEffect(Unit) {
+            while (true) {
+                syncNow()
+                // A snapshot that just arrived shows without waiting for the next refresh.
+                reload()
+                delay(SYNC_EVERY_MS)
             }
         }
 
@@ -98,7 +115,11 @@ fun main() = application {
                     settings.save(it)
                     config = it
                 },
-                onRefresh = { scope.launch { reload(); tasksAfter {} } },
+                onRefresh = { scope.launch { syncNow(freshSnapshot = true); reload() } },
+                syncStatus = syncProblem
+                    ?: cloud.lastSynced?.let { ageText(it, System.currentTimeMillis()).replace("updated", "Synced") }
+                    ?: "Not synced yet",
+                syncKey = syncKey,
                 shared = shared,
                 commands = commands,
                 completingTaskId = completing,

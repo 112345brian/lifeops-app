@@ -80,7 +80,7 @@ class DesktopDataTest {
     @Test
     fun `settings round trip without storing the token as typed`() {
         val file = File(folder.root, "sub/desktop.properties")
-        val config = DesktopConfig("C:\\a b\\s.json", "https://example.test", "secret-token")
+        val config = DesktopConfig("https://example.test", "secret-token")
         DesktopSettings(file, reverse).save(config)
         assertTrue("secret-token" !in file.readText())
         assertEquals(config, DesktopSettings(file, reverse).load())
@@ -89,7 +89,7 @@ class DesktopDataTest {
     @Test
     fun `an undecryptable token reads as not set`() {
         val file = File(folder.root, "desktop.properties")
-        DesktopSettings(file, reverse).save(DesktopConfig("s.json", "u", "t"))
+        DesktopSettings(file, reverse).save(DesktopConfig("u", "t"))
         val broken = object : SecretCipher by reverse {
             override fun decrypt(stored: String): String = error("another user's file")
         }

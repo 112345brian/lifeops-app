@@ -1,0 +1,288 @@
+package com.lifeops.briefing.sync
+
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.time.DateTimeException
+import java.time.Instant
+import java.util.Base64
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
+
+/** The two values of google-services.json that the REST API needs. */
+class FirebaseProject(val projectId: String, val apiKey: String)
+
+/** A failure in words fit to show. */
+class SyncException(message: String, cause: Throwable? = null) : IOException(message, cause)
+
+/** What arrived since the last fetch. [ids] are the documents they came in. */
+class Fetched(val ops: List<TaskOp>, val ids: Set<String>, val cursor: String?)
+
+/** Where operations are shared. Every call throws [IOException] on failure. */
+interface OpsRemote {
+    val id: String
+
+    /** Whether a computer has ever announced itself under this key. */
+    fun paired(): Boolean
+
+    fun fetch(since: String?): Fetched
+
+    /** Adds operations; adding one that is already there succeeds. */
+    fun create(ops: List<TaskOp>)
+}
+
+/** The document an operation lives in. The same on every device and every try. */
+fun opId(op: TaskOp): String {
+    val parts = JSONArray().put(op.device).put(op.at).put(op.id)
+    op.set?.toSortedMap()?.forEach { (k, v) -> parts.put(k).put(v ?: JSONObject.NULL) }
+    if (op.set == null) parts.put(false)
+    return sha256(parts.toString())
+}
+
+private fun sha256(text: String): String =
+    MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+private val SYNC_KEY = Regex("[A-Za-z0-9_-]{32,128}")
+
+/** Whether [key] has the shape the security rules accept. */
+fun isSyncKey(key: String): Boolean = SYNC_KEY.matches(key)
+
+/** 40 characters of a 32-letter alphabet: 200 random bits, easy to type. */
+fun newSyncKey(): String {
+    val random = SecureRandom()
+    return (1..40).map { "abcdefghijkmnpqrstuvwxyz23456789"[random.nextInt(32)] }.joinToString("")
+}
+
+/**
+ * The Firestore REST API, without an SDK and without signing in: the sync key is
+ * part of every path and is what the security rules (android/firestore.rules)
+ * let through. Operations are never changed once written.
+ */
+class Firestore(
+    private val project: FirebaseProject,
+    key: String,
+    private val endpoint: String = "https://firestore.googleapis.com",
+    private val pageSize: Int = 300,
+) : OpsRemote {
+    init {
+        require(isSyncKey(key)) { "That is not a sync key" }
+    }
+
+    private val documents = "projects/${project.projectId}/databases/(default)/documents"
+    private val space = "$documents/lifeops/$key"
+
+    override val id: String = sha256("${project.projectId}/$key").take(16)
+
+    override fun paired(): Boolean = get("$space/snapshot/desktop") != null
+
+    /** The computer's mark that this key is in use; see [paired]. */
+    fun announce() = overwrite("desktop", JSONObject())
+
+    override fun fetch(since: String?): Fetched {
+        val ops = mutableListOf<TaskOp>()
+        val ids = mutableSetOf<String>()
+        var newest: Instant? = null
+        var readTime: Instant? = null
+        var startAt: JSONObject? = null
+        do {
+            val query = JSONObject()
+                .put("from", JSONArray().put(JSONObject().put("collectionId", "ops")))
+                .put("orderBy", JSONArray().put(order("u")).put(order("__name__")))
+                .put("limit", pageSize)
+                .putOpt("startAt", startAt)
+            if (since != null) {
+                query.put(
+                    "where",
+                    JSONObject().put(
+                        "fieldFilter",
+                        JSONObject().put("field", JSONObject().put("fieldPath", "u")).put("op", "GREATER_THAN")
+                            .put("value", JSONObject().put("timestampValue", since)),
+                    ),
+                )
+            }
+            val reply = request("POST", "$space:runQuery", JSONObject().put("structuredQuery", query))
+            if (reply.code != 200) throw failure(reply)
+            var count = 0
+            parsing {
+                val rows = JSONArray(reply.body)
+                for (i in 0 until rows.length()) {
+                    val row = rows.getJSONObject(i)
+                    if (readTime == null) readTime = row.optString("readTime").takeIf { it.isNotEmpty() }?.let(Instant::parse)
+                    val doc = row.optJSONObject("document") ?: continue
+                    count++
+                    val name = doc.getString("name")
+                    val fields = doc.getJSONObject("fields")
+                    val stamp = fields.getJSONObject("u").getString("timestampValue")
+                    newest = Instant.parse(stamp)
+                    startAt = JSONObject().put("before", false).put(
+                        "values",
+                        JSONArray().put(JSONObject().put("timestampValue", stamp))
+                            .put(JSONObject().put("referenceValue", name)),
+                    )
+                    TaskOp.parse(fields.getJSONObject("line").getString("stringValue"))?.let {
+                        ops.add(it)
+                        ids.add(name.substringAfterLast('/'))
+                    }
+                }
+            }
+        } while (count == pageSize)
+        return Fetched(ops, ids, cursor(since, newest, readTime))
+    }
+
+    /**
+     * Never past a minute before the query ran, so a write that was still landing
+     * is picked up next time, and never backwards.
+     */
+    private fun cursor(since: String?, newest: Instant?, readTime: Instant?): String? {
+        var next = newest ?: return since
+        val settled = readTime?.minusSeconds(60)
+        if (settled != null && settled < next) next = settled
+        val old = since?.let(Instant::parse)
+        return if (old != null && old > next) since else next.toString()
+    }
+
+    override fun create(ops: List<TaskOp>) {
+        val (fit, tooBig) = ops.map { it to it.toLine() }.partition { it.second.toByteArray().size <= MAX_FIELD }
+        var batch = mutableListOf<Pair<TaskOp, String>>()
+        var bytes = 0
+        for (item in fit) {
+            val size = item.second.toByteArray().size
+            if (batch.size == BATCH || (batch.isNotEmpty() && bytes + size > BATCH_BYTES)) {
+                createBatch(batch)
+                batch = mutableListOf()
+                bytes = 0
+            }
+            batch.add(item)
+            bytes += size
+        }
+        if (batch.isNotEmpty()) createBatch(batch)
+        if (tooBig.isNotEmpty()) throw SyncException("A task is too large to sync")
+    }
+
+    /** One commit is all or nothing, so one duplicate means going one by one. */
+    private fun createBatch(batch: List<Pair<TaskOp, String>>) {
+        val reply = commit(batch.map { (op, line) ->
+            write("$space/ops/${opId(op)}", JSONObject().put("line", JSONObject().put("stringValue", line)))
+                .put("currentDocument", JSONObject().put("exists", false))
+        })
+        if (reply.code == 200) return
+        // A rule that only allows creating can answer 403 for a document that exists.
+        if (reply.code != 409 && reply.code != 403) throw failure(reply)
+        if (batch.size > 1) return batch.forEach { createBatch(listOf(it)) }
+        if (reply.code == 403 && get("$space/ops/${opId(batch[0].first)}") == null) throw failure(reply)
+    }
+
+    /** The phone's read-only snapshot, compressed to stay inside one document. */
+    fun putSnapshot(json: String) {
+        val packed = ByteArrayOutputStream().also { out ->
+            GZIPOutputStream(out).use { it.write(json.toByteArray()) }
+        }.toByteArray()
+        val text = Base64.getEncoder().encodeToString(packed)
+        if (text.length > MAX_FIELD) throw SyncException("Phone data is too large to sync")
+        overwrite("latest", JSONObject().put("gz", JSONObject().put("bytesValue", text)))
+    }
+
+    /** Null until the phone has sent one. */
+    fun getSnapshot(): String? {
+        val doc = get("$space/snapshot/latest") ?: return null
+        return parsing {
+            val packed = Base64.getDecoder().decode(doc.getJSONObject("fields").getJSONObject("gz").getString("bytesValue"))
+            GZIPInputStream(ByteArrayInputStream(packed)).use { it.readBytes().decodeToString() }
+        }
+    }
+
+    private fun overwrite(name: String, fields: JSONObject) {
+        val reply = commit(listOf(write("$space/snapshot/$name", fields)))
+        if (reply.code != 200) throw failure(reply)
+    }
+
+    /** A write stamped "u" with the server's time, whatever this device's clock says. */
+    private fun write(name: String, fields: JSONObject) = JSONObject()
+        .put("update", JSONObject().put("name", name).put("fields", fields))
+        .put(
+            "updateTransforms",
+            JSONArray().put(JSONObject().put("fieldPath", "u").put("setToServerValue", "REQUEST_TIME")),
+        )
+
+    private fun commit(writes: List<JSONObject>) =
+        request("POST", "$documents:commit", JSONObject().put("writes", JSONArray(writes)))
+
+    private fun get(name: String): JSONObject? {
+        val reply = request("GET", name, null)
+        // A missing database is also a 404, and must not read as a missing document.
+        if (reply.code == 404 && "database" !in reply.body) return null
+        if (reply.code != 200) throw failure(reply)
+        return parsing { JSONObject(reply.body) }
+    }
+
+    private fun order(field: String) =
+        JSONObject().put("field", JSONObject().put("fieldPath", field)).put("direction", "ASCENDING")
+
+    private class Reply(val code: Int, val body: String)
+
+    private fun request(method: String, path: String, body: JSONObject?): Reply = try {
+        val connection = URL("$endpoint/v1/$path").openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = method
+            connection.connectTimeout = 5_000
+            connection.readTimeout = 20_000
+            connection.instanceFollowRedirects = false
+            // A header, so the key does not end up in a logged URL.
+            connection.setRequestProperty("x-goog-api-key", project.apiKey)
+            if (body != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                connection.outputStream.use { it.write(body.toString().toByteArray()) }
+            }
+            val code = connection.responseCode
+            val stream = if (code < 400) connection.inputStream else connection.errorStream
+            Reply(code, stream?.use { it.readBytes().decodeToString() }.orEmpty())
+        } finally {
+            connection.disconnect()
+        }
+    } catch (e: IOException) {
+        throw SyncException("Offline", e)
+    }
+
+    /** A cut-off or unexpected answer is a failed sync, never an empty one. */
+    private fun <T> parsing(block: () -> T): T = try {
+        block()
+    } catch (e: JSONException) {
+        throw SyncException("Sync failed: bad answer", e)
+    } catch (e: IllegalArgumentException) {
+        throw SyncException("Sync failed: bad answer", e)
+    } catch (e: DateTimeException) {
+        throw SyncException("Sync failed: bad answer", e)
+    } catch (e: IOException) {
+        throw SyncException("Sync failed: bad answer", e)
+    }
+
+    private fun failure(reply: Reply): SyncException {
+        val body = reply.body
+        return SyncException(
+            when {
+                "API key not valid" in body -> "Firebase rejected the API key"
+                "API_KEY_" in body -> "The Firebase API key does not allow Firestore"
+                "SERVICE_DISABLED" in body -> "Firestore is not turned on"
+                reply.code == 403 -> "Firebase refused. Check the rules"
+                reply.code == 404 -> "No Firestore database yet"
+                reply.code == 429 -> "Daily free limit reached"
+                else -> "Sync failed (${reply.code})"
+            },
+        )
+    }
+
+    private companion object {
+        const val BATCH = 100
+        const val BATCH_BYTES = 4_000_000
+        /** Under Firestore's 1 MiB a document. */
+        const val MAX_FIELD = 900_000
+    }
+}

@@ -49,12 +49,12 @@ fun refresh(previous: DesktopState, snapshotFile: File, tasks: Tasks?, now: Loca
     var snapshot = previous.snapshot
     var snapshotProblem: String? = null
     if (!snapshotFile.isFile) {
-        snapshotProblem = "No snapshot at ${snapshotFile.path}. On the phone, open Settings and choose a sync folder."
+        snapshotProblem = "No phone data yet. Paste the sync key into the phone's Settings."
     } else {
         try {
             snapshot = PhoneSnapshot.fromJson(snapshotFile.readText())
         } catch (e: Exception) {
-            snapshotProblem = "Could not read the snapshot (it may still be syncing): ${e.message}"
+            snapshotProblem = "Could not read the phone data: ${e.message}"
         }
     }
 

@@ -42,7 +42,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import com.lifeops.briefing.data.BriefingState
+import com.lifeops.briefing.data.NextTasksState
+import com.lifeops.briefing.scheduling.busySpans
+import com.lifeops.briefing.scheduling.mergeTodayEvents
+import com.lifeops.briefing.scheduling.todayEvents
+import java.time.ZoneId
 import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.data.cadenceLabel
 import com.lifeops.briefing.data.isoLocalDateTime
@@ -79,6 +87,9 @@ fun DesktopApp(
     shared: TaskList = TaskList(),
     /** Null only where nothing can be changed, as in a preview. */
     commands: TaskCommands? = null,
+    /** How sync with the phone is going, and the key to paste there. */
+    syncStatus: String = "Not synced yet",
+    syncKey: String = "",
 ) {
     Surface(modifier = Modifier.fillMaxSize()) {
         Row {
@@ -93,7 +104,7 @@ fun DesktopApp(
             }
             Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
                 Column(modifier = Modifier.widthIn(max = 1100.dp)) {
-                    SyncLine(state, onRefresh, nowEpochMillis)
+                    SyncLine(state, syncStatus, onRefresh, nowEpochMillis)
                     shared.problem?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
@@ -102,10 +113,11 @@ fun DesktopApp(
                         Page.TODAY -> TodayPage(state, shared.tasks, completingTaskId, commands, onComplete, now)
                         Page.TASKS -> TasksPage(shared.tasks, commands, config.hoursPerDay,
                             { onSaveConfig(config.copy(hoursPerDay = it)) },
-                            Instant.ofEpochMilli(nowEpochMillis))
+                            Instant.ofEpochMilli(nowEpochMillis),
+                            busySpans(state.snapshot?.calendar.orEmpty()))
                         Page.ATTENTION -> state.snapshot?.let { AttentionScreen(it.quietBriefing(now)) } ?: NothingYet()
                         Page.ROUTINES -> state.snapshot?.let { RoutinesPage(it, now) } ?: NothingYet()
-                        Page.SETTINGS -> SettingsPage(config, onSaveConfig)
+                        Page.SETTINGS -> SettingsPage(config, syncKey, onSaveConfig)
                     }
                 }
             }
@@ -114,13 +126,13 @@ fun DesktopApp(
 }
 
 @Composable
-private fun SyncLine(state: DesktopState, onRefresh: () -> Unit, nowEpochMillis: Long) {
+private fun SyncLine(state: DesktopState, syncStatus: String, onRefresh: () -> Unit, nowEpochMillis: Long) {
     val phone = state.snapshot?.let { "Phone data ${ageText(it.exportedAtEpochMillis, nowEpochMillis)}" }
         ?: "No phone data yet"
     val tasks = if (state.live) "tasks live from FlowSavvy" else "tasks from the phone"
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
-            text = "$phone · $tasks",
+            text = "$syncStatus · $phone · $tasks",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
@@ -146,13 +158,20 @@ private fun TodayPage(state: DesktopState, shared: List<SyncTask>, completingTas
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         TodaySummary(
             briefing = state.snapshot?.quietBriefing(now) ?: BriefingState.empty(),
-            nextTasks = withSharedTasks(state.tasks, shared),
+            nextTasks = withPhoneEvents(withSharedTasks(state.tasks, shared), state.snapshot, now),
             notice = "Waiting for the phone's first sync.".takeIf { state.snapshot == null },
             completingTaskId = completingTaskId,
             onComplete = completer(shared, commands, remote),
             wide = true,
         )
     }
+}
+
+/** [next] with today's events from the phone's calendar added. */
+internal fun withPhoneEvents(next: NextTasksState, snapshot: PhoneSnapshot?, now: LocalDateTime): NextTasksState {
+    val zone = ZoneId.systemDefault()
+    val phone = todayEvents(snapshot?.calendar.orEmpty(), now.atZone(zone).toInstant(), zone)
+    return next.copy(events = mergeTodayEvents(next.events, phone))
 }
 
 /** A tick on a shared task is recorded here; any other goes to FlowSavvy. */
@@ -195,14 +214,22 @@ private fun RoutinesPage(snapshot: PhoneSnapshot, now: LocalDateTime) {
 }
 
 @Composable
-private fun SettingsPage(config: DesktopConfig, onSave: (DesktopConfig) -> Unit) {
-    var path by remember(config) { mutableStateOf(config.snapshotPath) }
+private fun SettingsPage(config: DesktopConfig, syncKey: String, onSave: (DesktopConfig) -> Unit) {
     var url by remember(config) { mutableStateOf(config.flowSavvyUrl) }
     var token by remember(config) { mutableStateOf(config.flowSavvyToken) }
     var saved by remember { mutableStateOf(false) }
     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-        OutlinedTextField(path, { path = it }, label = { Text("Snapshot file") }, singleLine = true,
-            modifier = Modifier.fillMaxWidth())
+        if (syncKey.isNotEmpty()) {
+            val clipboard = LocalClipboardManager.current
+            var shown by remember { mutableStateOf(false) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Phone sync key", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                TextButton(onClick = { shown = !shown }) { Text(if (shown) "Hide" else "Show") }
+                TextButton(onClick = { clipboard.setText(AnnotatedString(syncKey)) }) { Text("Copy") }
+            }
+            if (shown) SelectionContainer { Text(syncKey, style = MaterialTheme.typography.bodyLarge) }
+            Spacer(Modifier.height(12.dp))
+        }
         OutlinedTextField(url, { url = it }, label = { Text("FlowSavvy base URL") }, singleLine = true,
             modifier = Modifier.fillMaxWidth())
         OutlinedTextField(token, { token = it }, label = { Text("FlowSavvy token") }, singleLine = true,
@@ -214,7 +241,7 @@ private fun SettingsPage(config: DesktopConfig, onSave: (DesktopConfig) -> Unit)
         )
         Spacer(Modifier.height(12.dp))
         Button(onClick = {
-            onSave(config.copy(snapshotPath = path.trim(), flowSavvyUrl = url.trim(), flowSavvyToken = token.trim()))
+            onSave(config.copy(flowSavvyUrl = url.trim(), flowSavvyToken = token.trim()))
             saved = true
         }) { Text("Save") }
         if (saved) Text("Saved.", style = MaterialTheme.typography.bodySmall)

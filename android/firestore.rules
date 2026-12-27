@@ -1,0 +1,26 @@
+// LifeOps task sync. Paste into the Firebase console: Firestore Database, Rules.
+//
+// Nobody signs in. The long random sync key in the path is the secret, so keys
+// cannot be listed (no rule matches /lifeops or /lifeops/{key}) and anything
+// not allowed below is denied.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // One document per task change. Written once, never changed or deleted.
+    match /lifeops/{key}/ops/{op} {
+      allow get, list: if key.size() >= 32;
+      allow create: if key.size() >= 32
+        && request.resource.data.keys().hasOnly(['line', 'u'])
+        && request.resource.data.line is string
+        && request.resource.data.u == request.time;
+    }
+    // The phone's snapshot and the computer's mark, each overwritten in place.
+    match /lifeops/{key}/snapshot/{name} {
+      allow get: if key.size() >= 32;
+      allow create, update: if key.size() >= 32
+        && name in ['latest', 'desktop']
+        && request.resource.data.keys().hasOnly(['gz', 'u'])
+        && request.resource.data.u == request.time;
+    }
+  }
+}

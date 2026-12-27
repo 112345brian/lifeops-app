@@ -8,20 +8,8 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
 
-/** The synced folder. A platform supplies the file access. */
-interface SyncFolder {
-    /** Contents of every operations file, by name. Throws if the folder cannot be listed. */
-    fun read(): Map<String, String>
-
-    fun write(name: String, content: String)
-}
-
-/** Operations files, including the copies a sync app makes on a conflict. */
-fun isOpsFile(name: String): Boolean =
-    name.startsWith("tasks-ops-") && ".jsonl" in name && !name.endsWith(".tmp")
-
 /**
- * What one device remembers, kept outside the synced folder so a file that goes
+ * What one device remembers, kept outside the cloud so a document that goes
  * missing there cannot bring a deleted task back.
  *
  * [base] is what this device's task table held after its last sync; the phone
@@ -31,30 +19,42 @@ data class TaskSyncState(
     val device: String,
     val log: Set<TaskOp> = emptySet(),
     val base: List<SyncTask> = emptyList(),
+    /** Which remote [cursor] and [onRemote] belong to; another one starts over. */
+    val remote: String? = null,
+    val cursor: String? = null,
+    /** Ids of the operations the remote is known to hold. */
+    val onRemote: Set<String> = emptySet(),
 ) {
-    val ownFileName: String get() = "tasks-ops-$device.jsonl"
+    fun since(remoteId: String): String? = cursor.takeIf { remote == remoteId }
+
+    fun unsent(remoteId: String): List<TaskOp> {
+        val there = if (remote == remoteId) onRemote else emptySet()
+        return log.filter { opId(it) !in there }.sortedWith(compareBy<TaskOp> { it.at }.thenBy { it.id })
+    }
+
+    fun received(remoteId: String, fetched: Fetched): TaskSyncState = copy(
+        log = log + fetched.ops,
+        remote = remoteId,
+        cursor = fetched.cursor,
+        onRemote = (if (remote == remoteId) onRemote else emptySet()) + fetched.ids,
+    )
+
+    fun sent(remoteId: String, ops: Collection<TaskOp>): TaskSyncState = copy(
+        remote = remoteId,
+        cursor = since(remoteId),
+        onRemote = (if (remote == remoteId) onRemote else emptySet()) + ops.map(::opId),
+    )
 
     fun merge(ops: Collection<TaskOp>): TaskSyncState = copy(log = log + ops)
 
-    /** Everything in the folder, including this device's own earlier lines. */
-    fun pull(folder: SyncFolder): TaskSyncState = merge(folder.read().values.flatMap(::parseOps))
-
-    /** Rewrites this device's file from the log, only when it differs. */
-    fun publish(folder: SyncFolder) {
-        val own = log.filter { it.device == device }.sortedWith(compareBy<TaskOp> { it.at }.thenBy { it.id })
-        if (own.isEmpty()) return
-        val content = own.joinToString("") { it.toLine() + "\n" }
-        val there = folder.read()[ownFileName]
-        if (there == null || parseOps(there).toSet() != own.toSet()) folder.write(ownFileName, content)
-    }
-
     fun save(file: File) {
-        val header = JSONObject().put("device", device)
+        val header = JSONObject().put("device", device).putOpt("remote", remote).putOpt("cursor", cursor)
         // The base is stored as operations too, so there is one format to read.
         val content = buildString {
             appendLine(header.toString())
             base.forEach { appendLine("base " + TaskOp(device, 1, it.id, it.fields()).toLine()) }
             log.forEach { appendLine(it.toLine()) }
+            onRemote.forEach { appendLine("sent $it") }
         }
         writeAtomically(file, content)
     }
@@ -63,15 +63,16 @@ data class TaskSyncState(
         fun fresh() = TaskSyncState(UUID.randomUUID().toString().take(12))
 
         /** A damaged state file is set aside, never overwritten, and the tasks
-         * come back from the synced folder. */
+         * come back from the cloud. */
         fun load(file: File): TaskSyncState {
             if (!file.exists()) return fresh()
             val lines = file.readText().lineSequence().filter { it.isNotBlank() }.toList()
-            val device = try {
-                JSONObject(lines.firstOrNull().orEmpty()).optString("device")
+            val header = try {
+                JSONObject(lines.firstOrNull().orEmpty())
             } catch (e: JSONException) {
-                ""
+                JSONObject()
             }
+            val device = header.optString("device")
             if (device.isBlank()) {
                 val aside = File(file.path + ".corrupt-" + System.currentTimeMillis())
                 if (!file.renameTo(aside)) throw IOException("Cannot set aside ${file.path}")
@@ -79,7 +80,13 @@ data class TaskSyncState(
             }
             val base = lines.drop(1).filter { it.startsWith("base ") }.mapNotNull { TaskOp.parse(it.removePrefix("base ")) }
             val log = lines.drop(1).filter { !it.startsWith("base ") }.mapNotNull(TaskOp::parse).toSet()
-            return TaskSyncState(device, log, materialize(base))
+            val sent = lines.filter { it.startsWith("sent ") }.mapTo(mutableSetOf()) { it.removePrefix("sent ") }
+            return TaskSyncState(
+                device, log, materialize(base),
+                header.optString("remote").takeIf { it.isNotEmpty() },
+                header.optString("cursor").takeIf { it.isNotEmpty() },
+                sent,
+            )
         }
     }
 }

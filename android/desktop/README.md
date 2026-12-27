@@ -2,23 +2,65 @@
 
 Run the window with `./gradlew :desktop:run` from `android/`.
 
-## Tasks shared with the phone
+## Sync with the phone
 
-Phone-local tasks travel through the folder that holds the snapshot file
-(default `~/MEGA/lifeops`). Choose that folder under Settings on the phone.
-Each device writes its own `tasks-ops-<id>.jsonl` there and reads all of them.
-Do not edit or delete these files.
+Tasks and a read-only snapshot of the phone travel through Firestore in the
+Firebase project the app already uses for push messages. Both sides work offline
+and catch up later. Push messages are unaffected.
 
 - A delete is final. For other edits of the same field, the later one wins.
-- The phone syncs when the app is open and on each background refresh. Its edits
-  are timed when they sync.
-- Gym logs and routines are not synced.
+- The phone syncs when the app is open, when a task changes and on each
+  background refresh. The window syncs every minute and after each change, the
+  MCP server on each tool call. The phone's snapshot is read every five minutes.
+- With the phone's Calendar setting on, the snapshot holds 14 days of events
+  from the counted calendars. They show on Today, count in deadline fit and are
+  listed by `list_events`. Turning it off removes them. Nothing writes to a
+  calendar.
+- Gym logs and routines are not editable here.
+
+### Set up once
+
+1. [Firebase console](https://console.firebase.google.com), your project,
+   Firestore Database, **Create database**: ID `(default)`, Standard edition,
+   production mode, any location. No billing account is needed.
+2. In the database's **Rules** tab, replace everything with
+   [`../firestore.rules`](../firestore.rules) and **Publish**.
+3. Build both apps from a checkout that has `android/app/google-services.json`.
+   The desktop build copies the project id and API key from it.
+4. Run the desktop app once. Settings, **Copy** next to Phone sync key.
+5. On the phone: Settings, Computer sync, paste, **Connect**.
+
+If sync says the API key is not allowed: in the Google Cloud console,
+Credentials, that key needs Cloud Firestore API among its allowed APIs and no
+"Android apps" restriction, which would block the computer.
+
+### Who can read it
+
+Nobody signs in. The 40-character sync key is the secret: anyone who has it, and
+the API key, can read your task titles, money figures and calendar titles, and
+add changes. Keys cannot be listed. Google stores the data. To start over with a
+new key, delete `%APPDATA%\LifeOps\tasks\sync-key`, paste the new one into
+the phone, and delete the old `lifeops/<key>` collection in the console.
+
+### Free limits
+
+Spark plan, one database: 1 GiB stored, 50,000 reads and 20,000 writes a day,
+10 GiB out a month
+([quotas](https://firebase.google.com/docs/firestore/quotas)). One change is one
+document and one write; only new ones are read. A check that finds nothing costs
+one read, so a window left open all day uses under 2,000.
+
+### From the folder sync
+
+On first start the desktop takes in any `tasks-ops-*.jsonl` left in the old
+folder. The files stay; delete them once both sides show your tasks. The phone
+keeps its own copy and sends it on connecting.
 
 ## MCP server (Claude Code, Claude Desktop)
 
 Lets Claude list, add, complete and edit these tasks, and check deadlines. It
 speaks over stdin/stdout, opens no port, never calls FlowSavvy, and runs only
-when a client you configured starts it.
+when a client you configured starts it. It reaches the network only to sync.
 
 1. Build it, from `android/` (JDK 17). Repeat after updating; close Claude first,
    since a running server holds the jars.
@@ -46,9 +88,9 @@ when a client you configured starts it.
    ```
 
 3. Restart the client. Tools: `list_tasks`, `add_task`, `complete_task`,
-   `edit_task`, `deadline_fit`.
+   `edit_task`, `deadline_fit`, `list_events`.
 
-It uses the desktop app's settings for the folder and hours a day. To point it
-elsewhere, append `--sync-dir <folder>` and `--state-dir <folder>`.
+It uses the desktop app's data and hours a day. To keep its data elsewhere,
+append `--state-dir <folder>`.
 
 `build/` is removed by `./gradlew clean`; run step 1 again afterwards.

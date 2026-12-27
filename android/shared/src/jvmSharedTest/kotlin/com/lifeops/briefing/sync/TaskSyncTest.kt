@@ -11,17 +11,13 @@ class TaskSyncTest : PlatformTest() {
     private fun task(id: String, title: String = "Essay") =
         SyncTask(id, title, 60_000, earliestStartEpochMillis = 0)
 
-    private class Folder(val files: MutableMap<String, String> = mutableMapOf()) : SyncFolder {
-        var writes = 0
-        override fun read() = files.toMap()
-        override fun write(name: String, content: String) {
-            writes++
-            files[name] = content
-        }
+    /** Everything ever sent, as the cloud holds it: added to, never changed. */
+    private class Cloud(val docs: MutableMap<String, String> = mutableMapOf()) {
+        var creates = 0
     }
 
     /** A device that edits its list directly, as the desktop does. */
-    private inner class Device(val folder: Folder, name: String) {
+    private inner class Device(val cloud: Cloud, name: String) {
         var state = TaskSyncState(name)
         val tasks get() = materialize(state.log)
 
@@ -30,14 +26,19 @@ class TaskSyncTest : PlatformTest() {
         }
 
         fun sync() {
-            state = state.pull(folder)
-            state.publish(folder)
+            val ops = cloud.docs.mapNotNull { (id, line) -> TaskOp.parse(line)?.let { id to it } }
+            state = state.received("cloud", Fetched(ops.map { it.second }, ops.map { it.first }.toSet(), null))
+            val unsent = state.unsent("cloud")
+            if (unsent.isEmpty()) return
+            cloud.creates++
+            unsent.forEach { cloud.docs[opId(it)] = it.toLine() }
+            state = state.sent("cloud", unsent)
         }
     }
 
     private fun pair(): Pair<Device, Device> {
-        val folder = Folder()
-        return Device(folder, "phone") to Device(folder, "desk")
+        val cloud = Cloud()
+        return Device(cloud, "phone") to Device(cloud, "desk")
     }
 
     @Test
@@ -113,38 +114,51 @@ class TaskSyncTest : PlatformTest() {
     }
 
     @Test
-    fun `a lost or rolled back file neither resurrects nor forgets`() {
+    fun `a cloud that loses a delete neither resurrects nor forgets`() {
         val (phone, desk) = pair()
         phone.edit(10) { listOf(task("a"), task("b")) }
         phone.sync()
         desk.sync()
-        val beforeDelete = phone.folder.files.getValue("tasks-ops-phone.jsonl")
         phone.edit(20) { list -> list.filter { it.id != "a" } }
         phone.sync()
         desk.sync()
-        phone.folder.files["tasks-ops-phone.jsonl"] = beforeDelete
+        phone.cloud.docs.entries.removeAll { TaskOp.parse(it.value)?.set == null }
         desk.sync()
         assertEquals(listOf("b"), desk.tasks.map { it.id })
-        phone.sync()
-        assertEquals(listOf("b"), materialize(parseOps(phone.folder.files.getValue("tasks-ops-phone.jsonl"))).map { it.id })
+        assertEquals(listOf("b"), phone.tasks.map { it.id })
     }
 
     @Test
-    fun `duplicated, truncated and garbage files are harmless`() {
+    fun `repeated and damaged deliveries are harmless`() {
         val (phone, desk) = pair()
         phone.edit(10) { listOf(task("a"), task("b")) }
         phone.sync()
-        val whole = phone.folder.files.getValue("tasks-ops-phone.jsonl")
-        phone.folder.files["tasks-ops-phone (1).jsonl"] = whole + whole
-        phone.folder.files["tasks-ops-phone.jsonl"] = whole.dropLast(20)
-        phone.folder.files["tasks-ops-x.jsonl"] = "\u0000\u0000\nnot json\n{\"v\":1}\n{\"v\":2,\"d\":\"x\",\"t\":1,\"id\":\"q\",\"del\":true}\n{}\n"
+        phone.cloud.docs["junk"] = "\u0000\u0000 not json"
+        phone.cloud.docs["half"] = phone.cloud.docs.values.first().dropLast(20)
         desk.sync()
         assertEquals(listOf("a", "b"), desk.tasks.map { it.id })
         val once = desk.state
         desk.sync()
         assertEquals(once, desk.state)
+    }
+
+    @Test
+    fun `another remote is sent everything again`() {
+        val (phone, _) = pair()
+        phone.edit(10) { listOf(task("a")) }
         phone.sync()
-        assertEquals(whole, phone.folder.files.getValue("tasks-ops-phone.jsonl"))
+        assertTrue(phone.state.unsent("cloud").isEmpty())
+        assertEquals(1, phone.state.unsent("other").size)
+        assertNull(phone.state.since("other"))
+    }
+
+    @Test
+    fun `an operation has one id however its fields are ordered`() {
+        val one = TaskOp("d", 1, "t", linkedMapOf("title" to "A", "priority" to 1L))
+        val two = TaskOp("d", 1, "t", linkedMapOf("priority" to 1L, "title" to "A"))
+        assertEquals(opId(one), opId(two))
+        assertEquals(opId(one), opId(TaskOp.parse(one.toLine())!!))
+        assertTrue(opId(one) != opId(one.copy(set = null)))
     }
 
     @Test
@@ -167,14 +181,15 @@ class TaskSyncTest : PlatformTest() {
     }
 
     @Test
-    fun `nothing is written when nothing changed`() {
+    fun `nothing is sent when nothing changed`() {
         val (phone, desk) = pair()
         desk.sync()
-        assertEquals(0, desk.folder.writes)
+        assertEquals(0, phone.cloud.creates)
         phone.edit(10) { listOf(task("a")) }
         phone.sync()
         phone.sync()
-        assertEquals(1, phone.folder.writes)
+        desk.sync()
+        assertEquals(1, phone.cloud.creates)
     }
 
     @Test
@@ -185,6 +200,9 @@ class TaskSyncTest : PlatformTest() {
             val state = TaskSyncState("me", changes(emptyList(), emptyList(), listOf(task("a")), "me", 5).toSet(), listOf(task("a")))
             state.save(file)
             assertEquals(state, TaskSyncState.load(file))
+            val synced = state.copy(remote = "r", cursor = "2027-01-04T09:00:00Z", onRemote = setOf("x", "y"))
+            synced.save(file)
+            assertEquals(synced, TaskSyncState.load(file))
             file.writeText("\u0000\u0000\u0000")
             val fresh = TaskSyncState.load(file)
             assertTrue(fresh.log.isEmpty() && fresh.device != "me")

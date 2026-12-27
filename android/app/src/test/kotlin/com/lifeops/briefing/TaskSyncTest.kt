@@ -5,12 +5,15 @@ import org.robolectric.RuntimeEnvironment
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.OwnedTaskRepository
-import com.lifeops.briefing.sync.SyncFolder
+import com.lifeops.briefing.sync.Fetched
+import com.lifeops.briefing.sync.OpsRemote
+import com.lifeops.briefing.sync.SyncException
 import com.lifeops.briefing.sync.SyncTask
+import com.lifeops.briefing.sync.TaskOp
 import com.lifeops.briefing.sync.TaskSyncState
 import com.lifeops.briefing.sync.changes
 import com.lifeops.briefing.sync.materialize
-import com.lifeops.briefing.sync.parseOps
+import com.lifeops.briefing.sync.opId
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -23,17 +26,27 @@ import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 class TaskSyncTest {
-    private class Folder : SyncFolder {
-        val files = mutableMapOf<String, String>()
-        var broken = false
-        override fun read(): Map<String, String> = if (broken) error("cannot list") else files.toMap()
-        override fun write(name: String, content: String) {
-            files[name] = content
+    private class Cloud : OpsRemote {
+        val docs = mutableMapOf<String, String>()
+        var offline = false
+        var computerSeen = true
+        var refuseSends = false
+        override val id = "cloud"
+        override fun paired(): Boolean = if (offline) throw SyncException("Offline") else computerSeen
+        override fun fetch(since: String?): Fetched {
+            if (offline) throw SyncException("Offline")
+            val ops = docs.mapValues { TaskOp.parse(it.value)!! }
+            return Fetched(ops.values.toList(), ops.keys.toSet(), since)
         }
+        override fun create(ops: List<TaskOp>) {
+            if (offline || refuseSends) throw SyncException("Offline")
+            ops.forEach { docs[opId(it)] = it.toLine() }
+        }
+        val ops get() = docs.values.map { TaskOp.parse(it)!! }
     }
 
     private lateinit var db: LifeOpsDatabase
-    private val folder = Folder()
+    private val cloud = Cloud()
     private lateinit var stateFile: File
     private var desk = TaskSyncState("desk")
     private var clock = 1_000L
@@ -48,19 +61,19 @@ class TaskSyncTest {
     @After
     fun tearDown() = db.close()
 
-    private fun sync() = runBlocking { TaskSync.sync(db, folder, stateFile, ++clock * 10) }
+    private fun sync() = runBlocking { TaskSync.sync(db, cloud, stateFile, ++clock * 10) }
 
     private fun desktop(change: (List<SyncTask>) -> List<SyncTask>) {
-        desk = desk.pull(folder)
+        desk = desk.merge(cloud.ops)
         val tasks = materialize(desk.log)
         desk = desk.merge(changes(desk.log, tasks, change(tasks), "desk", ++clock * 10))
-        desk.publish(folder)
+        cloud.create(desk.log.toList())
     }
 
     private fun phoneTasks() = runBlocking { db.ownedTaskDao().getAll() }
 
     private fun desktopTasks(): List<SyncTask> {
-        desk = desk.pull(folder)
+        desk = desk.merge(cloud.ops)
         return materialize(desk.log)
     }
 
@@ -111,7 +124,7 @@ class TaskSyncTest {
     }
 
     @Test
-    fun `an empty table after a reset takes the folder's tasks back`() = runBlocking {
+    fun `an empty table after a reset takes the computer's tasks back`() = runBlocking {
         OwnedTaskRepository(db).create("A", 60_000, 0)
         sync()
         // Cleared data: table and state go together.
@@ -122,17 +135,68 @@ class TaskSyncTest {
     }
 
     @Test
-    fun `a folder that cannot be read changes nothing`() = runBlocking {
+    fun `before the first contact nothing changes, and it catches up later`() = runBlocking {
         OwnedTaskRepository(db).create("A", 60_000, 0)
-        folder.broken = true
+        cloud.offline = true
         assertTrue(runCatching { sync() }.isFailure)
         assertEquals(1, phoneTasks().size)
-        assertTrue(folder.files.isEmpty())
-        folder.broken = false
+        assertTrue(!stateFile.exists())
+        cloud.offline = false
         sync()
         sync()
         assertEquals(1, desktopTasks().size)
-        assertEquals(1, folder.files.values.sumOf { parseOps(it).size })
+        assertEquals(1, cloud.docs.size)
+    }
+
+    @Test
+    fun `a key no computer has used is refused`() = runBlocking {
+        OwnedTaskRepository(db).create("A", 60_000, 0)
+        cloud.computerSeen = false
+        assertEquals(
+            "Wrong sync key, or the computer has not synced yet",
+            runCatching { sync() }.exceptionOrNull()?.message,
+        )
+        assertTrue(cloud.docs.isEmpty())
+        assertEquals(1, phoneTasks().size)
+    }
+
+    @Test
+    fun `an offline edit is timed when made, so a later one elsewhere wins`() = runBlocking {
+        val made = OwnedTaskRepository(db).create("A", 60_000, 0)
+        sync()
+        cloud.offline = true
+        db.ownedTaskDao().update(db.ownedTaskDao().getById(made.id)!!.copy(title = "phone, offline"))
+        assertTrue(runCatching { sync() }.isFailure)
+        cloud.offline = false
+        desktop { list -> list.map { it.copy(title = "desk, later") } }
+        sync()
+        assertEquals("desk, later", phoneTasks().single().title)
+        assertEquals("desk, later", desktopTasks().single().title)
+    }
+
+    @Test
+    fun `a delete made offline is sent later`() = runBlocking {
+        val made = OwnedTaskRepository(db).create("A", 60_000, 0)
+        sync()
+        cloud.offline = true
+        db.ownedTaskDao().deleteById(made.id)
+        assertTrue(runCatching { sync() }.isFailure)
+        cloud.offline = false
+        sync()
+        assertTrue(phoneTasks().isEmpty())
+        assertTrue(desktopTasks().isEmpty())
+    }
+
+    @Test
+    fun `a send that fails is made again`() = runBlocking {
+        OwnedTaskRepository(db).create("A", 60_000, 0)
+        cloud.refuseSends = true
+        assertTrue(runCatching { sync() }.isFailure)
+        assertEquals(1, phoneTasks().size)
+        cloud.refuseSends = false
+        sync()
+        assertEquals(1, desktopTasks().size)
+        assertEquals(1, cloud.docs.size)
     }
 
     @Test

@@ -1,6 +1,8 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.scheduling.Due
+import com.lifeops.briefing.scheduling.busySpans
 import com.lifeops.briefing.scheduling.fits
 import com.lifeops.briefing.scheduling.label
 import com.lifeops.briefing.sync.SyncTask
@@ -21,13 +23,16 @@ private val PROTOCOLS = listOf("2025-11-25", "2025-06-18", "2025-03-26", "2024-1
 /**
  * A Model Context Protocol server over stdin and stdout (one JSON-RPC message a
  * line) for the tasks shared with the phone. It runs only while the client that
- * launched it does, and opens no port.
+ * launched it does, and opens no port. [sync] shares tasks with the phone and
+ * returns what went wrong, if anything; [phone] is the phone's last snapshot.
  */
 class McpServer(
     private val store: TaskStore,
     private val hoursPerDay: () -> Int,
     private val now: () -> Instant = Instant::now,
     private val zone: ZoneId = ZoneId.systemDefault(),
+    private val sync: () -> String? = { null },
+    private val phone: () -> PhoneSnapshot? = { null },
 ) {
     /** The reply to one line, or null when none is due. */
     fun handle(line: String): String? {
@@ -85,11 +90,12 @@ class McpServer(
 
     private fun run(name: String, args: JSONObject): String = when (name) {
         "list_tasks" -> {
+            val problem = sync()
             val list = store.list()
             val all = args.optBoolean("include_done", false)
             val tasks = list.tasks.filter { all || it.remainingDurationMillis > 0 }
                 .sortedWith(TASK_ORDER)
-            JSONObject().put("tasks", JSONArray(tasks.map(::json))).putOpt("sync_problem", list.problem).toString()
+            JSONObject().put("tasks", JSONArray(tasks.map(::json))).putOpt("sync_problem", problem).toString()
         }
         "add_task" -> saved(
             store.add(
@@ -109,25 +115,28 @@ class McpServer(
                 priority = args.whole("priority")?.toInt(),
             ),
         )
+        "list_events" -> listEvents(args.whole("days")?.toInt() ?: 7)
         else -> deadlineFit(args.whole("hours_per_day")?.toInt() ?: hoursPerDay())
     }
 
     private fun saved(task: SyncTask): String {
-        // A change that has not reached the sync folder must not read as synced.
-        val problem = store.list().problem
+        // A change that has not reached the phone's side must not read as synced.
+        val problem = sync()
         return json(task).putOpt("sync_problem", problem).toString()
     }
 
     private fun deadlineFit(hours: Int): String {
         require(hours in 1..24) { "Hours a day must be between 1 and 24" }
+        val problem = sync()
         val list = store.list()
+        val calendar = phone()?.calendar.orEmpty()
         val open = list.tasks.filter { it.remainingDurationMillis > 0 }
         val dues = open.mapNotNull { task ->
             task.deadlineEpochMillis?.let {
                 Due(task.id, Duration.ofMillis(task.remainingDurationMillis), Instant.ofEpochMilli(it))
             }
         }
-        val verdicts = fits(dues, now(), Duration.ofHours(hours.toLong()), zone)
+        val verdicts = fits(dues, now(), Duration.ofHours(hours.toLong()), zone, busySpans(calendar))
         val byId = open.associateBy { it.id }
         val rows = verdicts.map { (id, fit) -> json(byId.getValue(id)).put("verdict", fit.label()).put("short", fit.short) }
         return JSONObject()
@@ -135,8 +144,34 @@ class McpServer(
             .put("short_count", verdicts.values.count { it.short })
             .put("with_deadline", JSONArray(rows))
             .put("without_deadline", open.size - dues.size)
-            .put("note", "Calendar events are not counted.")
-            .putOpt("sync_problem", list.problem)
+            .put(
+                "note",
+                if (calendar.isEmpty()) "Calendar events are not counted." else "Phone calendar counted for 14 days only.",
+            )
+            .putOpt("sync_problem", problem)
+            .toString()
+    }
+
+    private fun listEvents(days: Int): String {
+        require(days in 1..14) { "Days must be between 1 and 14" }
+        val problem = sync()
+        val snapshot = phone()
+        val today = now().atZone(zone).toLocalDate()
+        val until = today.plusDays(days.toLong()).atStartOfDay(zone).toInstant()
+        val events = snapshot?.calendar.orEmpty()
+            .filter { it.span.end > today.atStartOfDay(zone).toInstant() && it.span.start < until }
+            .sortedBy { it.span.start }
+        fun text(at: Instant, allDay: Boolean) =
+            dueText(at.toEpochMilli(), zone).let { if (allDay) it.take(10) else it }
+        return JSONObject()
+            .put("events", JSONArray(events.map {
+                JSONObject().put("title", it.title).put("start", text(it.span.start, it.allDay))
+                    // An all-day event ends at the next midnight; name its last day.
+                    .put("end", text(if (it.allDay) it.span.end.minusMillis(1) else it.span.end, it.allDay))
+                    .put("all_day", it.allDay).put("busy", it.busy)
+            }))
+            .putOpt("phone_data_from", snapshot?.let { dueText(it.exportedAtEpochMillis, zone) })
+            .putOpt("sync_problem", problem)
             .toString()
     }
 
@@ -199,12 +234,14 @@ class McpServer(
                     id, title, minutes, due, priority),
                 tool("deadline_fit", "Whether there is enough time before each deadline", emptyList(),
                     "hours_per_day" to field("integer", "Hours a day for these tasks; default is the desktop setting")),
+                tool("list_events", "Events from the phone's calendar, read only", emptyList(),
+                    "days" to field("integer", "From today, 1 to 14; default 7")),
             ),
         )
     }
 
     private companion object {
-        val TOOL_NAMES = setOf("list_tasks", "add_task", "complete_task", "edit_task", "deadline_fit")
+        val TOOL_NAMES = setOf("list_tasks", "add_task", "complete_task", "edit_task", "deadline_fit", "list_events")
     }
 }
 
@@ -214,18 +251,23 @@ val TASK_ORDER: Comparator<SyncTask> = compareBy<SyncTask> { it.remainingDuratio
     .thenBy { it.deadlineEpochMillis ?: Long.MAX_VALUE }
     .thenBy { it.id }
 
-/** `--sync-dir` and `--state-dir` override the desktop app's own folders. */
+/** `--state-dir` overrides the desktop app's own folder. */
 fun main(args: Array<String>) {
     // Only protocol messages may reach stdout; anything a library prints goes to stderr.
     val out = PrintStream(FileOutputStream(FileDescriptor.out), true, "UTF-8")
     System.setOut(System.err)
     val options = args.toList().chunked(2).filter { it.size == 2 }.associate { it[0] to it[1] }
     val settings = DesktopSettings()
-    val store = TaskStore(
-        syncDir = { options["--sync-dir"]?.let(::File) ?: settings.load().syncDir },
-        stateDir = options["--state-dir"]?.let(::File) ?: TaskStore.defaultStateDir(),
+    val stateDir = options["--state-dir"]?.let(::File) ?: TaskStore.defaultStateDir()
+    val store = TaskStore(stateDir)
+    store.importFolder(settings.oldSyncDir())
+    val cloud = DesktopCloud(stateDir)
+    val server = McpServer(
+        store,
+        hoursPerDay = { settings.load().hoursPerDay },
+        sync = { cloud.sync(store) },
+        phone = cloud::snapshot,
     )
-    val server = McpServer(store, hoursPerDay = { settings.load().hoursPerDay })
     System.`in`.bufferedReader(Charsets.UTF_8).forEachLine { line ->
         if (line.isNotBlank()) server.handle(line)?.let { out.print(it + "\n"); out.flush() }
     }

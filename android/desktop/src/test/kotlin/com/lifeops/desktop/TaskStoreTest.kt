@@ -1,12 +1,16 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.NextTask
+import com.lifeops.briefing.data.PhoneSnapshot
+import com.lifeops.briefing.scheduling.CalendarEvent
+import com.lifeops.briefing.scheduling.TimeSpan
+import com.lifeops.briefing.sync.TaskOp
 import com.lifeops.briefing.data.NextTasksState
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,12 +20,15 @@ import java.time.ZoneId
 
 class TaskStoreTest {
     private val root = File.createTempFile("tasks", "").also { it.delete(); it.mkdirs() }
-    private val sync = File(root, "sync").apply { mkdirs() }
     private var clock = Instant.parse("2027-01-04T09:00:00Z").toEpochMilli()
 
-    private fun store(name: String, folder: File = sync) = TaskStore({ folder }, File(root, name), { clock++ }, ZoneId.of("UTC"))
+    private fun store(name: String) = TaskStore(File(root, name), { clock++ }, ZoneId.of("UTC"))
 
-    private val server = McpServer(store("mcp"), { 2 }, { Instant.parse("2027-01-04T09:00:00Z") }, ZoneId.of("UTC"))
+    private val server = McpServer(
+        store("mcp"), { 2 }, { Instant.parse("2027-01-04T09:00:00Z") }, ZoneId.of("UTC"),
+        phone = { phone },
+    )
+    private var phone: PhoneSnapshot? = null
 
     @After
     fun tearDown() {
@@ -29,33 +36,26 @@ class TaskStoreTest {
     }
 
     @Test
-    fun `two devices see each other's changes`() {
-        val phone = store("phone")
+    fun `the old sync folder is taken in once, without losing anything`() {
+        val folder = File(root, "old").apply { mkdirs() }
+        val op = TaskOp("phone", 5, "local:x", mapOf("title" to "From the phone", "estimatedDurationMillis" to 60_000L,
+            "earliestStartEpochMillis" to 0L))
+        File(folder, "tasks-ops-phone.jsonl").writeText(op.toLine() + "\n")
+        File(folder, "lifeops-snapshot.json").writeText("old snapshot")
         val desk = store("desk")
-        val task = phone.add("Essay", 60, "2027-01-06")
-        assertEquals(listOf(task), desk.list().tasks)
-        desk.edit(task.id, title = "Essay draft", due = "")
-        desk.setCompleted(task.id, true)
-        val seen = phone.list().tasks.single()
-        assertEquals("Essay draft", seen.title)
-        assertNull(seen.deadlineEpochMillis)
-        assertTrue(seen.completed)
-        phone.delete(task.id)
-        assertTrue(desk.list().tasks.isEmpty())
-        assertTrue(runCatching { desk.setCompleted(task.id, false) }.isFailure)
-        assertTrue(desk.list().tasks.isEmpty())
-        assertEquals(2, sync.listFiles()!!.size)
-    }
-
-    @Test
-    fun `changes made without the folder are published when it appears`() {
-        val later = File(root, "later")
-        val desk = store("desk", later)
-        desk.add("Offline", 30)
-        assertNotNull(desk.list().problem)
-        later.mkdirs()
-        assertNull(desk.list().problem)
-        assertEquals("Offline", store("phone", later).list().tasks.single().title)
+        desk.add("Mine", 30)
+        desk.importFolder(folder)
+        assertEquals(setOf("Mine", "From the phone"), desk.list().tasks.map { it.title }.toSet())
+        assertEquals("old snapshot", File(root, "desk/lifeops-snapshot.json").readText())
+        desk.delete("local:x")
+        desk.importFolder(folder)
+        assertEquals(listOf("Mine"), desk.list().tasks.map { it.title })
+        assertEquals(2, folder.listFiles()!!.size)
+        // A folder that is not there is tried again, not marked as done.
+        val other = store("other")
+        other.importFolder(File(root, "nowhere"))
+        other.importFolder(folder)
+        assertEquals("From the phone", other.list().tasks.single().title)
     }
 
     @Test
@@ -68,17 +68,36 @@ class TaskStoreTest {
             { desk.add("x", 30, priority = 9) },
             { desk.edit("nope", title = "x") },
         ).forEach { assertTrue(runCatching(it).exceptionOrNull() is IllegalArgumentException) }
-        assertTrue(sync.listFiles()!!.isEmpty())
+        assertTrue(desk.list().tasks.isEmpty())
     }
 
     @Test
     fun `two stores on one state folder lose nothing`() {
         val threads = (1..4).map { n ->
-            Thread { repeat(5) { TaskStore({ sync }, File(root, "desk")).add("t$n-$it", 15) } }.apply { start() }
+            Thread { repeat(5) { TaskStore(File(root, "desk")).add("t$n-$it", 15) } }.apply { start() }
         }
         threads.forEach { it.join() }
         assertEquals(20, store("desk").list().tasks.size)
-        assertEquals(20, store("phone").list().tasks.size)
+    }
+
+    @Test
+    fun `the phone's calendar is listed and counts against deadlines`() {
+        fun at(text: String) = Instant.parse(text)
+        val busy = CalendarEvent("Exam", TimeSpan(at("2027-01-04T09:00:00Z"), at("2027-01-04T16:00:00Z")), false, true)
+        val day = CalendarEvent("Holiday", TimeSpan(at("2027-01-06T00:00:00Z"), at("2027-01-07T00:00:00Z")), true, false)
+        tool("add_task", JSONObject("""{"title":"Essay","minutes":120,"due":"2027-01-04 17:00"}"""))
+        assertEquals(0, tool("deadline_fit").first.getInt("short_count"))
+        assertEquals(0, tool("list_events").first.getJSONArray("events").length())
+        phone = PhoneSnapshot(
+            at("2027-01-04T08:00:00Z").toEpochMilli(), BriefingState.empty(), NextTasksState(emptyList()),
+            emptyList(), emptyList(), calendar = listOf(day, busy),
+        )
+        assertEquals(1, tool("deadline_fit").first.getInt("short_count"))
+        val events = tool("list_events").first.getJSONArray("events")
+        assertEquals("Exam", events.getJSONObject(0).getString("title"))
+        assertEquals("2027-01-06", events.getJSONObject(1).getString("end"))
+        assertEquals(1, tool("list_events", JSONObject("""{"days":1}""")).first.getJSONArray("events").length())
+        assertTrue(tool("list_events", JSONObject("""{"days":30}""")).second)
     }
 
     private fun send(method: String, params: JSONObject? = null): JSONObject = JSONObject(
@@ -98,7 +117,7 @@ class TaskStoreTest {
         assertEquals("2025-06-18", hello.getString("protocolVersion"))
         assertTrue(hello.getJSONObject("capabilities").has("tools"))
         assertNull(server.handle("""{"jsonrpc":"2.0","method":"notifications/initialized"}"""))
-        assertEquals(5, send("tools/list").getJSONObject("result").getJSONArray("tools").length())
+        assertEquals(6, send("tools/list").getJSONObject("result").getJSONArray("tools").length())
         assertEquals(-32601, send("resources/list").getJSONObject("error").getInt("code"))
         assertEquals(-32602, send("tools/call", JSONObject().put("name", "delete_task")).getJSONObject("error").getInt("code"))
         assertEquals(-32700, JSONObject(server.handle("{oops")!!).getJSONObject("error").getInt("code"))
@@ -119,7 +138,7 @@ class TaskStoreTest {
         assertEquals(1, tool("list_tasks", JSONObject("""{"include_done":true}""")).first.getJSONArray("tasks").length())
         assertTrue(tool("add_task", JSONObject("""{"title":"x","minutes":"ten"}""")).second)
         assertTrue(tool("complete_task", JSONObject("""{"id":"nope"}""")).second)
-        assertFalse(store("phone").list().tasks.isEmpty())
+        assertFalse(store("mcp").list().tasks.isEmpty())
     }
 
     @Test

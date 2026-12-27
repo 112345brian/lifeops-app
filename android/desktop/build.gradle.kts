@@ -31,6 +31,27 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
+// The Firebase project id and API key from the phone app's gitignored config, so
+// both sides talk to the same project. A build without that file has sync off.
+val firebaseConfig = tasks.register("firebaseConfig") {
+    val source = rootProject.file("app/google-services.json")
+    val target = layout.buildDirectory.dir("generated/firebase")
+    inputs.files(source).optional()
+    outputs.dir(target)
+    doLast {
+        val directory = target.get().asFile
+        directory.deleteRecursively()
+        directory.mkdirs()
+        if (!source.isFile) return@doLast
+        val json = groovy.json.JsonSlurper().parse(source) as Map<*, *>
+        val project = (json["project_info"] as Map<*, *>)["project_id"]
+        val client = (json["client"] as List<*>).first() as Map<*, *>
+        val key = ((client["api_key"] as List<*>).first() as Map<*, *>)["current_key"]
+        directory.resolve("firebase.properties").writeText("projectId=$project\napiKey=$key\n")
+    }
+}
+sourceSets.main { resources.srcDir(firebaseConfig) }
+
 // The MCP server's jars in one folder, so it can be launched with plain java.
 tasks.register<Sync>("mcpInstall") {
     from(tasks.named("jar"))

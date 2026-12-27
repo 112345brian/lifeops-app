@@ -95,6 +95,14 @@ object WidgetConfigStore {
             ?.apply()
     }
 
+    /** The computer's pairing secret for sync; see PhoneCloud. */
+    fun getSyncKey(context: Context): String? =
+        prefs(context)?.getString("sync_key", null)?.takeIf { it.isNotBlank() }
+
+    fun saveSyncKey(context: Context, key: String?) {
+        prefs(context)?.edit()?.putString("sync_key", key)?.apply()
+    }
+
     fun getFlowSavvyBaseUrl(context: Context): String? =
         prefs(context)?.getString(WidgetKeys.KEY_FLOWSAVVY_BASE_URL, null)?.trimEnd('/')?.takeIf { it.isNotBlank() }
 

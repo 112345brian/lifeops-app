@@ -3,6 +3,8 @@ package com.lifeops.briefing.data
 import com.lifeops.briefing.Anchor
 import com.lifeops.briefing.Routine
 import com.lifeops.briefing.RoutineStatus
+import com.lifeops.briefing.scheduling.CalendarEvent
+import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.skippedOn
 import com.lifeops.briefing.status
 import org.json.JSONArray
@@ -13,7 +15,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
-/** File name the phone writes into the sync folder and desktop reads from it. */
+/** File name of the desktop's copy of the phone's snapshot. */
 const val SNAPSHOT_FILE_NAME = "lifeops-snapshot.json"
 
 private const val SNAPSHOT_VERSION = 1
@@ -46,6 +48,8 @@ data class PhoneSnapshot(
     val routines: List<SnapshotRoutine>,
     val history: List<SnapshotEvent>,
     val rules: Map<String, SnapshotRule> = emptyMap(),
+    /** The phone calendar's next two weeks; empty while it is off on the phone. */
+    val calendar: List<CalendarEvent> = emptyList(),
 ) {
     private fun times(domain: String) = history.filter { it.domain == domain }.map { isoLocalDateTime(it.timestampEpochMillis) }
 
@@ -85,6 +89,10 @@ data class PhoneSnapshot(
         put("history", JSONArray(history.map {
             JSONObject().put("domain", it.domain).put("at", it.timestampEpochMillis)
         }))
+        put("calendar", JSONArray(calendar.map {
+            JSONObject().put("title", it.title).put("start", it.span.start.toEpochMilli())
+                .put("end", it.span.end.toEpochMilli()).put("allDay", it.allDay).put("busy", it.busy)
+        }))
         put("rules", JSONObject().also { all ->
             rules.forEach { (id, r) ->
                 all.put(id, JSONObject().put("due", r.due).put("skipped", r.skipped).put("label", r.label).put("next", r.next))
@@ -116,6 +124,15 @@ data class PhoneSnapshot(
                         val r = all.getJSONObject(id)
                         SnapshotRule(r.getBoolean("due"), r.getBoolean("skipped"),
                             r.optString("label").takeIf { it.isNotEmpty() }, r.optString("next").takeIf { it.isNotEmpty() })
+                    }
+                }.orEmpty(),
+                calendar = o.optJSONArray("calendar")?.let { all ->
+                    (0 until all.length()).map { all.getJSONObject(it) }.map {
+                        CalendarEvent(
+                            it.getString("title"),
+                            TimeSpan(Instant.ofEpochMilli(it.getLong("start")), Instant.ofEpochMilli(it.getLong("end"))),
+                            it.getBoolean("allDay"), it.getBoolean("busy"),
+                        )
                     }
                 }.orEmpty(),
             )

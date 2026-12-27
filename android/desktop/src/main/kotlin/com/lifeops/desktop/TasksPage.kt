@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.scheduling.Due
+import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.fits
 import com.lifeops.briefing.scheduling.label
 import com.lifeops.briefing.sync.SyncTask
@@ -58,6 +59,7 @@ fun TasksPage(
     hoursPerDay: Int,
     onHoursPerDay: (Int) -> Unit,
     now: Instant,
+    busy: List<TimeSpan> = emptyList(),
 ) {
     var editing by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<SyncTask?>(null) }
@@ -69,7 +71,7 @@ fun TasksPage(
                 Due(task.id, Duration.ofMillis(task.remainingDurationMillis), Instant.ofEpochMilli(it))
             }
         },
-        now, Duration.ofHours(hoursPerDay.toLong()), zone,
+        now, Duration.ofHours(hoursPerDay.toLong()), zone, busy,
     )
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TaskForm(null, "Add task") { title, minutes, due, priority -> commands?.add(title, minutes, due, priority) }

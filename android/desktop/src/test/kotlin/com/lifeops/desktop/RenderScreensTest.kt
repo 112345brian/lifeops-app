@@ -64,7 +64,7 @@ class RenderScreensTest {
                         state = DesktopState(snapshot, snapshot.nextTasks, live = true),
                         page = page,
                         onPage = {},
-                        config = DesktopConfig("C:/Users/you/MEGA/lifeops/lifeops-snapshot.json"),
+                        config = DesktopConfig(),
                         onSaveConfig = {},
                         onRefresh = {},
                         completingTaskId = null,

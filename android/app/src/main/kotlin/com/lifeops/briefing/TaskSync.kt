@@ -1,69 +1,79 @@
 package com.lifeops.briefing
 
 import android.content.Context
-import android.net.Uri
-import android.provider.DocumentsContract
 import android.util.Log
 import androidx.room.withTransaction
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
-import com.lifeops.briefing.sync.SyncFolder
+import com.lifeops.briefing.sync.OpsRemote
+import com.lifeops.briefing.sync.SyncException
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.TaskSyncState
 import com.lifeops.briefing.sync.changes
-import com.lifeops.briefing.sync.isOpsFile
 import com.lifeops.briefing.sync.materialize
-import com.lifeops.briefing.sync.parseOps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * Two-way sync of phone-local tasks through the desktop sync folder. It compares
- * the table with what the last sync left there, so every writer of owned_tasks
- * is covered without calling anything.
+ * Two-way sync of phone-local tasks with the computer, through Firestore. It
+ * compares the table with what the last sync left there, so every writer of
+ * owned_tasks is covered without calling anything.
  */
 object TaskSync {
     private val mutex = Mutex()
 
-    /** Never throws: a failed sync is retried the next time. */
+    /** Never throws: a failed sync is shown in Settings and retried the next time. */
     suspend fun syncIfConfigured(context: Context) {
-        val tree = SnapshotExport.folder(context) ?: return
+        val remote = PhoneCloud.remote(context) ?: return
         try {
             withContext(Dispatchers.IO) {
                 // Not backed up: a restored copy would disagree with the restored table.
                 sync(
                     LifeOpsDatabase.getInstance(context),
-                    TreeFolder(context, tree),
+                    remote,
                     File(context.noBackupFilesDir, "task-sync.jsonl"),
                 )
             }
+            PhoneCloud.succeeded(context)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w("TaskSync", "could not sync tasks", e)
+            PhoneCloud.failed(context, e)
         }
     }
 
     internal suspend fun sync(
         db: LifeOpsDatabase,
-        folder: SyncFolder,
+        remote: OpsRemote,
         stateFile: File,
         now: Long = System.currentTimeMillis(),
     ) = mutex.withLock {
-        val pulled = folder.read().values.flatMap(::parseOps)
+        val since = TaskSyncState.load(stateFile).since(remote.id)
+        // The network stays outside the transaction.
+        val fetched = try {
+            if (since == null && !remote.paired()) {
+                throw SyncException("Wrong sync key, or the computer has not synced yet")
+            }
+            remote.fetch(since)
+        } catch (e: IOException) {
+            record(db, stateFile, now)
+            throw e
+        }
         // In one transaction, so an edit made meanwhile cannot be written over.
         val state = db.withTransaction {
             val dao = db.ownedTaskDao()
             val current = dao.getAll().associateBy { it.id }
             val before = TaskSyncState.load(stateFile)
-            // With nothing remembered, the folder says what is already known.
-            val seen = if (before.log.isEmpty()) before.merge(pulled).log else before.log
+            // With nothing remembered, the other side says what is already known.
+            val seen = if (before.log.isEmpty()) before.merge(fetched.ops).log else before.log
             val mine = changes(seen, before.base, current.values.map { it.toSync() }, before.device, now)
-            val merged = before.merge(mine).merge(pulled)
+            val merged = before.merge(mine).received(remote.id, fetched)
             // Saved before the table changes, so a delete is never forgotten.
             merged.save(stateFile)
             val tasks = materialize(merged.log)
@@ -79,7 +89,27 @@ object TaskSync {
             merged.copy(base = tasks)
         }
         state.save(stateFile)
-        state.publish(folder)
+        val unsent = state.unsent(remote.id)
+        if (unsent.isNotEmpty()) {
+            remote.create(unsent)
+            state.sent(remote.id, unsent).save(stateFile)
+        }
+    }
+
+    /**
+     * Stamps what changed here while offline with the time it was noticed, not
+     * the time it is eventually sent. Before the first sync there is nothing to
+     * compare with.
+     */
+    private suspend fun record(db: LifeOpsDatabase, stateFile: File, now: Long) {
+        if (!stateFile.exists()) return
+        db.withTransaction {
+            val before = TaskSyncState.load(stateFile)
+            if (before.log.isEmpty()) return@withTransaction
+            val current = db.ownedTaskDao().getAll().map { it.toSync() }
+            val mine = changes(before.log, before.base, current, before.device, now)
+            if (mine.isNotEmpty()) before.merge(mine).copy(base = current).save(stateFile)
+        }
     }
 }
 
@@ -94,43 +124,3 @@ internal fun SyncTask.toEntity() = OwnedTaskEntity(
     priority, completed, splittable, minimumBlockMillis, dependenciesJson, pinnedBlocksJson, recurrenceJson,
     sourceProvider, sourceId, sourceJson,
 )
-
-/** A folder picked through the system picker. */
-private class TreeFolder(private val context: Context, private val tree: Uri) : SyncFolder {
-    private val resolver = context.contentResolver
-
-    private fun documents(): Map<String, Uri> {
-        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-        val columns = arrayOf(
-            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-        )
-        val cursor = resolver.query(children, columns, null, null, null) ?: error("cannot list the sync folder")
-        return cursor.use {
-            buildMap {
-                while (it.moveToNext()) {
-                    val name = it.getString(1) ?: continue
-                    if (isOpsFile(name)) put(name, DocumentsContract.buildDocumentUriUsingTree(tree, it.getString(0)))
-                }
-            }
-        }
-    }
-
-    override fun read(): Map<String, String> = documents().mapNotNull { (name, uri) ->
-        // One unreadable file (still downloading) must not stop the others.
-        runCatching { resolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } }
-            .getOrNull()?.let { name to it }
-    }.toMap()
-
-    override fun write(name: String, content: String) {
-        val target = documents()[name] ?: DocumentsContract.createDocument(
-            resolver,
-            DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)),
-            // A JSON type would make the provider add a second extension.
-            "application/octet-stream",
-            name,
-        ) ?: error("could not create $name")
-        resolver.openOutputStream(target, "wt")?.use { it.write(content.toByteArray()) }
-            ?: error("could not open $name for writing")
-    }
-}
