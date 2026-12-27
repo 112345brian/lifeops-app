@@ -48,6 +48,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.PanelActivity
+import com.lifeops.briefing.currentNudges
+import java.time.LocalDateTime
 import com.lifeops.briefing.WidgetConfigStore
 import com.lifeops.briefing.localTasksChanged
 import java.time.LocalDate
@@ -101,9 +103,12 @@ fun TodayScreen(modifier: Modifier = Modifier) {
     var routines by remember { mutableStateOf(emptyList<RoutineView>()) }
     var nudges by remember { mutableStateOf(emptyList<String>()) }
     suspend fun reloadRoutines() {
-        val ruled = withContext(Dispatchers.IO) { RoutineRules.load(context) }
-        routines = keepOrder(routines, ruled.first)
-        nudges = ruled.second
+        val (views, current) = withContext(Dispatchers.IO) {
+            val (views, ruled) = RoutineRules.loadRuled(context)
+            views to currentNudges(context, LifeOpsDatabase.getInstance(context), ruled, LocalDateTime.now())
+        }
+        routines = keepOrder(routines, views)
+        nudges = current
     }
     val db = remember(context) { LifeOpsDatabase.getInstance(context) }
     val owned by remember(db) { db.ownedTaskDao().observeAll() }.collectAsState(emptyList())
@@ -132,6 +137,11 @@ fun TodayScreen(modifier: Modifier = Modifier) {
     /** A swipe: record it, then offer to take it back. */
     fun log(routineId: String, title: String, skipped: Boolean) {
         scope.launch {
+            if (!skipped && routines.any { it.routine.id == routineId && it.alreadyDone() }) {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar("$title is already done")
+                return@launch
+            }
             val event = RoutineLog.mark(context, routineId, skipped)
             reloadRoutines()
             reload()

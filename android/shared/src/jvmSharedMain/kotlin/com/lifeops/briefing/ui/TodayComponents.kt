@@ -57,7 +57,7 @@ fun TodaySummary(
     routines: List<RoutineLane> = emptyList(),
     reasonSwipe: (AttentionReason) -> ReasonSwipe = { ReasonSwipe() },
     footer: String? = null,
-    /** Sentences from the rule script. */
+    /** Sentences to act on: social, meal, alerts and the rule script's. */
     nudges: List<String> = emptyList(),
 ) {
     BoxWithConstraints {

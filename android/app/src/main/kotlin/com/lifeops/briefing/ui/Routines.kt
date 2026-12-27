@@ -33,6 +33,9 @@ data class RoutineView(
     /** Whether history holds a skip that counts, whatever a script shows. */
     val loggedSkip: Boolean = skipped,
 ) {
+    /** Once per period and done today: another "done" has nothing to add. */
+    fun alreadyDone(today: LocalDate = LocalDate.now()): Boolean = routine.timesPerWindow == 1 && today in doneDays
+
     fun summary(today: LocalDate = LocalDate.now()): RoutineSummary =
         routineSummary(routine.timesPerWindow, routine.perDays, status, skipped, doneDays, today, skippedOn)
             .withRule(label, next, today)
