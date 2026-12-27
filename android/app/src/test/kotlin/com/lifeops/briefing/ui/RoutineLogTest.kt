@@ -18,6 +18,8 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class RoutineLogTest {
+    private val hours = com.lifeops.briefing.scheduling.WorkHours(java.time.Duration.ofHours(3))
+
     private fun inMemory() = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), LifeOpsDatabase::class.java)
         .allowMainThreadQueries().build()
 
@@ -68,9 +70,9 @@ class RoutineLogTest {
         val owned = listOf(task("local:a"), task("local:b", priority = 2), task("local:done", done = true),
             task("flowsavvy:7", source = "7"), task("flowsavvy:8", source = "8"))
         // The phone copy takes the place of its FlowSavvy original.
-        assertEquals(listOf("flowsavvy:7", "local:b", "local:a", "flowsavvy:8"), withLocalTasks(remote, owned).tasks.map { it.id })
-        assertEquals(emptyList<NextTask>(), withLocalTasks(remote, listOf(task("flowsavvy:7", done = true, source = "7"))).tasks)
-        assertEquals(remote, withLocalTasks(remote, emptyList()))
+        assertEquals(listOf("flowsavvy:7", "local:b", "local:a", "flowsavvy:8"), withLocalTasks(remote, owned, hours).tasks.map { it.id })
+        assertEquals(emptyList<NextTask>(), withLocalTasks(remote, listOf(task("flowsavvy:7", done = true, source = "7")), hours).tasks)
+        assertEquals(remote, withLocalTasks(remote, emptyList(), hours))
     }
 
     @Test

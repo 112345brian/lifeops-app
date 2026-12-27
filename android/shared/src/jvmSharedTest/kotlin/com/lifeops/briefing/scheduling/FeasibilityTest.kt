@@ -5,13 +5,15 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Duration
+import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneOffset
 
 class FeasibilityTest {
     private val now = Instant.parse("2026-12-26T12:00:00Z")
     private fun due(id: String, hours: Long, at: String) = Due(id, Duration.ofHours(hours), Instant.parse(at))
-    private fun run(vararg tasks: Due) = fits(tasks.toList(), now, Duration.ofHours(3), ZoneOffset.UTC)
+    private fun run(vararg tasks: Due) = fits(tasks.toList(), now, WorkHours(Duration.ofHours(3)), ZoneOffset.UTC)
 
     @Test
     fun `counts earlier work against a later deadline`() {
@@ -33,6 +35,104 @@ class FeasibilityTest {
         val fit = run(due("a", 2, "2027-01-05T00:00:00Z")).getValue("a")
         assertFalse(fit.short)
         assertFalse(fit.tight)
+    }
+
+    @Test
+    fun `work that cannot start yet only has the time from its start`() {
+        val start = Instant.parse("2027-01-04T00:00:00Z")
+        val fit = run(Due("a", Duration.ofHours(10), Instant.parse("2027-01-06T00:00:00Z"), start)).getValue("a")
+        // Two days of 3 h, however much time there is before the start.
+        assertEquals(Duration.ofHours(-4), fit.spare)
+        assertEquals(2L, fit.lateDays)
+        assertEquals("a", fit.move)
+    }
+
+    @Test
+    fun `work starting together after a later start is counted together`() {
+        val start = Instant.parse("2027-01-04T00:00:00Z")
+        fun task(id: String, deadline: String) = Due(id, Duration.ofHours(4), Instant.parse(deadline), start)
+        val result = run(task("a", "2027-01-06T00:00:00Z"), task("b", "2027-01-06T00:00:00Z"),
+            due("early", 3, "2026-12-30T00:00:00Z"))
+        assertFalse(result.getValue("early").short)
+        assertFalse(result.getValue("a").short)
+        assertEquals(Duration.ofHours(-2), result.getValue("b").spare)
+    }
+
+    @Test
+    fun `a later start does not spoil work that can be done before it`() {
+        val result = run(Due("soon", Duration.ofHours(1), Instant.parse("2027-01-02T00:00:00Z"),
+            Instant.parse("2027-01-01T23:00:00Z")), due("free", 6, "2027-01-03T00:00:00Z"))
+        assertFalse(result.getValue("soon").short)
+        assertFalse(result.getValue("free").short)
+    }
+
+    @Test
+    fun `a start after the deadline is short by all of it`() {
+        val fit = run(Due("a", Duration.ofHours(1), Instant.parse("2026-12-28T00:00:00Z"),
+            Instant.parse("2026-12-30T00:00:00Z"))).getValue("a")
+        assertEquals(Duration.ofHours(-1), fit.spare)
+        assertEquals(3L, fit.lateDays)
+    }
+
+    @Test
+    fun `days off and weekday hours change the time on offer`() {
+        // The 26th is a Saturday, so the 28th is a Monday.
+        val hours = WorkHours(Duration.ofHours(3), mapOf(DayOfWeek.SUNDAY to Duration.ZERO),
+            setOf(LocalDate.parse("2026-12-28")))
+        val fit = fits(listOf(due("a", 5, "2026-12-29T00:00:00Z")), now, hours, ZoneOffset.UTC).getValue("a")
+        assertEquals(Duration.ofHours(-2), fit.spare)
+        assertEquals(1L, fit.lateDays)
+        assertEquals("Late by 1 day. Move this", fit.label("a") { null })
+    }
+
+    @Test
+    fun `with no hours at all it is short but never late by a number`() {
+        val fit = fits(listOf(due("a", 2, "2027-01-04T00:00:00Z")), now, WorkHours(Duration.ZERO), ZoneOffset.UTC).getValue("a")
+        assertEquals(null, fit.lateDays)
+        assertEquals("Short by 2 h. Move this", fit.label("a") { null })
+    }
+
+    @Test
+    fun `the lowest priority task competing for the time is the one to move`() {
+        fun task(id: String, priority: Int, at: String) =
+            Due(id, Duration.ofHours(3), Instant.parse(at), priority = priority)
+        val result = run(task("chore", 0, "2026-12-27T00:00:00Z"), task("exam", 2, "2026-12-28T00:00:00Z"),
+            task("essay", 1, "2026-12-28T00:00:00Z"), task("unrelated", 0, "2027-02-01T00:00:00Z"))
+        val short = result.values.first { it.short }
+        assertEquals("chore", short.move)
+        assertEquals("Late by 1 day. Move Laundry", short.label("exam") { "Laundry" })
+    }
+
+    @Test
+    fun `stored hours come back and damage is left out`() {
+        val hours = WorkHours(Duration.ofHours(3), mapOf(DayOfWeek.MONDAY to Duration.ofHours(1)),
+            setOf(LocalDate.parse("2027-01-01")))
+        assertEquals(hours, workHours(Duration.ofHours(3), hours.encode()))
+        assertEquals(WorkHours(Duration.ofHours(3)), workHours(Duration.ofHours(3), null))
+        assertEquals(WorkHours(Duration.ofHours(3)), workHours(Duration.ofHours(3), "9=60,1=x,;soon,"))
+        assertEquals(emptyMap<DayOfWeek, Duration>(),
+            hours.withDay(DayOfWeek.MONDAY, Duration.ofHours(3)).weekly)
+    }
+
+    @Test
+    fun `overdue comes first, then short of time, then priority`() {
+        data class Row(val id: String, val priority: Int, val done: Boolean = false)
+        val verdicts = mapOf(
+            "late" to Fit(Duration.ofHours(-1), Duration.ofHours(1), overdue = true),
+            "short" to Fit(Duration.ofHours(-1), Duration.ofHours(1), overdue = false),
+        )
+        val rows = listOf(Row("plain", 0), Row("high", 2), Row("short", 0), Row("late", 0), Row("done", 2, true))
+        assertEquals(listOf("late", "short", "high", "plain", "done"),
+            rows.sortedWith(taskOrder<Row>(verdicts, { it.id }, { it.done }, { it.priority }, { null })).map { it.id })
+    }
+
+    @Test
+    fun `old work without a deadline lingers`() {
+        val day = 24L * 60 * 60 * 1000
+        assertTrue(isLingering(null, 0, false, 31 * day))
+        assertFalse(isLingering(null, 0, false, 30 * day))
+        assertFalse(isLingering(100 * day, 0, false, 31 * day))
+        assertFalse(isLingering(null, 0, true, 31 * day))
     }
 
     @Test

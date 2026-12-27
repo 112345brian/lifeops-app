@@ -68,6 +68,10 @@ import com.lifeops.briefing.WidgetConfigStore
 import com.lifeops.briefing.ScheduledTaskSetting
 import com.lifeops.briefing.fetchYnabCategoryBalances
 import com.lifeops.briefing.formatCategoryNames
+import com.lifeops.briefing.localTasksChanged
+import com.lifeops.briefing.planningHours
+import com.lifeops.briefing.savePlanningHours
+import java.time.LocalDate
 import com.lifeops.briefing.parseCategoryNames
 import com.lifeops.briefing.refreshYnabCategoriesIfConfigured
 import com.lifeops.briefing.registerToken
@@ -191,6 +195,7 @@ fun SettingsScreen(context: Context, onClose: () -> Unit, onOpenAttention: (() -
             }
 
             onOpenRules?.let { ValueRow("Rules", "", it) }
+            HoursSetting(context)
             if (flowSavvyUrl.isNotBlank() && flowSavvyToken.isNotBlank()) {
                 var inFlowSavvy by remember { mutableStateOf(ScheduledTaskSetting.inFlowSavvy(context)) }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -240,6 +245,25 @@ fun SettingsScreen(context: Context, onClose: () -> Unit, onOpenAttention: (() -
 
 @Composable
 private fun Rule() = HorizontalDivider(thickness = 2.dp, color = MaterialTheme.colorScheme.outlineVariant)
+
+/** Hours for each weekday and days off; saved as they are changed. */
+@Composable
+private fun HoursSetting(context: Context) {
+    var open by remember { mutableStateOf(false) }
+    var hours by remember { mutableStateOf(planningHours(context)) }
+    val scope = rememberCoroutineScope()
+    ValueRow("Hours", "") { open = !open }
+    if (open) {
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            WorkHoursEditor(hours, LocalDate.now(), { changed ->
+                hours = changed
+                savePlanningHours(context, changed)
+                scope.launch { localTasksChanged(context) }
+            }) { pick -> DateButton(null, "Add day off", pick) }
+        }
+        Rule()
+    }
+}
 
 /** A setting with its current value under its title. */
 @Composable

@@ -1,6 +1,9 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.scheduling.WorkHours
+import com.lifeops.briefing.scheduling.workHours
 import com.sun.jna.platform.win32.Crypt32Util
+import java.time.Duration
 import java.io.File
 import java.util.Base64
 import java.util.Properties
@@ -25,7 +28,10 @@ data class DesktopConfig(
     val flowSavvyToken: String = "",
     /** For the "is there enough time" verdicts. */
     val hoursPerDay: Int = 3,
+    /** Weekday hours and days off, as [WorkHours.encode] writes them. */
+    val hoursByDay: String = "",
 ) {
+    val workHours: WorkHours get() = workHours(Duration.ofHours(hoursPerDay.toLong()), hoursByDay)
     val canReachFlowSavvy: Boolean get() = flowSavvyUrl.isNotBlank() && flowSavvyToken.isNotBlank()
 }
 
@@ -44,6 +50,7 @@ class DesktopSettings(
             flowSavvyUrl = p.getProperty(KEY_URL).orEmpty(),
             flowSavvyToken = token.orEmpty(),
             hoursPerDay = p.getProperty(KEY_HOURS)?.toIntOrNull()?.coerceIn(1, 24) ?: 3,
+            hoursByDay = p.getProperty(KEY_HOURS_BY_DAY).orEmpty(),
         )
     }
 
@@ -59,6 +66,7 @@ class DesktopSettings(
         val p = properties()
         p.setProperty(KEY_URL, config.flowSavvyUrl)
         p.setProperty(KEY_HOURS, config.hoursPerDay.toString())
+        p.setProperty(KEY_HOURS_BY_DAY, config.hoursByDay)
         if (config.flowSavvyToken.isNotBlank()) {
             p.setProperty(KEY_TOKEN, cipher.encrypt(config.flowSavvyToken))
         } else {
@@ -69,6 +77,7 @@ class DesktopSettings(
     }
 
     private companion object {
+        const val KEY_HOURS_BY_DAY = "hours.byDay"
         const val KEY_SNAPSHOT = "snapshot.path"
         const val KEY_HOURS = "hours.per.day"
         const val KEY_URL = "flowsavvy.url"

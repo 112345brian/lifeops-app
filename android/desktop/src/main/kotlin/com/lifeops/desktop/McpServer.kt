@@ -4,6 +4,11 @@ import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.scheduling.Due
 import com.lifeops.briefing.scheduling.busySpans
 import com.lifeops.briefing.scheduling.fits
+import com.lifeops.briefing.scheduling.Fit
+import com.lifeops.briefing.scheduling.TimeSpan
+import com.lifeops.briefing.scheduling.WorkHours
+import com.lifeops.briefing.scheduling.isLingering
+import com.lifeops.briefing.scheduling.taskOrder
 import com.lifeops.briefing.scheduling.label
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.tasks.parseQuickAdd
@@ -30,7 +35,7 @@ private val PROTOCOLS = listOf("2025-11-25", "2025-06-18", "2025-03-26", "2024-1
  */
 class McpServer(
     private val store: TaskStore,
-    private val hoursPerDay: () -> Int,
+    private val hours: () -> WorkHours,
     private val now: () -> Instant = Instant::now,
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val sync: () -> String? = { null },
@@ -96,7 +101,7 @@ class McpServer(
             val list = store.list()
             val all = args.optBoolean("include_done", false)
             val tasks = list.tasks.filter { all || it.remainingDurationMillis > 0 }
-                .sortedWith(TASK_ORDER)
+                .sortedWith(syncTaskOrder(syncFits(list.tasks, hours(), now(), zone, busy())))
             JSONObject().put("tasks", JSONArray(tasks.map(::json))).putOpt("sync_problem", problem).toString()
         }
         "add_task" -> addTask(args)
@@ -111,7 +116,7 @@ class McpServer(
             ),
         )
         "list_events" -> listEvents(args.whole("days")?.toInt() ?: 7)
-        else -> deadlineFit(args.whole("hours_per_day")?.toInt() ?: hoursPerDay())
+        else -> deadlineFit(args.whole("hours_per_day")?.toInt())
     }
 
     /** A "title" is taken as written; a "line" is read, and fields given win over it. */
@@ -140,25 +145,34 @@ class McpServer(
         return json(task).putOpt("sync_problem", problem).toString()
     }
 
-    private fun deadlineFit(hours: Int): String {
-        require(hours in 1..24) { "Hours a day must be between 1 and 24" }
+    private fun busy() = busySpans(phone()?.calendar.orEmpty())
+
+    /** [every] is that many hours on every day that is not off, instead of the set hours. */
+    private fun deadlineFit(every: Int?): String {
+        require(every == null || every in 1..24) { "Hours a day must be between 1 and 24" }
+        val set = hours()
+        val used = every?.let { WorkHours(Duration.ofHours(it.toLong()), daysOff = set.daysOff) } ?: set
         val problem = sync()
         val list = store.list()
         val calendar = phone()?.calendar.orEmpty()
         val open = list.tasks.filter { it.remainingDurationMillis > 0 }
-        val dues = open.mapNotNull { task ->
-            task.deadlineEpochMillis?.let {
-                Due(task.id, Duration.ofMillis(task.remainingDurationMillis), Instant.ofEpochMilli(it))
-            }
+        val verdicts = syncFits(open, used, now(), zone, busySpans(calendar))
+        val titles = open.associate { it.id to it.title }
+        val rows = open.filter { it.id in verdicts }.sortedWith(syncTaskOrder(verdicts)).map { task ->
+            val fit = verdicts.getValue(task.id)
+            json(task).put("verdict", fit.label(task.id, titles::get)).put("short", fit.short)
+                .putOpt("late_days", fit.lateDays).putOpt("move", fit.move)
         }
-        val verdicts = fits(dues, now(), Duration.ofHours(hours.toLong()), zone, busySpans(calendar))
-        val byId = open.associateBy { it.id }
-        val rows = verdicts.map { (id, fit) -> json(byId.getValue(id)).put("verdict", fit.label()).put("short", fit.short) }
         return JSONObject()
-            .put("hours_per_day", hours)
+            .put("hours_per_day", used.perDay.toHours())
+            // Only when some days differ from hours_per_day.
+            .putOpt("hours_by_weekday", used.weekly.takeIf { it.isNotEmpty() }?.let { days ->
+                JSONObject().also { json -> days.forEach { (day, time) -> json.put(day.name.lowercase(), time.toMinutes() / 60.0) } }
+            })
+            .putOpt("days_off", used.daysOff.takeIf { it.isNotEmpty() }?.let { off -> JSONArray(off.sorted().map { it.toString() }) })
             .put("short_count", verdicts.values.count { it.short })
             .put("with_deadline", JSONArray(rows))
-            .put("without_deadline", open.size - dues.size)
+            .put("without_deadline", open.size - verdicts.size)
             .put(
                 "note",
                 if (calendar.isEmpty()) "Calendar events are not counted." else "Phone calendar counted for 14 days only.",
@@ -198,6 +212,8 @@ class McpServer(
         .putOpt("due", task.deadlineEpochMillis?.let { dueText(it, zone) })
         .put("priority", task.priority)
         .put("done", task.completed)
+        .put("lingering", isLingering(task.deadlineEpochMillis, task.earliestStartEpochMillis,
+            task.completed, now().toEpochMilli()))
 
     private fun JSONObject.id(): String = text("id") ?: throw IllegalArgumentException("A task id is needed")
 
@@ -251,7 +267,7 @@ class McpServer(
                 tool("edit_task", "Change a task; only the fields given. An empty due removes the deadline", listOf("id"),
                     id, title, minutes, due, priority),
                 tool("deadline_fit", "Whether there is enough time before each deadline", emptyList(),
-                    "hours_per_day" to field("integer", "Hours a day for these tasks; default is the desktop setting")),
+                    "hours_per_day" to field("integer", "The same hours every working day; default is the desktop's hours by weekday")),
                 tool("list_events", "Events from the phone's calendar, read only", emptyList(),
                     "days" to field("integer", "From today, 1 to 14; default 7")),
             ),
@@ -263,11 +279,21 @@ class McpServer(
     }
 }
 
-/** Done last, then by priority; the deadline breaks ties. */
-val TASK_ORDER: Comparator<SyncTask> = compareBy<SyncTask> { it.remainingDurationMillis == 0L }
-    .thenByDescending { it.priority }
-    .thenBy { it.deadlineEpochMillis ?: Long.MAX_VALUE }
-    .thenBy { it.id }
+/** Whether each open task with a deadline fits. */
+fun syncFits(
+    tasks: List<SyncTask>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan> = emptyList(),
+): Map<String, Fit> = fits(
+    tasks.filter { it.remainingDurationMillis > 0 }.mapNotNull { task ->
+        task.deadlineEpochMillis?.let {
+            Due(task.id, Duration.ofMillis(task.remainingDurationMillis), Instant.ofEpochMilli(it),
+                Instant.ofEpochMilli(task.earliestStartEpochMillis), task.priority)
+        }
+    },
+    now, hours, zone, busy,
+)
+
+fun syncTaskOrder(fits: Map<String, Fit>): Comparator<SyncTask> =
+    taskOrder<SyncTask>(fits, { it.id }, { it.remainingDurationMillis == 0L }, { it.priority }, { it.deadlineEpochMillis }).thenBy { it.id }
 
 /** `--state-dir` overrides the desktop app's own folder. */
 fun main(args: Array<String>) {
@@ -282,7 +308,7 @@ fun main(args: Array<String>) {
     val cloud = DesktopCloud(stateDir)
     val server = McpServer(
         store,
-        hoursPerDay = { settings.load().hoursPerDay },
+        hours = { settings.load().workHours },
         sync = { cloud.sync(store) },
         phone = cloud::snapshot,
     )

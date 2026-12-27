@@ -240,7 +240,7 @@ class BriefingWidget : GlanceAppWidget() {
             val ruleLabels = RuleStore(context).labels
 
             GlanceTheme {
-                BriefingContent(briefing, withLocalTasks(nextTasks, owned), config, phoneWeather = phoneWeather, ruleLabels = ruleLabels)
+                BriefingContent(briefing, withLocalTasks(nextTasks, owned, planningHours(context)), config, phoneWeather = phoneWeather, ruleLabels = ruleLabels)
             }
         }
     }

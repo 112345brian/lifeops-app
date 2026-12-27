@@ -25,9 +25,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.NextTasksState
-import com.lifeops.briefing.scheduling.Due
 import com.lifeops.briefing.scheduling.TimeSpan
-import com.lifeops.briefing.scheduling.fits
+import com.lifeops.briefing.scheduling.WorkHours
+import com.lifeops.briefing.scheduling.isLingering
 import com.lifeops.briefing.scheduling.label
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.tasks.parseQuickAdd
@@ -46,10 +46,12 @@ interface TaskCommands {
 }
 
 /** Today's board with the shared tasks on it, as the phone shows them. */
-fun withSharedTasks(next: NextTasksState, shared: List<SyncTask>): NextTasksState {
+fun withSharedTasks(
+    next: NextTasksState, shared: List<SyncTask>, hours: WorkHours, now: Instant, busy: List<TimeSpan> = emptyList(),
+): NextTasksState {
     val shown = next.tasks.map { it.id }.toSet()
     val local = shared.filter { it.remainingDurationMillis > 0 && it.id !in shown && it.sourceId !in shown }
-        .sortedWith(TASK_ORDER)
+        .sortedWith(syncTaskOrder(syncFits(shared, hours, now, ZoneId.systemDefault(), busy)))
         .map { NextTask(id = it.id, title = it.title, start = null) }
     return next.copy(tasks = next.tasks + local)
 }
@@ -58,7 +60,7 @@ fun withSharedTasks(next: NextTasksState, shared: List<SyncTask>): NextTasksStat
 fun TasksPage(
     tasks: List<SyncTask>,
     commands: TaskCommands?,
-    hoursPerDay: Int,
+    hours: WorkHours,
     onHoursPerDay: (Int) -> Unit,
     now: Instant,
     busy: List<TimeSpan> = emptyList(),
@@ -67,22 +69,16 @@ fun TasksPage(
     var deleting by remember { mutableStateOf<SyncTask?>(null) }
     val zone = ZoneId.systemDefault()
     val stamp = DateTimeFormatter.ofPattern("EEE MMM d, h:mm a")
-    val verdicts = fits(
-        tasks.filter { it.remainingDurationMillis > 0 }.mapNotNull { task ->
-            task.deadlineEpochMillis?.let {
-                Due(task.id, Duration.ofMillis(task.remainingDurationMillis), Instant.ofEpochMilli(it))
-            }
-        },
-        now, Duration.ofHours(hoursPerDay.toLong()), zone, busy,
-    )
+    val verdicts = syncFits(tasks, hours, now, zone, busy)
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TaskForm(null, "Add task") { title, minutes, due, priority, repeat ->
             commands?.add(title, minutes, due, priority, repeat)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Hours a day", style = MaterialTheme.typography.bodySmall)
-            listOf(1, 2, 3, 4, 6).forEach { hours ->
-                FilterChip(selected = hoursPerDay == hours, onClick = { onHoursPerDay(hours) }, label = { Text("$hours h") })
+            listOf(1, 2, 3, 4, 6).forEach { count ->
+                FilterChip(selected = hours.perDay == Duration.ofHours(count.toLong()), onClick = { onHoursPerDay(count) },
+                    label = { Text("$count h") })
             }
         }
         if (verdicts.isNotEmpty()) {
@@ -94,7 +90,7 @@ fun TasksPage(
             )
         }
         if (tasks.isEmpty()) Text("No tasks yet.")
-        tasks.sortedWith(TASK_ORDER).forEach { task ->
+        tasks.sortedWith(syncTaskOrder(verdicts)).forEach { task ->
             Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
                 Column(Modifier.fillMaxWidth().padding(14.dp)) {
                     if (editing == task.id) {
@@ -108,8 +104,11 @@ fun TasksPage(
                         Text(task.title, style = MaterialTheme.typography.titleMedium)
                         Text(if (done) "Done" else "${task.remainingDurationMillis / 60_000} min left",
                             style = MaterialTheme.typography.bodySmall)
+                        if (isLingering(task.deadlineEpochMillis, task.earliestStartEpochMillis, done, now.toEpochMilli())) {
+                            Text("Lingering", style = MaterialTheme.typography.bodySmall)
+                        }
                         verdicts[task.id]?.let { fit ->
-                            Text(fit.label(), style = MaterialTheme.typography.titleSmall,
+                            Text(fit.label(task.id) { id -> tasks.find { it.id == id }?.title }, style = MaterialTheme.typography.titleSmall,
                                 color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                         }
                         task.deadlineEpochMillis?.let {

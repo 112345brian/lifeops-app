@@ -9,6 +9,8 @@ import com.lifeops.briefing.runComputeTick
 import java.io.File
 import java.io.IOException
 import java.time.LocalDateTime
+import java.time.Duration
+import com.lifeops.briefing.scheduling.WorkHours
 import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -96,6 +98,22 @@ class LocalTaskFirstClassTest {
         repository.setCompleted("flowsavvy:7", true)
         val after = runComputeTick(db, fetch, null, now)
         assertEquals(0.0, after.courseworkHoursNext7d, 0.001)
+    }
+
+    @Test fun tickCountsTheStartAndDaysOffAndSaysHowLate() = runBlocking {
+        val now = LocalDateTime.of(2027, 1, 4, 9, 0)
+        // Plenty of days until the 14th, but it cannot start before the 13th.
+        repository.create("Lab", 8 * 3_600_000L, millis(now.plusDays(9).withHour(0)), millis(now.plusDays(10).withHour(0)))
+        val fetch = FlowSavvyFetch {
+            FlowSavvyFetchResult(emptyList(), listOf(RawTaskItem("8", "Paper", now.plusDays(2).toString(), 60, 0,
+                earliestDateTime = now.plusDays(4).toString())))
+        }
+        val titles = runComputeTick(db, fetch, null, now).attention.reasons.map { it.title }
+        assertTrue(titles.toString(), titles.any { "Lab, late by" in it })
+        assertTrue(titles.toString(), titles.any { "Paper, late by" in it })
+        val off = runComputeTick(db, FlowSavvyFetch { FlowSavvyFetchResult(emptyList(), emptyList()) }, null, now,
+            hours = WorkHours(Duration.ZERO))
+        assertTrue(off.attention.reasons.any { "Lab, short by 8 h" in it.title })
     }
 
     @Test fun finishingARepeatingTaskMakesOneNextInstanceAndUndoRemovesIt() = runBlocking {

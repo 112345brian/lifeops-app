@@ -29,6 +29,9 @@ data class RawTaskItem(
     val durationMinutes: Int?,
     val progressMinutes: Int?,
     val completed: Boolean = false,
+    /** When work can start, as local date-time text; null means now. */
+    val earliestDateTime: String? = null,
+    val priority: Int = 0,
 )
 
 data class FlowSavvyFetchResult(
@@ -105,6 +108,7 @@ fun parseTaskItem(o: JSONObject): RawTaskItem = RawTaskItem(
     durationMinutes = if (o.has("durationMinutes") && !o.isNull("durationMinutes")) o.optInt("durationMinutes") else null,
     progressMinutes = if (o.has("progressMinutes") && !o.isNull("progressMinutes")) o.optInt("progressMinutes") else null,
     completed = o.optBoolean("completed", false),
+    earliestDateTime = o.optStringOrNull("canBeStartedAt"),
 )
 
 /** Real network-backed [FlowSavvyFetch]. Mirrors `gather.py`'s

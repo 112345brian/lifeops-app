@@ -80,7 +80,7 @@ class DesktopDataTest {
     @Test
     fun `settings round trip without storing the token as typed`() {
         val file = File(folder.root, "sub/desktop.properties")
-        val config = DesktopConfig("https://example.test", "secret-token")
+        val config = DesktopConfig("https://example.test", "secret-token", 4, "6=0;2027-01-05")
         DesktopSettings(file, reverse).save(config)
         assertTrue("secret-token" !in file.readText())
         assertEquals(config, DesktopSettings(file, reverse).load())

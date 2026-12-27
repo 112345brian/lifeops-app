@@ -15,6 +15,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import com.lifeops.briefing.scheduling.WorkHours
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 
@@ -25,7 +27,7 @@ class TaskStoreTest {
     private fun store(name: String) = TaskStore(File(root, name), { clock++ }, ZoneId.of("UTC"))
 
     private val server = McpServer(
-        store("mcp"), { 2 }, { Instant.parse("2027-01-04T09:00:00Z") }, ZoneId.of("UTC"),
+        store("mcp"), { WorkHours(Duration.ofHours(2)) }, { Instant.parse("2027-01-04T09:00:00Z") }, ZoneId.of("UTC"),
         phone = { phone },
     )
     private var phone: PhoneSnapshot? = null
@@ -130,7 +132,9 @@ class TaskStoreTest {
         val id = added.getString("id")
         val fit = tool("deadline_fit").first
         assertEquals(1, fit.getInt("short_count"))
-        assertEquals("Short by 1 h", fit.getJSONArray("with_deadline").getJSONObject(0).getString("verdict"))
+        val row = fit.getJSONArray("with_deadline").getJSONObject(0)
+        assertEquals("Late by 1 day. Move this", row.getString("verdict"))
+        assertEquals(1, row.getInt("late_days"))
         assertEquals(0, tool("deadline_fit", JSONObject("""{"hours_per_day":8}""")).first.getInt("short_count"))
         assertEquals("Essay 2", tool("edit_task", JSONObject().put("id", id).put("title", "Essay 2")).first.getString("title"))
         assertTrue(tool("complete_task", JSONObject().put("id", id)).first.getBoolean("done"))
@@ -186,7 +190,8 @@ class TaskStoreTest {
         complete("77")
         assertEquals(listOf("shared:${task.id}", "remote:77"), ticked)
 
-        val board = withSharedTasks(NextTasksState(listOf(NextTask("77", "Theirs", null))), desk.list().tasks)
+        val board = withSharedTasks(NextTasksState(listOf(NextTask("77", "Theirs", null))), desk.list().tasks,
+            WorkHours(Duration.ofHours(3)), Instant.parse("2027-01-04T09:00:00Z"))
         assertEquals(listOf("77", task.id), board.tasks.map { it.id })
     }
 }

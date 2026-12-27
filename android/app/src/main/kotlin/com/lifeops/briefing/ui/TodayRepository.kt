@@ -1,6 +1,10 @@
 package com.lifeops.briefing.ui
 
 import android.content.Context
+import com.lifeops.briefing.data.ownedFits
+import com.lifeops.briefing.data.ownedTaskOrder
+import com.lifeops.briefing.scheduling.TimeSpan
+import com.lifeops.briefing.scheduling.WorkHours
 import android.net.Uri
 import androidx.glance.GlanceId
 import androidx.glance.appwidget.GlanceAppWidgetManager
@@ -55,11 +59,14 @@ data class TodayData(
 }
 
 /**
- * [next] plus the outstanding tasks kept on this phone, highest priority then nearest
- * deadline first. A task copied from FlowSavvy is listed once, as the phone's copy, so
+ * [next] plus the outstanding tasks kept on this phone, overdue first, then short of
+ * time with [hours], then by priority. A task copied from FlowSavvy is listed once, as the phone's copy, so
  * it is edited and finished here. Work that cannot start until a later day is left out.
  */
-fun withLocalTasks(next: NextTasksState, owned: List<OwnedTaskEntity>, now: Long = System.currentTimeMillis()): NextTasksState {
+fun withLocalTasks(
+    next: NextTasksState, owned: List<OwnedTaskEntity>, hours: WorkHours,
+    now: Long = System.currentTimeMillis(), busy: List<TimeSpan> = emptyList(),
+): NextTasksState {
     val superseded = supersededRemoteIds(owned)
     val tomorrow = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate().plusDays(1)
         .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -70,7 +77,7 @@ fun withLocalTasks(next: NextTasksState, owned: List<OwnedTaskEntity>, now: Long
     }
     val shown = remote.map { it.id }.toSet()
     val local = open.filter { it.id !in shown && it.earliestStartEpochMillis < tomorrow }
-        .sortedWith(compareByDescending<OwnedTaskEntity> { it.priority }.thenBy { it.deadlineEpochMillis ?: Long.MAX_VALUE })
+        .sortedWith(ownedTaskOrder(ownedFits(owned, hours, Instant.ofEpochMilli(now), ZoneId.systemDefault(), busy)))
         .map { NextTask(id = it.id, title = it.title, start = null) }
     return next.copy(tasks = remote + local)
 }
