@@ -39,6 +39,7 @@ internal object DeadlineReminders {
             val db = LifeOpsDatabase.getInstance(context)
             // Sessions from the computer may have taught something since the last tick.
             OwnedTaskRepository(db).applyLearned()
+            OwnedTaskRepository(db).rollMissed(System.currentTimeMillis(), TaskTimers.all(context).keys)
             val tasks = db.ownedTaskDao().getAll()
             val now = Instant.now()
             val last = tasks.filter { !it.completed }.mapNotNull { it.deadlineEpochMillis }.maxOrNull()
@@ -61,6 +62,7 @@ internal object DeadlineReminders {
         zone: ZoneId = ZoneId.systemDefault(),
         busy: List<TimeSpan> = emptyList(),
     ) {
+        // Not available yet is still warned about: by then there may be no time left.
         val open = tasks.filter { !it.completed && it.deadlineEpochMillis != null }
         val verdicts = ownedFits(tasks, hours, now, zone, busy)
         val titles = tasks.associate { it.id to it.title }

@@ -91,6 +91,8 @@ data class Assignment(
     val progress: Double? = null,
     val startsInHours: Double? = null,
     val priority: Int = 0,
+    /** Scheduling hours; see [RawTaskItem.hours]. */
+    val hours: String? = null,
 )
 
 /** One `(message, severity)` alert, mirroring the Python tuple shape verbatim. */

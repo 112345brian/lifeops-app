@@ -44,13 +44,15 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *   completedDurationMillis and existing estimates count as given.
  * - v6: adds the steps or items of a task, Claude's revision and the worksheet.
  * - v7: adds when a routine ends; existing routines never do.
+ * - v8: adds a task's list, scheduling hours and the whole-block and
+ *   drop-if-missed flags.
  */
 @Database(
     entities = [
         RoutineEntity::class, HistoryEventEntity::class, TaskCacheEntity::class,
         BlockedDayEntity::class, ChoreCycleStateEntity::class, OwnedTaskEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class LifeOpsDatabase : RoomDatabase() {
@@ -126,11 +128,22 @@ abstract class LifeOpsDatabase : RoomDatabase() {
             }
         }
 
+        /** v6 -> v7: when a routine ends. */
         val MIGRATION_6_7: Migration = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `routines` ADD COLUMN `endsOn` TEXT")
                 db.execSQL("ALTER TABLE `routines` ADD COLUMN `endAfter` INTEGER")
                 db.execSQL("ALTER TABLE `routines` ADD COLUMN `endCountFrom` INTEGER")
+            }
+        }
+
+        /** v7 -> v8: lists, scheduling hours and two task flags. */
+        val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `listName` TEXT")
+                db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `hoursSpec` TEXT")
+                db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `wholeBlock` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `dropIfMissed` INTEGER NOT NULL DEFAULT 0")
             }
         }
 
@@ -148,7 +161,7 @@ abstract class LifeOpsDatabase : RoomDatabase() {
                     context.applicationContext,
                     LifeOpsDatabase::class.java,
                     DATABASE_NAME,
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build().also { instance = it }
             }
         }
     }

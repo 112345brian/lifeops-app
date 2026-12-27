@@ -14,11 +14,22 @@ import com.lifeops.briefing.skippedOn
 import com.lifeops.briefing.refreshGymStateForAllWidgets
 import com.lifeops.briefing.refreshSocialStateForAllWidgets
 import com.lifeops.briefing.status
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import com.lifeops.briefing.availability.RoutineGate
+import com.lifeops.briefing.withDue
 import java.time.LocalDateTime
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.withRule
 import com.lifeops.briefing.without
+
+private val WINDOW_TIME = DateTimeFormatter.ofPattern("EEE h:mm a", Locale.US)
+
+/** "Tue 7:00 AM". */
+fun windowTime(at: LocalDateTime): String = at.format(WINDOW_TIME)
 
 /** A routine with what its history says about it today. */
 data class RoutineView(
@@ -34,7 +45,11 @@ data class RoutineView(
     val priority: Int = 0,
     /** Whether history holds a skip that counts, whatever a script shows. */
     val loggedSkip: Boolean = skipped,
+    /** When it can be seen and ticked. */
+    val gate: RoutineGate = RoutineGate(),
 ) {
+    fun isOpen(now: LocalDateTime = LocalDateTime.now()): Boolean = gate.openAt(now)
+
     /** Once per period and done today: another "done" has nothing to add. */
     fun alreadyDone(today: LocalDate = LocalDate.now()): Boolean = routine.timesPerWindow == 1 && today in doneDays
 
@@ -52,9 +67,9 @@ fun keepOrder(shown: List<RoutineView>, fresh: List<RoutineView>): List<RoutineV
     return fresh.sortedBy { place[it.routine.id] ?: place.size }
 }
 
-/** The briefing without reasons for routines already skipped or done today. */
+/** The briefing without reasons for routines skipped, done today or not available now. */
 fun BriefingState.quietFor(routines: List<RoutineView>, today: LocalDate = LocalDate.now()): BriefingState =
-    without(routines.filter { it.skipped || today in it.doneDays }.map { it.routine.id }.toSet())
+    without(routines.filter { it.skipped || today in it.doneDays || !it.isOpen() }.map { it.routine.id }.toSet())
 
 /** Reads and records routine history on this phone. Nothing here writes to an account. */
 object RoutineLog {
@@ -65,10 +80,26 @@ object RoutineLog {
         return db.routineDao().getAll().map { routine ->
             val done = db.historyEventDao().getTimestampsIsoForDomain(routine.id)
             val skips = db.historyEventDao().getForDomain(skipDomain(routine.id)).map { it.toIsoLocalDateTime() }
-            val skippedOn = skippedOn(routine.timesPerWindow, routine.perDays, skips, done, now)
+            val gate = RoutineGate.of(routine.constraintsJson)
+            val span = gate.span(now)
+            // A window starts over each time it opens, whatever the count says.
+            val skippedOn = if (gate.windowed) {
+                span?.let { open -> skips.filter { LocalDateTime.parse(it) >= open.start }.maxOrNull() }
+                    ?.let { LocalDate.parse(it.take(10)) }
+            } else {
+                skippedOn(routine.timesPerWindow, routine.perDays, skips, done, now)
+            }
+            val counted = status(routine.toRoutine(), done, now)
+            val due = when {
+                !gate.openAt(now) -> false
+                gate.windowed -> !gate.answered(done, now)
+                else -> counted.due
+            }
             RoutineView(
                 routine = routine,
-                status = status(routine.toRoutine(), done, now),
+                status = counted.withDue(due),
+                gate = gate,
+                label = span?.takeIf { due && skippedOn == null }?.let { "Due ${windowTime(it.end)}" },
                 skipped = skippedOn != null,
                 skippedOn = skippedOn,
                 doneDays = done.mapNotNull { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }.toSet(),
@@ -88,19 +119,30 @@ object RoutineLog {
     fun order(today: LocalDate): Comparator<RoutineView> =
         compareBy({ it.skipped || !it.status.due || today in it.doneDays }, { -it.priority }, { it.routine.title })
 
-    /** Returns the new event's id, for undo. */
-    suspend fun record(db: LifeOpsDatabase, routineId: String, skipped: Boolean, atEpochMillis: Long = System.currentTimeMillis()): Long =
-        db.historyEventDao().insert(
+    /** The one way a routine is ticked or skipped here. Returns the new event's id,
+     * for undo. Throws [com.lifeops.briefing.availability.NotAvailableException]
+     * outside its window or before its start. [gate] carries what a rule script set. */
+    suspend fun record(
+        db: LifeOpsDatabase, routineId: String, skipped: Boolean, atEpochMillis: Long = System.currentTimeMillis(),
+        gate: RoutineGate? = null,
+    ): Long {
+        val routine = db.routineDao().getById(routineId)
+        (gate ?: RoutineGate.of(routine?.constraintsJson)).require(
+            routine?.title ?: routineId,
+            LocalDateTime.ofInstant(Instant.ofEpochMilli(atEpochMillis), ZoneId.systemDefault()),
+        )
+        return db.historyEventDao().insert(
             HistoryEventEntity(
                 domain = if (skipped) skipDomain(routineId) else routineId,
                 timestampEpochMillis = atEpochMillis,
                 eventType = if (skipped) HistoryEventEntity.EVENT_SKIPPED else HistoryEventEntity.EVENT_COMPLETED,
             ),
         )
+    }
 
-    suspend fun mark(context: Context, routineId: String, skipped: Boolean): Long {
+    suspend fun mark(context: Context, routineId: String, skipped: Boolean, gate: RoutineGate? = null): Long {
         val db = LifeOpsDatabase.getInstance(context)
-        val id = record(db, routineId, skipped)
+        val id = record(db, routineId, skipped, gate = gate)
         refreshWidgets(context, db, routineId)
         return id
     }

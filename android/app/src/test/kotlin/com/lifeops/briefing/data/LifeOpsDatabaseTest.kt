@@ -401,17 +401,24 @@ class LifeOpsDatabaseTest {
     }
 
     @Test
-    fun upgradingToSevenKeepsRoutinesAndNeverEndsThem() = runBlocking {
+    fun upgradingFromSixThroughEightKeepsRowsAndAddsEveryColumn() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
-        val name = "migration-7.db"
+        val name = "migration-6-8.db"
         context.deleteDatabase(name)
         fun open() = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
-            .allowMainThreadQueries().addMigrations(LifeOpsDatabase.MIGRATION_6_7).build()
-        // Every other table is unchanged since 6, so only `routines` is put back.
+            .allowMainThreadQueries()
+            .addMigrations(LifeOpsDatabase.MIGRATION_6_7, LifeOpsDatabase.MIGRATION_7_8).build()
+        // Only `routines` (7) and `owned_tasks` (8) changed since 6, so those are put back.
         open().apply { openHelper.writableDatabase }.close()
         SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use {
             routinesBeforeSeven(it)
             it.execSQL("INSERT INTO routines VALUES ('plants','Plants',1,7,'since_last','notify',NULL)")
+            ownedTasksBeforeEight(it)
+            it.execSQL(
+                "INSERT INTO owned_tasks (id, title, estimatedDurationMillis, completedDurationMillis, " +
+                    "earliestStartEpochMillis, priority, completed, splittable, minimumBlockMillis, " +
+                    "dependenciesJson, pinnedBlocksJson) VALUES ('a','A',60000,20000,0,2,0,0,900000,'[]','[]')",
+            )
             it.version = 6
         }
         val upgraded = open()
@@ -422,7 +429,21 @@ class LifeOpsDatabaseTest {
             assertNull(routine.endAfter)
             assertNull(routine.endCountFrom)
             upgraded.routineDao().upsert(routine.copy(endsOn = "2027-02-01", endAfter = 3, endCountFrom = 5))
-            assertEquals(3, upgraded.routineDao().getById("plants")!!.endAfter)
+            assertEquals(routine.copy(endsOn = "2027-02-01", endAfter = 3, endCountFrom = 5),
+                upgraded.routineDao().getById("plants"))
+
+            val task = upgraded.ownedTaskDao().getById("a")!!
+            assertEquals("A", task.title)
+            assertEquals(20_000L, task.completedDurationMillis)
+            assertEquals(2, task.priority)
+            assertNull(task.listName)
+            assertNull(task.hoursSpec)
+            assertEquals(false, task.wholeBlock)
+            assertEquals(false, task.dropIfMissed)
+            val set = task.copy(listName = "Home", hoursSpec = "mon-fri 09:00-17:00", wholeBlock = true,
+                dropIfMissed = true)
+            upgraded.ownedTaskDao().update(set)
+            assertEquals(set, upgraded.ownedTaskDao().getById("a"))
         } finally {
             upgraded.close()
             context.deleteDatabase(name)

@@ -190,6 +190,7 @@ internal fun assignmentsFromTasks(tasks: List<RawTaskItem>, now: LocalDateTime):
         Assignment(
             startsInHours = starts?.let { Duration.between(now, it).toMinutes() / 60.0 },
             priority = t.priority,
+            hours = t.hours,
             title = t.title ?: "",
             dueInHours = hours,
             dueInDays = hours / 24.0,
@@ -478,6 +479,7 @@ internal suspend fun runComputeTick(
     // Tasks kept on the phone count like any other, and replace their FlowSavvy originals.
     val owned = db.ownedTaskDao().getAll()
     val assignments = assignmentsFromTasks(withOwnedTasks(fetched.incompleteTasks, owned), now)
+    // Deadline warnings name work that is not available yet too: hearing later is too late.
     val overdue = overdueItemsFrom(assignments)
     val dueToday = dueTodayTitles(assignments)
     // A title that is short of time is listed once, with how late it would be.
@@ -630,11 +632,13 @@ internal suspend fun runRoutinesOnDue(context: Context) {
     val token = WidgetConfigStore.getFlowSavvyToken(context)
     val db = LifeOpsDatabase.getInstance(context)
     val now = LocalDateTime.now()
+    val rules = RoutineRules.current(context, db, now)
     runRoutineOnDue(
         context, db, now,
         gymPlanned = url != null && token != null,
         flowSavvy = routineTaskCreator(context, url, token),
-        silenced = RoutineRules.current(context, db, now).silenced,
+        silenced = rules.silenced,
+        gates = rules.states.mapValues { it.value.gate },
     )
 }
 

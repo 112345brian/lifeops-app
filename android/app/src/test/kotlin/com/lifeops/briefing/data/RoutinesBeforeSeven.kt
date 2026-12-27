@@ -11,3 +11,21 @@ fun routinesBeforeSeven(db: SQLiteDatabase) {
             "`constraintsJson` TEXT, PRIMARY KEY(`id`))",
     )
 }
+
+/** Puts `owned_tasks` back to what it was in versions 6 and 7. */
+fun ownedTasksBeforeEight(db: SQLiteDatabase) {
+    db.execSQL("DROP TABLE owned_tasks")
+    db.execSQL(
+        "CREATE TABLE owned_tasks (`id` TEXT NOT NULL, `title` TEXT NOT NULL, " +
+            "`estimatedDurationMillis` INTEGER NOT NULL, `completedDurationMillis` INTEGER NOT NULL, " +
+            "`earliestStartEpochMillis` INTEGER NOT NULL, `deadlineEpochMillis` INTEGER, " +
+            "`priority` INTEGER NOT NULL, `completed` INTEGER NOT NULL, `splittable` INTEGER NOT NULL, " +
+            "`minimumBlockMillis` INTEGER NOT NULL, `dependenciesJson` TEXT NOT NULL, " +
+            "`pinnedBlocksJson` TEXT NOT NULL, `recurrenceJson` TEXT, `sourceProvider` TEXT, " +
+            "`sourceId` TEXT, `sourceJson` TEXT, `spentJson` TEXT NOT NULL DEFAULT '{}', " +
+            "`partsJson` TEXT NOT NULL DEFAULT '{}', `kind` TEXT, " +
+            "`estimateGuessed` INTEGER NOT NULL DEFAULT 0, `shape` TEXT, " +
+            "`itemsJson` TEXT NOT NULL DEFAULT '{}', `claudeMillis` INTEGER NOT NULL DEFAULT 0, " +
+            "`claudeWhy` TEXT, `sheet` TEXT, PRIMARY KEY(`id`))",
+    )
+}

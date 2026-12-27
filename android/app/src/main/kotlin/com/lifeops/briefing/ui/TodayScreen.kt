@@ -56,6 +56,7 @@ import com.lifeops.briefing.TaskCompletion
 import com.lifeops.briefing.localTasksChanged
 import java.time.LocalDate
 import kotlinx.coroutines.launch
+import com.lifeops.briefing.availability.NotAvailableException
 
 /**
  * The new home/launcher screen (see [MainActivity]): status badge, the
@@ -144,7 +145,13 @@ fun TodayScreen(modifier: Modifier = Modifier) {
                 snackbarHostState.showSnackbar("$title is already done")
                 return@launch
             }
-            val event = RoutineLog.mark(context, routineId, skipped)
+            val event = try {
+                RoutineLog.mark(context, routineId, skipped, routines.firstOrNull { it.routine.id == routineId }?.gate)
+            } catch (e: NotAvailableException) {
+                reloadRoutines()
+                snackbarHostState.showSnackbar(e.message.orEmpty())
+                return@launch
+            }
             reloadRoutines()
             reload()
             snackbarHostState.currentSnackbarData?.dismiss()
@@ -198,7 +205,7 @@ fun TodayScreen(modifier: Modifier = Modifier) {
                             }
                         }
                     },
-                    routines = routines.map { view ->
+                    routines = routines.filter { it.isOpen() }.map { view ->
                         RoutineLane(
                             view.routine.id, view.routine.title, view.summary().laneState,
                             onDone = { log(view.routine.id, view.routine.title, false) },

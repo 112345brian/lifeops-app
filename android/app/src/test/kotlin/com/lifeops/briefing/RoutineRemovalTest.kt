@@ -109,6 +109,45 @@ class RoutineRemovalTest {
         }
     }
 
+    /** 2027-01-04 is a Monday, so this window is open at 18:30. */
+    private fun windowed(onDue: String = RoutineEntity.ON_DUE_NOTIFY, endsOn: String? = null,
+                         endAfter: Int? = null) =
+        routine("car", endsOn = endsOn, endAfter = endAfter)
+            .copy(onDue = onDue, constraintsJson = """{"window":"mon 18:00-07:00"}""")
+
+    private fun onDue(at: String) =
+        runBlocking { runRoutineOnDue(context, db, LocalDateTime.parse(at), gymPlanned = false) }
+
+    @Test fun anEndedRoutineAsksNothingWhenItsWindowOpens() {
+        add(windowed(endsOn = "2027-01-03"))
+        onDue("2027-01-04T18:30:00")
+        assertTrue("routine:car" !in shown)
+    }
+
+    @Test fun aWindowedRoutineThatReachedItsCountAsksNothingBeforeItIsRemoved() {
+        add(windowed(RoutineEntity.ON_DUE_SCHEDULE_TASK, endAfter = 1))
+        done("car", "2026-12-28T19:00:00")
+        onDue("2027-01-04T18:30:00")
+        assertTrue(taskIds().isEmpty())
+        assertTrue("routine:car" !in shown)
+    }
+
+    @Test fun removingAWindowedRoutineTakesItsReminderAndTask() {
+        add(windowed())
+        onDue("2027-01-04T18:30:00")
+        assertTrue("routine:car" in shown)
+        runBlocking { db.routineDao().upsert(windowed(RoutineEntity.ON_DUE_SCHEDULE_TASK)) }
+        onDue("2027-01-04T18:31:00")
+        assertEquals(1, taskIds().size)
+
+        remove("car")
+        onDue("2027-01-04T18:32:00")
+
+        assertTrue(taskIds().isEmpty())
+        assertTrue(routineIds().isEmpty())
+        assertTrue("routine:car" !in shown)
+    }
+
     @Test fun removingTakesOnlyTheUnfinishedTasksMadeForThatRoutine() {
         add(routine("plants"), routine("plants2"))
         put(

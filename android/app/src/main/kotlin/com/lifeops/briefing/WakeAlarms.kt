@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.lifeops.briefing.availability.RoutineGate
 import androidx.glance.appwidget.updateAll
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -40,6 +41,8 @@ private val HORIZON = Duration.ofDays(60)
  */
 internal fun nextMoment(
     tasks: List<OwnedTaskEntity>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan> = emptyList(),
+    /** Routine windows and start dates: a reminder or a row appears or goes. */
+    gates: List<RoutineGate> = emptyList(),
 ): Instant {
     val floor = now.plusSeconds(60)
     val today = now.atZone(zone).toLocalDate()
@@ -53,7 +56,8 @@ internal fun nextMoment(
             Instant.ofEpochMilli(task.earliestStartEpochMillis),
         )
     }
-    var next = (fixed + morning).filter { it >= floor }.min()
+    val edges = gates.mapNotNull { it.nextChange(now.atZone(zone).toLocalDateTime())?.atZone(zone)?.toInstant() }
+    var next = (fixed + edges + morning).filter { it >= floor }.min()
 
     fun levels(at: Instant) = ownedFits(open, hours, at, zone, busy)
         .mapValues { (_, fit) -> if (fit.overdue) 0 else if (fit.short) 2 else if (fit.tight) 1 else 0 }
@@ -113,7 +117,8 @@ internal object WakeAlarms {
             val tasks = LifeOpsDatabase.getInstance(context).ownedTaskDao().getAll()
             val now = Instant.now()
             val busy = PhoneCalendar.busy(context, now, now.plus(HORIZON))
-            val next = nextMoment(tasks, planningHours(context), now, ZoneId.systemDefault(), busy)
+            val gates = routinesWithDefaults(LifeOpsDatabase.getInstance(context)).map { RoutineGate.of(it.constraintsJson) }
+            val next = nextMoment(tasks, planningHours(context), now, ZoneId.systemDefault(), busy, gates)
             // Also wake when a calendar entry is over, to take it out.
             schedule(context, wakeAt(next, LifeOpsCalendar.nextExpiry(context), now))
         } catch (e: CancellationException) {

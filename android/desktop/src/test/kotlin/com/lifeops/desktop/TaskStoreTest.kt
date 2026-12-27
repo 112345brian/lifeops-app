@@ -185,8 +185,10 @@ class TaskStoreTest {
         val task = desk.add("Mine", 30)
         val ticked = mutableListOf<String>()
         val commands = object : TaskCommands {
-            override fun add(title: String, minutes: Long?, due: String, priority: Int, kind: String, recurrenceJson: String?) = Unit
-            override fun edit(id: String, title: String, minutes: Long?, due: String, priority: Int, kind: String) = Unit
+            override fun add(title: String, minutes: Long?, due: String, priority: Int, kind: String, recurrenceJson: String?,
+                availableFrom: String, listName: String) = Unit
+            override fun edit(id: String, title: String, minutes: Long?, due: String, priority: Int, kind: String,
+                availableFrom: String?, listName: String) = Unit
             override fun setCompleted(id: String, completed: Boolean) {
                 ticked.add("shared:$id")
             }
@@ -260,6 +262,8 @@ class TaskStoreTest {
         fun next(of: String) = dueText(desk.list().tasks.single { it.id == of }.deadlineEpochMillis!!, ZoneId.of("UTC"))
         assertEquals("2027-03-28 18:00", next("$id~1"))
         desk.edit("$id~1", due = "2027-03-15 17:00")
+        // The next one opens later; make it available to finish it now.
+        desk.edit("$id~1", availableFrom = "")
         desk.setCompleted("$id~1", true)
         assertEquals("2027-04-15 17:00", next("$id~2"))
     }
@@ -323,5 +327,26 @@ class TaskStoreTest {
         val after = call("finish_item", """{"id":"$id","item":"2","minutes":30}""")
         assertTrue(after.getJSONArray("items").getJSONObject(1).getBoolean("done"))
         assertEquals(30, after.getInt("minutes_spent"))
+    }
+
+    @Test
+    fun `a task that is not available is hidden and cannot be finished, here or by the assistant`() {
+        val desk = store("avail")
+        val server = McpServer(desk, { WorkHours(Duration.ofHours(3)) },
+            { Instant.parse("2027-01-04T09:00:00Z") }, ZoneId.of("UTC"))
+        fun call(name: String, args: String): JSONObject {
+            val line = JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", "tools/call")
+                .put("params", JSONObject().put("name", name).put("arguments", JSONObject(args))).toString()
+            return JSONObject(server.handle(line)!!).getJSONObject("result")
+        }
+        val id = desk.add("Later", 30, availableFrom = "2027-02-01", listName = "Home").id
+        assertTrue(runCatching { desk.setCompleted(id, true) }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(call("complete_task", """{"id":"$id"}""").getBoolean("isError"))
+        assertFalse(desk.list().tasks.single().completed)
+        assertFalse("Later" in call("list_tasks", "{}").toString())
+        assertTrue("Later" in call("list_tasks", """{"include_upcoming":true,"list":"home"}""").toString())
+        assertFalse("Later" in call("list_tasks", """{"include_upcoming":true,"list":"Work"}""").toString())
+        desk.edit(id, availableFrom = "")
+        assertTrue(desk.setCompleted(id, true).completed)
     }
 }

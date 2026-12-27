@@ -94,7 +94,7 @@ class LocalTaskFirstClassTest {
         assertTrue(result.attention.reasons.any { "Big" in it.title })
         assertFalse(result.attention.reasons.any { "Original" in it.title })
 
-        repository.setCompleted(big.id, true)
+        repository.setCompleted(big.id, true, millis(now))
         repository.setCompleted("flowsavvy:7", true)
         val after = runComputeTick(db, fetch, null, now)
         assertEquals(0.0, after.courseworkHoursNext7d, 0.001)
@@ -134,7 +134,7 @@ class LocalTaskFirstClassTest {
         repository.setCompleted(task.id, false)
         assertEquals("an edited instance is kept", 2, all().size)
 
-        repository.setCompleted(next.id, true)
+        repository.setCompleted(next.id, true, next.earliestStartEpochMillis)
         assertTrue(all().any { it.id == task.id + "~2" })
     }
 
@@ -148,7 +148,7 @@ class LocalTaskFirstClassTest {
             nextInstance(feb, millis(LocalDateTime.of(2027, 2, 28, 10, 0)))!!.deadlineEpochMillis)
         assertEquals(millis(LocalDateTime.of(2027, 6, 30, 9, 0)),
             nextInstance(task, millis(LocalDateTime.of(2027, 6, 2, 0, 0)))!!.deadlineEpochMillis)
-        for (bad in listOf(null, "", "{}", "[1]", "{\"every\":0,\"unit\":\"day\"}", "{\"every\":1,\"unit\":\"year\"}")) {
+        for (bad in listOf(null, "", "{}", "[1]", "{\"every\":0,\"unit\":\"day\"}", "{\"every\":1,\"unit\":\"hour\"}")) {
             assertNull(Recurrence.parse(bad))
         }
     }

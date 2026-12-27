@@ -3,6 +3,7 @@ package com.lifeops.briefing
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import com.lifeops.briefing.availability.NotAvailableException
 import androidx.glance.GlanceId
 import androidx.glance.action.ActionParameters
 import androidx.glance.appwidget.action.ActionCallback
@@ -128,6 +129,11 @@ class CompleteTaskAction : ActionCallback {
 /** True when [taskId] is a phone task, which is then done. A second tap changes nothing. */
 internal suspend fun completeOwnedTask(context: Context, db: LifeOpsDatabase, taskId: String): Boolean {
     if (db.ownedTaskDao().getById(taskId) == null) return false
-    TaskCompletion.set(context, db, taskId, true)
+    try {
+        TaskCompletion.set(context, db, taskId, true)
+    } catch (e: NotAvailableException) {
+        // A widget drawn before the task was postponed; the redraw drops the row.
+        Log.i("CompleteTaskAction", "$taskId: ${e.message}")
+    }
     return true
 }

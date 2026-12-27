@@ -2,6 +2,8 @@ package com.lifeops.briefing.data
 
 import com.lifeops.briefing.Anchor
 import com.lifeops.briefing.Routine
+import com.lifeops.briefing.availability.RoutineGate
+import com.lifeops.briefing.withDue
 import com.lifeops.briefing.RoutineStatus
 import com.lifeops.briefing.scheduling.CalendarEvent
 import com.lifeops.briefing.scheduling.TimeSpan
@@ -27,7 +29,12 @@ data class SnapshotRoutine(
     val perDays: Int,
     /** "window" or "since_last", as stored in the phone's database. */
     val anchor: String,
-)
+    /** See [RoutineGate]; the effective values when a script sets them. */
+    val window: String? = null,
+    val notBefore: String? = null,
+) {
+    val gate: RoutineGate get() = RoutineGate(window, RoutineGate.parseTime(notBefore))
+}
 
 data class SnapshotEvent(val domain: String, val timestampEpochMillis: Long)
 
@@ -65,20 +72,33 @@ data class PhoneSnapshot(
     }
 
     /** What the history says about [routine] at [now], by the same rules as the phone. */
+    /** Routines that can be seen at [now]. */
+    fun openRoutines(now: LocalDateTime): List<SnapshotRoutine> = routines.filter { it.gate.openAt(now) }
+
     fun routineDay(routine: SnapshotRoutine, now: LocalDateTime): RoutineDay {
         val done = times(routine.id)
-        val skippedOn = skippedOn(routine.timesPerWindow, routine.perDays, times("${routine.id}_skip"), done, now)
+        val skips = times("${routine.id}_skip")
+        // A window starts over each time it opens, as on the phone.
+        val skippedOn = if (routine.gate.windowed) {
+            routine.gate.span(now)?.let { span -> skips.filter { LocalDateTime.parse(it) >= span.start }.maxOrNull() }
+                ?.let { LocalDate.parse(it.take(10)) }
+        } else {
+            skippedOn(routine.timesPerWindow, routine.perDays, skips, done, now)
+        }
         return RoutineDay(
-            status = routineStatus(routine, now),
+            status = routineStatus(routine, now).let {
+                if (routine.gate.windowed) it.withDue(!routine.gate.answered(done, now)) else it
+            },
             skippedOn = skippedOn,
             doneDays = done.map { LocalDate.parse(it.take(10)) }.toSet(),
         )
     }
 
-    /** The briefing without reasons for routines already skipped or done today. */
+    /** The briefing without reasons for routines skipped, done today or not available now. */
     fun quietBriefing(now: LocalDateTime): BriefingState {
         val quiet = routines.filter { routine ->
-            routineDay(routine, now).let { it.skippedOn != null || now.toLocalDate() in it.doneDays }
+            !routine.gate.openAt(now) ||
+                routineDay(routine, now).let { it.skippedOn != null || now.toLocalDate() in it.doneDays }
         }.map { it.id }.toSet()
         return briefing.copy(reasons = briefing.reasons.filterNot { it.domain in quiet })
     }
@@ -90,7 +110,8 @@ data class PhoneSnapshot(
         put("nextTasks", JSONObject(nextTasks.toJson()))
         put("routines", JSONArray(routines.map {
             JSONObject().put("id", it.id).put("title", it.title).put("times", it.timesPerWindow)
-                .put("perDays", it.perDays).put("anchor", it.anchor)
+                .put("perDays", it.perDays).put("anchor", it.anchor).putOpt("window", it.window)
+                .putOpt("notBefore", it.notBefore)
         }))
         put("history", JSONArray(history.map {
             JSONObject().put("domain", it.domain).put("at", it.timestampEpochMillis)
@@ -121,7 +142,9 @@ data class PhoneSnapshot(
                 nextTasks = NextTasksState.fromJson(o.getJSONObject("nextTasks").toString()),
                 routines = (0 until routines.length()).map { routines.getJSONObject(it) }.map {
                     SnapshotRoutine(it.getString("id"), it.getString("title"), it.getInt("times"),
-                        it.getInt("perDays"), it.getString("anchor"))
+                        it.getInt("perDays"), it.getString("anchor"),
+                        it.optString("window").takeIf { v -> v.isNotBlank() },
+                        it.optString("notBefore").takeIf { v -> v.isNotBlank() })
                 },
                 history = (0 until history.length()).map { history.getJSONObject(it) }.map {
                     SnapshotEvent(it.getString("domain"), it.getLong("at"))

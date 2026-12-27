@@ -1,0 +1,63 @@
+package com.lifeops.desktop
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/** Every way of finishing or skipping something goes through one gate. This reads
+ * the sources of all modules so a new caller cannot go around it unnoticed. */
+class AvailabilityCallersTest {
+    private val sources: List<File> = listOf("../app/src/main", "../shared/src", "src/main")
+        .map(::File)
+        .flatMap { root -> root.walk().filter { it.extension == "kt" && "Test" !in it.path }.toList() }
+
+    private fun using(pattern: String): List<String> {
+        val regex = Regex(pattern)
+        return sources.filter { regex.containsMatchIn(it.readText()) }.map { it.name }.sorted()
+    }
+
+    @Test
+    fun `the sources are found`() {
+        assertTrue(sources.size > 50)
+        for (module in listOf("app", "shared", "desktop")) {
+            assertTrue(module, sources.any { "$module/src" in it.canonicalPath })
+        }
+    }
+
+    @Test
+    fun `a task's done flag is only set through the gate`() {
+        assertEquals(
+            listOf(
+                // The gate itself.
+                "Availability.kt",
+                // Mirrors a task already finished in FlowSavvy.
+                "FlowSavvyImport.kt",
+                // Draws the gym count; changes nothing stored.
+                "WidgetGym.kt",
+            ),
+            using("""\bcompleted\s*=\s*(true|completed|done|args)\b"""),
+        )
+        for (name in listOf("OwnedTaskRepository.kt", "TaskStore.kt")) {
+            assertTrue(name, "completedAs(" in sources.single { it.name == name }.readText())
+        }
+    }
+
+    @Test
+    fun `setCompleted is only reached from these`() {
+        assertEquals(
+            listOf(
+                "DesktopApp.kt", "Main.kt", "McpServer.kt", "OwnedTaskRepository.kt", "TaskCompletion.kt",
+                "TaskStore.kt", "TasksPage.kt",
+            ),
+            using("""setCompleted\("""),
+        )
+    }
+
+    @Test
+    fun `routine ticks and skips are written in one place`() {
+        assertEquals(listOf("Routines.kt"), using("""historyEventDao\(\)\s*\.insert\("""))
+        assertEquals(listOf("HistoryEventEntity.kt", "Routines.kt"), using("""EVENT_(COMPLETED|SKIPPED)\b"""))
+        assertTrue(".require(" in sources.single { it.name == "Routines.kt" }.readText())
+    }
+}

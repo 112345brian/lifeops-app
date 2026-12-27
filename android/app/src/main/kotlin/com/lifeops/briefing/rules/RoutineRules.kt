@@ -1,6 +1,9 @@
 package com.lifeops.briefing.rules
 
 import com.lifeops.briefing.TaskCompletion
+import com.lifeops.briefing.availability.RoutineGate
+import com.lifeops.briefing.data.isAvailable
+import com.lifeops.briefing.routinesWithDefaults
 import com.lifeops.briefing.data.supersededRemoteIds
 import android.content.Context
 import android.util.Log
@@ -35,15 +38,18 @@ data class RuledRoutines(
     val states: Map<String, RuleState> = emptyMap(),
     val builtin: Map<String, RuleState> = emptyMap(),
     val nudges: List<String> = emptyList(),
+    /** Routines outside their window or before their start date. */
+    val closed: Set<String> = emptySet(),
 ) {
     private fun changed(id: String): RuleState? = states[id]?.takeIf { it != builtin[id] }
 
     /** Routines the script says to stop asking about. */
-    val silenced: Set<String> get() = states.keys.filter { changed(it)?.due == false }.toSet()
+    val silenced: Set<String> get() = states.keys.filter { changed(it)?.due == false }.toSet() + closed
 
     fun apply(view: RoutineView): RoutineView {
         val state = changed(view.routine.id) ?: return view
         return view.copy(
+            gate = state.gate,
             // A skip keeps the underlying "due", as the built-in rules show it.
             status = view.status.withDue(state.due || (state.skipped && view.status.due)),
             skipped = state.skipped,
@@ -126,7 +132,12 @@ object RoutineRules {
         db: LifeOpsDatabase,
         now: LocalDateTime,
         engine: RuleEngine = this.engine,
-    ): RuledRoutines = run(context, db, now, engine)?.first ?: RuledRoutines()
+    ): RuledRoutines = run(context, db, now, engine)?.first ?: unscripted(db, now)
+
+    private suspend fun unscripted(db: LifeOpsDatabase, now: LocalDateTime) = RuledRoutines(
+        closed = routinesWithDefaults(db).filterNot { RoutineGate.of(it.constraintsJson).openAt(now) }
+            .map { it.id }.toSet(),
+    )
 
     /** The compute tick's run: the answer, with its actions carried out. Never throws. */
     suspend fun tick(
@@ -139,7 +150,7 @@ object RoutineRules {
         val answer = run(context, db, now, engine)
         // The widget reads these; no script, or a broken one, leaves none.
         RuleStore(context).labels = answer?.first?.labels().orEmpty()
-        val (ruled, actions) = answer ?: return@withLock RuledRoutines()
+        val (ruled, actions) = answer ?: return@withLock unscripted(db, now)
         try {
             RuleActions(db, RuleStore(context), notify) { id, done -> TaskCompletion.set(context, db, id, done) }
                 .run(actions, now)
@@ -198,7 +209,10 @@ object RoutineRules {
             val builtin = engine.evaluate(input).states
             val out = engine.evaluate(input, script)
             store.error = out.error
-            RuledRoutines(out.states, builtin, out.nudges.map { it.text }) to out.actions
+            RuledRoutines(
+                out.states, builtin, out.nudges.map { it.text },
+                closed = input.routines.filterNot { out.states[it.id]?.gate?.openAt(now) ?: true }.map { it.id }.toSet(),
+            ) to out.actions
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -220,7 +234,8 @@ object RoutineRules {
             now = now,
             routines = routines.map {
                 val anchor = if (it.anchor == RoutineEntity.ANCHOR_SINCE_LAST) Anchor.SINCE_LAST else Anchor.WINDOW
-                RuleRoutine(it.id, it.title, it.timesPerWindow, it.perDays, anchor)
+                val gate = RoutineGate.of(it.constraintsJson)
+                RuleRoutine(it.id, it.title, it.timesPerWindow, it.perDays, anchor, gate.window, gate.notBefore)
             },
             history = history,
             removed = store.removed.filter { gone -> routines.none { it.id == gone.id } },
@@ -244,7 +259,7 @@ object RoutineRules {
         }
         val owned = db.ownedTaskDao().getAll()
         val superseded = supersededRemoteIds(owned)
-        val local = owned.map {
+        val local = owned.filter { it.completed || it.isAvailable(now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()) }.map {
             JSONObject().put("id", it.id).put("title", it.title).put("due", it.deadlineEpochMillis?.let(::day))
                 .put("minutes", it.estimatedDurationMillis / 60_000).put("done", it.completed)
                 .put("priority", it.priority).put("local", it.sourceProvider == null)

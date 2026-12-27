@@ -16,7 +16,8 @@ import com.lifeops.briefing.kindTypical
 import com.lifeops.briefing.overallFactor
 import com.lifeops.briefing.partTypicals
 import com.lifeops.briefing.data.PhoneSnapshot
-import com.lifeops.briefing.scheduling.Due
+import com.lifeops.briefing.availability.isAvailable
+import com.lifeops.briefing.scheduling.toDue
 import com.lifeops.briefing.scheduling.busySpans
 import com.lifeops.briefing.scheduling.fits
 import com.lifeops.briefing.scheduling.Fit
@@ -115,7 +116,12 @@ class McpServer(
             val problem = sync()
             val list = store.list()
             val all = args.optBoolean("include_done", false)
+            val at = now().toEpochMilli()
+            val upcoming = args.optBoolean("include_upcoming", false)
+            val wanted = args.text("list")
             val tasks = list.tasks.filter { all || it.remainingDurationMillis > 0 }
+                .filter { upcoming || it.completed || it.isAvailable(at) }
+                .filter { wanted == null || it.listName.equals(wanted, ignoreCase = true) }
                 .sortedWith(syncTaskOrder(syncFits(list.tasks, hours(), now(), zone, busy())))
             val learning = Learning(list.tasks)
             JSONObject().put("tasks", JSONArray(tasks.map { json(it, learning) })).putOpt("sync_problem", problem).toString()
@@ -159,7 +165,10 @@ class McpServer(
                 due = args.text("due"),
                 priority = args.whole("priority")?.toInt(),
                 kind = args.text("kind"),
-            ).let { edited -> args.text("sheet")?.let { sheet -> store.update(edited.id) { it.copy(sheet = sheet.take(2000).ifBlank { null }) } } ?: edited },
+                availableFrom = args.text("available_from"),
+                listName = args.text("list"),
+                hours = args.text("hours"),
+            ).let { edited -> options(edited, args) }.let { edited -> args.text("sheet")?.let { sheet -> store.update(edited.id) { it.copy(sheet = sheet.take(2000).ifBlank { null }) } } ?: edited },
         )
         "list_events" -> listEvents(args.whole("days")?.toInt() ?: 7)
         else -> deadlineFit(args.whole("hours_per_day")?.toInt())
@@ -184,10 +193,27 @@ class McpServer(
                 .put("minutes_guessed", minutes == null).putOpt("kind", cleanKind(kind))
                 .putOpt("due", due).put("priority", priority).putOpt("understood", read?.summary()).toString()
         }
-        val added = store.add(title, minutes, due, priority, args.text("kind"), read?.repeat?.toJson(read.deadline))
+        val added = options(
+            store.add(title, minutes, due, priority, args.text("kind"), read?.repeat?.toJson(read.deadline),
+                args.text("available_from"), args.text("list"), args.text("hours")),
+            args,
+        )
         val task = args.text("sheet")?.let { sheet -> store.update(added.id) { it.copy(sheet = sheet.take(2000)) } } ?: added
         val problem = sync()
         return json(task).putOpt("understood", read?.summary()).putOpt("sync_problem", problem).toString()
+    }
+
+    /** The flags that only need storing. */
+    private fun options(task: SyncTask, args: JSONObject): SyncTask {
+        val whole = args.flag("one_sitting")
+        val drop = args.flag("drop_if_missed")
+        val block = args.whole("shortest_block_minutes")
+        require(block == null || block in 1..1440) { "Shortest block is 1 to 1440 minutes" }
+        if (whole == null && drop == null && block == null) return task
+        return store.update(task.id) {
+            it.copy(wholeBlock = whole ?: it.wholeBlock, dropIfMissed = drop ?: it.dropIfMissed,
+                minimumBlockMillis = block?.times(60_000) ?: it.minimumBlockMillis)
+        }
     }
 
     private fun saved(task: SyncTask): String {
@@ -264,6 +290,7 @@ class McpServer(
         val problem = sync()
         val list = store.list()
         val calendar = phone()?.calendar.orEmpty()
+        // Includes work not yet available (see available_from): its deadline still counts.
         val open = list.tasks.filter { it.remainingDurationMillis > 0 }
         val verdicts = syncFits(open, used, now(), zone, busySpans(calendar))
         val titles = open.associate { it.id to it.title }
@@ -343,6 +370,10 @@ class McpServer(
         .putOpt("due", task.deadlineEpochMillis?.let { dueText(it, zone) })
         .put("priority", task.priority)
         .put("done", task.completed)
+        .putOpt("available_from", task.earliestStartEpochMillis.takeIf { !task.isAvailable(now().toEpochMilli()) }
+            ?.let { dueText(it, zone) })
+        .putOpt("list", task.listName)
+        .putOpt("hours", task.hoursSpec)
         .put("lingering", isLingering(task.deadlineEpochMillis, task.earliestStartEpochMillis,
             task.completed, now().toEpochMilli()))
         .putOpt("kind", task.kind)
@@ -389,6 +420,13 @@ class McpServer(
         val due = "due" to field("string", "2027-01-04 (end of day) or 2027-01-04 17:00, local time")
         val priority = "priority" to field("integer", "0 normal, 1 high, 2 highest")
         val sheet = "sheet" to field("string", "Path or link to the worksheet")
+        val from = "available_from" to field("string",
+            "Hidden and cannot be finished before this: 2027-01-04 or 2027-01-04 18:00. Empty removes it")
+        val inList = "list" to field("string", "List name; empty removes it")
+        val hours = "hours" to field("string", "Scheduling hours such as mon-fri 09:00-17:00; empty for any time")
+        val oneSitting = "one_sitting" to field("boolean", "Never split in a day schedule")
+        val shortest = "shortest_block_minutes" to field("integer", "Shortest piece in a day schedule")
+        val dropMissed = "drop_if_missed" to field("boolean", "A missed repeat moves to the next one")
         fun list(description: String, required: List<String>, vararg fields: Pair<String, JSONObject>) =
             JSONObject().put("type", "array").put("description", description).put(
                 "items",
@@ -417,10 +455,12 @@ class McpServer(
                 tool("set_estimate", "Your revision of a plain task's estimate, kept apart from the user's number. 0 removes it", listOf("id", "minutes"), id,
                     "minutes" to field("integer", "Total minutes"), "why" to field("string", "A few words")),
                 tool("list_tasks", "Tasks shared with the phone, with their steps or items. Read a task's sheet and use rate_items when items are unrated", emptyList(),
-                    "include_done" to field("boolean", "Also list finished tasks")),
+                    "include_done" to field("boolean", "Also list finished tasks"),
+                    "include_upcoming" to field("boolean", "Also list tasks not yet available"),
+                    "list" to field("string", "Only this list")),
                 tool("add_task", "Add a task: a title, or one typed line", emptyList(),
                     "line" to field("string", "Instead of title, e.g. essay 2h @friday !high every week"),
-                    title, minutes, due, priority, kind, sheet,
+                    title, minutes, due, priority, kind, sheet, from, inList, hours, oneSitting, shortest, dropMissed,
                     "preview" to field("boolean", "Only show what would be saved")),
                 tool("start_task", "Start timing a task, when the user says they are starting it", listOf("id"), id),
                 tool("stop_task", "Stop timing and record the session", emptyList(),
@@ -434,7 +474,7 @@ class McpServer(
                 tool("complete_task", "Mark a task done, or reopen it", listOf("id"), id,
                     "done" to field("boolean", "False reopens; default true")),
                 tool("edit_task", "Change a task; only the fields given. An empty due removes the deadline", listOf("id"),
-                    id, title, minutes, due, priority, kind, sheet),
+                    id, title, minutes, due, priority, kind, sheet, from, inList, hours, oneSitting, shortest, dropMissed),
                 tool("deadline_fit", "Whether there is enough time before each deadline", emptyList(),
                     "hours_per_day" to field("integer", "The same hours every working day; default is the desktop's hours by weekday")),
                 tool("list_events", "Events from the phone's calendar, read only", emptyList(),
@@ -455,10 +495,7 @@ fun syncFits(
     tasks: List<SyncTask>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan> = emptyList(),
 ): Map<String, Fit> = fits(
     tasks.filter { it.remainingDurationMillis > 0 }.mapNotNull { task ->
-        task.deadlineEpochMillis?.let {
-            Due(task.id, Duration.ofMillis(task.remainingDurationMillis), Instant.ofEpochMilli(it),
-                Instant.ofEpochMilli(task.earliestStartEpochMillis), task.priority)
-        }
+        task.deadlineEpochMillis?.let { task.toDue(Instant.ofEpochMilli(it)) }
     },
     now, hours, zone, busy,
 )

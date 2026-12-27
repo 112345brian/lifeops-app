@@ -5,6 +5,7 @@ import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.data.RoutineEntity
 import com.lifeops.briefing.data.ownedFits
+import com.lifeops.briefing.availability.RoutineGate
 import com.lifeops.briefing.data.toRoutine
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
@@ -92,6 +93,9 @@ internal suspend fun routineMoments(
     silenced: suspend (Instant) -> Set<String> = { emptySet() },
 ): List<Moment> = routinesWithDefaults(db).mapNotNull { entity ->
     if (entity.onDue != RoutineEntity.ON_DUE_NOTIFY) return@mapNotNull null
+    // A windowed routine has its one reminder when the window opens.
+    val gate = RoutineGate.of(entity.constraintsJson)
+    if (gate.windowed) return@mapNotNull null
     val routine = entity.toRoutine()
     if (routine.anchor != Anchor.SINCE_LAST) return@mapNotNull null
     val done = db.historyEventDao().getTimestampsIsoForDomain(entity.id)
@@ -101,6 +105,7 @@ internal suspend fun routineMoments(
         return@mapNotNull null
     }
     val at = day.atTime(8, 0)
+    if (!gate.openAt(at)) return@mapNotNull null
     val skips = db.historyEventDao().getTimestampsIsoForDomain("${entity.id}_skip")
     if (isSkipped(routine.times, routine.perDays, skips, done, at)) return@mapNotNull null
     if (entity.id in silenced(at.atZone(zone).toInstant())) return@mapNotNull null

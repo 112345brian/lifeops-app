@@ -36,6 +36,7 @@ import com.lifeops.briefing.lastSession
 import com.lifeops.briefing.learnedEstimate
 import com.lifeops.briefing.partsLabel
 import com.lifeops.briefing.suggestKind
+import com.lifeops.briefing.availability.isAvailable
 import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.scheduling.TimeSpan
@@ -53,8 +54,10 @@ import java.time.format.DateTimeFormatter
 /** What the window can do to the shared tasks. */
 interface TaskCommands {
     /** Null [minutes]: not given, so learned. Blank [kind]: none. */
-    fun add(title: String, minutes: Long?, due: String, priority: Int, kind: String, recurrenceJson: String?)
-    fun edit(id: String, title: String, minutes: Long?, due: String, priority: Int, kind: String)
+    fun add(title: String, minutes: Long?, due: String, priority: Int, kind: String, recurrenceJson: String?,
+        availableFrom: String, listName: String)
+    fun edit(id: String, title: String, minutes: Long?, due: String, priority: Int, kind: String,
+        availableFrom: String?, listName: String)
     fun setCompleted(id: String, completed: Boolean)
     fun delete(id: String)
     fun logTime(id: String, minutes: Long)
@@ -72,7 +75,9 @@ fun withSharedTasks(
     next: NextTasksState, shared: List<SyncTask>, hours: WorkHours, now: Instant, busy: List<TimeSpan> = emptyList(),
 ): NextTasksState {
     val shown = next.tasks.map { it.id }.toSet()
-    val local = shared.filter { it.remainingDurationMillis > 0 && it.id !in shown && it.sourceId !in shown }
+    val local = shared.filter {
+        it.remainingDurationMillis > 0 && it.isAvailable(now.toEpochMilli()) && it.id !in shown && it.sourceId !in shown
+    }
         .sortedWith(syncTaskOrder(syncFits(shared, hours, now, ZoneId.systemDefault(), busy)))
         .map { NextTask(id = it.id, title = it.title, start = null) }
     return next.copy(tasks = next.tasks + local)
@@ -96,13 +101,27 @@ fun TasksPage(
     var deleting by remember { mutableStateOf<SyncTask?>(null) }
     val zone = ZoneId.systemDefault()
     val stamp = DateTimeFormatter.ofPattern("EEE MMM d, h:mm a")
+    // Work not yet available is listed apart, but a deadline it cannot meet is still counted.
+    val (available, upcoming) = tasks.partition { it.completed || it.isAvailable(now.toEpochMilli()) }
     val verdicts = syncFits(tasks, hours, now, zone, busy)
+    var showUpcoming by remember { mutableStateOf(false) }
+    var list by remember { mutableStateOf<String?>(null) }
+    val lists = tasks.mapNotNull { it.listName }.distinct().sorted()
+    val inList = list?.takeIf { it in lists }
     val past = tasks.map { it.toPastTask() }
     val learning = remember(tasks) { Learning(tasks) }
     var session by remember { mutableStateOf<Pair<SyncTask, Boolean>?>(null) }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TaskForm(null, "Add task", past) { title, minutes, due, priority, kind, repeat ->
-            commands?.add(title, minutes, due, priority, kind, repeat)
+        TaskForm(null, "Add task", past) { title, minutes, due, priority, kind, repeat, from, name ->
+            commands?.add(title, minutes, due, priority, kind, repeat, from.orEmpty(), name)
+        }
+        if (lists.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = inList == null, onClick = { list = null }, label = { Text("All") })
+                lists.forEach { name ->
+                    FilterChip(selected = inList == name, onClick = { list = name }, label = { Text(name) })
+                }
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Hours a day", style = MaterialTheme.typography.bodySmall)
@@ -120,19 +139,19 @@ fun TasksPage(
             )
         }
         if (tasks.isEmpty()) Text("No tasks yet.")
-        tasks.sortedWith(syncTaskOrder(verdicts)).forEach { task ->
+        available.filter { inList == null || it.listName == inList }.sortedWith(syncTaskOrder(verdicts)).forEach { task ->
             Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
                 Column(Modifier.fillMaxWidth().padding(14.dp)) {
                     if (editing == task.id) {
-                        TaskForm(task, "Save", past) { title, minutes, due, priority, kind, _ ->
-                            commands?.edit(task.id, title, minutes, due, priority, kind)
+                        TaskForm(task, "Save", past) { title, minutes, due, priority, kind, _, from, name ->
+                            commands?.edit(task.id, title, minutes, due, priority, kind, from, name)
                             editing = null
                         }
                         TextButton(onClick = { editing = null }) { Text("Cancel") }
                     } else {
                         val done = task.remainingDurationMillis == 0L
                         Text(task.title, style = MaterialTheme.typography.titleMedium)
-                        task.kind?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        listOfNotNull(task.listName, task.kind).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
                         Text(if (done) "Done" else leftLabel(task.estimatedDurationMillis, task.spentDurationMillis, task.remainingDurationMillis),
                             style = MaterialTheme.typography.bodySmall)
                         if (isLingering(task.deadlineEpochMillis, task.earliestStartEpochMillis, done, now.toEpochMilli())) {
@@ -174,6 +193,26 @@ fun TasksPage(
                             TextButton(onClick = { editing = task.id }) { Text("Edit") }
                             TextButton(onClick = { deleting = task }) { Text("Delete") }
                         }
+                    }
+                }
+            }
+        }
+        if (upcoming.isNotEmpty()) {
+            TextButton(onClick = { showUpcoming = !showUpcoming }) { Text("Upcoming (${upcoming.size})") }
+            if (showUpcoming) {
+                upcoming.sortedBy { it.earliestStartEpochMillis }.forEach { task ->
+                    val opens = stamp.format(Instant.ofEpochMilli(task.earliestStartEpochMillis).atZone(zone))
+                    Text("${task.title} · $opens", style = MaterialTheme.typography.bodySmall)
+                    verdicts[task.id]?.takeIf { it.short || it.tight }?.let { fit ->
+                        Text(fit.label(task.id) { id -> tasks.find { it.id == id }?.title },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                    }
+                    Row {
+                        TextButton(onClick = { commands?.edit(task.id, task.title, null,
+                            task.deadlineEpochMillis?.let { dueText(it) }.orEmpty(), task.priority, task.kind.orEmpty(),
+                            "", task.listName.orEmpty()) }) { Text("Available now") }
+                        TextButton(onClick = { deleting = task }) { Text("Delete") }
                     }
                 }
             }
@@ -223,8 +262,13 @@ fun TasksPage(
 
 @Composable
 private fun TaskForm(
-    task: SyncTask?, button: String, past: List<PastTask>, onSave: (String, Long?, String, Int, String, String?) -> Unit,
+    task: SyncTask?, button: String, past: List<PastTask>,
+    /** The last two are "available from" (null: left alone) and the list. */
+    onSave: (String, Long?, String, Int, String, String?, String?, String) -> Unit,
 ) {
+    var listName by remember { mutableStateOf(task?.listName.orEmpty()) }
+    val shownFrom = task?.earliestStartEpochMillis?.takeIf { it > System.currentTimeMillis() }?.let { dueText(it) }.orEmpty()
+    var from by remember { mutableStateOf(shownFrom) }
     var title by remember { mutableStateOf(task?.title.orEmpty()) }
     // Blank and null mean not given.
     var minutes by remember {
@@ -250,6 +294,10 @@ private fun TaskForm(
                 placeholder = { Text("${learned.millis / 60_000}") }, modifier = Modifier.weight(0.6f))
             OutlinedTextField(due, { due = it }, label = { Text("Due (2027-01-04 17:00)") }, singleLine = true, modifier = Modifier.weight(1.2f))
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(from, { from = it }, label = { Text("Available from") }, singleLine = true, modifier = Modifier.weight(1f))
+            OutlinedTextField(listName, { listName = it }, label = { Text("List") }, singleLine = true, modifier = Modifier.weight(1f))
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Normal", "High", "Highest").forEachIndexed { value, label ->
                 FilterChip(selected = priority == value, onClick = { pickedPriority = value }, label = { Text(label) })
@@ -261,12 +309,15 @@ private fun TaskForm(
                 problem = when {
                     count == null && (minutes.isNotBlank() || read?.minutes != null) -> "Check the minutes."
                     runCatching { parseDue(date) }.isFailure -> "Check the due date."
+                    runCatching { parseAvailable(from) }.isFailure -> "Check the available date."
                     else -> null
                 }
                 if (problem == null) {
-                    onSave(read?.title ?: title, count, date, priority, kind, read?.repeat?.toJson(read.deadline))
+                    onSave(read?.title ?: title, count, date, priority, kind, read?.repeat?.toJson(read.deadline),
+                        from.takeIf { task == null || it != shownFrom }, listName)
                     if (task == null) {
                         title = ""; minutes = ""; typedKind = null; due = ""; pickedPriority = null; asTyped = false
+                        from = ""
                     }
                 }
             }) { Text(button) }

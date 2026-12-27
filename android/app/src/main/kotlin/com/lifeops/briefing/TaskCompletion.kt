@@ -1,6 +1,7 @@
 package com.lifeops.briefing
 
 import android.content.Context
+import com.lifeops.briefing.availability.requireCanFinish
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.OwnedTaskRepository
@@ -13,6 +14,8 @@ internal object TaskCompletion {
     /** The running time is logged first; a repeating task gets its next instance. */
     suspend fun set(context: Context, db: LifeOpsDatabase, id: String, completed: Boolean): OwnedTaskEntity {
         val repository = OwnedTaskRepository(db)
+        // Refused before the running time is touched.
+        if (completed) db.ownedTaskDao().getById(id)?.let { requireCanFinish(it.toSync(), System.currentTimeMillis()) }
         if (completed) TaskTimers.stop(context, repository, id)
         val task = repository.setCompleted(id, completed)
         if (completed) {

@@ -5,12 +5,14 @@ val STARTER_SCRIPT = """
 -- Lua. check() runs often; done() once per completion.
 -- Routines by name: gym, partner, friends, meal_prep
 --   due label next priority days count streak overdue done_today
+--   window not_before open
 --   needed free_days target every last_done
 --   skip(text) count_since(other) has(tag)
 -- tagged(tag) routines() blocked(day) events(day) weekday(day)
 -- today add_days(day, n) days_between(a, b)
 -- money sleep_hours temperature weather coursework_hours
--- nudge(text) notify(text) add_task(title, {minutes=, due=})
+-- nudge(text) notify(text) add_task(title, {minutes=, due=, available_from=})
+-- gym.window = "mon 18:00-07:00"  shown Monday evening, due Tuesday 7:00
 
 function gym.check()
   -- Rest after two days in a row.
