@@ -34,6 +34,17 @@ class TaskDetailsTest {
     )
 
     @Test
+    fun `buffers count along a chain, in the day schedule and the fit check`() {
+        val chain = listOf(due("b", 30, before = 15).copy(after = listOf("a")), due("a", 60, after = 30))
+        assertEquals(
+            listOf("a" to TimeSpan(at("09:00"), at("10:00")), "b" to TimeSpan(at("10:45"), at("11:15"))),
+            dayPlan(chain, window, at("08:00")),
+        )
+        val verdicts = fits(chain, at("08:00"), WorkHours(Duration.ofHours(8)), ZoneOffset.UTC)
+        assertEquals(Duration.ofMinutes(135), verdicts.getValue("b").needed)
+    }
+
+    @Test
     fun `typed values are cleaned`() {
         assertEquals(TaskDetails(), TaskDetails("  ", "\u0000", "puce", -5, 0).cleaned())
         assertEquals("#D32F2F", cleanColour(" red "))
