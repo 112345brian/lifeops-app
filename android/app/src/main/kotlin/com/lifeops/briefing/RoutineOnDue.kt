@@ -77,13 +77,15 @@ internal suspend fun runRoutineOnDue(
     now: LocalDateTime,
     gymPlanned: Boolean,
     flowSavvy: RoutineTaskCreator? = null,
+    /** Routines the rule script says to stop asking about. */
+    silenced: Set<String> = emptySet(),
 ) {
     // Defaults are only written when the Routines screen is first opened.
     val saved = db.routineDao().getAll()
     val routines = saved + RoutineDefaults.ALL.filter { d -> saved.none { it.id == d.id } }
     for (entity in routines) {
         try {
-            runOnDue(context, db, entity, now, gymPlanned, flowSavvy)
+            runOnDue(context, db, entity, now, gymPlanned, flowSavvy, entity.id in silenced)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -99,6 +101,7 @@ private suspend fun runOnDue(
     now: LocalDateTime,
     gymPlanned: Boolean,
     flowSavvy: RoutineTaskCreator?,
+    quiet: Boolean,
 ) {
     val routine = entity.toRoutine()
     val done = db.historyEventDao().getTimestampsIsoForDomain(entity.id)
@@ -107,7 +110,7 @@ private suspend fun runOnDue(
     val lastDone = done.maxOfOrNull { it.take(10) }
     // A several-times routine stays "due" after today's session; do not nag about it today.
     val doneToday = lastDone == now.toLocalDate().toString()
-    val due = status.due && !doneToday &&
+    val due = status.due && !doneToday && !quiet &&
         !isSkipped(routine.times, routine.perDays, skips, done, now) &&
         !(entity.id in SILENT_UNTIL_LOGGED && done.isEmpty())
     val key = "routine:${entity.id}"

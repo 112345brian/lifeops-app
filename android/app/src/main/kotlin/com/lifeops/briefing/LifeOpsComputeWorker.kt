@@ -654,10 +654,13 @@ class LifeOpsComputeWorker(
     private suspend fun runRoutineOnDueFromConfig() {
         val url = WidgetConfigStore.getFlowSavvyBaseUrl(applicationContext)
         val token = WidgetConfigStore.getFlowSavvyToken(applicationContext)
+        val db = LifeOpsDatabase.getInstance(applicationContext)
+        val now = LocalDateTime.now()
         runRoutineOnDue(
-            applicationContext, LifeOpsDatabase.getInstance(applicationContext), LocalDateTime.now(),
+            applicationContext, db, now,
             gymPlanned = url != null && token != null,
             flowSavvy = routineTaskCreator(applicationContext, url, token),
+            silenced = RoutineRules.current(applicationContext, db, now).silenced,
         )
     }
 

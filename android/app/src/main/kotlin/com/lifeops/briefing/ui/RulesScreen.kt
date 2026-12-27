@@ -58,7 +58,10 @@ fun RulesScreen(modifier: Modifier = Modifier) {
     var text by rememberSaveable { mutableStateOf(store.script ?: STARTER_SCRIPT) }
     var preview by remember { mutableStateOf<RulePreview?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
-    val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        // The run queued by Save went ahead while the prompt was still up.
+        if (granted) LifeOpsComputeWorker.enqueueOnce(context)
+    }
 
     fun save() {
         store.script = text

@@ -184,6 +184,17 @@ class BackgroundFixesTest {
         assertEquals(listOf("Meal"), posted())
     }
 
+    @Test
+    fun aRoutineTheScriptSilencesIsNeitherAnnouncedNorScheduled() = runBlocking {
+        only("meal", routine("meal", perDays = 6))
+        db.routineDao().upsert(routine("plants", onDue = RoutineEntity.ON_DUE_SCHEDULE_TASK))
+
+        runRoutineOnDue(context, db, now, true, silenced = setOf("meal", "plants"))
+
+        assertTrue(posted().isEmpty())
+        assertTrue(db.ownedTaskDao().getAll().isEmpty())
+    }
+
     // ---- on-due tasks ----
 
     private fun scheduled(id: String) = routine(id, onDue = RoutineEntity.ON_DUE_SCHEDULE_TASK)

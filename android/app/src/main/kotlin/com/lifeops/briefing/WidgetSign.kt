@@ -28,12 +28,19 @@ private val SEVERITY_SYMBOLS = mapOf("ok" to "●", "watch" to "▲", "risk" to 
 /** Once gym is done or skipped today the widget stops asking for it, as the Today screen does. */
 internal fun quietGym(state: BriefingState, gym: GymRing?): BriefingState {
     if (gym == null || !(gym.todayDone || gym.color == GYM_SKIPPED)) return state
-    val kept = state.reasons.filterNot { it.domain == "gym" }
-    if (kept.size == state.reasons.size) return state
-    val worst = kept.maxByOrNull { SEVERITY_RANK[it.severity] ?: 0 }?.severity ?: "ok"
-    return state.copy(
-        reasons = kept, attentionState = worst, attentionLabel = worst.uppercase(),
-        attentionSymbol = SEVERITY_SYMBOLS[worst],
+    return state.without(setOf("gym"))
+}
+
+/** Drops the reasons for [domains] and re-derives the header from what is left. */
+internal fun BriefingState.without(domains: Set<String>): BriefingState {
+    val kept = reasons.filterNot { it.domain in domains }
+    if (kept.size == reasons.size) return this
+    val worst = kept.maxByOrNull { SEVERITY_RANK[it.severity] ?: 0 }
+    val severity = worst?.severity ?: "ok"
+    return copy(
+        reasons = kept, attentionState = severity, attentionLabel = severity.uppercase(),
+        attentionSymbol = SEVERITY_SYMBOLS[severity],
+        attentionHeadline = worst?.let { it.recommendedAction ?: it.title },
     )
 }
 
