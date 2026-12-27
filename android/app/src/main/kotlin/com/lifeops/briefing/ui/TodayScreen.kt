@@ -2,7 +2,7 @@ package com.lifeops.briefing.ui
 
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
-import com.lifeops.briefing.data.LifeOpsDatabase
+import com.lifeops.briefing.rules.RoutineRules
 import com.lifeops.briefing.routineSummary
 import com.lifeops.briefing.RoutineFlag
 import androidx.compose.material3.SnackbarResult
@@ -92,8 +92,11 @@ fun TodayScreen(modifier: Modifier = Modifier) {
     }
 
     var routines by remember { mutableStateOf(emptyList<RoutineView>()) }
+    var nudges by remember { mutableStateOf(emptyList<String>()) }
     suspend fun reloadRoutines() {
-        routines = withContext(Dispatchers.IO) { RoutineLog.load(LifeOpsDatabase.getInstance(context)) }
+        val ruled = withContext(Dispatchers.IO) { RoutineRules.load(context) }
+        routines = ruled.first
+        nudges = ruled.second
     }
     LaunchedEffect(Unit) {
         reload()
@@ -124,7 +127,7 @@ fun TodayScreen(modifier: Modifier = Modifier) {
             reloadRoutines()
             reload()
             snackbarHostState.currentSnackbarData?.dismiss()
-            if (skipped && routines.none { it.routine.id == routineId && it.skipped }) {
+            if (skipped && routines.none { it.routine.id == routineId && it.loggedSkip }) {
                 // Done already beats a skip, so there is nothing to record.
                 RoutineLog.undo(context, routineId, event)
                 snackbarHostState.showSnackbar("$title is already done")
@@ -172,7 +175,7 @@ fun TodayScreen(modifier: Modifier = Modifier) {
                     },
                     routines = routines.map { view ->
                         val summary = routineSummary(view.routine.timesPerWindow, view.routine.perDays, view.status, view.skipped)
-                        val state = when (summary.flag) {
+                        val state = view.label ?: when (summary.flag) {
                             RoutineFlag.LATE -> "${summary.aside} late"
                             RoutineFlag.OK -> summary.aside.ifEmpty { "On track" }
                             else -> summary.label
@@ -194,6 +197,7 @@ fun TodayScreen(modifier: Modifier = Modifier) {
                             )
                         }
                     },
+                    nudges = nudges,
                     footer = listOfNotNull(
                         data.briefing.fetchedAtEpochMillis?.takeIf { it > 0 }?.let {
                             "Updated ${((System.currentTimeMillis() - it) / 60_000).coerceAtLeast(0)} min ago."

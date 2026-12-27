@@ -52,6 +52,7 @@ import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.data.RoutineEntity
 import com.lifeops.briefing.data.cadenceLabel
 import com.lifeops.briefing.data.toRoutine
+import com.lifeops.briefing.rules.RoutineRules
 import com.lifeops.briefing.status
 import java.time.LocalDateTime
 import kotlinx.coroutines.launch
@@ -85,7 +86,7 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
     val snackbar = remember { SnackbarHostState() }
     var routines by remember { mutableStateOf(emptyList<RoutineView>()) }
     suspend fun reload() {
-        routines = withContext(Dispatchers.IO) { RoutineLog.load(LifeOpsDatabase.getInstance(context)) }
+        routines = withContext(Dispatchers.IO) { RoutineRules.load(context).first }
     }
     LaunchedEffect(Unit) { reload() }
 
@@ -94,7 +95,7 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
             val event = RoutineLog.mark(context, routine.id, skipped)
             reload()
             snackbar.currentSnackbarData?.dismiss()
-            if (skipped && routines.none { it.routine.id == routine.id && it.skipped }) {
+            if (skipped && routines.none { it.routine.id == routine.id && it.loggedSkip }) {
                 RoutineLog.undo(context, routine.id, event)
                 snackbar.showSnackbar("${routine.title} is already done")
                 return@launch
@@ -136,6 +137,8 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
                     doneDays = view.doneDays,
                     onDone = { log(routine, false) },
                     onSkip = { log(routine, true) },
+                    label = view.label,
+                    next = view.next,
                 )
             }
             item {

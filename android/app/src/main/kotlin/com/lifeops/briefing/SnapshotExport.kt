@@ -10,7 +10,9 @@ import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.data.SNAPSHOT_FILE_NAME
 import com.lifeops.briefing.data.SnapshotEvent
 import com.lifeops.briefing.data.SnapshotRoutine
+import com.lifeops.briefing.rules.RoutineRules
 import com.lifeops.briefing.ui.TodayRepository
+import java.time.LocalDateTime
 
 /**
  * Writes the desktop app's [PhoneSnapshot] into a folder the user picked in
@@ -46,6 +48,7 @@ object SnapshotExport {
                     SnapshotRoutine(it.id, it.title, it.timesPerWindow, it.perDays, it.anchor)
                 },
                 history = db.historyEventDao().getAll().map { SnapshotEvent(it.domain, it.timestampEpochMillis) },
+                rules = RoutineRules.current(context, db, LocalDateTime.now()).forSnapshot(),
             )
             write(context, folder, snapshot.toJson())
         } catch (e: CancellationException) {

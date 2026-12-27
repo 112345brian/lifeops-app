@@ -1,0 +1,114 @@
+package com.lifeops.briefing.rules
+
+import com.lifeops.briefing.data.LifeOpsDatabase
+import com.lifeops.briefing.data.OwnedTaskEntity
+import org.json.JSONObject
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import kotlin.coroutines.cancellation.CancellationException
+
+private const val MAX_REMEMBERED = 1_000
+private const val MAX_STATE_CHARS = 32_000
+private const val MAX_MINUTES = 100_000L
+
+/**
+ * Carries out what a script asked for, once per key. It can only post a
+ * notification, store state, and change tasks made on this phone: nothing here
+ * reaches FlowSavvy or YNAB, and copies imported from FlowSavvy are left alone.
+ */
+internal class RuleActions(
+    private val db: LifeOpsDatabase,
+    private val store: RuleStore,
+    private val notify: (key: String, title: String, text: String) -> Boolean,
+) {
+    suspend fun run(actions: List<RuleAction>, now: LocalDateTime) {
+        val ran = LinkedHashSet(store.ran)
+        val problems = mutableListOf<String>()
+        for (action in actions) {
+            // A key still being asked for moves to the newest end, so it is never forgotten.
+            if (ran.remove(action.key)) {
+                ran.add(action.key)
+                continue
+            }
+            try {
+                perform(action, now)
+                ran.add(action.key)
+                store.ran = ran.toList().takeLast(MAX_REMEMBERED)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                problems.add("${action.key}: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+        store.ran = ran.toList().takeLast(MAX_REMEMBERED)
+        store.problem = problems.joinToString("\n").takeIf { it.isNotEmpty() }
+    }
+
+    private suspend fun perform(action: RuleAction, now: LocalDateTime) {
+        val args = action.args
+        when (action.type) {
+            "notify" -> {
+                val text = requireNotNull(args.text("text")) { "notify needs text" }
+                check(notify(action.key, args.text("title") ?: "LifeOps", text)) { "Notifications are off" }
+            }
+            "set_state" -> {
+                val state = store.state
+                args.keys().forEach { if (args.isNull(it)) state.remove(it) else state.put(it, args.get(it)) }
+                require(state.toString().length <= MAX_STATE_CHARS) { "State is too large" }
+                store.state = state
+            }
+            "create_task" -> {
+                val task = OwnedTaskEntity(
+                    id = "rule:${action.key}",
+                    title = requireNotNull(args.text("title")) { "create_task needs a title" },
+                    estimatedDurationMillis = (args.minutes() ?: 30) * 60_000,
+                    earliestStartEpochMillis = now.epochMillis(),
+                    deadlineEpochMillis = args.text("due")?.let(::deadline),
+                    priority = args.optInt("priority", 0),
+                )
+                db.ownedTaskDao().insertIfAbsent(listOf(task))
+            }
+            "update_task" -> {
+                val task = requireNotNull(localTask(args)) { "No such task" }
+                val estimate = args.minutes()?.times(60_000) ?: task.estimatedDurationMillis
+                db.ownedTaskDao().update(
+                    task.copy(
+                        title = args.text("title") ?: task.title,
+                        estimatedDurationMillis = estimate,
+                        completedDurationMillis = minOf(task.completedDurationMillis, estimate),
+                        deadlineEpochMillis = when {
+                            !args.has("due") -> task.deadlineEpochMillis
+                            args.isNull("due") -> null
+                            else -> deadline(requireNotNull(args.text("due")) { "Blank due date" })
+                        },
+                        priority = if (args.has("priority")) args.getInt("priority") else task.priority,
+                        completed = if (args.has("done")) args.getBoolean("done") else task.completed,
+                    ),
+                )
+            }
+            // A task already gone is what was asked for.
+            "delete_task" -> localTask(args)?.let { db.ownedTaskDao().deleteById(it.id) }
+            else -> error("Unknown action ${action.type}")
+        }
+    }
+
+    private suspend fun localTask(args: JSONObject): OwnedTaskEntity? {
+        val id = requireNotNull(args.text("id")) { "A task id is needed" }
+        val task = db.ownedTaskDao().getById(id)
+        require(task?.sourceProvider == null && !id.startsWith("flowsavvy:")) { "Only tasks made on this phone can change" }
+        return task
+    }
+
+    private fun JSONObject.text(name: String): String? =
+        if (isNull(name)) null else opt(name)?.toString()?.replace("\u0000", "")?.trim()?.take(500)?.takeIf { it.isNotEmpty() }
+
+    private fun JSONObject.minutes(): Long? =
+        if (isNull("minutes")) null else getLong("minutes").also { require(it in 1..MAX_MINUTES) { "Bad minutes: $it" } }
+
+    /** "2027-01-04" means by the end of that day; a full date-time means then. */
+    private fun deadline(value: String): Long =
+        (if (value.length == 10) LocalDate.parse(value).atTime(23, 59) else LocalDateTime.parse(value)).epochMillis()
+
+    private fun LocalDateTime.epochMillis() = atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+}

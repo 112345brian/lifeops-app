@@ -82,7 +82,7 @@ private enum class Section { YNAB, FLOWSAVVY, ANTHROPIC, ADVANCED }
 @Composable
 fun SettingsScreen(context: Context, onClose: () -> Unit, onOpenAttention: (() -> Unit)? = null,
     onOpenHistory: (() -> Unit)? = null, onOpenSystem: (() -> Unit)? = null,
-    onOpenRoutine: ((String) -> Unit)? = null) {
+    onOpenRoutine: ((String) -> Unit)? = null, onOpenRules: (() -> Unit)? = null) {
     var baseUrl by remember { mutableStateOf(WidgetConfigStore.getBaseUrl(context) ?: "") }
     var token by remember { mutableStateOf(WidgetConfigStore.getToken(context) ?: "") }
     var ynabToken by remember { mutableStateOf(WidgetConfigStore.getYnabToken(context) ?: "") }
@@ -184,6 +184,8 @@ fun SettingsScreen(context: Context, onClose: () -> Unit, onOpenAttention: (() -
             routines.forEach { routine ->
                 ValueRow(routine.title, routine.cadenceLabel(), onOpenRoutine?.let { open -> { open(routine.id) } })
             }
+
+            onOpenRules?.let { ValueRow("Rules", "", it) }
 
             SectionLabel("Appearance")
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

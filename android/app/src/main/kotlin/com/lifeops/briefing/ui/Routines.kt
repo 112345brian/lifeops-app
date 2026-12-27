@@ -16,7 +16,17 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 /** A routine with what its history says about it today. */
-data class RoutineView(val routine: RoutineEntity, val status: RoutineStatus, val skipped: Boolean, val doneDays: Set<LocalDate>)
+data class RoutineView(
+    val routine: RoutineEntity,
+    val status: RoutineStatus,
+    val skipped: Boolean,
+    val doneDays: Set<LocalDate>,
+    /** The rule script's own word and date, when it has them. */
+    val label: String? = null,
+    val next: LocalDate? = null,
+    /** Whether history holds a skip that counts, whatever a script shows. */
+    val loggedSkip: Boolean = skipped,
+)
 
 /** Reads and records routine history on this phone. Nothing here writes to an account. */
 object RoutineLog {
@@ -33,8 +43,10 @@ object RoutineLog {
                 skipped = isSkipped(routine.timesPerWindow, routine.perDays, skips, done, now),
                 doneDays = done.mapNotNull { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }.toSet(),
             )
-        }.sortedWith(compareBy({ it.skipped || !it.status.due }, { it.routine.title }))
+        }.sortedWith(ORDER)
     }
+
+    val ORDER: Comparator<RoutineView> = compareBy({ it.skipped || !it.status.due }, { it.routine.title })
 
     /** Returns the new event's id, for undo. */
     suspend fun record(db: LifeOpsDatabase, routineId: String, skipped: Boolean, atEpochMillis: Long = System.currentTimeMillis()): Long =

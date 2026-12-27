@@ -51,4 +51,13 @@ class PhoneSnapshotTest : PlatformTest() {
         assertEquals("4\u00d7 a week", cadenceLabel("window", 4, 7))
         assertEquals("Every 6 days", cadenceLabel("since_last", 1, 6))
     }
+
+    @Test
+    fun `rule states travel, and a snapshot without them still reads`() {
+        val ruled = snapshot.copy(rules = mapOf("gym" to SnapshotRule(due = false, skipped = false, label = "Rest day"),
+            "meal" to SnapshotRule(due = true, skipped = false, next = "2027-01-02")))
+        assertEquals(ruled.rules, PhoneSnapshot.fromJson(ruled.toJson()).rules)
+        val old = org.json.JSONObject(ruled.toJson()).apply { remove("rules") }.toString()
+        assertEquals(emptyMap<String, SnapshotRule>(), PhoneSnapshot.fromJson(old).rules)
+    }
 }

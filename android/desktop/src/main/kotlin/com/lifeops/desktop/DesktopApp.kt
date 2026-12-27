@@ -45,6 +45,9 @@ import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.data.cadenceLabel
+import com.lifeops.briefing.data.isoLocalDateTime
+import com.lifeops.briefing.withDue
+import java.time.LocalDate
 import com.lifeops.briefing.ui.AttentionScreen
 import com.lifeops.briefing.ui.RoutineCard
 import com.lifeops.briefing.ui.TodaySummary
@@ -138,14 +141,23 @@ private fun TodayPage(state: DesktopState, completingTaskId: String?, onComplete
 
 @Composable
 private fun RoutinesPage(snapshot: PhoneSnapshot, now: LocalDateTime) {
+    // The rule script runs on the phone; its answer only holds for the day it was given.
+    val rules = snapshot.rules.takeIf {
+        isoLocalDateTime(snapshot.exportedAtEpochMillis).take(10) == now.toLocalDate().toString()
+    }.orEmpty()
     LazyColumn {
         items(snapshot.routines, key = { it.id }) { routine ->
+            val rule = rules[routine.id]
+            val status = snapshot.routineStatus(routine, now)
             RoutineCard(
                 title = routine.title,
                 cadence = cadenceLabel(routine.anchor, routine.timesPerWindow, routine.perDays),
                 timesPerWindow = routine.timesPerWindow,
                 perDays = routine.perDays,
-                status = snapshot.routineStatus(routine, now),
+                status = if (rule == null) status else status.withDue(rule.due),
+                skipped = rule?.skipped == true,
+                label = rule?.label,
+                next = rule?.next?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
             )
         }
     }

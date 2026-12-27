@@ -16,6 +16,8 @@ const lastDone = (id) => doneDays(id).at(-1) ?? null;
 const daysSince = (id) => lastDone(id) === null ? null : daysBetween(lastDone(id), input.today);
 const doneToday = (id) => lastDone(id) === input.today;
 const countSince = (id, days) => doneDays(id).filter(d => d > addDays(input.today, -days)).length;
+const isBlocked = (day) => (input.facts.blockedDays ?? []).includes(day);
+const eventsOn = (day) => (input.facts.events ?? []).filter(e => e.date === day);
 """.trimIndent()
 
 /**

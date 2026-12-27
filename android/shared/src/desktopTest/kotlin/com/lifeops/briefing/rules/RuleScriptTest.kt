@@ -138,4 +138,29 @@ class RuleScriptTest {
         assertEquals("undefined,undefined,undefined,undefined", out.nudges.single().text)
         assertTrue(out.actions.isEmpty())
     }
+
+    @Test
+    fun `a script reads stored state, blocked days and events`() {
+        val script = """
+            function rules(input) {
+              const busy = isBlocked(input.today) || eventsOn(input.today).length > 0;
+              return { nudges: [{ key: "k", text: input.state.seen + " " + busy }] };
+            }"""
+        val facts = JSONObject().put("blockedDays", JSONArray().put("2026-12-26"))
+        val out = runBlocking {
+            engine.evaluate(RuleInput(now, routines, emptyList(), facts, JSONObject().put("seen", "yes")), script)
+        }.ok()
+        assertEquals("yes true", out.nudges.single().text)
+    }
+
+    @Test
+    fun `the starter script runs, and only rests the gym`() {
+        val plain = run(STARTER_SCRIPT).ok()
+        assertEquals(run(null).states, plain.states)
+        assertTrue(plain.actions.isEmpty())
+        assertTrue(plain.nudges.isEmpty())
+        val tired = run(STARTER_SCRIPT, done("gym", 1), done("gym", 2)).ok().states.getValue("gym")
+        assertFalse(tired.due)
+        assertEquals("Rest day", tired.label)
+    }
 }

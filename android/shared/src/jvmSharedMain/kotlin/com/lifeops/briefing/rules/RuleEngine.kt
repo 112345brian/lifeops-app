@@ -25,6 +25,8 @@ data class RuleInput(
     val routines: List<RuleRoutine>,
     val history: List<RuleEvent>,
     val facts: JSONObject = JSONObject(),
+    /** What earlier `set_state` actions stored. */
+    val state: JSONObject = JSONObject(),
 )
 
 data class RuleState(val due: Boolean, val skipped: Boolean, val next: LocalDate? = null, val label: String? = null)
@@ -92,6 +94,7 @@ class RuleEngine(private val runtime: ScriptRuntime) {
             JSONObject().put("routine", it.routine).put("at", it.at).put("kind", if (it.skipped) "skip" else "done")
         }))
         .put("facts", input.facts)
+        .put("state", input.state)
         .toString()
 
     private fun merge(builtin: Map<String, RuleState>, answer: JSONObject): RuleOutput {
