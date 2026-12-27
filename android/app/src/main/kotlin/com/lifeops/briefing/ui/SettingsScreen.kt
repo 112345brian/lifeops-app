@@ -64,6 +64,7 @@ import com.google.firebase.messaging.FirebaseMessaging
 import com.lifeops.briefing.LifeOpsComputeWorker
 import com.lifeops.briefing.SnapshotExport
 import com.lifeops.briefing.WidgetConfigStore
+import com.lifeops.briefing.ScheduledTaskSetting
 import com.lifeops.briefing.fetchYnabCategoryBalances
 import com.lifeops.briefing.formatCategoryNames
 import com.lifeops.briefing.parseCategoryNames
@@ -189,6 +190,21 @@ fun SettingsScreen(context: Context, onClose: () -> Unit, onOpenAttention: (() -
             }
 
             onOpenRules?.let { ValueRow("Rules", "", it) }
+            if (flowSavvyUrl.isNotBlank() && flowSavvyToken.isNotBlank()) {
+                var inFlowSavvy by remember { mutableStateOf(ScheduledTaskSetting.inFlowSavvy(context)) }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Scheduled tasks", Modifier.weight(1f), fontWeight = FontWeight.ExtraBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(false to "Phone", true to "FlowSavvy").forEach { (value, name) ->
+                            FilterChip(
+                                selected = inFlowSavvy == value,
+                                onClick = { inFlowSavvy = value; ScheduledTaskSetting.setInFlowSavvy(context, value) },
+                                label = { Text(name) },
+                            )
+                        }
+                    }
+                }
+            }
 
             SectionLabel("Appearance")
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

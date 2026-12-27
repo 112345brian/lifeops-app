@@ -242,18 +242,53 @@ class BackgroundFixesTest {
         assertEquals("Gym", db.ownedTaskDao().getAll().single().title)
     }
 
-    /** The user must be asked before anything writes to their FlowSavvy. */
+    private class FakeTasks(var failures: Int = 0, var open: Boolean = false) : RoutineTaskCreator {
+        val created = mutableListOf<Map<String, Any?>>()
+        override fun hasOpenTask(title: String, marker: String) = open
+        override fun create(body: Map<String, Any?>) {
+            if (failures-- > 0) throw FlowSavvyConnectionException("down")
+            created.add(body)
+        }
+    }
+
     @Test
-    fun onDueNeverWritesToFlowSavvy() {
+    fun flowSavvyIsUsedOnlyWhenTurnedOn() {
+        assertNull(routineTaskCreator(context, "https://example.test", "t"))
+        ScheduledTaskSetting.setInFlowSavvy(context, true)
+        assertNull(routineTaskCreator(context, null, "t"))
+        assertTrue(routineTaskCreator(context, "https://example.test", "t") != null)
+    }
+
+    @Test
+    fun flowSavvyTaskIsCreatedOnceAndRetriedAfterAFailure() = runBlocking {
+        only("plants", scheduled("plants"))
+        db.routineDao().upsert(routine("meal", onDue = "none"))
+        val tasks = FakeTasks(failures = 1)
+
+        runRoutineOnDue(context, db, now, true, tasks)
+        assertTrue(tasks.created.isEmpty())
+        assertEquals(listOf("Plants"), posted())
+
+        runRoutineOnDue(context, db, now, true, tasks)
+        runRoutineOnDue(context, db, now.plusMinutes(15), true, tasks)
+        assertEquals("[routine:plants]", tasks.created.single()["notes"])
+        assertTrue(db.ownedTaskDao().getAll().isEmpty())
+    }
+
+    /** Writing to FlowSavvy is the user's choice, so the only way there is the setting. */
+    @Test
+    fun onDueReachesFlowSavvyOnlyThroughTheSetting() {
         val sources = mainSources()
         val onDue = sources.single { it.name == "RoutineOnDue.kt" }.readText()
         val hook = sources.single { it.name == "LifeOpsComputeWorker.kt" }.readText()
             .substringAfter("private suspend fun runRoutineOnDueFromConfig")
             .substringBefore("private suspend fun doComputeTick")
-        val writes = Regex("""FlowSavvyClient|TaskCreator|\b(createTask|createEvent|updateTask|completeTask|deleteItem)\b""")
+        val writes = Regex("""FlowSavvyClient\(|RealRoutineTaskCreator|\b(createTask|createEvent|updateTask|completeTask|deleteItem)\b""")
 
         assertTrue("runRoutineOnDue(" in hook)
-        assertNull(writes.find(onDue)?.value)
+        val outsideTheGate = onDue.substringBefore("internal class RealRoutineTaskCreator") +
+            onDue.substringAfter("private suspend fun runOnDue")
+        assertNull(writes.find(outsideTheGate)?.value)
         assertNull(writes.find(hook)?.value)
     }
 

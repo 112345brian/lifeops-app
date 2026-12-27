@@ -652,9 +652,13 @@ class LifeOpsComputeWorker(
 
     /** Routine notifications and on-phone tasks; after the tick, whatever its outcome. */
     private suspend fun runRoutineOnDueFromConfig() {
-        val gymPlanned = WidgetConfigStore.getFlowSavvyBaseUrl(applicationContext) != null &&
-            WidgetConfigStore.getFlowSavvyToken(applicationContext) != null
-        runRoutineOnDue(applicationContext, LifeOpsDatabase.getInstance(applicationContext), LocalDateTime.now(), gymPlanned)
+        val url = WidgetConfigStore.getFlowSavvyBaseUrl(applicationContext)
+        val token = WidgetConfigStore.getFlowSavvyToken(applicationContext)
+        runRoutineOnDue(
+            applicationContext, LifeOpsDatabase.getInstance(applicationContext), LocalDateTime.now(),
+            gymPlanned = url != null && token != null,
+            flowSavvy = routineTaskCreator(applicationContext, url, token),
+        )
     }
 
     private suspend fun doComputeTick(): Result {

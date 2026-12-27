@@ -7,11 +7,51 @@ import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.data.RoutineEntity
 import com.lifeops.briefing.data.toRoutine
+import org.json.JSONArray
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
+
+/** The FlowSavvy side of "schedule a task", used only when Settings sends tasks there. */
+internal interface RoutineTaskCreator {
+    fun hasOpenTask(title: String, marker: String): Boolean
+    fun create(body: Map<String, Any?>)
+}
+
+internal class RealRoutineTaskCreator(private val client: FlowSavvyClient) : RoutineTaskCreator {
+    override fun hasOpenTask(title: String, marker: String): Boolean {
+        val items = client.listItems(mapOf("itemType" to "task", "query" to title, "completed" to false))
+            .optJSONArray("items") ?: JSONArray()
+        return (0 until items.length()).any { items.getJSONObject(it).optString("notes").contains(marker) }
+    }
+
+    override fun create(body: Map<String, Any?>) {
+        client.createTask(body)
+    }
+}
+
+/** Where "schedule a task" puts its task. This phone unless the user says otherwise. */
+object ScheduledTaskSetting {
+    private const val KEY = "in_flowsavvy"
+
+    private fun prefs(context: Context) = context.getSharedPreferences("lifeops_task_target", Context.MODE_PRIVATE)
+
+    fun inFlowSavvy(context: Context): Boolean = prefs(context).getBoolean(KEY, false)
+
+    fun setInFlowSavvy(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY, value).apply()
+    }
+}
+
+/** Null keeps tasks on the phone: the setting is off, or there is no account to send them to. */
+internal fun routineTaskCreator(context: Context, baseUrl: String?, token: String?): RoutineTaskCreator? =
+    if (ScheduledTaskSetting.inFlowSavvy(context) && baseUrl != null && token != null) {
+        RealRoutineTaskCreator(FlowSavvyClient(baseUrl, token))
+    } else {
+        null
+    }
 
 /** Marks an on-phone task as made by a routine; its source id is the routine's. */
 private const val TASK_SOURCE = "routine"
@@ -23,8 +63,8 @@ private const val TASKS_PREFS = "lifeops_routine_tasks"
 private val SILENT_UNTIL_LOGGED = setOf("partner", "friends")
 
 /**
- * Carries out each routine's on-due setting: a notification, or a task on this
- * phone. Nothing here writes to an outside account.
+ * Carries out each routine's on-due setting: a notification, or a task. The
+ * task is made on this phone unless [flowSavvy] is given (see [routineTaskCreator]).
  *
  * One due instance is one last completion (plus the last skip, and for
  * "N in any period" routines the count), so a routine that stays due is
@@ -36,13 +76,14 @@ internal suspend fun runRoutineOnDue(
     db: LifeOpsDatabase,
     now: LocalDateTime,
     gymPlanned: Boolean,
+    flowSavvy: RoutineTaskCreator? = null,
 ) {
     // Defaults are only written when the Routines screen is first opened.
     val saved = db.routineDao().getAll()
     val routines = saved + RoutineDefaults.ALL.filter { d -> saved.none { it.id == d.id } }
     for (entity in routines) {
         try {
-            runOnDue(context, db, entity, now, gymPlanned)
+            runOnDue(context, db, entity, now, gymPlanned, flowSavvy)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -57,6 +98,7 @@ private suspend fun runOnDue(
     entity: RoutineEntity,
     now: LocalDateTime,
     gymPlanned: Boolean,
+    flowSavvy: RoutineTaskCreator?,
 ) {
     val routine = entity.toRoutine()
     val done = db.historyEventDao().getTimestampsIsoForDomain(entity.id)
@@ -87,9 +129,14 @@ private suspend fun runOnDue(
             val handled = context.getSharedPreferences(TASKS_PREFS, Context.MODE_PRIVATE)
             if (handled.getString(entity.id, null) == instance) return
             try {
-                val open = db.ownedTaskDao().getAll()
-                    .any { !it.completed && it.sourceProvider == TASK_SOURCE && it.sourceId == entity.id }
-                if (!open) db.ownedTaskDao().insert(routineTask(entity, now))
+                if (flowSavvy != null) {
+                    val marker = "[routine:${entity.id}]"
+                    if (!flowSavvy.hasOpenTask(entity.title, marker)) flowSavvy.create(remoteTask(entity, marker, now))
+                } else {
+                    val open = db.ownedTaskDao().getAll()
+                        .any { !it.completed && it.sourceProvider == TASK_SOURCE && it.sourceId == entity.id }
+                    if (!open) db.ownedTaskDao().insert(routineTask(entity, now))
+                }
             } catch (e: Exception) {
                 notifyDue()
                 throw e
@@ -99,9 +146,19 @@ private suspend fun runOnDue(
     }
 }
 
+private fun dueDay(now: LocalDateTime): LocalDate = now.toLocalDate().let { if (now.hour < 20) it else it.plusDays(1) }
+
+private fun remoteTask(entity: RoutineEntity, marker: String, now: LocalDateTime): Map<String, Any?> = mapOf(
+    "title" to entity.title.ifBlank { entity.id },
+    "notes" to marker,
+    "durationMinutes" to TASK_MINUTES,
+    "canBeStartedAt" to "${now.toLocalDate()}T00:00:00",
+    "dueDateTime" to "${dueDay(now)}T20:00:00",
+)
+
 private fun routineTask(entity: RoutineEntity, now: LocalDateTime): OwnedTaskEntity {
     val today: LocalDate = now.toLocalDate()
-    val due = if (now.hour < 20) today else today.plusDays(1)
+    val due = dueDay(now)
     fun millis(at: LocalDateTime) = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     return OwnedTaskEntity(
         id = "local:${UUID.randomUUID()}",
