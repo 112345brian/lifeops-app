@@ -141,7 +141,7 @@ data class ScheduledGym(
  * identical effect via `GymRules(target = ...)` / `.copy(...)` at call
  * sites, without needing a separate merge step. */
 data class GymRules(
-    val target: Int = 4,
+    val target: Int = GYM_DEFAULT_TARGET,
     val floor: Int = 3,
     val maxConsecutive: Int = 2,
     val allowMorning: Boolean = true,

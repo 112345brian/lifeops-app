@@ -85,7 +85,7 @@ internal suspend fun buildDigestFacts(db: LifeOpsDatabase, now: LocalDateTime): 
 
     return JSONObject().apply {
         put("gym_done", daysWith("gym"))
-        put("gym_target", db.routineDao().getById("gym")?.timesPerWindow ?: 4) // 4 = routine_store.py's default
+        put("gym_target", db.routineDao().getById("gym")?.timesPerWindow ?: GYM_DEFAULT_TARGET)
         put("chores_done", daysWith("laundry") + daysWith("clean_room") + daysWith("clean_bathroom"))
         put("saw_partner", daysWith("partner"))
         put("saw_friends", daysWith("friends"))

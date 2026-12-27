@@ -1,8 +1,17 @@
 # Android app conventions (Jetpack Glance widgets)
 
 Conventions and gotchas learned the hard way while building the LifeOps
-widgets. Read this before touching `BriefingWidget.kt`, `WidgetConfigActivity.kt`,
+widgets. Read this before touching `BriefingWidget.kt`, the `Widget*.kt` files,
 or any `res/xml/*_widget_info.xml`.
+
+## Layout: one model, two renderers
+
+What the widget shows and where is decided in `WidgetLayout.kt` (sections),
+`WidgetComboLayout.kt` (combo and strip grids) and `WidgetStats.kt` (values and
+colours). `BriefingWidget.kt` and the other `Widget*.kt` files draw it with
+Glance; `WidgetPreview.kt` draws it with Compose. Change layout rules in the
+model, never in a renderer. When a section counts as due or overdue belongs to
+the routine engines in `shared`.
 
 ## Sizing: one composable, branch on LocalSize — not duplicated per-bucket composables
 
@@ -32,7 +41,7 @@ to Responsive without re-solving that problem.
 
 ## Glance vs Compose: two different rendering engines, verify both
 
-`WidgetConfigActivity.kt`'s setup-screen preview is **plain Jetpack Compose**
+`WidgetPreview.kt`, the setup screen's preview, is **plain Jetpack Compose**
 (`Row`/`Column`/`Text` from `androidx.compose.*`). The real widget is
 **Glance**, which compiles down to `RemoteViews` (`androidx.glance.*`). They
 look similar in code but are genuinely different runtimes with different

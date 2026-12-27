@@ -1,5 +1,10 @@
 package com.lifeops.briefing.data
 
+import com.lifeops.briefing.GYM_DEFAULT_TARGET
+import com.lifeops.briefing.friendsRoutine
+import com.lifeops.briefing.mealRoutine
+import com.lifeops.briefing.partnerRoutine
+
 /**
  * The four routines the old Python backend (`lifeops/routine_store.py`'s
  * `_DEFAULTS`) has always run on, ported byte-for-byte from that module's
@@ -22,23 +27,23 @@ object RoutineDefaults {
     val ALL: List<RoutineEntity> = listOf(
         RoutineEntity(
             id = "gym", title = "Gym",
-            timesPerWindow = 4, perDays = 7, anchor = RoutineEntity.ANCHOR_WINDOW,
+            timesPerWindow = GYM_DEFAULT_TARGET, perDays = 7, anchor = RoutineEntity.ANCHOR_WINDOW,
             onDue = RoutineEntity.ON_DUE_NOTIFY,
             constraintsJson = """{"floor":3,"max_consecutive":2}""",
         ),
         RoutineEntity(
             id = "partner", title = "Partner",
-            timesPerWindow = 1, perDays = 7, anchor = RoutineEntity.ANCHOR_SINCE_LAST,
+            timesPerWindow = partnerRoutine().times, perDays = partnerRoutine().perDays, anchor = RoutineEntity.ANCHOR_SINCE_LAST,
             onDue = RoutineEntity.ON_DUE_NOTIFY,
         ),
         RoutineEntity(
             id = "friends", title = "Friends",
-            timesPerWindow = 1, perDays = 7, anchor = RoutineEntity.ANCHOR_SINCE_LAST,
+            timesPerWindow = friendsRoutine().times, perDays = friendsRoutine().perDays, anchor = RoutineEntity.ANCHOR_SINCE_LAST,
             onDue = RoutineEntity.ON_DUE_NOTIFY,
         ),
         RoutineEntity(
             id = "meal", title = "Meal prep",
-            timesPerWindow = 1, perDays = 6, anchor = RoutineEntity.ANCHOR_SINCE_LAST,
+            timesPerWindow = mealRoutine().times, perDays = mealRoutine().perDays, anchor = RoutineEntity.ANCHOR_SINCE_LAST,
             onDue = RoutineEntity.ON_DUE_NOTIFY,
         ),
     )

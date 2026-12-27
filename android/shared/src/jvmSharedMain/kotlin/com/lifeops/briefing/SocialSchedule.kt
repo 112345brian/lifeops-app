@@ -57,6 +57,14 @@ package com.lifeops.briefing
  * `planNoLongerCreatesPlaceholderTasks` test, reproduced unchanged below). */
 data class SocialPlan(val nudges: List<String>)
 
+/** The default social routines, used until the user's own are saved. */
+fun partnerRoutine(): Routine = Routine(id = "partner", times = 1, perDays = 7, anchor = Anchor.SINCE_LAST)
+fun friendsRoutine(): Routine = Routine(id = "friends", times = 1, perDays = 7, anchor = Anchor.SINCE_LAST)
+
+/** Overdue once [routine] is due and nothing is planned ([daysUntil] is null). */
+fun socialOverdue(daysSince: Int, daysUntil: Int?, routine: Routine): Boolean =
+    daysUntil == null && statusSinceLast(routine, daysSince).due
+
 /**
  * Ports `social_engine.plan()`: for each of partner/friend, if its
  * days-since-last is known AND [statusSinceLast] (the shared SINCE_LAST due

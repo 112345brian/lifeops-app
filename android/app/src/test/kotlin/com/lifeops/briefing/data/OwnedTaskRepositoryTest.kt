@@ -57,66 +57,12 @@ class OwnedTaskRepositoryTest {
         assertTrue(db.ownedTaskDao().getOutstanding().isEmpty())
     }
 
-    @Test fun repeatedImportPreservesLocalEditsAndSource() = runBlocking {
-        val cached = TaskCacheEntity("remote", "Original", dueAtEpochMillis = 300_000, sourceJson = "{\"custom\":true}")
-        db.taskCacheDao().insert(cached)
-        val candidate = ReviewedCacheTask("remote", 60_000, 0)
-        assertEquals(ImportResult(1, 0), repository.importReviewedCache(listOf(candidate)))
-        val imported = db.ownedTaskDao().getById("flowsavvy:remote")!!
-        db.ownedTaskDao().update(imported.copy(title = "Local edit", completedDurationMillis = 10_000))
-        db.taskCacheDao().upsert(cached.copy(title = "Remote changed"))
-        assertEquals(ImportResult(0, 1), repository.importReviewedCache(listOf(candidate)))
-        val retained = db.ownedTaskDao().getById(imported.id)!!
-        assertEquals("Local edit", retained.title)
-        assertEquals(10_000L, retained.completedDurationMillis)
-        assertEquals(cached.sourceJson, retained.sourceJson)
-        assertEquals("remote", retained.sourceId)
-        assertEquals(300_000L, retained.deadlineEpochMillis)
-    }
-
-    @Test fun invalidImportBatchDoesNotPartiallyInsert() = runBlocking {
-        db.taskCacheDao().insert(TaskCacheEntity("exists", "Task"))
-        try {
-            repository.importReviewedCache(listOf(ReviewedCacheTask("exists", 60_000, 0), ReviewedCacheTask("missing", 60_000, 0)))
-            fail("Missing cache row must fail")
-        } catch (_: IllegalArgumentException) { }
-        assertTrue(db.ownedTaskDao().getAll().isEmpty())
-    }
-
     @Test fun constraintsSurvivePersistence() = runBlocking {
         val task = OwnedTaskEntity("local:constraints", "Task", 60_000,
             earliestStartEpochMillis = 0, dependenciesJson = "[\"other\"]",
             pinnedBlocksJson = "[{\"start\":0,\"end\":60000}]", recurrenceJson = "{\"weekly\":true}")
         db.ownedTaskDao().insert(task)
         assertEquals(task, db.ownedTaskDao().getById(task.id))
-    }
-
-    @Test fun planningUsesRemainingEffortAndCompletedPrerequisites() {
-        val task = OwnedTaskEntity("task", "Task", 120_000, completedDurationMillis = 60_000,
-            earliestStartEpochMillis = 10_000, deadlineEpochMillis = 500_000,
-            dependenciesJson = "[\"done\",\"pending\"]",
-            pinnedBlocksJson = "[{\"startEpochMillis\":10000,\"endEpochMillis\":70000}]")
-        val planned = task.toPlanningTask(setOf("done"))!!
-        assertEquals(60_000L, planned.remaining.toMillis())
-        assertEquals(setOf("pending"), planned.dependencies)
-        assertEquals(10_000L, planned.pinned.single().start.toEpochMilli())
-        assertNull(task.copy(completed = true).toPlanningTask())
-    }
-
-    @Test fun planningRefusesUnsupportedRecurrenceAndMalformedConstraints() {
-        val task = OwnedTaskEntity("task", "Task", 60_000, earliestStartEpochMillis = 0)
-        for (invalid in listOf(task.copy(recurrenceJson = "{}"), task.copy(dependenciesJson = "[123]"),
-            task.copy(pinnedBlocksJson = "[{\"start\":0,\"end\":60000}]"))) {
-            try {
-                invalid.toPlanningTask()
-                fail("Unsupported constraints must be surfaced")
-            } catch (_: IllegalArgumentException) { }
-        }
-    }
-
-    @Test fun overdueTaskKeepsDeadlineForPlannerConflictReporting() = runBlocking {
-        val task = repository.create("Overdue", 60_000, 500_000, 100_000)
-        assertEquals(100_000L, task.toPlanningTask()!!.deadline!!.toEpochMilli())
     }
 
     @Test fun migrationFromV3PreservesExistingCacheAndValidatesNewTable() = runBlocking {

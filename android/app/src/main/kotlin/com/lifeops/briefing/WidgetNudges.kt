@@ -5,6 +5,7 @@ import com.lifeops.briefing.data.WidgetSection
 
 /** The rule script's words for routine state, by routine id, for tiles deep in the widget. */
 internal val LocalRuleLabels = compositionLocalOf { emptyMap<String, String>() }
+internal val LocalSocialCadence = compositionLocalOf { SocialCadence() }
 
 private const val TILE_WORD_MAX = 12
 
