@@ -329,7 +329,7 @@ private fun millisFor(minutes: Long): Long {
 }
 
 private fun checkedPriority(priority: Int) =
-    priority.also { require(it in 0..2) { "Priority is 0 (normal), 1 (high) or 2 (highest)" } }
+    priority.also { require(it in 0..2) { "Priority is 0 (normal), 1 (high) or 2 (ASAP)" } }
 
 fun parseDue(due: String?, zone: ZoneId = ZoneId.systemDefault()): Long? {
     val text = due?.trim().orEmpty()

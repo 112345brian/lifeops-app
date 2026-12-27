@@ -14,9 +14,15 @@ import java.time.ZoneId
 
 const val FLOWSAVVY_SOURCE = "flowsavvy"
 
-/** FlowSavvy ids that have a copy on this phone. The copy wins, open or done. */
-fun supersededRemoteIds(owned: List<OwnedTaskEntity>): Set<String> =
-    owned.filter { it.sourceProvider == FLOWSAVVY_SOURCE }.mapNotNull { it.sourceId }.toSet()
+/** FlowSavvy ids that have a copy on this phone. The copy wins, open or done.
+ * A repeat made here from a copy still stands for it once the copy is gone. */
+fun supersededRemoteIds(owned: List<OwnedTaskEntity>): Set<String> = owned.mapNotNull {
+    if (it.sourceProvider == FLOWSAVVY_SOURCE) it.sourceId else flowSavvyOrigin(it.id)
+}.toSet()
+
+/** The FlowSavvy id a task's own id came from, or null. */
+fun flowSavvyOrigin(taskId: String): String? = taskId.takeIf { it.startsWith("$FLOWSAVVY_SOURCE:") }
+    ?.removePrefix("$FLOWSAVVY_SOURCE:")?.substringBeforeLast('~')
 
 /** [remote] tasks plus the open ones on this phone, each counted once. */
 fun withOwnedTasks(remote: List<RawTaskItem>, owned: List<OwnedTaskEntity>, zone: ZoneId = ZoneId.systemDefault()): List<RawTaskItem> {

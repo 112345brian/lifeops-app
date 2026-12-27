@@ -418,7 +418,7 @@ class McpServer(
         val minutes = "minutes" to field("integer", "The user's own estimate in minutes; leave out if they gave none")
         val kind = "kind" to field("string", "What sort of task, such as essay; suggested from the title if left out")
         val due = "due" to field("string", "2027-01-04 (end of day) or 2027-01-04 17:00, local time")
-        val priority = "priority" to field("integer", "0 normal, 1 high, 2 highest")
+        val priority = "priority" to field("integer", "0 normal, 1 high, 2 ASAP (listed before everything but overdue work)")
         val sheet = "sheet" to field("string", "Path or link to the worksheet")
         val from = "available_from" to field("string",
             "Hidden and cannot be finished before this: 2027-01-04 or 2027-01-04 18:00. Empty removes it")

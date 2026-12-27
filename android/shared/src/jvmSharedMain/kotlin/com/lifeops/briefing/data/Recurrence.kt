@@ -3,6 +3,7 @@ package com.lifeops.briefing.data
 import com.lifeops.briefing.availability.WeeklyWindows
 import com.lifeops.briefing.freshItems
 import com.lifeops.briefing.sync.SyncTask
+import java.time.DateTimeException
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.Instant
@@ -19,7 +20,12 @@ import org.json.JSONObject
  * "from":"done" to count from when it was finished instead of the fixed
  * schedule, and "lead": how many minutes before its due time each one becomes
  * available (0 without a due date: at the same time of day). Finishing one
- * instance creates the next; only one instance of a series is open at a time. */
+ * instance creates the next; only one instance of a series is open at a time.
+ *
+ * Custom rules (see [recurrenceFromRrule]) add "monthDays" (negative counts from
+ * the month's end), "pos" (which of the matching days: 2 is the second, -1 the
+ * last), "months", "wkst", and the series' end: "until" a date or "count"
+ * instances left including this one. "except" lists dates with no instance. */
 data class Recurrence(
     val every: Int,
     val unit: Unit,
@@ -28,6 +34,13 @@ data class Recurrence(
     val weekdays: Boolean = false,
     val days: Set<DayOfWeek> = emptySet(),
     val leadMinutes: Long? = null,
+    val monthDays: Set<Int> = emptySet(),
+    val positions: Set<Int> = emptySet(),
+    val months: Set<Int> = emptySet(),
+    val weekStart: DayOfWeek = DayOfWeek.MONDAY,
+    val until: LocalDate? = null,
+    val count: Int? = null,
+    val except: Set<LocalDate> = emptySet(),
 ) {
     enum class Unit { DAY, WEEK, MONTH, YEAR }
 
@@ -38,20 +51,66 @@ data class Recurrence(
             if (weekdays) put("weekdays", true)
             if (days.isNotEmpty()) put("days", JSONArray(days.sorted().map(WeeklyWindows::short)))
             leadMinutes?.let { put("lead", it) }
+            if (monthDays.isNotEmpty()) put("monthDays", JSONArray(monthDays.sorted()))
+            if (positions.isNotEmpty()) put("pos", JSONArray(positions.sorted()))
+            if (months.isNotEmpty()) put("months", JSONArray(months.sorted()))
+            if (weekStart != DayOfWeek.MONDAY) put("wkst", WeeklyWindows.short(weekStart))
+            until?.let { put("until", it.toString()) }
+            count?.let { put("count", it) }
+            if (except.isNotEmpty()) put("except", JSONArray(except.sorted().map(LocalDate::toString)))
         }.toString()
 
     fun step(date: LocalDate): LocalDate = when (unit) {
         Unit.DAY -> if (weekdays) nextWeekdays(date) else date.plusDays(every.toLong())
         Unit.WEEK -> if (days.isEmpty()) date.plusWeeks(every.toLong()) else nextChosenDay(date)
-        Unit.MONTH -> date.plusMonths(every.toLong()).let { it.withDayOfMonth(minOf(dayOfMonth ?: date.dayOfMonth, it.lengthOfMonth())) }
-        Unit.YEAR -> date.plusYears(every.toLong())
+        Unit.MONTH -> if (onCalendarDays) nextCalendarDay(date) else
+            date.plusMonths(every.toLong()).let { it.withDayOfMonth(minOf(dayOfMonth ?: date.dayOfMonth, it.lengthOfMonth())) }
+        Unit.YEAR -> if (onCalendarDays) nextCalendarDay(date) else date.plusYears(every.toLong())
+    }
+
+    private val onCalendarDays get() = monthDays.isNotEmpty() || days.isNotEmpty() || months.isNotEmpty()
+
+    /** The next matching day of a custom monthly or yearly rule. */
+    private fun nextCalendarDay(date: LocalDate): LocalDate {
+        fun later(from: LocalDate) =
+            if (unit == Unit.MONTH) from.plusMonths(every.toLong()) else from.plusYears(every.toLong())
+        var period = if (unit == Unit.MONTH) date.withDayOfMonth(1) else date.withDayOfYear(1)
+        repeat(MAX_EMPTY_PERIODS) {
+            matching(period, date).firstOrNull { it > date }?.let { return it }
+            period = later(period)
+        }
+        // A rule no date satisfies still moves forward.
+        return later(date)
+    }
+
+    private fun matching(period: LocalDate, anchor: LocalDate): List<LocalDate> {
+        val inPeriod = if (unit == Unit.MONTH) {
+            listOf(period).filter { months.isEmpty() || it.monthValue in months }
+        } else {
+            months.ifEmpty { setOf(anchor.monthValue) }.sorted().map { period.withMonth(it) }
+        }
+        return inPeriod.flatMap { month ->
+            val length = month.lengthOfMonth()
+            fun chosen(day: Int) = days.isEmpty() || month.withDayOfMonth(day).dayOfWeek in days
+            val found = when {
+                monthDays.isNotEmpty() ->
+                    monthDays.map { if (it < 0) length + 1 + it else it }.filter { it in 1..length && chosen(it) }
+                days.isNotEmpty() -> (1..length).filter(::chosen)
+                else -> listOf(minOf(dayOfMonth ?: anchor.dayOfMonth, length))
+            }.distinct().sorted()
+            val kept = if (positions.isEmpty()) found else
+                positions.mapNotNull { found.getOrNull(if (it > 0) it - 1 else found.size + it) }.distinct().sorted()
+            kept.map { month.withDayOfMonth(it) }
+        }
     }
 
     /** The next chosen weekday; past the end of a week, [every] weeks on. */
     private fun nextChosenDay(date: LocalDate): LocalDate {
-        days.filter { it > date.dayOfWeek }.minOrNull()?.let { return date.with(TemporalAdjusters.next(it)) }
-        val monday = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusWeeks(every.toLong())
-        return monday.with(TemporalAdjusters.nextOrSame(days.min()))
+        fun place(day: DayOfWeek) = (day.value - weekStart.value + 7) % 7
+        days.filter { place(it) > place(date.dayOfWeek) }.minByOrNull(::place)
+            ?.let { return date.with(TemporalAdjusters.next(it)) }
+        val start = date.with(TemporalAdjusters.previousOrSame(weekStart)).plusWeeks(every.toLong())
+        return start.with(TemporalAdjusters.nextOrSame(days.minBy(::place)))
     }
 
     private fun nextWeekdays(date: LocalDate): LocalDate {
@@ -74,18 +133,34 @@ data class Recurrence(
                     every, unit, o.optInt("day").takeIf { it in 1..31 },
                     afterDone = o.optString("from") == "done",
                     weekdays = unit == Unit.DAY && o.optBoolean("weekdays"),
-                    days = o.optJSONArray("days")?.takeIf { unit == Unit.WEEK }?.let { list ->
+                    days = o.optJSONArray("days")?.takeIf { unit != Unit.DAY }?.let { list ->
                         WeeklyWindows.days((0 until list.length()).joinToString(",") { list.getString(it) })
                     }.orEmpty(),
                     leadMinutes = if (o.has("lead")) o.getLong("lead").takeIf { it in 0..MAX_LEAD_MINUTES } else null,
+                    monthDays = o.ints("monthDays").filter { it != 0 && it in -31..31 }.toSet(),
+                    positions = o.ints("pos").filter { it != 0 && it in -366..366 }.toSet(),
+                    months = o.ints("months").filter { it in 1..12 }.toSet(),
+                    weekStart = o.optString("wkst").takeIf { it.isNotEmpty() }
+                        ?.let { WeeklyWindows.days(it).single() } ?: DayOfWeek.MONDAY,
+                    until = o.optString("until").takeIf { it.isNotEmpty() }?.let(LocalDate::parse),
+                    count = if (o.has("count")) o.getInt("count").coerceAtLeast(1) else null,
+                    except = o.optJSONArray("except")?.let { list ->
+                        (0 until list.length()).map { LocalDate.parse(list.getString(it)) }.toSet()
+                    }.orEmpty(),
                 )
             } catch (e: JSONException) {
                 null
             } catch (e: IllegalArgumentException) {
                 null
+            } catch (e: DateTimeException) {
+                null
             }
         }
 
+        private fun JSONObject.ints(name: String): List<Int> =
+            optJSONArray(name)?.let { list -> (0 until list.length()).map { list.getInt(it) } }.orEmpty()
+
+        private const val MAX_EMPTY_PERIODS = 500
         private const val MAX_LEAD_MINUTES = 10L * 366 * 24 * 60
     }
 }
@@ -112,20 +187,32 @@ fun reanchored(recurrenceJson: String?, from: Long?, to: Long?, zone: ZoneId = Z
 }
 
 /** The instance that follows [task] once it is finished at [now], or null if it does
- * not repeat. Missed periods are skipped, not piled up. */
+ * not repeat or its series has ended. Missed periods are skipped, not piled up. */
 fun nextInstance(task: SyncTask, now: Long, zone: ZoneId = ZoneId.systemDefault()): SyncTask? {
     val rule = Recurrence.parse(task.recurrenceJson) ?: return null
     fun local(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone)
+    /** How many instances of a counted series this move passes. */
+    var used = 0
+    fun following(from: LocalDate, stepper: Recurrence = rule): LocalDate? {
+        var date = from
+        do {
+            date = stepper.step(date)
+            used++
+            if (rule.count != null && used >= rule.count) return null
+            if (rule.until != null && date > rule.until) return null
+        } while (date in rule.except)
+        return date
+    }
     val deadline = task.deadlineEpochMillis?.let { due ->
         fun at(date: LocalDate) = date.atTime(local(due).toLocalTime()).atZone(zone).toInstant().toEpochMilli()
         if (rule.afterDone) {
             // Counted from today, so the month anchor does not apply.
-            at(rule.copy(dayOfMonth = null).step(local(now).toLocalDate()))
+            at(following(local(now).toLocalDate(), rule.copy(dayOfMonth = null)) ?: return null)
         } else {
             var date = local(due).toLocalDate()
             var next: Long
             do {
-                date = rule.step(date)
+                date = following(date) ?: return null
                 next = at(date)
             } while (next <= now)
             next
@@ -134,19 +221,21 @@ fun nextInstance(task: SyncTask, now: Long, zone: ZoneId = ZoneId.systemDefault(
     // Not to be started before the period it belongs to, or as long before the
     // due time as the user chose.
     val lead = rule.leadMinutes
+    val undated = if (deadline == null) following(local(now).toLocalDate()) ?: return null else null
     val start = if (lead != null && deadline != null) {
         local(deadline).toLocalDateTime().minusMinutes(lead).atZone(zone).toInstant().toEpochMilli()
     } else if (lead != null) {
-        rule.step(local(now).toLocalDate()).atTime(local(task.earliestStartEpochMillis).toLocalTime())
+        undated!!.atTime(local(task.earliestStartEpochMillis).toLocalTime())
             .atZone(zone).toInstant().toEpochMilli()
     } else if (deadline == null) {
-        rule.step(local(now).toLocalDate()).atStartOfDay(zone).toInstant().toEpochMilli()
+        undated!!.atStartOfDay(zone).toInstant().toEpochMilli()
     } else {
         val last = if (rule.afterDone) local(now) else local(task.deadlineEpochMillis!!)
         val after = last.toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
         minOf(after, deadline)
     }
     return task.copy(
+        recurrenceJson = rule.count?.let { rule.copy(count = it - used).toJson() } ?: task.recurrenceJson,
         id = nextInstanceId(task.id), completed = false, completedDurationMillis = 0, spentJson = "{}", partsJson = "{}",
         itemsJson = freshItems(task.itemsJson), claudeMillis = 0, claudeWhy = null, sheet = null,
         earliestStartEpochMillis = start, deadlineEpochMillis = deadline,
@@ -166,7 +255,14 @@ fun isUntouchedSuccessor(previous: SyncTask, successor: SyncTask): Boolean {
     return !successor.completed && successor.spentDurationMillis == 0L &&
         successor.title == previous.title && successor.priority == previous.priority &&
         (successor.estimateGuessed || successor.estimatedDurationMillis == previous.estimatedDurationMillis) &&
-        successor.recurrenceJson == previous.recurrenceJson && (successor.deadlineEpochMillis ?: -1L) == made
+        sameRule(previous.recurrenceJson, successor.recurrenceJson) && (successor.deadlineEpochMillis ?: -1L) == made
+}
+
+/** Equal but for the instances left, which each repeat counts down. */
+private fun sameRule(a: String?, b: String?): Boolean {
+    if (a == b) return true
+    val first = Recurrence.parse(a) ?: return false
+    return first.copy(count = null) == Recurrence.parse(b)?.copy(count = null)
 }
 
 /** The instance [id] repeats, or null if it is the first. */

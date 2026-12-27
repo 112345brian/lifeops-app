@@ -128,7 +128,9 @@ fun LocalTasksScreen() {
                                 hoursById = hourSets, listHours = flowSavvyListHours(lists))
                         }
                         imported = "Imported ${result.added}" +
-                            (if (result.finished > 0) ", ${result.finished} done" else "")
+                            (if (result.finished > 0) ", ${result.finished} done" else "") +
+                            (if (result.filled > 0) ", ${result.filled} updated" else "") +
+                            (if (result.unreadRepeats > 0) ", ${result.unreadRepeats} repeats not read" else "")
                     }
                 }) { Text("Import from FlowSavvy") }
                 imported?.let { Text(it, style = MaterialTheme.typography.bodySmall) }

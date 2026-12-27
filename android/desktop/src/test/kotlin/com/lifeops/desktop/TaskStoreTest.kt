@@ -349,4 +349,15 @@ class TaskStoreTest {
         desk.edit(id, availableFrom = "")
         assertTrue(desk.setCompleted(id, true).completed)
     }
+
+    @Test
+    fun `ASAP is listed before work short of time`() {
+        val shared = store("mcp")
+        shared.add("Short", 1200, "2027-01-04 10:00")
+        shared.add("Now", 30, priority = 2)
+        val line = """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_tasks","arguments":{}}}"""
+        val text = JSONObject(server.handle(line)!!).getJSONObject("result").getJSONArray("content").getJSONObject(0).getString("text")
+        val titles = JSONObject(text).getJSONArray("tasks")
+        assertEquals(listOf("Now", "Short"), (0 until titles.length()).map { titles.getJSONObject(it).getString("title") })
+    }
 }

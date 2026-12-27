@@ -115,14 +115,14 @@ class FeasibilityTest {
     }
 
     @Test
-    fun `overdue comes first, then short of time, then priority`() {
+    fun `overdue comes first, then ASAP, then short of time, then priority`() {
         data class Row(val id: String, val priority: Int, val done: Boolean = false)
         val verdicts = mapOf(
             "late" to Fit(Duration.ofHours(-1), Duration.ofHours(1), overdue = true),
             "short" to Fit(Duration.ofHours(-1), Duration.ofHours(1), overdue = false),
         )
-        val rows = listOf(Row("plain", 0), Row("high", 2), Row("short", 0), Row("late", 0), Row("done", 2, true))
-        assertEquals(listOf("late", "short", "high", "plain", "done"),
+        val rows = listOf(Row("plain", 0), Row("high", 1), Row("asap", PRIORITY_ASAP), Row("short", 0), Row("late", 0), Row("done", 2, true))
+        assertEquals(listOf("late", "asap", "short", "high", "plain", "done"),
             rows.sortedWith(taskOrder<Row>(verdicts, { it.id }, { it.done }, { it.priority }, { null })).map { it.id })
     }
 

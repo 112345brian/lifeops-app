@@ -299,7 +299,7 @@ private fun TaskForm(
             OutlinedTextField(listName, { listName = it }, label = { Text("List") }, singleLine = true, modifier = Modifier.weight(1f))
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Normal", "High", "Highest").forEachIndexed { value, label ->
+            listOf("Normal", "High", "ASAP").forEachIndexed { value, label ->
                 FilterChip(selected = priority == value, onClick = { pickedPriority = value }, label = { Text(label) })
             }
             Button(enabled = title.isNotBlank(), onClick = {
