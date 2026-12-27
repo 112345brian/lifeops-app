@@ -23,8 +23,10 @@ data class Due(
     /** The list it is filed in, which may have its own scheduling hours. */
     val list: String? = null,
     /** Time kept free before and after the work. */
-    val before: Duration = Duration.ZERO,
-    val after: Duration = Duration.ZERO,
+    val bufferBefore: Duration = Duration.ZERO,
+    val bufferAfter: Duration = Duration.ZERO,
+    /** Open tasks that must be finished before this one. */
+    val after: List<String> = emptyList(),
 )
 
 /** Time to spare once this task and everything due before it is done; negative is a shortfall. */
@@ -51,25 +53,36 @@ data class Fit(
  * deadline must fit between them. A day with [busy] time offers no more than is
  * left free of it between 08:00 and 22:00, so a full calendar lowers the day and
  * a short appointment does not. [busy] must not overlap itself (see [busySpans]).
+ *
+ * A task others wait for ([Due.after]) is owed by their deadlines too, is counted
+ * before them, and is no better off than they are. One with [Instant.MAX] as its
+ * deadline has none of its own, and gets a verdict only if a task waiting for it
+ * has one.
  */
 fun fits(
     tasks: List<Due>, now: Instant, hours: WorkHours, zone: ZoneId, busy: List<TimeSpan> = emptyList(),
 ): Map<String, Fit> {
     val calendar = Capacity(now, hours, zone, busy)
+    // Overdue goes by a task's own deadline, not one taken from what waits for it.
+    val past = tasks.filter { it.deadline <= now }.mapTo(mutableSetOf()) { it.id }
+    val chain = Chain(tasks)
     // Buffers take time too; counted once, as if each task were done in one piece.
-    val ordered = tasks.map { it.copy(remaining = it.remaining + it.before + it.after) }
-        .sortedWith(compareBy<Due> { it.deadline }.thenBy { it.id })
+    val ordered = tasks.map {
+        it.copy(remaining = it.remaining + it.bufferBefore + it.bufferAfter, deadline = chain.deadline(it), earliest = chain.earliest(it))
+    }
+        .filter { it.deadline != Instant.MAX }
+        .sortedWith(compareBy<Due> { it.deadline }.thenBy { chain.depth(it) }.thenBy { it.id })
     val starts = ordered.map { maxOf(it.earliest, now) }
     // Work that has to happen at or after each possible start, counted in deadline order.
     val needed = starts.toSortedSet().plus(now).associateWith { Duration.ZERO }.toMutableMap()
     val windows = ordered.map { hours.sets.windowsFor(it.hours, it.list) }
-    return ordered.withIndex().associate { (index, task) ->
+    val verdicts = ordered.withIndex().associate { (index, task) ->
         val own = starts[index]
         for (entry in needed) if (entry.key <= own) entry.setValue(entry.value + task.remaining)
         val relevant = needed.filterKeys { it <= own }
         val spares = relevant.mapValues { (from, work) -> calendar.between(from, task.deadline) - work }
         val binding = spares.minBy { it.value }
-        val overdue = task.deadline <= now
+        val overdue = task.id in past
         val short = !overdue && binding.value.isNegative
         var lateDays: Long? = null
         var move: String? = null
@@ -110,6 +123,53 @@ fun fits(
             }
         }
         task.id to Fit(spare, needed.getValue(binding.key), overdue, lateDays, move)
+    }
+    return chain.worst(ordered, verdicts)
+}
+
+/** What waiting does to deadlines, start dates and verdicts. */
+private class Chain(tasks: List<Due>) {
+    private val byId = tasks.associateBy { it.id }
+    private val followers = HashMap<String, MutableList<String>>().also { map ->
+        for (task in tasks) for (id in task.after) if (id in byId) map.getOrPut(id) { mutableListOf() } += task.id
+    }
+    private val deadlines = HashMap<String, Instant>()
+    private val starts = HashMap<String, Instant>()
+    private val depths = HashMap<String, Int>()
+
+    // Each is remembered before it is worked out, so that a loop ends.
+    fun deadline(task: Due): Instant = deadlines[task.id] ?: run {
+        deadlines[task.id] = task.deadline
+        followers[task.id].orEmpty().fold(task.deadline) { at, id -> minOf(at, deadline(byId.getValue(id))) }
+            .also { deadlines[task.id] = it }
+    }
+
+    fun earliest(task: Due): Instant = starts[task.id] ?: run {
+        starts[task.id] = task.earliest
+        task.after.mapNotNull(byId::get).fold(task.earliest) { at, before -> maxOf(at, earliest(before)) }
+            .also { starts[task.id] = it }
+    }
+
+    /** How many tasks deep in a chain, so that what is waited for is counted first. */
+    fun depth(task: Due): Int = depths[task.id] ?: run {
+        depths[task.id] = 0
+        task.after.mapNotNull(byId::get).fold(0) { most, before -> maxOf(most, depth(before) + 1) }
+            .also { depths[task.id] = it }
+    }
+
+    /** A task has no more time to spare than what waits for it. */
+    fun worst(ordered: List<Due>, verdicts: Map<String, Fit>): Map<String, Fit> {
+        if (followers.isEmpty()) return verdicts
+        val out = verdicts.toMutableMap()
+        for (task in ordered.asReversed()) {
+            for (next in followers[task.id].orEmpty().mapNotNull(out::get)) {
+                val own = out.getValue(task.id)
+                if (next.spare < own.spare) {
+                    out[task.id] = own.copy(spare = next.spare, needed = next.needed, lateDays = next.lateDays, move = next.move)
+                }
+            }
+        }
+        return out
     }
 }
 

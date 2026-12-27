@@ -43,6 +43,8 @@ import com.lifeops.briefing.MAX_LOG_MILLIS
 import com.lifeops.briefing.lastSession
 import com.lifeops.briefing.Learning
 import com.lifeops.briefing.toSync
+import com.lifeops.briefing.availability.isAvailable
+import com.lifeops.briefing.availability.waitingWords
 import com.lifeops.briefing.withItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -157,8 +159,10 @@ fun LocalTasksScreen() {
                 }
             }
             val hours = planningHours(context).copy(perDay = Duration.ofHours(hoursPerDay.toLong()))
-            // Work not yet available is listed apart, but a deadline it cannot meet is still counted.
-            val (available, upcoming) = tasks.partition { it.completed || it.isAvailable(now.toEpochMilli()) }
+            // Work not yet available or waiting is listed apart, but a deadline it cannot meet is still counted.
+            val waiting = ownedWaiting(tasks)
+            val synced = tasks.map { it.toSync() }
+            val (available, upcoming) = tasks.partition { it.completed || it.isAvailable(now.toEpochMilli(), waiting) }
             val verdicts = ownedFits(tasks, hours, now, zone, busyTime)
             if (verdicts.isNotEmpty()) {
                 val short = verdicts.values.count { it.short }
@@ -197,9 +201,12 @@ fun LocalTasksScreen() {
                     Text("The end of the day must be after its start.", color = MaterialTheme.colorScheme.error)
                 } else {
                     val today = LocalDate.now()
+                    // Waiting work is included: it can follow what it waits for the same day.
                     val blocks = dayPlan(
-                        ordered.filter { !it.completed && it.remainingDurationMillis > 0 && !lingering(it) }
-                            .map { it.toDue(Instant.MAX) },
+                        tasks.filter { isAvailable(it.earliestStartEpochMillis, now.toEpochMilli()) }
+                            .sortedWith(ownedTaskOrder(verdicts))
+                            .filter { !it.completed && it.remainingDurationMillis > 0 && (!lingering(it) || it.id in verdicts) }
+                            .map { it.toDue(Instant.MAX, waiting[it.id].orEmpty()) },
                         TimeSpan(today.atTime(from).atZone(zone).toInstant(), today.atTime(until).atZone(zone).toInstant()),
                         now,
                         busyTime,
@@ -259,8 +266,8 @@ fun LocalTasksScreen() {
                             Text(fit.label(task.id) { id -> tasks.find { it.id == id }?.title }, style = MaterialTheme.typography.titleSmall,
                                 color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                         }
-                        val synced = task.toSync()
-                        TaskBreakdown(synced, learning.plan(synced),
+                        val shared = task.toSync()
+                        TaskBreakdown(shared, learning.plan(shared),
                             change = { edit -> command { repository.change(task.id, edit) } },
                             finish = { item ->
                                 command {
@@ -296,6 +303,9 @@ fun LocalTasksScreen() {
                                 TextButton(enabled = !busy, onClick = { fixing = task }) { Text("Fix time") }
                             }
                             TextButton(enabled = !busy, onClick = { editing = task }) { Text("Edit") }
+                            if (!task.completed) WaitsFor(shared, synced) { ids ->
+                                command { repository.setDependencies(task.id, ids) }
+                            }
                             TextButton(enabled = !busy, onClick = { deleting = task }) { Text("Delete") }
                             if (!task.completed) TextButton(enabled = !busy, onClick = { command { repository.recordProgress(task.id, Duration.ofMinutes(15).toMillis()) } }) { Text("Log 15 min") }
                         }
@@ -310,13 +320,16 @@ fun LocalTasksScreen() {
                 if (showUpcoming) {
                     upcoming.sortedBy { it.earliestStartEpochMillis }.forEach { task ->
                         val opens = stamp.format(Instant.ofEpochMilli(task.earliestStartEpochMillis).atZone(zone))
-                        Text("${task.title} · $opens")
+                            .takeIf { task.earliestStartEpochMillis > now.toEpochMilli() }
+                        val waits = waiting[task.id]?.let { ids -> waitingWords(ids) { id -> tasks.find { it.id == id }?.title } }
+                        Text(listOfNotNull(task.title, opens, waits).joinToString(" · "))
                         verdicts[task.id]?.takeIf { it.short || it.tight }?.let { fit ->
                             Text(fit.label(task.id) { id -> tasks.find { it.id == id }?.title },
                                 color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                         }
                         Row {
                             TextButton(enabled = !busy, onClick = { editing = task }) { Text("Edit") }
+                            WaitsFor(task.toSync(), synced) { ids -> command { repository.setDependencies(task.id, ids) } }
                             TextButton(enabled = !busy, onClick = { deleting = task }) { Text("Delete") }
                         }
                     }

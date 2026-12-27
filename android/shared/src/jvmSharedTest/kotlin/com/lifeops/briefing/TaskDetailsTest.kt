@@ -30,7 +30,7 @@ class TaskDetailsTest {
     private val window = TimeSpan(at("09:00"), at("12:00"))
     private fun due(id: String, minutes: Long, before: Long = 0, after: Long = 0) = Due(
         id, Duration.ofMinutes(minutes), at("23:00"),
-        before = Duration.ofMinutes(before), after = Duration.ofMinutes(after),
+        bufferBefore = Duration.ofMinutes(before), bufferAfter = Duration.ofMinutes(after),
     )
 
     @Test
@@ -82,8 +82,8 @@ class TaskDetailsTest {
             fits(tasks.toList(), now, WorkHours(Duration.ofHours(3)), ZoneOffset.UTC).getValue("a").spare
         assertEquals(spare(due("a", 60)) - Duration.ofMinutes(45), spare(due("a", 60, 15, 30)))
         val synced = task.copy(bufferBeforeMinutes = 15, bufferAfterMinutes = 30).toDue(at("23:00"))
-        assertEquals(Duration.ofMinutes(15), synced.before)
-        assertEquals(Duration.ofMinutes(30), synced.after)
+        assertEquals(Duration.ofMinutes(15), synced.bufferBefore)
+        assertEquals(Duration.ofMinutes(30), synced.bufferAfter)
     }
 
     @Test

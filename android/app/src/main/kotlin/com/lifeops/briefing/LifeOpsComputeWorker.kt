@@ -28,6 +28,7 @@ import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.data.TaskCacheEntity
 import com.lifeops.briefing.data.TodayEvent
 import com.lifeops.briefing.data.shortOfTime
+import com.lifeops.briefing.data.undatedDue
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.data.toRoutine
 import com.lifeops.briefing.data.withOwnedTasks
@@ -193,6 +194,8 @@ internal fun assignmentsFromTasks(tasks: List<RawTaskItem>, now: LocalDateTime):
             hours = t.hours,
             list = t.list,
             bufferMinutes = t.bufferMinutes,
+            id = t.id,
+            after = t.after,
             title = t.title ?: "",
             dueInHours = hours,
             dueInDays = hours / 24.0,
@@ -485,7 +488,7 @@ internal suspend fun runComputeTick(
     val overdue = overdueItemsFrom(assignments)
     val dueToday = dueTodayTitles(assignments)
     // A title that is short of time is listed once, with how late it would be.
-    val short = shortOfTime(assignments, now, hours, busy = busy)
+    val short = shortOfTime(assignments, now, hours, busy = busy, undated = undatedDue(owned))
     val courseworkAtRisk = (courseworkAtRiskTitles(assignments) - short.map { it.title }.toSet() +
         short.map { it.reason }).distinct()
     val hoursNext7d = courseworkHoursNext7d(assignments)

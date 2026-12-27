@@ -14,6 +14,7 @@ import com.lifeops.briefing.scheduling.busySpans
 import com.lifeops.briefing.scheduling.dayPlan
 import com.lifeops.briefing.scheduling.howShort
 import com.lifeops.briefing.availability.isAvailable
+import com.lifeops.briefing.availability.waitingOn
 import com.lifeops.briefing.scheduling.toDue
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.writeAtomically
@@ -210,7 +211,7 @@ class Evaluation(
 private fun signature(t: SyncTask) = listOf(
     t.title.hashCode(), t.estimatedDurationMillis, t.completedDurationMillis, t.earliestStartEpochMillis,
     t.deadlineEpochMillis, t.priority, t.completed,
-).joinToString("|")
+).joinToString("|") + if (t.dependenciesJson == "[]") "" else "|${t.dependenciesJson}"
 
 private fun signature(e: CalendarEvent) =
     "${e.span.start.toEpochMilli()}|${e.span.end.toEpochMilli()}|${e.allDay}|${e.busy}|${e.title}"
@@ -236,6 +237,7 @@ fun evaluate(
     // Lateness is raised for any open task; other questions wait until it is available.
     val open = tasks.filter { it.remainingDurationMillis > 0 }
     val byId = open.associateBy { it.id }
+    val waiting = waitingOn(tasks)
 
     val signatures = tasks.associate { it.id to signature(it) }
     val events = calendar.mapTo(mutableSetOf(), ::signature)
@@ -277,14 +279,14 @@ fun evaluate(
             }
         }
         for (id in changes.added) {
-            val task = byId[id]?.takeIf { it.isAvailable(nowMillis) } ?: continue
+            val task = byId[id]?.takeIf { it.isAvailable(nowMillis, waiting) } ?: continue
             if (!hooks.hasEstimate(task) && !hooks.hasLearnedKind(task)) {
                 found += Trigger(TriggerKind.NO_ESTIMATE, "estimate:$id", id, nowMillis)
             }
         }
     }
     for (task in open) {
-        if (task.isAvailable(nowMillis) && hooks.unratedItems(task) > 0) {
+        if (task.isAvailable(nowMillis, waiting) && hooks.unratedItems(task) > 0) {
             // Another worksheet is another question.
             found += Trigger(TriggerKind.UNRATED_ITEMS, "rating:${task.id}:${task.sheet?.hashCode() ?: 0}", task.id, nowMillis)
         }
@@ -295,8 +297,8 @@ fun evaluate(
         val task = byId[trigger.taskId]
         trigger.key !in previous.fired && task != null && when (trigger.kind) {
             TriggerKind.LATE_CHOICE -> trigger.key in late && couldMove(task).size > 1
-            TriggerKind.NO_ESTIMATE -> task.isAvailable(nowMillis) && !hooks.hasEstimate(task) && !hooks.hasLearnedKind(task)
-            TriggerKind.UNRATED_ITEMS -> task.isAvailable(nowMillis) && hooks.unratedItems(task) > 0
+            TriggerKind.NO_ESTIMATE -> task.isAvailable(nowMillis, waiting) && !hooks.hasEstimate(task) && !hooks.hasLearnedKind(task)
+            TriggerKind.UNRATED_ITEMS -> task.isAvailable(nowMillis, waiting) && hooks.unratedItems(task) > 0
             // Requests are handled as they come and never wait here.
             TriggerKind.ASKED -> false
         }
@@ -317,7 +319,8 @@ private fun todayPlan(
 ): List<Pair<String, TimeSpan>> {
     val today = now.atZone(zone).toLocalDate()
     val window = TimeSpan(today.atTime(8, 0).atZone(zone).toInstant(), today.atTime(22, 0).atZone(zone).toInstant())
-    val ordered = open.sortedWith(syncTaskOrder(verdicts)).map { it.toDue(Instant.MAX) }
+    val waiting = waitingOn(open)
+    val ordered = open.sortedWith(syncTaskOrder(verdicts)).map { it.toDue(Instant.MAX, waiting[it.id].orEmpty()) }
     var left = hours.on(today)
     return dayPlan(ordered, window, now, busy, zone, hours.sets).mapNotNull { (id, span) ->
         val length = minOf(left, span.duration)

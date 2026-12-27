@@ -54,6 +54,22 @@ class AvailabilityCallersTest {
         )
     }
 
+    /** The date-only check ignores what a task waits for, so who uses it is listed. */
+    @Test
+    fun `the date alone decides availability only here`() {
+        assertEquals(
+            listOf(
+                "Availability.kt",
+                // The day schedule, which orders waiting work itself.
+                "LocalTasksScreen.kt",
+                // Words the "available from" date.
+                "McpServer.kt",
+                "OwnedTaskFits.kt",
+            ),
+            using("""(?<!\.)\bisAvailable\((it\.|task\.)?(earliestStartEpochMillis\b|it,)"""),
+        )
+    }
+
     @Test
     fun `routine ticks and skips are written in one place`() {
         assertEquals(listOf("Routines.kt"), using("""historyEventDao\(\)\s*\.insert\("""))

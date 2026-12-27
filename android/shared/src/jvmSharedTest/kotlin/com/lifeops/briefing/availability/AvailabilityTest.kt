@@ -68,9 +68,9 @@ class AvailabilityTest {
 
     @Test fun aTaskCannotBeFinishedEarlyButCanAlwaysBeReopened() {
         val later = task(earliest = at(6, 9))
-        assertThrows(NotAvailableException::class.java) { later.completedAs(true, millis(at(6, 8))) }
-        assertTrue(later.completedAs(true, millis(at(6, 9))).completed)
-        assertFalse(later.copy(completed = true).completedAs(false, millis(at(4, 0))).completed)
+        assertThrows(NotAvailableException::class.java) { later.completedAs(true, millis(at(6, 8)), listOf(later)) }
+        assertTrue(later.completedAs(true, millis(at(6, 9)), listOf(later)).completed)
+        assertFalse(later.copy(completed = true).completedAs(false, millis(at(4, 0)), listOf(later)).completed)
     }
 
     @Test fun repeatsKeepTheOffsetBeforeTheDueTime() {

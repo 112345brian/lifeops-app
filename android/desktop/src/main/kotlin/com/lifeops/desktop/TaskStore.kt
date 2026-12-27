@@ -3,6 +3,8 @@ package com.lifeops.desktop
 import com.lifeops.briefing.DEFAULT_ESTIMATE_MILLIS
 import com.lifeops.briefing.MAX_LOG_MILLIS
 import com.lifeops.briefing.availability.RoutineGate
+import com.lifeops.briefing.availability.checkedDependencies
+import com.lifeops.briefing.availability.dependencyLinks
 import com.lifeops.briefing.availability.completedAs
 import com.lifeops.briefing.availability.requireCanFinish
 import com.lifeops.briefing.data.withLead
@@ -149,6 +151,7 @@ class TaskStore(
         title: String, minutes: Long?, due: String? = null, priority: Int = 0, kind: String? = null,
         recurrenceJson: String? = null, availableFrom: String? = null, listName: String? = null, hours: String? = null,
         extras: TaskExtras = TaskExtras(),
+        waitsFor: List<String> = emptyList(),
     ): SyncTask {
         val name = cleanTitle(title)
         val id = "local:${UUID.randomUUID()}"
@@ -168,7 +171,10 @@ class TaskStore(
             estimateGuessed = minutes == null,
         ).withExtras(extras)
         val saved = change { tasks ->
-            tasks + task.copy(kind = if (kind == null) suggestKind(name, tasks.map { it.toPastTask() })?.kind else cleanKind(kind))
+            tasks + task.copy(
+                kind = if (kind == null) suggestKind(name, tasks.map { it.toPastTask() })?.kind else cleanKind(kind),
+                dependenciesJson = checkedDependencies(id, waitsFor, dependencyLinks(tasks)),
+            )
         }
         return saved.tasks.first { it.id == id }
     }
@@ -177,10 +183,10 @@ class TaskStore(
     fun edit(
         id: String, title: String? = null, minutes: Long? = null, due: String? = null, priority: Int? = null,
         kind: String? = null, availableFrom: String? = null, listName: String? = null, hours: String? = null,
-        extras: TaskExtras = TaskExtras(),
+        extras: TaskExtras = TaskExtras(), waitsFor: List<String>? = null,
     ): SyncTask {
         val sets = hourSets()
-        return editOne(id) { task ->
+        return editOne(id) { task, all ->
         val deadline = if (due == null) task.deadlineEpochMillis else parseDue(due, zone)
         // Blank makes it available now.
         val from = availableFrom?.let { parseAvailable(it, zone) ?: minOf(now(), task.earliestStartEpochMillis) }
@@ -200,6 +206,8 @@ class TaskStore(
             recurrenceJson = if (availableFrom == null) rule else withLead(rule, parseAvailable(availableFrom, zone), deadline, zone),
             priority = priority?.let(::checkedPriority) ?: task.priority,
             kind = if (kind == null) task.kind else cleanKind(kind),
+            dependenciesJson = if (waitsFor == null) task.dependenciesJson
+                else checkedDependencies(task.id, waitsFor, dependencyLinks(all)),
         ).withExtras(extras)
         }
     }
@@ -218,12 +226,15 @@ class TaskStore(
      * task makes the next one, and reopening takes back a next one nobody touched. */
     fun setCompleted(id: String, completed: Boolean): SyncTask {
         // Refused before the timer is touched.
-        if (completed) requireCanFinish(requireNotNull(list().tasks.find { it.id == id }) { "No such task" }, now())
+        if (completed) {
+            val all = list().tasks
+            requireCanFinish(requireNotNull(all.find { it.id == id }) { "No such task" }, now(), all)
+        }
         if (completed) stopTimer(id)
         var result: SyncTask? = null
         change { tasks ->
             val task = requireNotNull(tasks.find { it.id == id }) { "No such task" }
-            val changed = task.completedAs(completed, now()).also { result = it }
+            val changed = task.completedAs(completed, now(), tasks).also { result = it }
             val all = tasks.map { if (it.id == id) changed else it }
             val next = all.find { it.id == nextInstanceId(id) }
             when {
@@ -244,7 +255,7 @@ class TaskStore(
         locked { saveTimers(timersUnlocked() - id) }
     }
 
-    fun logTime(id: String, minutes: Long): SyncTask = editOne(id) {
+    fun logTime(id: String, minutes: Long): SyncTask = editOne(id) { it, _ ->
         it.copy(spentJson = addLogEntry(it.spentJson, "log:${now()}:${UUID.randomUUID().toString().take(8)}", millisFor(minutes)))
     }
 
@@ -282,7 +293,7 @@ class TaskStore(
     }
 
     /** Corrects the session recorded last; 0 takes it back. */
-    fun fixLast(id: String, minutes: Long): SyncTask = editOne(id) {
+    fun fixLast(id: String, minutes: Long): SyncTask = editOne(id) { it, _ ->
         val last = requireNotNull(lastSession(it.spentJson)) { "No session to fix" }
         require(minutes in 0..MAX_LOG_MILLIS / 60_000) { "Minutes must be 0 to ${MAX_LOG_MILLIS / 60_000}" }
         it.copy(spentJson = logJson(logEntries(it.spentJson) + (last.first to minutes * 60_000)))
@@ -299,11 +310,12 @@ class TaskStore(
 
     private fun saveTimers(timers: Map<String, Long>) = writeAtomically(timerFile, JSONObject(timers).toString())
 
-    private fun editOne(id: String, edit: (SyncTask) -> SyncTask): SyncTask {
+    /** [edit] also gets every task, for checks across them. */
+    private fun editOne(id: String, edit: (SyncTask, List<SyncTask>) -> SyncTask): SyncTask {
         var result: SyncTask? = null
         change { tasks ->
             val task = requireNotNull(tasks.find { it.id == id }) { "No such task" }
-            val changed = edit(task).also { result = it }
+            val changed = edit(task, tasks).also { result = it }
             tasks.map { if (it.id == id) changed else it }
         }
         return result!!
@@ -320,7 +332,7 @@ class TaskStore(
 
     /** A change to the steps, items or whose estimate counts. */
     fun update(id: String, edit: (SyncTask) -> SyncTask): SyncTask {
-        editOne(id, edit)
+        editOne(id) { task, _ -> edit(task) }
         return requireNotNull(list().tasks.find { it.id == id }) { "No such task" }
     }
 
