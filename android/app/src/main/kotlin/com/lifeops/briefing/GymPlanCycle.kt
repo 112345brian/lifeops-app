@@ -234,6 +234,7 @@ internal fun buildGymCandidateDays(
     blockedDates: Set<String>,
     calendarEvents: List<RawCalendarEvent>,
     deadlineLoadMinutesByDate: Map<LocalDate, Int>,
+    busyEvenings: Set<LocalDate> = emptySet(),
 ): List<GymDay> {
     val horizonEnd = today.plusDays((days - 1).toLong())
     val lookbackStart = today.minusDays(1) // need yesterday too, for dayAfterShow/priorNightBlocked
@@ -261,9 +262,9 @@ internal fun buildGymCandidateDays(
         GymDay(
             date = date,
             gymBlocked = date.toString() in blockedDates,
-            eveningBlocked = date in eveningBlocked,
+            eveningBlocked = date in eveningBlocked || date in busyEvenings,
             dayAfterShow = prev in shows,
-            priorNightBlocked = prev in eveningBlocked,
+            priorNightBlocked = prev in eveningBlocked || prev in busyEvenings,
             deadlineHeavy = heavy(date),
             sleepOk = true, // no on-device wearable sleep signal -- see top-level kdoc
         )
@@ -325,6 +326,8 @@ internal suspend fun runGymPlanCycle(
     creator: GymTaskCreator,
     deleter: GymTaskDeleter,
     now: LocalDateTime = LocalDateTime.now(),
+    // Evenings the phone's calendar has taken (data/PhoneCalendar.gymEvenings).
+    busyEvenings: Set<LocalDate> = emptySet(),
 ): GymPlan {
     val today = now.toLocalDate()
     val windowDays = 14
@@ -345,7 +348,7 @@ internal suspend fun runGymPlanCycle(
     // FlowSavvy read -- the "reuse already-gathered context, don't re-fetch
     // it a different way" instruction this port follows throughout.
     val load = deadlineLoadMinutesByDate(incompleteTasks)
-    val days = buildGymCandidateDays(today, windowDays, blockedDates, fetched.calendarEvents, load)
+    val days = buildGymCandidateDays(today, windowDays, blockedDates, fetched.calendarEvents, load, busyEvenings)
 
     val input = GymInput(
         today = today,

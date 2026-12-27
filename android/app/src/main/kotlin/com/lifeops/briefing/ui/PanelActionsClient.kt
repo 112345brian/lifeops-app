@@ -5,6 +5,7 @@ import com.lifeops.briefing.AlertLevel
 import com.lifeops.briefing.LifeOpsComputeWorker
 import com.lifeops.briefing.applyGymPlanAlertToNudges
 import com.lifeops.briefing.computeGymPlanRespectingBlocks
+import com.lifeops.briefing.data.PhoneCalendar
 import com.lifeops.briefing.computeGymRing
 import com.lifeops.briefing.data.BlockedDayEntity
 import com.lifeops.briefing.data.HistoryEventEntity
@@ -146,7 +147,8 @@ object PanelActionsClient {
         val db = LifeOpsDatabase.getInstance(context)
         db.blockedDayDao().upsert(BlockedDayEntity(date = date, source = "ui"))
 
-        val plan = computeGymPlanRespectingBlocks(db, LocalDateTime.now())
+        val now = LocalDateTime.now()
+        val plan = computeGymPlanRespectingBlocks(db, now, busyEvenings = PhoneCalendar.gymEvenings(context, now.toLocalDate()))
         if (plan.alert.level != AlertLevel.NONE) {
             applyGymPlanAlertToNudges(context, plan.alert.text)
         }

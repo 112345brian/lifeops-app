@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.data.PhoneCalendar
+import com.lifeops.briefing.data.TodayEvent
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import com.lifeops.briefing.data.LifeOpsDatabase
@@ -88,9 +90,11 @@ fun TodayScreen(modifier: Modifier = Modifier) {
     // leaving it stuck checked forever with no task actually completed.
     var completingTaskId by remember { mutableStateOf<String?>(null) }
 
+    var phoneDay by remember { mutableStateOf(emptyList<TodayEvent>()) }
     suspend fun reload() {
         loading = true
         data = TodayRepository.load(context)
+        phoneDay = withContext(Dispatchers.IO) { PhoneCalendar.addToday(context, data.nextTasks) }.events
         loading = false
     }
 
@@ -160,7 +164,7 @@ fun TodayScreen(modifier: Modifier = Modifier) {
                     // A routine skipped or done today stops asking here; the next
                     // refresh recomputes the rest.
                     briefing = data.briefing.quietFor(routines),
-                    nextTasks = withLocalTasks(data.nextTasks, owned),
+                    nextTasks = withLocalTasks(data.nextTasks.copy(events = phoneDay), owned),
                     loading = loading,
                     notice = "Add the LifeOps widget to start syncing."
                         .takeIf { data.noWidgetPlaced && !loading },

@@ -375,11 +375,16 @@ fun plan(input: GymInput): GymPlan {
  * real device data today). This is the one piece of that fuller context
  * that IS real and wired: whether a day is blocked.
  */
-suspend fun gymDaysRespectingBlocks(blockedDayDao: BlockedDayDao, today: LocalDate, days: Int = 14): List<GymDay> {
+suspend fun gymDaysRespectingBlocks(
+    blockedDayDao: BlockedDayDao, today: LocalDate, days: Int = 14, busyEvenings: Set<LocalDate> = emptySet(),
+): List<GymDay> {
     val endDate = today.plusDays((days - 1).toLong())
     val blocked = blockedDayDao.getDatesBetween(today.toString(), endDate.toString()).toSet()
     return (0 until days).map { offset ->
         val date = today.plusDays(offset.toLong())
-        GymDay(date = date, gymBlocked = date.toString() in blocked)
+        GymDay(
+            date = date, gymBlocked = date.toString() in blocked,
+            eveningBlocked = date in busyEvenings, priorNightBlocked = date.minusDays(1) in busyEvenings,
+        )
     }
 }

@@ -3,6 +3,7 @@ package com.lifeops.briefing.data
 import com.lifeops.briefing.Assignment
 import com.lifeops.briefing.RawTaskItem
 import com.lifeops.briefing.scheduling.Due
+import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.fits
 import java.time.Duration
 import java.time.Instant
@@ -30,7 +31,7 @@ fun withOwnedTasks(remote: List<RawTaskItem>, owned: List<OwnedTaskEntity>, zone
 
 /** Titles of upcoming work that cannot be finished in time at [hoursPerDay]. Overdue work
  * is reported separately but still uses up hours. */
-fun shortOfTimeTitles(assignments: List<Assignment>, now: LocalDateTime, hoursPerDay: Int, zone: ZoneId = ZoneId.systemDefault()): List<String> {
+fun shortOfTimeTitles(assignments: List<Assignment>, now: LocalDateTime, hoursPerDay: Int, zone: ZoneId = ZoneId.systemDefault(), busy: List<TimeSpan> = emptyList()): List<String> {
     val start = now.atZone(zone).toInstant()
     val due = assignments.withIndex().filter { (it.value.remainingMin ?: 0.0) > 0 && it.value.dueInHours != null }
     val verdicts = fits(
@@ -38,7 +39,7 @@ fun shortOfTimeTitles(assignments: List<Assignment>, now: LocalDateTime, hoursPe
             Due(it.index.toString(), Duration.ofMinutes(it.value.remainingMin!!.toLong()),
                 start.plusSeconds((it.value.dueInHours!! * 3600).toLong()))
         },
-        start, Duration.ofHours(hoursPerDay.toLong()), zone,
+        start, Duration.ofHours(hoursPerDay.toLong()), zone, busy,
     )
     return due.filter { verdicts.getValue(it.index.toString()).let { fit -> fit.short && !fit.overdue } }
         .sortedBy { it.value.dueInHours }.map { it.value.title ?: "" }
