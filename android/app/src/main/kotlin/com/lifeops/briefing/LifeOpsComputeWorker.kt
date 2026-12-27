@@ -237,7 +237,7 @@ internal fun courseworkHoursNext7d(assignments: List<Assignment>): Double =
  * falling back to `routine_store.py`'s own default (`times=4`) otherwise. */
 internal suspend fun computeGymRing(db: LifeOpsDatabase, now: LocalDateTime): GymRing {
     val persistedGym = db.routineDao().getById("gym")
-    val target = persistedGym?.timesPerWindow ?: 4
+    val target = persistedGym?.timesPerWindow ?: GYM_DEFAULT_TARGET
     val timestamps = db.historyEventDao().getTimestampsIsoForDomain("gym")
     // Anchor/perDays are pinned to WINDOW/7 here regardless of what a
     // persisted "gym" RoutineEntity's own anchor field says -- gym's ring is
@@ -245,17 +245,13 @@ internal suspend fun computeGymRing(db: LifeOpsDatabase, now: LocalDateTime): Gy
     // and trusting an arbitrary persisted anchor value would risk an
     // unrepresentable RoutineStatus.SinceLast result here. Only the target
     // count is taken from the persisted row.
-    val routine = Routine(id = "gym", times = target, perDays = 7, anchor = Anchor.WINDOW)
+    val routine = gymRingRoutine(target)
     val gymStatus = status(routine, timestamps, now) as RoutineStatus.Window
     val todayDone = timestamps.any { runCatching { LocalDateTime.parse(it).toLocalDate() }.getOrNull() == now.toLocalDate() }
     val gymLast7d = gymStatus.timesThisWindow
     val skips = db.historyEventDao().getForDomain("gym_skip").map { it.toIsoLocalDateTime() }
-    val color = when {
-        todayDone || gymLast7d >= target -> "green"
-        isSkipped(target, 7, skips, timestamps, now) -> GYM_SKIPPED
-        gymLast7d >= maxOf(0, target - 2) -> "yellow"
-        else -> "red"
-    }
+    val skipped = isSkipped(routine.times, routine.perDays, skips, timestamps, now)
+    val color = gymRingColorName(gymLast7d, target, todayDone, skipped)
     return GymRing(
         fill = if (target > 0) (gymLast7d.toFloat() / target).coerceIn(0f, 1f) else 0f,
         color = color,
@@ -402,8 +398,8 @@ internal suspend fun computeSocialNudges(
     now: LocalDateTime,
     silenced: Set<String> = emptySet(),
 ): List<String> {
-    val partnerRoutine = persistedRoutine(db, "partner", Routine(id = "partner", times = 1, perDays = 7, anchor = Anchor.SINCE_LAST))
-    val friendsRoutine = persistedRoutine(db, "friends", Routine(id = "friends", times = 1, perDays = 7, anchor = Anchor.SINCE_LAST))
+    val partnerRoutine = persistedRoutine(db, "partner", partnerRoutine())
+    val friendsRoutine = persistedRoutine(db, "friends", friendsRoutine())
     suspend fun days(routine: Routine): Int? {
         if (routine.id in silenced) return null
         val done = db.historyEventDao().getTimestampsIsoForDomain(routine.id)

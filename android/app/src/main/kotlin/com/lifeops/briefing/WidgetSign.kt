@@ -43,5 +43,3 @@ internal fun BriefingState.without(domains: Set<String>): BriefingState {
         attentionHeadline = worst?.let { it.recommendedAction ?: it.title },
     )
 }
-
-internal const val GYM_SKIPPED = "skipped"

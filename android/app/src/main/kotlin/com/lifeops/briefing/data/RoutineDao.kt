@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
 
 /** CRUD for [RoutineEntity]. `id` is a stable, small, well-known set today
  * ("gym"/"partner"/"friends"/"meal", per `routine_store.py`'s
@@ -45,4 +46,7 @@ interface RoutineDao {
 
     @Query("SELECT * FROM routines ORDER BY id")
     suspend fun getAll(): List<RoutineEntity>
+
+    @Query("SELECT * FROM routines ORDER BY id")
+    fun observeAll(): Flow<List<RoutineEntity>>
 }

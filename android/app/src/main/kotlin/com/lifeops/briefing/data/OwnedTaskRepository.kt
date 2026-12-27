@@ -127,28 +127,4 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
     }
 
     private fun cleanTitle(title: String) = title.replace("\u0000", "").trim().take(500)
-
-    /** Caller previews and confirms each estimate/earliest start. Cache does
-     * not expose a reliable typed estimate, so no duration is silently guessed.
-     * A malformed or missing candidate rolls back the entire batch. */
-    suspend fun importReviewedCache(candidates: List<ReviewedCacheTask>): ImportResult = database.withTransaction {
-        require(candidates.map { it.cacheId }.distinct().size == candidates.size) { "Duplicate import candidates" }
-        val imported = candidates.map { candidate ->
-            val cached = requireNotNull(database.taskCacheDao().getById(candidate.cacheId)) { "Cached task missing: ${candidate.cacheId}" }
-            OwnedTaskEntity(
-                id = "flowsavvy:${cached.id}", title = cached.title,
-                estimatedDurationMillis = candidate.durationMillis,
-                earliestStartEpochMillis = candidate.earliestStartEpochMillis,
-                deadlineEpochMillis = cached.dueAtEpochMillis,
-                completed = cached.completed, priority = candidate.priority,
-                sourceProvider = "flowsavvy", sourceId = cached.id, sourceJson = cached.sourceJson,
-            )
-        }
-        val ids = database.ownedTaskDao().insertIfAbsent(imported)
-        ImportResult(inserted = ids.count { it != -1L }, alreadyPresent = ids.count { it == -1L })
-    }
 }
-
-data class ReviewedCacheTask(val cacheId: String, val durationMillis: Long,
-                             val earliestStartEpochMillis: Long, val priority: Int = 0)
-data class ImportResult(val inserted: Int, val alreadyPresent: Int)
