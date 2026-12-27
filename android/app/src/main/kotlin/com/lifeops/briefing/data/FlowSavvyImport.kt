@@ -3,6 +3,10 @@ package com.lifeops.briefing.data
 import androidx.room.withTransaction
 import com.lifeops.briefing.FlowSavvyClient
 import com.lifeops.briefing.flowSavvyPriority
+import com.lifeops.briefing.cleanBuffer
+import com.lifeops.briefing.cleanColour
+import com.lifeops.briefing.cleanLocation
+import com.lifeops.briefing.plainNotes
 import com.lifeops.briefing.availability.WeeklyWindows
 import org.json.JSONArray
 import java.time.LocalDate
@@ -58,6 +62,11 @@ suspend fun importFromFlowSavvy(
             val minutes = item.optInt("durationMinutes", 0).takeIf { it > 0 } ?: DEFAULT_TASK_MINUTES
             val block = item.optInt("minLengthMinutes", 0)
             OwnedTaskEntity(
+                notes = plainNotes(item.text("notes")),
+                location = cleanLocation(item.text("location")),
+                colour = cleanColour(item.text("customColor")),
+                bufferBeforeMinutes = cleanBuffer(item.optInt("bufferBeforeMinutes", 0)),
+                bufferAfterMinutes = cleanBuffer(item.optInt("bufferAfterMinutes", 0)),
                 priority = flowSavvyPriority(item.text("priority")),
                 minimumBlockMillis = (if (block > 0) minOf(block, minutes) else 15) * 60_000L,
                 wholeBlock = block >= minutes,

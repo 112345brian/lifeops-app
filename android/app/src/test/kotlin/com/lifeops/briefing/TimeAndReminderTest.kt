@@ -214,7 +214,7 @@ class TimeAndReminderTest {
         }
         val after = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
             .allowMainThreadQueries().addMigrations(LifeOpsDatabase.MIGRATION_4_5, LifeOpsDatabase.MIGRATION_5_6, LifeOpsDatabase.MIGRATION_6_7,
-                LifeOpsDatabase.MIGRATION_7_8).build()
+                LifeOpsDatabase.MIGRATION_7_8, LifeOpsDatabase.MIGRATION_9_10).build()
         try {
             val task = after.ownedTaskDao().getById("a")!!
             assertEquals(20_000L, task.spentDurationMillis)

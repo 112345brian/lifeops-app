@@ -191,6 +191,7 @@ internal fun assignmentsFromTasks(tasks: List<RawTaskItem>, now: LocalDateTime):
             startsInHours = starts?.let { Duration.between(now, it).toMinutes() / 60.0 },
             priority = t.priority,
             hours = t.hours,
+            bufferMinutes = t.bufferMinutes,
             title = t.title ?: "",
             dueInHours = hours,
             dueInDays = hours / 24.0,

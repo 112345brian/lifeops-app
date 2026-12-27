@@ -31,6 +31,11 @@ import com.lifeops.briefing.shownMinutes
 import com.lifeops.briefing.Learning
 import com.lifeops.briefing.PastTask
 import com.lifeops.briefing.toPastTask
+import com.lifeops.briefing.TaskDetails
+import com.lifeops.briefing.details
+import com.lifeops.briefing.data.Recurrence
+import com.lifeops.briefing.ui.TaskDetailsFields
+import com.lifeops.briefing.ui.TaskDetailsSummary
 import com.lifeops.briefing.ui.TaskBreakdown
 import com.lifeops.briefing.lastSession
 import com.lifeops.briefing.learnedEstimate
@@ -55,9 +60,9 @@ import java.time.format.DateTimeFormatter
 interface TaskCommands {
     /** Null [minutes]: not given, so learned. Blank [kind]: none. */
     fun add(title: String, minutes: Long?, due: String, priority: Int, kind: String, recurrenceJson: String?,
-        availableFrom: String, listName: String)
+        availableFrom: String, listName: String, extras: TaskExtras = TaskExtras())
     fun edit(id: String, title: String, minutes: Long?, due: String, priority: Int, kind: String,
-        availableFrom: String?, listName: String)
+        availableFrom: String?, listName: String, extras: TaskExtras = TaskExtras())
     fun setCompleted(id: String, completed: Boolean)
     fun delete(id: String)
     fun logTime(id: String, minutes: Long)
@@ -112,8 +117,8 @@ fun TasksPage(
     val learning = remember(tasks) { Learning(tasks) }
     var session by remember { mutableStateOf<Pair<SyncTask, Boolean>?>(null) }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TaskForm(null, "Add task", past) { title, minutes, due, priority, kind, repeat, from, name ->
-            commands?.add(title, minutes, due, priority, kind, repeat, from.orEmpty(), name)
+        TaskForm(null, "Add task", past) { title, minutes, due, priority, kind, repeat, from, name, extras ->
+            commands?.add(title, minutes, due, priority, kind, repeat, from.orEmpty(), name, extras)
         }
         if (lists.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -143,8 +148,8 @@ fun TasksPage(
             Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
                 Column(Modifier.fillMaxWidth().padding(14.dp)) {
                     if (editing == task.id) {
-                        TaskForm(task, "Save", past) { title, minutes, due, priority, kind, _, from, name ->
-                            commands?.edit(task.id, title, minutes, due, priority, kind, from, name)
+                        TaskForm(task, "Save", past) { title, minutes, due, priority, kind, _, from, name, extras ->
+                            commands?.edit(task.id, title, minutes, due, priority, kind, from, name, extras)
                             editing = null
                         }
                         TextButton(onClick = { editing = null }) { Text("Cancel") }
@@ -152,6 +157,7 @@ fun TasksPage(
                         val done = task.remainingDurationMillis == 0L
                         Text(task.title, style = MaterialTheme.typography.titleMedium)
                         listOfNotNull(task.listName, task.kind).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        TaskDetailsSummary(task.colour, task.location, task.notes)
                         Text(if (done) "Done" else leftLabel(task.estimatedDurationMillis, task.spentDurationMillis, task.remainingDurationMillis),
                             style = MaterialTheme.typography.bodySmall)
                         if (isLingering(task.deadlineEpochMillis, task.earliestStartEpochMillis, done, now.toEpochMilli())) {
@@ -263,9 +269,20 @@ fun TasksPage(
 @Composable
 private fun TaskForm(
     task: SyncTask?, button: String, past: List<PastTask>,
-    /** The last two are "available from" (null: left alone) and the list. */
-    onSave: (String, Long?, String, Int, String, String?, String?, String) -> Unit,
+    /** After the repeat come "available from" (null: left alone), the list and the rest. */
+    onSave: (String, Long?, String, Int, String, String?, String?, String, TaskExtras) -> Unit,
 ) {
+    // The less used fields; open when editing.
+    var more by remember { mutableStateOf(task != null) }
+    var hours by remember { mutableStateOf(task?.hoursSpec.orEmpty()) }
+    var block by remember {
+        mutableStateOf(if (task?.wholeBlock == true) 0L else (task?.minimumBlockMillis ?: (15 * 60_000L)) / 60_000)
+    }
+    var blockPicked by remember { mutableStateOf(false) }
+    var dropIfMissed by remember { mutableStateOf(task?.dropIfMissed ?: false) }
+    var pickedRepeat by remember { mutableStateOf(Recurrence.parse(task?.recurrenceJson)) }
+    var repeatPicked by remember { mutableStateOf(false) }
+    var details by remember { mutableStateOf(task?.details ?: TaskDetails()) }
     var listName by remember { mutableStateOf(task?.listName.orEmpty()) }
     val shownFrom = task?.earliestStartEpochMillis?.takeIf { it > System.currentTimeMillis() }?.let { dueText(it) }.orEmpty()
     var from by remember { mutableStateOf(shownFrom) }
@@ -298,6 +315,23 @@ private fun TaskForm(
             OutlinedTextField(from, { from = it }, label = { Text("Available from") }, singleLine = true, modifier = Modifier.weight(1f))
             OutlinedTextField(listName, { listName = it }, label = { Text("List") }, singleLine = true, modifier = Modifier.weight(1f))
         }
+        TextButton(onClick = { more = !more }) { Text(if (more) "Less" else "More") }
+        if (more) {
+            OutlinedTextField(hours, { hours = it }, label = { Text("Hours (mon-fri 09:00-17:00)") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth())
+            ChipChoice("Shortest block", listOf(15L to "15 min", 30L to "30 min", 60L to "1 h", 0L to "All"), block) {
+                block = it
+                blockPicked = true
+            }
+            val shown = if (repeatPicked) pickedRepeat else
+                pickedRepeat ?: read?.repeat?.let { Recurrence.parse(it.toJson(read.deadline)) }
+            RepeatFields(shown, due.isNotBlank() || read?.deadline != null) { pickedRepeat = it; repeatPicked = true }
+            if (shown != null) {
+                FilterChip(selected = dropIfMissed, onClick = { dropIfMissed = !dropIfMissed },
+                    label = { Text("Drop if missed") })
+            }
+            TaskDetailsFields(details) { details = it }
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Normal", "High", "Highest").forEachIndexed { value, label ->
                 FilterChip(selected = priority == value, onClick = { pickedPriority = value }, label = { Text(label) })
@@ -310,14 +344,26 @@ private fun TaskForm(
                     count == null && (minutes.isNotBlank() || read?.minutes != null) -> "Check the minutes."
                     runCatching { parseDue(date) }.isFailure -> "Check the due date."
                     runCatching { parseAvailable(from) }.isFailure -> "Check the available date."
+                    runCatching { cleanHours(hours) }.isFailure -> "Check the hours."
                     else -> null
                 }
                 if (problem == null) {
+                    val extras = TaskExtras(
+                        hours = hours,
+                        // An unusual length from elsewhere is left unless one is picked.
+                        wholeBlock = (block == 0L).takeIf { blockPicked },
+                        minimumBlockMillis = ((if (block == 0L) 15 else block) * 60_000).takeIf { blockPicked },
+                        dropIfMissed = dropIfMissed,
+                        repeat = if (repeatPicked) pickedRepeat?.toJson().orEmpty() else null,
+                        details = details,
+                    )
                     onSave(read?.title ?: title, count, date, priority, kind, read?.repeat?.toJson(read.deadline),
-                        from.takeIf { task == null || it != shownFrom }, listName)
+                        from.takeIf { task == null || it != shownFrom }, listName, extras)
                     if (task == null) {
                         title = ""; minutes = ""; typedKind = null; due = ""; pickedPriority = null; asTyped = false
                         from = ""
+                        hours = ""; block = 15; blockPicked = false; dropIfMissed = false
+                        pickedRepeat = null; repeatPicked = false; details = TaskDetails()
                     }
                 }
             }) { Text(button) }

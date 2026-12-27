@@ -69,6 +69,14 @@ data class SyncTask(
     val wholeBlock: Boolean = false,
     /** A repeat that is missed moves on to the next one instead of staying overdue. */
     val dropIfMissed: Boolean = false,
+    /** Plain text. */
+    val notes: String? = null,
+    val location: String? = null,
+    /** "#RRGGBB" or null. */
+    val colour: String? = null,
+    /** Time kept free before and after the work. */
+    val bufferBeforeMinutes: Int = 0,
+    val bufferAfterMinutes: Int = 0,
 ) {
     val spentDurationMillis: Long
         get() = spentMillis(completedDurationMillis, spentJson)
@@ -102,6 +110,11 @@ data class SyncTask(
         "hoursSpec" to hoursSpec,
         "wholeBlock" to wholeBlock,
         "dropIfMissed" to dropIfMissed,
+        "notes" to notes,
+        "location" to location,
+        "colour" to colour,
+        "bufferBeforeMinutes" to bufferBeforeMinutes.toLong(),
+        "bufferAfterMinutes" to bufferAfterMinutes.toLong(),
     ) + logEntries(spentJson).mapKeys { SPENT + it.key } + partMarks(partsJson).mapKeys { PART + it.key } +
         itemMap(itemsJson).flatMap { (id, props) -> props.map { "$ITEM$id:${it.key}" to it.value.wire() } }
 
@@ -178,7 +191,9 @@ data class TaskOp(val device: String, val at: Long, val id: String, val set: Map
                 "priority" -> number(Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong())
                 "completed", "splittable", "estimateGuessed", "wholeBlock", "dropIfMissed", REVIVE -> flag()
                 "dependenciesJson", "pinnedBlocksJson" -> text()
-                "recurrenceJson", "sourceProvider", "sourceId", "sourceJson", "kind", "shape", "claudeWhy", "sheet", "listName", "hoursSpec" -> optionalText()
+                "recurrenceJson", "sourceProvider", "sourceId", "sourceJson", "kind", "shape", "claudeWhy", "sheet", "listName", "hoursSpec",
+                "notes", "location", "colour" -> optionalText()
+                "bufferBeforeMinutes", "bufferAfterMinutes" -> number(0..1440L)
                 "claudeMillis" -> number(0..Long.MAX_VALUE / 1000)
                 else -> when {
                     key.startsWith(SPENT) && key.length > SPENT.length -> number(0..MAX_LOG_MILLIS)
@@ -250,6 +265,11 @@ fun materialize(ops: Collection<TaskOp>): List<SyncTask> =
             hoursSpec = fields["hoursSpec"] as? String,
             wholeBlock = fields["wholeBlock"] as? Boolean ?: false,
             dropIfMissed = fields["dropIfMissed"] as? Boolean ?: false,
+            notes = fields["notes"] as? String,
+            location = fields["location"] as? String,
+            colour = fields["colour"] as? String,
+            bufferBeforeMinutes = (fields["bufferBeforeMinutes"] as? Long ?: 0).toInt(),
+            bufferAfterMinutes = (fields["bufferAfterMinutes"] as? Long ?: 0).toInt(),
             itemsJson = itemsJson(
                 fields.entries.filter { it.key.startsWith(ITEM) && it.value != null }
                     .groupBy { it.key.removePrefix(ITEM).substringBeforeLast(':') }

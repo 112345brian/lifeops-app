@@ -62,6 +62,7 @@ import com.lifeops.briefing.withDue
 import java.time.LocalDate
 import com.lifeops.briefing.ui.AttentionScreen
 import com.lifeops.briefing.ui.RoutineCard
+import com.lifeops.briefing.sync.RoutineEdit
 import com.lifeops.briefing.ui.TodaySummary
 import java.time.LocalDateTime
 
@@ -97,6 +98,9 @@ fun DesktopApp(
     suggestion: String? = null,
     /** The last request per task, null for the whole plan, as a line to show. */
     asks: Map<String?, String> = emptyMap(),
+    /** Routine windows changed here, by routine; shown until the phone's data is newer. */
+    routineEdits: Map<String, RoutineEdit> = emptyMap(),
+    onRoutineEdit: ((String, String, String) -> Unit)? = null,
 ) {
     Surface(modifier = Modifier.fillMaxSize()) {
         Row {
@@ -134,7 +138,7 @@ fun DesktopApp(
                             Instant.ofEpochMilli(nowEpochMillis),
                             busySpans(state.snapshot?.calendar.orEmpty()), shared.timers, asks = asks)
                         Page.ATTENTION -> state.snapshot?.let { AttentionScreen(it.quietBriefing(now)) } ?: NothingYet()
-                        Page.ROUTINES -> state.snapshot?.let { RoutinesPage(it, now) } ?: NothingYet()
+                        Page.ROUTINES -> state.snapshot?.let { RoutinesPage(it, now, routineEdits, onRoutineEdit) } ?: NothingYet()
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig)
                     }
                 }
@@ -208,7 +212,10 @@ internal fun completer(
 }
 
 @Composable
-private fun RoutinesPage(snapshot: PhoneSnapshot, now: LocalDateTime) {
+private fun RoutinesPage(
+    snapshot: PhoneSnapshot, now: LocalDateTime,
+    edits: Map<String, RoutineEdit>, onEdit: ((String, String, String) -> Unit)?,
+) {
     // The rule script runs on the phone; its answer only holds for the day it was given.
     val rules = snapshot.rules.takeIf {
         isoLocalDateTime(snapshot.exportedAtEpochMillis).take(10) == now.toLocalDate().toString()
@@ -230,6 +237,18 @@ private fun RoutinesPage(snapshot: PhoneSnapshot, now: LocalDateTime) {
                 label = rule?.label,
                 next = rule?.next?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
             )
+        }
+        if (onEdit != null && snapshot.routines.isNotEmpty()) {
+            item { Text("Windows", style = MaterialTheme.typography.titleMedium) }
+            // Every routine, closed ones included.
+            items(snapshot.routines, key = { "window:${it.id}" }) { routine ->
+                val edit = edits[routine.id]?.takeIf { it.at > snapshot.exportedAtEpochMillis }
+                RoutineWindowRow(
+                    routine.title,
+                    edit?.window ?: routine.window.orEmpty(),
+                    edit?.notBefore ?: routine.notBefore.orEmpty(),
+                ) { window, notBefore -> onEdit(routine.id, window, notBefore) }
+            }
         }
     }
 }

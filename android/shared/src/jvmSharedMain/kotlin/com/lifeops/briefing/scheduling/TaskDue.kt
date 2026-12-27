@@ -8,4 +8,5 @@ import java.time.Instant
 fun SyncTask.toDue(deadline: Instant) = Due(
     id, Duration.ofMillis(remainingDurationMillis), deadline, Instant.ofEpochMilli(earliestStartEpochMillis), priority,
     hoursSpec, Duration.ofMillis(minimumBlockMillis), wholeBlock,
+    Duration.ofMinutes(bufferBeforeMinutes.toLong()), Duration.ofMinutes(bufferAfterMinutes.toLong()),
 )

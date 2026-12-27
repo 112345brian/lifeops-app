@@ -45,6 +45,14 @@ data class OwnedTaskEntity(
     @ColumnInfo(defaultValue = "0") val wholeBlock: Boolean = false,
     /** A missed repeat moves on to the next one. */
     @ColumnInfo(defaultValue = "0") val dropIfMissed: Boolean = false,
+    /** Plain text. */
+    val notes: String? = null,
+    val location: String? = null,
+    /** "#RRGGBB" or null. */
+    val colour: String? = null,
+    /** Time kept free before and after the work. */
+    @ColumnInfo(defaultValue = "0") val bufferBeforeMinutes: Int = 0,
+    @ColumnInfo(defaultValue = "0") val bufferAfterMinutes: Int = 0,
 ) {
     init {
         require(id.isNotBlank()) { "Task ID must not be blank" }

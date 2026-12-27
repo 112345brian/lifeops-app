@@ -46,13 +46,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * - v7: adds when a routine ends; existing routines never do.
  * - v8: adds a task's list, scheduling hours and the whole-block and
  *   drop-if-missed flags.
+ * - v10: adds a task's notes, location, colour and buffers.
  */
 @Database(
     entities = [
         RoutineEntity::class, HistoryEventEntity::class, TaskCacheEntity::class,
         BlockedDayEntity::class, ChoreCycleStateEntity::class, OwnedTaskEntity::class,
     ],
-    version = 8,
+    version = 10,
     exportSchema = false,
 )
 abstract class LifeOpsDatabase : RoomDatabase() {
@@ -147,6 +148,17 @@ abstract class LifeOpsDatabase : RoomDatabase() {
             }
         }
 
+        /** v9 -> v10: task notes, location, colour and buffers. */
+        val MIGRATION_9_10: Migration = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `notes` TEXT")
+                db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `location` TEXT")
+                db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `colour` TEXT")
+                db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `bufferBeforeMinutes` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `bufferAfterMinutes` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile
         private var instance: LifeOpsDatabase? = null
 
@@ -161,7 +173,7 @@ abstract class LifeOpsDatabase : RoomDatabase() {
                     context.applicationContext,
                     LifeOpsDatabase::class.java,
                     DATABASE_NAME,
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_9_10).build().also { instance = it }
             }
         }
     }

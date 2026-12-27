@@ -13,6 +13,7 @@ import java.time.Duration
 import com.lifeops.briefing.scheduling.WorkHours
 import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
+import com.lifeops.briefing.TaskDetails
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -195,5 +196,25 @@ class LocalTaskFirstClassTest {
             .filter { file -> file.readText().let { "ownedTaskDao().update" in it && Regex("""\bcompleted\s*=\s*(true|if|args)""").containsMatchIn(it) } }
             .map { it.name }.toList()
         assertEquals(emptyList<String>(), offenders)
+    }
+
+    @Test fun importKeepsDetailsAndEditsCanClearThem() = runBlocking {
+        val remote = items(
+            """{"id":"9","title":"Visit","notes":"<p>Bring ID</p>","location":"Town hall","customColor":"#ff0000",""" +
+                """"bufferBeforeMinutes":15,"bufferAfterMinutes":30}""",
+        )
+        importFromFlowSavvy(db, { completed -> if (completed) items() else remote }, now = 5)
+        val task = byId("flowsavvy:9")!!
+        assertEquals("Bring ID", task.notes)
+        assertEquals("Town hall", task.location)
+        assertEquals("#FF0000", task.colour)
+        assertEquals(15, task.bufferBeforeMinutes)
+        assertEquals(30, task.bufferAfterMinutes)
+        // An edit that does not mention them leaves them.
+        repository.edit(task.id, "Visit", 60_000, null, 0, null, options = TaskOptions())
+        assertEquals("Bring ID", byId(task.id)!!.notes)
+        repository.edit(task.id, "Visit", 60_000, null, 0, null, options = TaskOptions(details = TaskDetails()))
+        assertNull(byId(task.id)!!.notes)
+        assertEquals(0, byId(task.id)!!.bufferBeforeMinutes)
     }
 }

@@ -93,6 +93,7 @@ data class Assignment(
     val priority: Int = 0,
     /** Scheduling hours; see [RawTaskItem.hours]. */
     val hours: String? = null,
+    val bufferMinutes: Int = 0,
 )
 
 /** One `(message, severity)` alert, mirroring the Python tuple shape verbatim. */

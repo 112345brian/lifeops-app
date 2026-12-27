@@ -407,7 +407,7 @@ class LifeOpsDatabaseTest {
         context.deleteDatabase(name)
         fun open() = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
             .allowMainThreadQueries()
-            .addMigrations(LifeOpsDatabase.MIGRATION_6_7, LifeOpsDatabase.MIGRATION_7_8).build()
+            .addMigrations(LifeOpsDatabase.MIGRATION_6_7, LifeOpsDatabase.MIGRATION_7_8, LifeOpsDatabase.MIGRATION_9_10).build()
         // Only `routines` (7) and `owned_tasks` (8) changed since 6, so those are put back.
         open().apply { openHelper.writableDatabase }.close()
         SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use {
@@ -444,6 +444,41 @@ class LifeOpsDatabaseTest {
                 dropIfMissed = true)
             upgraded.ownedTaskDao().update(set)
             assertEquals(set, upgraded.ownedTaskDao().getById("a"))
+        } finally {
+            upgraded.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun upgradingFromNineAddsTaskDetails() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val name = "migration-9-10.db"
+        context.deleteDatabase(name)
+        fun open() = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
+            .allowMainThreadQueries().addMigrations(LifeOpsDatabase.MIGRATION_9_10).build()
+        open().apply { openHelper.writableDatabase }.close()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use {
+            ownedTasksBeforeEight(it)
+            it.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `listName` TEXT")
+            it.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `hoursSpec` TEXT")
+            it.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `wholeBlock` INTEGER NOT NULL DEFAULT 0")
+            it.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `dropIfMissed` INTEGER NOT NULL DEFAULT 0")
+            it.execSQL(
+                "INSERT INTO owned_tasks (id, title, estimatedDurationMillis, completedDurationMillis, " +
+                    "earliestStartEpochMillis, priority, completed, splittable, minimumBlockMillis, " +
+                    "dependenciesJson, pinnedBlocksJson) VALUES ('a','A',60000,0,0,0,0,0,900000,'[]','[]')",
+            )
+            it.version = 9
+        }
+        val upgraded = open()
+        try {
+            val task = upgraded.ownedTaskDao().getById("a")!!
+            assertNull(task.notes)
+            assertNull(task.location)
+            assertNull(task.colour)
+            assertEquals(0, task.bufferBeforeMinutes)
+            assertEquals(0, task.bufferAfterMinutes)
         } finally {
             upgraded.close()
             context.deleteDatabase(name)

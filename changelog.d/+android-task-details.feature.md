@@ -1,0 +1,1 @@
+Android tasks have notes, a location, a colour and buffer time before and after, editable on the phone, the desktop and through the desktop's MCP server, and kept on import from FlowSavvy. The desktop app can now edit every task field the phone can, and routine windows.

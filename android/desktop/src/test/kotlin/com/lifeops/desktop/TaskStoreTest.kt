@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.TaskDetails
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.withItem
 import com.lifeops.briefing.sync.changes
@@ -186,9 +187,9 @@ class TaskStoreTest {
         val ticked = mutableListOf<String>()
         val commands = object : TaskCommands {
             override fun add(title: String, minutes: Long?, due: String, priority: Int, kind: String, recurrenceJson: String?,
-                availableFrom: String, listName: String) = Unit
+                availableFrom: String, listName: String, extras: TaskExtras) = Unit
             override fun edit(id: String, title: String, minutes: Long?, due: String, priority: Int, kind: String,
-                availableFrom: String?, listName: String) = Unit
+                availableFrom: String?, listName: String, extras: TaskExtras) = Unit
             override fun setCompleted(id: String, completed: Boolean) {
                 ticked.add("shared:$id")
             }
@@ -348,5 +349,32 @@ class TaskStoreTest {
         assertFalse("Later" in call("list_tasks", """{"include_upcoming":true,"list":"Work"}""").toString())
         desk.edit(id, availableFrom = "")
         assertTrue(desk.setCompleted(id, true).completed)
+    }
+
+    @Test
+    fun `the window can edit every field, and the assistant the details`() {
+        val desk = store("fields")
+        val id = desk.add("Visit", 30, "2027-01-31 17:00", extras = TaskExtras(
+            hours = "mon-fri 09:00-17:00", repeat = """{"every":1,"unit":"month"}""",
+            details = TaskDetails(location = "Town hall", bufferBeforeMinutes = 15),
+        )).id
+        val made = desk.list().tasks.single()
+        assertEquals("mon-fri 09:00-17:00", made.hoursSpec)
+        assertEquals("""{"every":1,"unit":"month","day":31}""", made.recurrenceJson)
+        assertEquals("Town hall", made.location)
+        val edited = desk.edit(id, extras = TaskExtras(hours = "", wholeBlock = true, dropIfMissed = true, repeat = ""))
+        assertEquals(null, edited.hoursSpec)
+        assertEquals(null, edited.recurrenceJson)
+        assertTrue(edited.wholeBlock && edited.dropIfMissed)
+        assertEquals("Town hall", edited.location)
+
+        val added = tool("add_task", JSONObject("""{"title":"x","notes":"n","colour":"blue","buffer_after_minutes":10}"""))
+        assertEquals("#1976D2", added.first.getString("colour"))
+        assertEquals(10, added.first.getInt("buffer_after_minutes"))
+        val mcpId = added.first.getString("id")
+        assertTrue(tool("edit_task", JSONObject("""{"id":"$mcpId","title":"y","colour":"puce"}""")).second)
+        val cleared = tool("edit_task", JSONObject("""{"id":"$mcpId","notes":""}""")).first
+        assertEquals("x", cleared.getString("title"))
+        assertFalse(cleared.has("notes"))
     }
 }

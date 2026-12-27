@@ -1,6 +1,7 @@
 package com.lifeops.desktop
 
 import com.lifeops.briefing.sync.SyncTask
+import com.lifeops.briefing.sync.RoutineEdit
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +46,8 @@ fun main() = application {
         var syncProblem by remember { mutableStateOf<String?>(null) }
         var suggestion by remember { mutableStateOf<Suggestion?>(null) }
 
+        var routineEdits by remember { mutableStateOf(cloud.routineEdits()) }
+
         var asks by remember { mutableStateOf(emptyMap<String?, String>()) }
         fun readAskLines(): Map<String?, String> = askLines(TaskStore.defaultStateDir(), System.currentTimeMillis())
         /** Runs one change, if any, then reads the tasks again. */
@@ -67,11 +70,11 @@ fun main() = application {
                     scope.launch { tasksAfter(change); syncNow() }
                 }
                 override fun add(title: String, minutes: Long?, due: String, priority: Int, kind: String, recurrenceJson: String?,
-                    availableFrom: String, listName: String) =
-                    run { add(title, minutes, due, priority, kind, recurrenceJson, availableFrom, listName) }
+                    availableFrom: String, listName: String, extras: TaskExtras) =
+                    run { add(title, minutes, due, priority, kind, recurrenceJson, availableFrom, listName, extras = extras) }
                 override fun edit(id: String, title: String, minutes: Long?, due: String, priority: Int, kind: String,
-                    availableFrom: String?, listName: String) =
-                    run { edit(id, title, minutes, due, priority, kind, availableFrom, listName) }
+                    availableFrom: String?, listName: String, extras: TaskExtras) =
+                    run { edit(id, title, minutes, due, priority, kind, availableFrom, listName, extras = extras) }
                 override fun setCompleted(id: String, completed: Boolean) = run { setCompleted(id, completed) }
                 override fun delete(id: String) = run { delete(id) }
                 override fun logTime(id: String, minutes: Long) = run { logTime(id, minutes) }
@@ -153,6 +156,16 @@ fun main() = application {
                 asks = asks,
                 commands = commands,
                 completingTaskId = completing,
+                routineEdits = routineEdits,
+                onRoutineEdit = { routine, window, notBefore ->
+                    scope.launch {
+                        routineEdits = withContext(Dispatchers.IO) {
+                            runCatching { cloud.editRoutine(RoutineEdit.new(routine, window, notBefore)) }
+                            cloud.routineEdits()
+                        }
+                        syncNow()
+                    }
+                },
                 onComplete = tasks?.takeIf { state.live }?.let { live ->
                     { taskId ->
                         if (completing == null) {

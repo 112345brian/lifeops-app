@@ -11,6 +11,7 @@ import com.lifeops.briefing.sync.Firestore
 import com.lifeops.briefing.sync.newSyncKey
 import com.lifeops.briefing.sync.OpsRemote
 import com.lifeops.briefing.sync.SyncException
+import com.lifeops.briefing.sync.RoutineEdit
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.TaskOp
 import com.lifeops.briefing.sync.TaskSyncState
@@ -34,12 +35,13 @@ class TaskSyncTest {
         var offline = false
         var computerSeen = true
         var refuseSends = false
+        var routineEdits = emptyList<RoutineEdit>()
         override val id = "cloud"
         override fun paired(): Boolean = if (offline) throw SyncException("Offline") else computerSeen
         override fun fetch(since: String?): Fetched {
             if (offline) throw SyncException("Offline")
             val ops = docs.mapValues { TaskOp.parse(it.value)!! }
-            return Fetched(ops.values.toList(), ops.keys.toSet(), since)
+            return Fetched(ops.values.toList(), ops.keys.toSet(), since, routineEdits = routineEdits)
         }
         override fun create(ops: List<TaskOp>) {
             if (offline || refuseSends) throw SyncException("Offline")
@@ -82,6 +84,15 @@ class TaskSyncTest {
     private fun desktopTasks(): List<SyncTask> {
         desk = desk.merge(cloud.ops)
         return materialize(desk.log)
+    }
+
+    @Test
+    fun `a window changed on the computer reaches the routine once`() = runBlocking {
+        cloud.routineEdits = listOf(RoutineEdit.new("gym", "mon 18:00-20:00", "", at = 100))
+        assertEquals(true, sync())
+        val saved = db.routineDao().getById("gym")!!.constraintsJson!!
+        assertEquals(true, "mon 18:00-20:00" in saved)
+        assertEquals(false, sync())
     }
 
     @Test

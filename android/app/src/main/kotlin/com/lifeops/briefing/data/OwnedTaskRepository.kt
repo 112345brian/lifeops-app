@@ -8,6 +8,7 @@ import com.lifeops.briefing.addLogEntry
 import com.lifeops.briefing.cleanKind
 import com.lifeops.briefing.cleanPart
 import com.lifeops.briefing.Learning
+import com.lifeops.briefing.TaskDetails
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.toEntity
 import com.lifeops.briefing.toSync
@@ -121,7 +122,12 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
             wholeBlock = options.wholeBlock,
             dropIfMissed = options.dropIfMissed,
             minimumBlockMillis = options.minimumBlockMillis,
-        )
+        ).let { task -> options.details?.cleaned()?.let {
+            task.copy(
+                notes = it.notes, location = it.location, colour = it.colour,
+                bufferBeforeMinutes = it.bufferBeforeMinutes, bufferAfterMinutes = it.bufferAfterMinutes,
+            )
+        } ?: task }
     }
 
     /** Repeats that drop when missed move on to the next one. Returns how many did. */
@@ -172,4 +178,6 @@ data class TaskOptions(
     val wholeBlock: Boolean = false,
     val dropIfMissed: Boolean = false,
     val minimumBlockMillis: Long = 15 * 60_000L,
+    /** Null leaves them. */
+    val details: TaskDetails? = null,
 )
