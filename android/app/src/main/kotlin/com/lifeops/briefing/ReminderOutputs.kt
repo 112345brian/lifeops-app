@@ -24,16 +24,16 @@ object ReminderSettings {
     fun removeFinished(context: Context): Boolean = prefs(context).getBoolean("remove_finished", false)
 
     fun setRemoveFinished(context: Context, on: Boolean) {
-        prefs(context).edit().putBoolean("remove_finished", on).commit()
+        prefs(context).edit().putBoolean("remove_finished", on).apply()
     }
 
     fun setNotify(context: Context, on: Boolean) {
-        prefs(context).edit().putBoolean("notify", on).commit()
+        prefs(context).edit().putBoolean("notify", on).apply()
         if (!on) Reminders.dismissAll(context)
     }
 
     fun setCalendar(context: Context, on: Boolean) {
-        prefs(context).edit().putBoolean("calendar", on).commit()
+        prefs(context).edit().putBoolean("calendar", on).apply()
     }
 }
 
