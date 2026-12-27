@@ -8,6 +8,7 @@ import com.lifeops.briefing.sync.FirebaseProject
 import com.lifeops.briefing.sync.Firestore
 import com.lifeops.briefing.sync.SyncException
 import com.lifeops.briefing.sync.isSyncKey
+import java.io.IOException
 
 /** The phone's side of syncing with the computer: the pasted key and how it went. */
 object PhoneCloud {
@@ -32,6 +33,19 @@ object PhoneCloud {
             val options = FirebaseApp.getInstance().options
             Firestore(FirebaseProject(options.projectId!!, options.apiKey), key)
         }.getOrNull()
+    }
+
+    /** Ends the key for every device and turns sync off. Null when it worked. Blocks. */
+    fun revoke(context: Context, remote: Firestore? = remote(context)): String? {
+        if (remote == null) return "Sync is off"
+        return try {
+            remote.revoke()
+            setKey(context, null)
+            null
+        } catch (e: IOException) {
+            failed(context, e)
+            e.message
+        }
     }
 
     fun lastSynced(context: Context): Long? = prefs(context).getLong("at", 0).takeIf { it > 0 }

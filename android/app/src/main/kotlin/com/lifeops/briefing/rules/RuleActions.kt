@@ -3,6 +3,7 @@ package com.lifeops.briefing.rules
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.OwnedTaskRepository
+import com.lifeops.briefing.data.reanchored
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -73,15 +74,17 @@ internal class RuleActions(
             "update_task" -> {
                 val task = requireNotNull(localTask(args)) { "No such task" }
                 val estimate = args.minutes()?.times(60_000) ?: task.estimatedDurationMillis
+                val due = when {
+                    !args.has("due") -> task.deadlineEpochMillis
+                    args.isNull("due") -> null
+                    else -> deadline(requireNotNull(args.text("due")) { "Blank due date" })
+                }
                 db.ownedTaskDao().update(
                     task.copy(
                         title = args.text("title") ?: task.title,
                         estimatedDurationMillis = estimate,
-                        deadlineEpochMillis = when {
-                            !args.has("due") -> task.deadlineEpochMillis
-                            args.isNull("due") -> null
-                            else -> deadline(requireNotNull(args.text("due")) { "Blank due date" })
-                        },
+                        deadlineEpochMillis = due,
+                        recurrenceJson = reanchored(task.recurrenceJson, task.deadlineEpochMillis, due),
                         priority = if (args.has("priority")) args.getInt("priority") else task.priority,
                     ),
                 )

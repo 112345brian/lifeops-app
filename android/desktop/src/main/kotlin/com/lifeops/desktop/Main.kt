@@ -41,7 +41,7 @@ fun main() = application {
         var shared by remember { mutableStateOf(TaskList()) }
         val store = remember { TaskStore().also { it.importFolder(settings.oldSyncDir()) } }
         val cloud = remember { DesktopCloud() }
-        val syncKey = remember { runCatching { cloud.key() }.getOrDefault("") }
+        var syncKey by remember { mutableStateOf(runCatching { cloud.key() }.getOrDefault("")) }
         var syncProblem by remember { mutableStateOf<String?>(null) }
         var suggestion by remember { mutableStateOf<Suggestion?>(null) }
 
@@ -139,6 +139,13 @@ fun main() = application {
                     ?: cloud.lastSynced?.let { ageText(it, System.currentTimeMillis()).replace("updated", "Synced") }
                     ?: "Not synced yet",
                 syncKey = syncKey,
+                onNewKey = {
+                    scope.launch {
+                        syncProblem = withContext(Dispatchers.IO) { cloud.newKey(store) }
+                        syncKey = withContext(Dispatchers.IO) { runCatching { cloud.key() }.getOrDefault("") }
+                        tasksAfter {}
+                    }
+                },
                 shared = shared,
                 suggestion = suggestion?.takeIf { System.currentTimeMillis() - it.at < SUGGESTION_SHOWN_MS }?.text,
                 asks = asks,

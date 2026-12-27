@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.random.Random
 
 /**
  * Two-way sync of phone-local tasks with the computer, through Firestore. It
@@ -59,6 +60,7 @@ object TaskSync {
         now: Long = System.currentTimeMillis(),
     ): Boolean = mutex.withLock {
         var changed = false
+        val table = tableStamp(db)
         val since = TaskSyncState.load(stateFile).since(remote.id)
         // The network stays outside the transaction.
         val fetched = try {
@@ -74,11 +76,11 @@ object TaskSync {
         val state = db.withTransaction {
             val dao = db.ownedTaskDao()
             val current = dao.getAll().associateBy { it.id }
-            val before = TaskSyncState.load(stateFile)
+            val before = TaskSyncState.load(stateFile).against(table)
             // With nothing remembered, the other side says what is already known.
             val seen = if (before.log.isEmpty()) before.merge(fetched.ops).log else before.log
             val mine = changes(seen, before.base, current.values.map { it.toSync() }, before.device, now)
-            val merged = before.merge(mine).received(remote.id, fetched)
+            val merged = before.merge(mine).received(remote.id, fetched).copy(table = table)
             // Saved before the table changes, so a delete is never forgotten.
             merged.save(stateFile)
             val tasks = materialize(merged.log)
@@ -109,18 +111,35 @@ object TaskSync {
     }
 
     /**
+     * A number kept in the database file. One that was lost and made again has
+     * none, and then gets another.
+     */
+    private fun tableStamp(db: LifeOpsDatabase): Int {
+        val file = db.openHelper.writableDatabase
+        fun read() = file.query("PRAGMA application_id").use { if (it.moveToFirst()) it.getInt(0) else 0 }
+        read().takeIf { it != 0 }?.let { return it }
+        file.execSQL("PRAGMA application_id = ${Random.nextInt(1, Int.MAX_VALUE)}")
+        return read()
+    }
+
+    /** Tasks missing from another database than the one remembered were lost, not deleted. */
+    private fun TaskSyncState.against(stamp: Int) =
+        if (table != null && table != stamp) copy(base = emptyList()) else this
+
+    /**
      * Stamps what changed here while offline with the time it was noticed, not
      * the time it is eventually sent. Before the first sync there is nothing to
      * compare with.
      */
     private suspend fun record(db: LifeOpsDatabase, stateFile: File, now: Long) {
         if (!stateFile.exists()) return
+        val table = tableStamp(db)
         db.withTransaction {
-            val before = TaskSyncState.load(stateFile)
+            val before = TaskSyncState.load(stateFile).against(table)
             if (before.log.isEmpty()) return@withTransaction
             val current = db.ownedTaskDao().getAll().map { it.toSync() }
             val mine = changes(before.log, before.base, current, before.device, now)
-            if (mine.isNotEmpty()) before.merge(mine).copy(base = current).save(stateFile)
+            if (mine.isNotEmpty()) before.merge(mine).copy(base = current, table = table).save(stateFile)
         }
     }
 }
