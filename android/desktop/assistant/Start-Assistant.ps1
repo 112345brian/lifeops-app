@@ -26,8 +26,12 @@ try {
     # Held for as long as today's session runs; released by the OS if anything crashes.
     $lock = $null
     if (-not $DryRun) {
-        $lock = Open-Lock (Join-Path $runtime "running-$($now.ToString('yyyy-MM-dd')).lock")
+        # A short wait: the watcher takes this lock for an instant to see whether it is held.
+        $lock = Open-Lock (Join-Path $runtime "running-$($now.ToString('yyyy-MM-dd')).lock") -WaitSeconds 2
         if (-not $lock) { Write-Host "Today's session is already running."; exit 0 }
+        # Let a message the watcher is putting into this session finish first.
+        $judging = Open-Lock (Join-Path $runtime 'judging.lock') -WaitSeconds 330
+        if ($judging) { $judging.Dispose() }
     }
 
     if (Initialize-Context $context (Join-Path $PSScriptRoot 'context.template.md') $backups) {
@@ -56,14 +60,7 @@ try {
         -MaxChars $config.promptMaxChars -HandoffMaxChars $config.handoffMaxChars | Set-Content -LiteralPath $promptFile
     New-SessionSettings $PSScriptRoot $runtime ([bool]$config.claudeAiConnectors) | ConvertTo-Json -Depth 8 |
         Set-Content -LiteralPath $settingsFile
-    if (-not $config.lifeopsMcpServer) {
-        # The server built by `gradlew :desktop:mcpInstall`, if it is there.
-        $lib = Join-Path $PSScriptRoot '..\build\mcp\lib'
-        $java = if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME 'bin\java.exe' } else { (Get-Command java -ErrorAction Ignore).Source }
-        if ($java -and (Test-Path -LiteralPath $lib)) {
-            $config.lifeopsMcpServer = @{ command = $java; args = @('-cp', (Join-Path (Resolve-Path $lib) '*'), 'com.lifeops.desktop.McpServerKt') }
-        }
-    }
+    $config.lifeopsMcpServer = Resolve-LifeOpsServer $config.lifeopsMcpServer $PSScriptRoot
     Get-McpConfig $config.lifeopsMcpServer | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $mcpFile
     if (-not $config.lifeopsMcpServer) { Write-Warning 'No task server: run gradlew :desktop:mcpInstall, or set lifeopsMcpServer in config.json.' }
 

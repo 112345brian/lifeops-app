@@ -24,6 +24,7 @@ private const val REFRESH_EVERY_MS = 5 * 60 * 1000L
 /** Local files only, so changes from the phone or the MCP server show up soon. */
 private const val TASKS_EVERY_MS = 20 * 1000L
 private const val SYNC_EVERY_MS = 60 * 1000L
+private const val SUGGESTION_SHOWN_MS = 24 * 60 * 60 * 1000L
 
 fun main() = application {
     Window(
@@ -42,6 +43,7 @@ fun main() = application {
         val cloud = remember { DesktopCloud() }
         val syncKey = remember { runCatching { cloud.key() }.getOrDefault("") }
         var syncProblem by remember { mutableStateOf<String?>(null) }
+        var suggestion by remember { mutableStateOf<Suggestion?>(null) }
 
         /** Runs one change, if any, then reads the tasks again. */
         suspend fun tasksAfter(change: TaskStore.() -> Unit) {
@@ -79,6 +81,7 @@ fun main() = application {
         LaunchedEffect(store) {
             while (true) {
                 tasksAfter {}
+                suggestion = withContext(Dispatchers.IO) { Suggestion.load(TaskStore.defaultStateDir()) }
                 delay(TASKS_EVERY_MS)
             }
         }
@@ -128,6 +131,7 @@ fun main() = application {
                     ?: "Not synced yet",
                 syncKey = syncKey,
                 shared = shared,
+                suggestion = suggestion?.takeIf { System.currentTimeMillis() - it.at < SUGGESTION_SHOWN_MS }?.text,
                 commands = commands,
                 completingTaskId = completing,
                 onComplete = tasks?.takeIf { state.live }?.let { live ->

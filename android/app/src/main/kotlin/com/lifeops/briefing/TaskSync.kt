@@ -31,7 +31,7 @@ object TaskSync {
     suspend fun syncIfConfigured(context: Context) {
         val remote = PhoneCloud.remote(context) ?: return
         try {
-            withContext(Dispatchers.IO) {
+            val changed = withContext(Dispatchers.IO) {
                 // Not backed up: a restored copy would disagree with the restored table.
                 sync(
                     LifeOpsDatabase.getInstance(context),
@@ -40,6 +40,8 @@ object TaskSync {
                 )
             }
             PhoneCloud.succeeded(context)
+            // Tasks from the computer reach widgets and alerts now, not at the next tick.
+            if (changed) localTasksChanged(context)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -48,12 +50,14 @@ object TaskSync {
         }
     }
 
+    /** True when the sync changed the phone's tasks. */
     internal suspend fun sync(
         db: LifeOpsDatabase,
         remote: OpsRemote,
         stateFile: File,
         now: Long = System.currentTimeMillis(),
-    ) = mutex.withLock {
+    ): Boolean = mutex.withLock {
+        var changed = false
         val since = TaskSyncState.load(stateFile).since(remote.id)
         // The network stays outside the transaction.
         val fetched = try {
@@ -80,12 +84,18 @@ object TaskSync {
             tasks.forEach { task ->
                 val entity = task.toEntity()
                 val old = current[task.id]
-                if (old == null) dao.insert(entity) else if (old != entity) dao.update(entity)
+                if (old != entity) {
+                    if (old == null) dao.insert(entity) else dao.update(entity)
+                    changed = true
+                }
             }
             val kept = tasks.mapTo(mutableSetOf()) { it.id }
             // Only what a delete names: a half-arrived task stays where it is.
             val deleted = merged.log.filter { it.set == null }.mapTo(mutableSetOf()) { it.id }
-            current.keys.filter { it !in kept && it in deleted }.forEach { dao.deleteById(it) }
+            current.keys.filter { it !in kept && it in deleted }.forEach {
+                dao.deleteById(it)
+                changed = true
+            }
             merged.copy(base = tasks)
         }
         state.save(stateFile)
@@ -94,6 +104,7 @@ object TaskSync {
             remote.create(unsent)
             state.sent(remote.id, unsent).save(stateFile)
         }
+        changed
     }
 
     /**

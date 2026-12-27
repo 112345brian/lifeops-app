@@ -668,6 +668,7 @@ class LifeOpsComputeWorker(
                 .also { DeadlineReminders.checkFromConfig(applicationContext) }
                 .also { Pomodoro.reschedule(applicationContext) }
                 .also { SnapshotExport.exportIfConfigured(applicationContext) }
+                .also { notifyWhatNeedsAttention(applicationContext) }
         }
     }
 

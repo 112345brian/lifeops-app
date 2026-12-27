@@ -194,7 +194,9 @@ Test 'dry run builds the command; same day twice; bad draft target reported' {
     Assert ($two.Contains($id)) 'same session'
     $settings = Get-Content (Join-Path $case 'session-settings.json') -Raw | ConvertFrom-Json
     Assert ($settings.disableClaudeAiConnectors -and $settings.permissions.deny -contains 'Bash') 'tight settings'
-    Assert ((Get-Content (Join-Path $case 'mcp.json') -Raw) -match '"mcpServers": \{\}') 'no servers'
+    # A built task server is picked up by itself.
+    $expected = if (Test-Path (Join-Path $dir '..\build\mcp\lib')) { '"lifeops"' } else { '"mcpServers": \{\}' }
+    Assert ((Get-Content (Join-Path $case 'mcp.json') -Raw) -match $expected) 'servers'
 }
 Test 'mcp config' {
     $c = Get-McpConfig @{ command = 'x.cmd' }
@@ -206,6 +208,86 @@ Test 'every caller of Update-Handoff checks for refused' {
     $callers = Get-ChildItem $dir -Filter *.ps1 | Where-Object { (Get-Content $_ -Raw) -match 'Update-Handoff' }
     Assert (@($callers).Count -ge 2) 'callers found'
     foreach ($f in $callers) { Assert ((Get-Content $f -Raw) -match "Status -eq 'refused'") $f.Name }
+}
+
+Import-Module (Join-Path $dir 'Judgment.psm1') -Force -DisableNameChecking
+
+# A stand-in for claude: records its arguments and input, then prints what it is told to.
+function New-FakeClaude($body = '@{ type = ''result''; is_error = $false; result = ''Move Laundry.'' } | ConvertTo-Json -Compress') {
+    $path = Join-Path $case 'claude.ps1'
+    $record = "@{ args = @(`$args); input = [Console]::In.ReadToEnd(); key = `"`$env:ANTHROPIC_API_KEY`" } | ConvertTo-Json | Set-Content '$case\seen.json'"
+    Set-Content $path "$record`n$body"
+    $path
+}
+function Seen { Get-Content (Join-Path $case 'seen.json') -Raw | ConvertFrom-Json }
+function Judge($claude, [hashtable]$extra = @{}) {
+    New-Context
+    @{ contextPath = $ctx; lifeopsMcpServer = @{ command = 'x.cmd' } } | ConvertTo-Json | Set-Content (Join-Path $case 'config.json')
+    Invoke-Judgment -Message 'MSG' -ScriptDir $dir -RuntimeDir $case -Claude $claude @extra
+}
+function After($list, $flag) { $list[[Array]::IndexOf([object[]]$list, $flag) + 1] }
+
+Test 'unattended run starts today, then resumes it, with read tools only' {
+    $env:ANTHROPIC_API_KEY = 'k'
+    try { $r = Judge (New-FakeClaude) } finally { Remove-Item Env:ANTHROPIC_API_KEY }
+    Assert ($r.status -eq 'answered' -and $r.text -eq 'Move Laundry.') "$($r.status) $($r['reason'])"
+    $s = Seen
+    $id = (Get-DailySession $case).SessionId
+    Assert ((After $s.args '--session-id') -eq $id) 'new session'
+    Assert ($s.input.Trim() -eq 'MSG' -and -not $s.key) 'stdin, no api key'
+    Assert ((After $s.args '--tools') -eq '') 'no built-ins'
+    Assert ($s.args -contains '--restricted' -and $s.args -contains '--strict-mcp-config') 'restricted'
+    Assert ((After $s.args '--permission-mode') -eq 'dontAsk' -and (After $s.args '--permission-prompts') -eq 'none') 'no prompts'
+    Assert ((After $s.args '--allowedTools') -notmatch 'add|edit|complete') 'read only'
+    Assert ($s.args -notcontains '--dangerously-skip-permissions') 'never bypass'
+    $settings = Get-Content (Join-Path $case 'unattended-settings.json') -Raw | ConvertFrom-Json
+    Assert ($settings.disableClaudeAiConnectors -and $settings.permissions.deny -contains 'Write') 'settings'
+}
+Test 'which conversation the message goes into' {
+    Assert ((Get-SessionFlags 'i' $false $false) -join ' ' -ceq '--session-id i') 'start'
+    Assert ((Get-SessionFlags 'i' $false $true) -join ' ' -ceq '--resume i') 'resume'
+    Assert ((Get-SessionFlags 'i' $true $true) -join ' ' -ceq '--resume i --fork-session --no-session-persistence') 'open: copy'
+    Assert ((Get-SessionFlags 'i' $true $false) -join ' ' -ceq '--no-session-persistence') 'open, nothing yet'
+}
+Test 'an open session is not written to' {
+    $now = Get-Date
+    $held = Open-Lock (Join-Path $case "running-$($now.ToString('yyyy-MM-dd')).lock")
+    try { $r = Judge (New-FakeClaude) @{ Now = $now } } finally { $held.Dispose() }
+    Assert ($r.status -eq 'answered') $r.status
+    Assert ((Seen).args -contains '--no-session-persistence') 'not persisted'
+    Assert ((Seen).args -notcontains '--session-id') 'id not taken'
+}
+Test 'one unattended run at a time; missing claude or server is not a call' {
+    $held = Open-Lock (Join-Path $case 'judging.lock')
+    try { Assert ((Judge (New-FakeClaude)).status -eq 'notstarted') 'busy' } finally { $held.Dispose() }
+    Assert ((Judge (Join-Path $case 'absent.exe')).status -eq 'notstarted') 'no claude'
+    Assert (Open-Lock (Join-Path $case 'judging.lock')).CanWrite 'released'
+}
+Test 'errors, junk and a hang are failures' {
+    foreach ($body in 'exit 1', "'junk'", '@{ type = ''result''; is_error = $true; result = ''limit'' } | ConvertTo-Json') {
+        Assert ((Judge (New-FakeClaude $body)).status -eq 'failed') $body
+    }
+    Assert ((Judge (New-FakeClaude 'Start-Sleep 60') @{ TimeoutSeconds = 3 }).status -eq 'failed') 'timeout'
+}
+Test 'unattended guard allows only the read tools' {
+    $guard = { param($json) ($json | pwsh -NoProfile -File (Join-Path $dir 'Guard-Unattended.ps1') | ConvertFrom-Json).hookSpecificOutput.permissionDecision }
+    Assert ((& $guard '{"tool_name":"mcp__lifeops__list_tasks"}') -eq 'allow') 'read'
+    foreach ($t in 'mcp__lifeops__add_task', 'mcp__lifeops__complete_task', 'Bash', 'Write', 'Read', 'mcp__claude_ai_YNAB__list_accounts') {
+        Assert ((& $guard "{`"tool_name`":`"$t`"}") -eq 'deny') $t
+    }
+    Assert ((& $guard 'junk') -eq 'deny') 'bad input'
+}
+Test 'the script prints one line the watcher can read' {
+    $env:LIFEOPS_ASSISTANT_DIR = $case
+    New-Context
+    @{ contextPath = $ctx; lifeopsMcpServer = @{ command = 'x.cmd' } } | ConvertTo-Json | Set-Content (Join-Path $case 'config.json')
+    Set-Content (Join-Path $case 'message.txt') 'hello'
+    $out = pwsh -NoProfile -File (Join-Path $dir 'Invoke-Judgment.ps1') -MessageFile (Join-Path $case 'message.txt') -Claude (New-FakeClaude)
+    Assert (@($out)[-1] -match '"status":"answered"') "$out"
+}
+Test 'watcher example config is off' {
+    $c = Get-Content (Join-Path $dir 'watcher.example.json') -Raw | ConvertFrom-Json
+    Assert (-not $c.enabled -and -not $c.judge) 'off'
 }
 
 $env:LIFEOPS_ASSISTANT_DIR = $savedDir

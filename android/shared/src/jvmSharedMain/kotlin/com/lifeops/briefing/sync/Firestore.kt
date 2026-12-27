@@ -82,8 +82,16 @@ class Firestore(
 
     override fun paired(): Boolean = get("$space/snapshot/desktop") != null
 
-    /** The computer's mark that this key is in use; see [paired]. */
-    fun announce() = overwrite("desktop", JSONObject())
+    /**
+     * The computer's mark that this key is in use; see [paired]. It also carries
+     * the watcher's latest suggestion, so that writing the mark again keeps it.
+     */
+    fun announce(suggestion: String? = null) =
+        overwrite("desktop", suggestion?.let(::packed) ?: JSONObject())
+
+    /** Null until the computer has sent one. */
+    fun getSuggestion(): String? = get("$space/snapshot/desktop")?.takeIf { it.optJSONObject("fields")?.has("gz") == true }
+        ?.let(::unpacked)
 
     override fun fetch(since: String?): Fetched {
         val ops = mutableListOf<TaskOp>()
@@ -180,22 +188,26 @@ class Firestore(
     }
 
     /** The phone's read-only snapshot, compressed to stay inside one document. */
-    fun putSnapshot(json: String) {
-        val packed = ByteArrayOutputStream().also { out ->
-            GZIPOutputStream(out).use { it.write(json.toByteArray()) }
-        }.toByteArray()
-        val text = Base64.getEncoder().encodeToString(packed)
-        if (text.length > MAX_FIELD) throw SyncException("Phone data is too large to sync")
-        overwrite("latest", JSONObject().put("gz", JSONObject().put("bytesValue", text)))
-    }
+    fun putSnapshot(json: String) = overwrite("latest", packed(json))
 
     /** Null until the phone has sent one. */
     fun getSnapshot(): String? {
-        val doc = get("$space/snapshot/latest") ?: return null
-        return parsing {
-            val packed = Base64.getDecoder().decode(doc.getJSONObject("fields").getJSONObject("gz").getString("bytesValue"))
-            GZIPInputStream(ByteArrayInputStream(packed)).use { it.readBytes().decodeToString() }
-        }
+        return unpacked(get("$space/snapshot/latest") ?: return null)
+    }
+
+    /** Text as the one compressed field the rules allow. */
+    private fun packed(content: String): JSONObject {
+        val packed = ByteArrayOutputStream().also { out ->
+            GZIPOutputStream(out).use { it.write(content.toByteArray()) }
+        }.toByteArray()
+        val text = Base64.getEncoder().encodeToString(packed)
+        if (text.length > MAX_FIELD) throw SyncException("Phone data is too large to sync")
+        return JSONObject().put("gz", JSONObject().put("bytesValue", text))
+    }
+
+    private fun unpacked(doc: JSONObject): String = parsing {
+        val packed = Base64.getDecoder().decode(doc.getJSONObject("fields").getJSONObject("gz").getString("bytesValue"))
+        GZIPInputStream(ByteArrayInputStream(packed)).use { it.readBytes().decodeToString() }
     }
 
     private fun overwrite(name: String, fields: JSONObject) {

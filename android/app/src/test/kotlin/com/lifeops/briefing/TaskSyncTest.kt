@@ -78,6 +78,29 @@ class TaskSyncTest {
     }
 
     @Test
+    fun `a sync says whether the phone's tasks changed`() = runBlocking {
+        OwnedTaskRepository(db).create("Mine", 60_000, 0)
+        assertEquals(false, sync())
+        desktop { list -> list + SyncTask("local:d", "From desk", 30_000, earliestStartEpochMillis = 0) }
+        assertEquals(true, sync())
+        assertEquals(false, sync())
+        desktop { list -> list.filter { it.id != "local:d" } }
+        assertEquals(true, sync())
+    }
+
+    /** The result is easy to drop, and dropping it leaves widgets stale. */
+    @Test
+    fun `every caller of sync uses its result`() {
+        val calls = File("src/main/kotlin").walkTopDown().filter { it.extension == "kt" }.flatMap { file ->
+            val text = file.readText()
+            Regex("(TaskSync\\.sync|(?<![\\w.])sync)\\(\\s*LifeOpsDatabase").findAll(text)
+                .map { text.substring(0, it.range.first) }.toList()
+        }.toList()
+        assertEquals(1, calls.size)
+        assertTrue(calls.all { "val changed = withContext" in it })
+    }
+
+    @Test
     fun `tasks travel both ways and every phone write is picked up`() = runBlocking {
         val repository = OwnedTaskRepository(db)
         val made = repository.create("Essay", 60_000, 0)
