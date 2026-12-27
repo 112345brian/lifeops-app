@@ -36,6 +36,9 @@ import com.lifeops.briefing.TaskTimers
 import com.lifeops.briefing.leftLabel
 import com.lifeops.briefing.MAX_LOG_MILLIS
 import com.lifeops.briefing.lastSession
+import com.lifeops.briefing.Learning
+import com.lifeops.briefing.toSync
+import com.lifeops.briefing.withItem
 import androidx.compose.foundation.horizontalScroll
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -69,6 +72,7 @@ fun LocalTasksScreen() {
     val past = remember(tasks) { tasks.map { it.toPast() } }
     var portion by remember { mutableStateOf<OwnedTaskEntity?>(null) }
     var fixing by remember { mutableStateOf<OwnedTaskEntity?>(null) }
+    val learning = remember(tasks) { Learning(tasks.map { it.toSync() }) }
     val zone = ZoneId.systemDefault()
     val stamp = DateTimeFormatter.ofPattern("EEE MMM d, h:mm a")
 
@@ -214,6 +218,20 @@ fun LocalTasksScreen() {
                             Text(fit.label(), style = MaterialTheme.typography.titleSmall,
                                 color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                         }
+                        val synced = task.toSync()
+                        TaskBreakdown(synced, learning.plan(synced),
+                            change = { edit -> command { repository.change(task.id, edit) } },
+                            finish = { item ->
+                                command {
+                                    // A running timer closes on this item and carries on with the next.
+                                    if (task.id in TaskTimers.all(context)) {
+                                        TaskTimers.stop(context, repository, task.id, part = "#$item")
+                                        TaskTimers.start(context, task.id)
+                                    } else {
+                                        repository.change(task.id) { it.withItem(item, "done" to true) }
+                                    }
+                                }
+                            })
                         task.deadlineEpochMillis?.let { Text("Due ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall) }
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(enabled = !busy, onClick = { command {

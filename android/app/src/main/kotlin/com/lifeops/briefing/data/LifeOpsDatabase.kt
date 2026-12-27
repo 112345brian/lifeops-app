@@ -42,13 +42,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * - v5: adds the timed sessions, their marked portions, the kind and whether
  *   the estimate was guessed to `owned_tasks`. Existing progress stays in
  *   completedDurationMillis and existing estimates count as given.
+ * - v6: adds the steps or items of a task, Claude's revision and the worksheet.
  */
 @Database(
     entities = [
         RoutineEntity::class, HistoryEventEntity::class, TaskCacheEntity::class,
         BlockedDayEntity::class, ChoreCycleStateEntity::class, OwnedTaskEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class LifeOpsDatabase : RoomDatabase() {
@@ -114,6 +115,16 @@ abstract class LifeOpsDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `shape` TEXT")
+                db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `itemsJson` TEXT NOT NULL DEFAULT '{}'")
+                db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `claudeMillis` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `claudeWhy` TEXT")
+                db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `sheet` TEXT")
+            }
+        }
+
         @Volatile
         private var instance: LifeOpsDatabase? = null
 
@@ -128,7 +139,7 @@ abstract class LifeOpsDatabase : RoomDatabase() {
                     context.applicationContext,
                     LifeOpsDatabase::class.java,
                     DATABASE_NAME,
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build().also { instance = it }
             }
         }
     }

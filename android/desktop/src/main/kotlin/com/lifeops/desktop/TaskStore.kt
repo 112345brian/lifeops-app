@@ -2,12 +2,14 @@ package com.lifeops.desktop
 
 import com.lifeops.briefing.DEFAULT_ESTIMATE_MILLIS
 import com.lifeops.briefing.MAX_LOG_MILLIS
-import com.lifeops.briefing.PastTask
 import com.lifeops.briefing.addLogEntry
 import com.lifeops.briefing.cleanKind
 import com.lifeops.briefing.cleanPart
 import com.lifeops.briefing.lastSession
-import com.lifeops.briefing.learnedEstimate
+import com.lifeops.briefing.items
+import com.lifeops.briefing.replan
+import com.lifeops.briefing.toPastTask
+import com.lifeops.briefing.withItem
 import com.lifeops.briefing.logEntries
 import com.lifeops.briefing.logJson
 import com.lifeops.briefing.partMarks
@@ -114,7 +116,7 @@ class TaskStore(
             estimateGuessed = minutes == null,
         )
         val saved = change { tasks ->
-            tasks + task.copy(kind = if (kind == null) suggestKind(name, tasks.map { it.toPast() })?.kind else cleanKind(kind))
+            tasks + task.copy(kind = if (kind == null) suggestKind(name, tasks.map { it.toPastTask() })?.kind else cleanKind(kind))
         }
         return saved.tasks.first { it.id == id }
     }
@@ -230,17 +232,38 @@ class TaskStore(
     private fun change(edit: (List<SyncTask>) -> List<SyncTask>): TaskList = locked {
         var state = TaskSyncState.load(stateFile)
         val before = materialize(state.log)
-        state = state.merge(changes(state.log, before, withLearned(edit(before)), state.device, now()))
+        state = state.merge(changes(state.log, before, replan(edit(before)), state.device, now()))
         state.save(stateFile)
         TaskList(materialize(state.log))
     }
 
-    /** Open tasks whose estimate the user never gave take what has been learned. */
-    private fun withLearned(tasks: List<SyncTask>): List<SyncTask> {
-        val past = tasks.map { it.toPast() }
-        return tasks.map {
-            if (!it.estimateGuessed || it.completed) it
-            else it.copy(estimatedDurationMillis = learnedEstimate(it.kind, past).millis)
+    /** A change to the steps, items or whose estimate counts. */
+    fun update(id: String, edit: (SyncTask) -> SyncTask): SyncTask {
+        editOne(id, edit)
+        return requireNotNull(list().tasks.find { it.id == id }) { "No such task" }
+    }
+
+    /** An item is finished: with a timer running its session ends on the item and the
+     * next starts; [minutes] says what it took; otherwise it is only ticked. */
+    fun finishItem(id: String, item: String, minutes: Long? = null): SyncTask {
+        val task = requireNotNull(list().tasks.find { it.id == id }) { "No such task" }
+        require(items(task).any { it.id == item }) { "No such item" }
+        val running = id in timers()
+        if (running) {
+            stopTimer(id, "#$item", minutes)
+            startTimer(id)
+        }
+        return update(id) {
+            val timed = if (running || minutes == null) {
+                it
+            } else {
+                val entry = "log:${now()}:${UUID.randomUUID().toString().take(8)}"
+                it.copy(
+                    spentJson = addLogEntry(it.spentJson, entry, millisFor(minutes)),
+                    partsJson = partsJson(partMarks(it.partsJson) + (entry to "#$item")),
+                )
+            }
+            timed.withItem(item, "done" to true)
         }
     }
 
@@ -283,7 +306,3 @@ fun parseDue(due: String?, zone: ZoneId = ZoneId.systemDefault()): Long? {
 /** A deadline back in the form [parseDue] reads. */
 fun dueText(epochMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
     Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDateTime().toString().take(16).replace('T', ' ')
-
-fun SyncTask.toPast() = PastTask(
-    title, kind, estimatedDurationMillis, spentDurationMillis, completed, spentJson, partsJson,
-)

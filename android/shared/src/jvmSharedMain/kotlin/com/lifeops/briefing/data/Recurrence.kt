@@ -1,5 +1,6 @@
 package com.lifeops.briefing.data
 
+import com.lifeops.briefing.freshItems
 import com.lifeops.briefing.sync.SyncTask
 import java.time.DayOfWeek
 import java.time.Instant
@@ -94,7 +95,8 @@ fun nextInstance(task: SyncTask, now: Long, zone: ZoneId = ZoneId.systemDefault(
         minOf(after, deadline)
     }
     return task.copy(
-        id = nextInstanceId(task.id), completed = false, completedDurationMillis = 0, spentJson = "{}",
+        id = nextInstanceId(task.id), completed = false, completedDurationMillis = 0, spentJson = "{}", partsJson = "{}",
+        itemsJson = freshItems(task.itemsJson), claudeMillis = 0, claudeWhy = null, sheet = null,
         earliestStartEpochMillis = start, deadlineEpochMillis = deadline,
         pinnedBlocksJson = "[]", sourceProvider = null, sourceId = null,
         sourceJson = JSONObject().put("repeatDeadline", deadline ?: -1L).toString(),

@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.sync.SyncTask
+import com.lifeops.briefing.withItem
 import com.lifeops.briefing.sync.changes
 import com.lifeops.briefing.sync.TaskSyncState
 import com.lifeops.briefing.data.BriefingState
@@ -119,7 +121,7 @@ class TaskStoreTest {
         assertEquals("2025-06-18", hello.getString("protocolVersion"))
         assertTrue(hello.getJSONObject("capabilities").has("tools"))
         assertNull(server.handle("""{"jsonrpc":"2.0","method":"notifications/initialized"}"""))
-        assertEquals(9, send("tools/list").getJSONObject("result").getJSONArray("tools").length())
+        assertEquals(14, send("tools/list").getJSONObject("result").getJSONArray("tools").length())
         assertEquals(-32601, send("resources/list").getJSONObject("error").getInt("code"))
         assertEquals(-32602, send("tools/call", JSONObject().put("name", "delete_task")).getJSONObject("error").getInt("code"))
         assertEquals(-32700, JSONObject(server.handle("{oops")!!).getJSONObject("error").getInt("code"))
@@ -159,6 +161,8 @@ class TaskStoreTest {
             override fun startTimer(id: String) = Unit
             override fun stopTimer(id: String, part: String?, minutes: Long?) = Unit
             override fun fixLast(id: String, minutes: Long) = Unit
+            override fun change(id: String, edit: (SyncTask) -> SyncTask) = Unit
+            override fun finishItem(id: String, item: String) = Unit
         }
         val complete = completer(desk.list().tasks, commands) { ticked.add("remote:$it") }!!
         complete(task.id)
@@ -206,7 +210,8 @@ class TaskStoreTest {
         // No kind and no minutes: both come from the earlier essays.
         val next = call("add_task", """{"title":"Essay on rivers"}""")
         assertEquals("essay", next.getString("kind"))
-        assertEquals(60, next.getInt("minutes"))
+        assertEquals(60, next.getInt("likely_minutes"))
+        assertTrue(next.getInt("planning_minutes") > 60)
     }
 
     @Test
@@ -224,5 +229,29 @@ class TaskStoreTest {
         assertEquals(listOf(id), desk.list().tasks.map { it.id })
         desk.setCompleted(id, true)
         assertEquals(listOf(id, "$id~1"), desk.list().tasks.map { it.id }.sorted())
+    }
+
+    @Test
+    fun `Claude rates the items of a sheet without touching the user's numbers`() {
+        val desk = store("sheet")
+        val server = McpServer(desk, { 3 }, zone = ZoneId.of("UTC"))
+        fun call(name: String, args: String): JSONObject {
+            val line = JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", "tools/call")
+                .put("params", JSONObject().put("name", name).put("arguments", JSONObject(args))).toString()
+            val result = JSONObject(server.handle(line)!!).getJSONObject("result")
+            assertFalse(result.toString(), result.getBoolean("isError"))
+            return JSONObject(result.getJSONArray("content").getJSONObject(0).getString("text"))
+        }
+        val id = call("add_task", """{"title":"Problem set","sheet":"C:/sheet.pdf"}""").getString("id")
+        assertTrue(call("set_items", """{"id":"$id","count":3}""").has("todo"))
+        desk.update(id) { it.withItem("1", "user" to 300_000L) }
+        val rated = call("rate_items", """{"id":"$id","items":[{"item":"1","effort":3},{"item":"2","effort":2,"why":"proof"},{"item":"3","minutes":12}]}""")
+        assertFalse(rated.has("todo"))
+        val items = rated.getJSONArray("items")
+        assertEquals("yours", items.getJSONObject(0).getString("estimate_from"))
+        assertEquals("Claude", items.getJSONObject(1).getString("estimate_from"))
+        val after = call("finish_item", """{"id":"$id","item":"2","minutes":30}""")
+        assertTrue(after.getJSONArray("items").getJSONObject(1).getBoolean("done"))
+        assertEquals(30, after.getInt("minutes_spent"))
     }
 }

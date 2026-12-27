@@ -15,6 +15,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -111,7 +112,8 @@ class TimeAndReminderTest {
             repository.setCompleted(done.id, true)
         }
         val guessed = repository.create("Essay ten", 1_800_000, 0, kind = "Essay", estimateGuessed = true)
-        assertEquals(7_800_000L, guessed.estimatedDurationMillis)
+        // Planned at the cautious end of what was learned, not the middle.
+        assertTrue(guessed.estimatedDurationMillis in 7_800_001L..12_000_000L)
         assertEquals(600_000L, db.ownedTaskDao().getById(given.id)!!.estimatedDurationMillis)
         val past = db.ownedTaskDao().getAll().map { it.toPast() }
         assertEquals("usually 2h 10m, 3 times", learnedEstimate("essay", past).why)
@@ -144,7 +146,7 @@ class TimeAndReminderTest {
             it.version = 4
         }
         val after = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
-            .allowMainThreadQueries().addMigrations(LifeOpsDatabase.MIGRATION_4_5).build()
+            .allowMainThreadQueries().addMigrations(LifeOpsDatabase.MIGRATION_4_5, LifeOpsDatabase.MIGRATION_5_6).build()
         try {
             val task = after.ownedTaskDao().getById("a")!!
             assertEquals(20_000L, task.spentDurationMillis)
@@ -152,6 +154,8 @@ class TimeAndReminderTest {
             assertEquals("{}", task.partsJson)
             assertNull(task.kind)
             assertEquals(false, task.estimateGuessed)
+            assertEquals("{}", task.itemsJson)
+            assertNull(task.shape)
             assertNull(task.deadlineEpochMillis)
             assertEquals("Keep", after.taskCacheDao().getById("keep")?.title)
         } finally {

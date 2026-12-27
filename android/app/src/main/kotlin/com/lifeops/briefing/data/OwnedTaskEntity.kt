@@ -34,6 +34,11 @@ data class OwnedTaskEntity(
     val kind: String? = null,
     /** The app filled the estimate in, so what is learned may replace it. */
     @ColumnInfo(defaultValue = "0") val estimateGuessed: Boolean = false,
+    val shape: String? = null,
+    @ColumnInfo(defaultValue = "'{}'") val itemsJson: String = "{}",
+    @ColumnInfo(defaultValue = "0") val claudeMillis: Long = 0,
+    val claudeWhy: String? = null,
+    val sheet: String? = null,
 ) {
     init {
         require(id.isNotBlank()) { "Task ID must not be blank" }
@@ -56,4 +61,5 @@ data class OwnedTaskEntity(
 
 fun OwnedTaskEntity.toPast() = PastTask(
     title, kind, estimatedDurationMillis, spentDurationMillis, completed, spentJson, partsJson,
+    given = !estimateGuessed && shape == null,
 )

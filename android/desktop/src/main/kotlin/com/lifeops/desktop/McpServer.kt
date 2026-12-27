@@ -1,6 +1,14 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.Learning
+import com.lifeops.briefing.NewStep
 import com.lifeops.briefing.Typical
+import com.lifeops.briefing.asSteps
+import com.lifeops.briefing.asUnits
+import com.lifeops.briefing.itemLabel
+import com.lifeops.briefing.items
+import com.lifeops.briefing.toPastTask
+import com.lifeops.briefing.withItem
 import com.lifeops.briefing.cleanKind
 import com.lifeops.briefing.kindTypical
 import com.lifeops.briefing.overallFactor
@@ -100,7 +108,7 @@ class McpServer(
             val all = args.optBoolean("include_done", false)
             val tasks = list.tasks.filter { all || it.remainingDurationMillis > 0 }
                 .sortedWith(TASK_ORDER)
-            JSONObject().put("tasks", JSONArray(tasks.map(::json))).putOpt("sync_problem", problem).toString()
+            JSONObject().put("tasks", JSONArray(Learning(list.tasks).let { learning -> tasks.map { json(it, learning) } })).putOpt("sync_problem", problem).toString()
         }
         "add_task" -> saved(
             store.add(
@@ -109,7 +117,7 @@ class McpServer(
                 due = args.text("due"),
                 priority = args.whole("priority")?.toInt() ?: 0,
                 kind = args.text("kind"),
-            ),
+            ).let { added -> args.text("sheet")?.let { sheet -> store.update(added.id) { it.copy(sheet = sheet.take(2000)) } } ?: added },
         )
         "start_task" -> {
             val id = args.id()
@@ -118,6 +126,28 @@ class McpServer(
         }
         "stop_task" -> stopTask(args)
         "task_stats" -> stats(args.text("kind"))
+        "set_steps" -> {
+            val steps = args.objects("steps").map {
+                NewStep(it.text("name") ?: throw IllegalArgumentException("A step needs a name"),
+                    it.whole("minutes") ?: 0, it.text("why").orEmpty())
+            }
+            saved(store.update(args.id()) { asSteps(it, steps, byClaude = true) })
+        }
+        "set_items" -> {
+            val count = args.whole("count")?.toInt() ?: throw IllegalArgumentException("A count is needed")
+            saved(store.update(args.id()) { asUnits(it, count) })
+        }
+        "rate_items" -> rate(args)
+        "finish_item" -> saved(
+            store.finishItem(args.id(), args.text("item") ?: throw IllegalArgumentException("An item is needed"),
+                args.whole("minutes")),
+        )
+        "set_estimate" -> {
+            val minutes = args.whole("minutes") ?: throw IllegalArgumentException("Minutes are needed")
+            require(minutes in 0..525_600) { "Minutes must be 0 to 525600" }
+            val why = args.text("why")?.take(80)
+            saved(store.update(args.id()) { it.copy(claudeMillis = minutes * 60_000, claudeWhy = why) })
+        }
         "complete_task" -> saved(store.setCompleted(args.id(), args.flag("done") ?: true))
         "edit_task" -> saved(
             store.edit(
@@ -127,7 +157,7 @@ class McpServer(
                 due = args.text("due"),
                 priority = args.whole("priority")?.toInt(),
                 kind = args.text("kind"),
-            ),
+            ).let { edited -> args.text("sheet")?.let { sheet -> store.update(edited.id) { it.copy(sheet = sheet.take(2000).ifBlank { null }) } } ?: edited },
         )
         "list_events" -> listEvents(args.whole("days")?.toInt() ?: 7)
         else -> deadlineFit(args.whole("hours_per_day")?.toInt() ?: hoursPerDay())
@@ -137,6 +167,32 @@ class McpServer(
         // A change that has not reached the phone's side must not read as synced.
         val problem = sync()
         return json(task).putOpt("sync_problem", problem).toString()
+    }
+
+    /** Claude's judgement of each item or step. The user's own numbers are untouched. */
+    private fun rate(args: JSONObject): String {
+        val ratings = args.objects("items")
+        return saved(store.update(args.id()) { task ->
+            val known = items(task).map { it.id }.toSet()
+            ratings.fold(task) { out, rating ->
+                val item = rating.text("item") ?: throw IllegalArgumentException("Each rating needs an item")
+                require(item in known) { "No item $item" }
+                val effort = rating.opt("effort").let { (it as? Number)?.toDouble() }
+                val minutes = rating.whole("minutes")
+                require(effort != null || minutes != null) { "Give effort or minutes" }
+                require(effort == null || effort in 0.1..20.0) { "Effort is 0.1 to 20, 1 being ordinary" }
+                require(minutes == null || minutes in 0..100_000) { "Minutes must be 0 to 100000" }
+                var rated = out.withItem(item, "why" to rating.text("why").orEmpty().take(80))
+                if (effort != null) rated = rated.withItem(item, "effort" to Math.round(effort * 100).toInt())
+                if (minutes != null) rated = rated.withItem(item, "claude" to minutes * 60_000)
+                rated
+            }
+        })
+    }
+
+    private fun JSONObject.objects(name: String): List<JSONObject> {
+        val array = requireNotNull(optJSONArray(name)) { "$name must be a list" }
+        return (0 until array.length()).map { array.getJSONObject(it) }
     }
 
     private fun stopTask(args: JSONObject): String {
@@ -154,7 +210,7 @@ class McpServer(
     private fun stats(kind: String?): String {
         val problem = sync()
         val list = store.list()
-        val past = list.tasks.map { it.toPast() }
+        val past = list.tasks.map { it.toPastTask() }
         fun typical(t: Typical) = JSONObject().put("median_minutes", t.median / 60_000)
             .put("low_minutes", t.low / 60_000).put("high_minutes", t.high / 60_000).put("times", t.count)
         val kinds = (kind?.let(::listOf) ?: past.mapNotNull { cleanKind(it.kind) }).distinctBy { it.lowercase() }
@@ -184,7 +240,8 @@ class McpServer(
         }
         val verdicts = fits(dues, now(), Duration.ofHours(hours.toLong()), zone, busySpans(calendar))
         val byId = open.associateBy { it.id }
-        val rows = verdicts.map { (id, fit) -> json(byId.getValue(id)).put("verdict", fit.label()).put("short", fit.short) }
+        val learning = Learning(list.tasks)
+        val rows = verdicts.map { (id, fit) -> json(byId.getValue(id), learning).put("verdict", fit.label()).put("short", fit.short) }
         return JSONObject()
             .put("hours_per_day", hours)
             .put("short_count", verdicts.values.count { it.short })
@@ -221,7 +278,27 @@ class McpServer(
             .toString()
     }
 
-    private fun json(task: SyncTask): JSONObject = JSONObject()
+    private fun json(task: SyncTask, learning: Learning = Learning(store.list().tasks)): JSONObject {
+        val plan = learning.plan(task)
+        val json = fields(task)
+            .put("estimate_from", plan.estimate.source.label)
+            .put("likely_minutes", plan.estimate.typical / 60_000)
+            .put("planning_minutes", plan.estimate.upper / 60_000)
+        if (task.shape == null) return json
+        val items = JSONArray(plan.items.map { row ->
+            JSONObject().put("item", row.item.id).put("name", itemLabel(task.shape, row.item)).put("done", row.done)
+                .put("planning_minutes", row.estimate.upper / 60_000).put("estimate_from", row.estimate.source.label)
+                .put("rated", row.item.effort > 0 || row.item.claudeMillis > 0)
+                .putOpt("why", row.item.why.takeIf { it.isNotBlank() })
+        })
+        if (task.sheet != null && plan.items.any { !it.done && it.item.effort == 0 && it.item.claudeMillis == 0L }) {
+            json.put("todo", "Items are unrated: read the sheet, then call rate_items")
+        }
+        return json.put("shape", task.shape).put("items", items)
+    }
+
+    private fun fields(task: SyncTask): JSONObject = JSONObject()
+        .putOpt("sheet", task.sheet)
         .put("id", task.id)
         .put("title", task.title)
         .put("minutes", task.estimatedDurationMillis / 60_000)
@@ -269,15 +346,41 @@ class McpServer(
             )
         val id = "id" to field("string", "Task id from list_tasks")
         val title = "title" to field("string", "What needs doing")
-        val minutes = "minutes" to field("integer", "Total time needed, in minutes; leave out if the user gave none")
+        val minutes = "minutes" to field("integer", "The user's own estimate in minutes; leave out if they gave none")
         val kind = "kind" to field("string", "What sort of task, such as essay; suggested from the title if left out")
         val due = "due" to field("string", "2027-01-04 (end of day) or 2027-01-04 17:00, local time")
         val priority = "priority" to field("integer", "0 normal, 1 high, 2 highest")
+        val sheet = "sheet" to field("string", "Path or link to the worksheet")
+        fun list(description: String, required: List<String>, vararg fields: Pair<String, JSONObject>) =
+            JSONObject().put("type", "array").put("description", description).put(
+                "items",
+                JSONObject().put("type", "object")
+                    .put("properties", JSONObject().also { json -> fields.forEach { json.put(it.first, it.second) } })
+                    .put("required", JSONArray(required)),
+            )
         return JSONArray(
             listOf(
-                tool("list_tasks", "Tasks shared with the phone", emptyList(),
+                tool("set_steps", "Break a task such as an essay into steps. Replaces the steps; shown to the user, who can change them", listOf("id", "steps"), id,
+                    "steps" to list("In order", listOf("name"),
+                        "name" to field("string", "A reusable type such as outline or draft"),
+                        "minutes" to field("integer", "Your judgement; leave out to use the app's suggestion"),
+                        "why" to field("string", "A few words"))),
+                tool("set_items", "Make a task a set of similar items, such as 20 problems", listOf("id", "count"), id,
+                    "count" to field("integer", "How many, 1 to 200")),
+                tool("rate_items", "Judge how hard each item or step is, after reading the task's sheet. Do this whenever a task with a sheet has unrated items. Never changes the user's own numbers", listOf("id", "items"), id,
+                    "items" to list("Ratings", listOf("item"),
+                        "item" to field("string", "Item id from list_tasks"),
+                        "effort" to field("number", "Relative to an ordinary item of this set, 1; 2 is twice the work"),
+                        "minutes" to field("integer", "Instead of effort, your time for it"),
+                        "why" to field("string", "A few words"))),
+                tool("finish_item", "An item or step is finished", listOf("id", "item"), id,
+                    "item" to field("string", "Item id; for a problem set, its number"),
+                    "minutes" to field("integer", "What it took, if not being timed")),
+                tool("set_estimate", "Your revision of a plain task's estimate, kept apart from the user's number. 0 removes it", listOf("id", "minutes"), id,
+                    "minutes" to field("integer", "Total minutes"), "why" to field("string", "A few words")),
+                tool("list_tasks", "Tasks shared with the phone, with their steps or items. Read a task's sheet and use rate_items when items are unrated", emptyList(),
                     "include_done" to field("boolean", "Also list finished tasks")),
-                tool("add_task", "Add a task", listOf("title"), title, minutes, due, priority, kind),
+                tool("add_task", "Add a task", listOf("title"), title, minutes, due, priority, kind, sheet),
                 tool("start_task", "Start timing a task, when the user says they are starting it", listOf("id"), id),
                 tool("stop_task", "Stop timing and record the session", emptyList(),
                     "id" to field("string", "Task id; may be left out when one task is being timed"),
@@ -290,7 +393,7 @@ class McpServer(
                 tool("complete_task", "Mark a task done, or reopen it", listOf("id"), id,
                     "done" to field("boolean", "False reopens; default true")),
                 tool("edit_task", "Change a task; only the fields given. An empty due removes the deadline", listOf("id"),
-                    id, title, minutes, due, priority, kind),
+                    id, title, minutes, due, priority, kind, sheet),
                 tool("deadline_fit", "Whether there is enough time before each deadline", emptyList(),
                     "hours_per_day" to field("integer", "Hours a day for these tasks; default is the desktop setting")),
                 tool("list_events", "Events from the phone's calendar, read only", emptyList(),
@@ -301,7 +404,8 @@ class McpServer(
 
     private companion object {
         val TOOL_NAMES = setOf("list_tasks", "add_task", "complete_task", "edit_task", "deadline_fit", "list_events",
-            "start_task", "stop_task", "task_stats")
+            "start_task", "stop_task", "task_stats",
+            "set_steps", "set_items", "rate_items", "finish_item", "set_estimate")
     }
 }
 

@@ -5,7 +5,10 @@ import com.lifeops.briefing.MAX_LOG_MILLIS
 import com.lifeops.briefing.addLogEntry
 import com.lifeops.briefing.cleanKind
 import com.lifeops.briefing.cleanPart
-import com.lifeops.briefing.learnedEstimate
+import com.lifeops.briefing.Learning
+import com.lifeops.briefing.sync.SyncTask
+import com.lifeops.briefing.toEntity
+import com.lifeops.briefing.toSync
 import com.lifeops.briefing.logEntries
 import com.lifeops.briefing.logJson
 import com.lifeops.briefing.partMarks
@@ -50,7 +53,8 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
         var next = task.copy(spentJson = addLogEntry(task.spentJson, entryId, elapsedMillis))
         if (part != null) next = next.copy(partsJson = partsJson(partMarks(next.partsJson) + (entryId to cleanPart(part))))
         database.ownedTaskDao().update(next)
-        return next
+        applyLearned()
+        return database.ownedTaskDao().getById(next.id) ?: next
     }
 
     /** Corrects one session, for a timer that was left running; 0 takes it back. */
@@ -63,16 +67,25 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
             .also { database.ownedTaskDao().update(it) }
     }
 
-    /** Puts what has been learned into open tasks whose estimate the user never gave. */
+    /** Puts what has been learned into open tasks: those whose estimate the user never
+     * gave, and those broken into steps or items. */
     suspend fun applyLearned() = database.withTransaction {
         val all = database.ownedTaskDao().getAll()
-        val past = all.map { it.toPast() }
-        all.filter { it.estimateGuessed && !it.completed }.forEach {
-            val learned = learnedEstimate(it.kind, past).millis
-            if (learned != it.estimatedDurationMillis) {
-                database.ownedTaskDao().update(it.copy(estimatedDurationMillis = learned))
+        val estimates = Learning(all.map { it.toSync() }).replan()
+        all.forEach { task ->
+            val estimate = estimates[task.id] ?: return@forEach
+            if (estimate != task.estimatedDurationMillis) {
+                database.ownedTaskDao().update(task.copy(estimatedDurationMillis = estimate))
             }
         }
+    }
+
+    /** A change to the steps, items or whose estimate counts, then the figures again. */
+    suspend fun change(id: String, edit: (SyncTask) -> SyncTask): OwnedTaskEntity = database.withTransaction {
+        val task = requireNotNull(database.ownedTaskDao().getById(id)) { "Unknown task: $id" }
+        database.ownedTaskDao().update(edit(task.toSync()).toEntity())
+        applyLearned()
+        requireNotNull(database.ownedTaskDao().getById(id))
     }
 
     /** What the edit form saves. Time spent is kept whatever the new estimate. */

@@ -24,7 +24,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.leftLabel
+import com.lifeops.briefing.Learning
 import com.lifeops.briefing.PastTask
+import com.lifeops.briefing.toPastTask
+import com.lifeops.briefing.ui.TaskBreakdown
 import com.lifeops.briefing.lastSession
 import com.lifeops.briefing.learnedEstimate
 import com.lifeops.briefing.partsLabel
@@ -52,6 +55,8 @@ interface TaskCommands {
     fun startTimer(id: String)
     fun stopTimer(id: String, part: String?, minutes: Long?)
     fun fixLast(id: String, minutes: Long)
+    fun change(id: String, edit: (SyncTask) -> SyncTask)
+    fun finishItem(id: String, item: String)
 }
 
 /** Today's board with the shared tasks on it, as the phone shows them. */
@@ -86,7 +91,8 @@ fun TasksPage(
         },
         now, Duration.ofHours(hoursPerDay.toLong()), zone, busy,
     )
-    val past = tasks.map { it.toPast() }
+    val past = tasks.map { it.toPastTask() }
+    val learning = remember(tasks) { Learning(tasks) }
     var session by remember { mutableStateOf<Pair<SyncTask, Boolean>?>(null) }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TaskForm(null, "Add task", past) { title, minutes, due, priority, kind -> commands?.add(title, minutes, due, priority, kind) }
@@ -131,6 +137,9 @@ fun TasksPage(
                             Text(fit.label(), style = MaterialTheme.typography.titleSmall,
                                 color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                         }
+                        TaskBreakdown(task, learning.plan(task),
+                            change = { commands?.change(task.id, it) },
+                            finish = { commands?.finishItem(task.id, it) })
                         task.deadlineEpochMillis?.let {
                             Text("Due ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall)
                         }

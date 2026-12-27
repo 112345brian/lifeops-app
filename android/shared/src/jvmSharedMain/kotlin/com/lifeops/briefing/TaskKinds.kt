@@ -20,6 +20,8 @@ data class PastTask(
     val completed: Boolean,
     val spentJson: String = "{}",
     val partsJson: String = "{}",
+    /** The estimate is the user's own, so it can be compared with what happened. */
+    val given: Boolean = true,
 ) {
     /** Only finished work with timed sessions says how long something really takes. */
     val timed: Boolean get() = completed && logEntries(spentJson).values.any { it > 0 }
@@ -76,7 +78,7 @@ private fun typical(samples: List<Long>): Typical? {
     return Typical(median, sorted[(n - 1) / 4], sorted[n - 1 - (n - 1) / 4], n)
 }
 
-private fun sameKind(a: String?, b: String) = a?.trim().equals(b.trim(), ignoreCase = true)
+internal fun sameKind(a: String?, b: String) = a?.trim().equals(b.trim(), ignoreCase = true)
 
 fun kindTypical(kind: String, past: List<PastTask>): Typical? =
     typical(past.filter { it.timed && sameKind(it.kind, kind) }.map { it.spentMillis })
@@ -84,11 +86,13 @@ fun kindTypical(kind: String, past: List<PastTask>): Typical? =
 /** A part counts once it is marked, whether or not the whole task is finished. */
 fun partTypicals(kind: String, past: List<PastTask>): Map<String, Typical> =
     past.filter { sameKind(it.kind, kind) }.flatMap { partDurations(it.spentJson, it.partsJson) }
+        // "#3" marks an item of a set, not a named part.
+        .filter { !it.first.startsWith("#") }
         .groupBy({ it.first }, { it.second }).toSortedMap()
         .mapNotNull { (part, samples) -> typical(samples)?.let { part to it } }.toMap()
 
 fun overallFactor(past: List<PastTask>): Double? =
-    usualFactor(past.filter { it.timed }.map { it.estimateMillis to it.spentMillis })
+    usualFactor(past.filter { it.timed && it.given }.map { it.estimateMillis to it.spentMillis })
 
 /** To the nearest five minutes. */
 private fun rounded(millis: Long): Long {

@@ -3,6 +3,10 @@ package com.lifeops.briefing.sync
 import com.lifeops.briefing.MAX_LOG_MILLIS
 import com.lifeops.briefing.logEntries
 import com.lifeops.briefing.logJson
+import com.lifeops.briefing.STEPS
+import com.lifeops.briefing.UNITS
+import com.lifeops.briefing.itemMap
+import com.lifeops.briefing.itemsJson
 import com.lifeops.briefing.partMarks
 import com.lifeops.briefing.partsJson
 import com.lifeops.briefing.data.isRepeat
@@ -48,6 +52,15 @@ data class SyncTask(
     val kind: String? = null,
     /** The app filled the estimate in; the user gave none. */
     val estimateGuessed: Boolean = false,
+    /** null (plain), "steps" or "units". */
+    val shape: String? = null,
+    /** Steps or items; on the wire each property of each is its own field. */
+    val itemsJson: String = "{}",
+    /** Claude's revision of the whole estimate, 0 for none; never the user's number. */
+    val claudeMillis: Long = 0,
+    val claudeWhy: String? = null,
+    /** Path or link to the worksheet. */
+    val sheet: String? = null,
 ) {
     val spentDurationMillis: Long
         get() = spentMillis(completedDurationMillis, spentJson)
@@ -73,11 +86,19 @@ data class SyncTask(
         "sourceJson" to sourceJson,
         "kind" to kind,
         "estimateGuessed" to estimateGuessed,
-    ) + logEntries(spentJson).mapKeys { SPENT + it.key } + partMarks(partsJson).mapKeys { PART + it.key }
+        "shape" to shape,
+        "claudeMillis" to claudeMillis,
+        "claudeWhy" to claudeWhy,
+        "sheet" to sheet,
+    ) + logEntries(spentJson).mapKeys { SPENT + it.key } + partMarks(partsJson).mapKeys { PART + it.key } +
+        itemMap(itemsJson).flatMap { (id, props) -> props.map { "$ITEM$id:${it.key}" to it.value.wire() } }
+
+    private fun Any.wire(): Any = if (this is Int) toLong() else this
 }
 
 private const val SPENT = "spent:"
 private const val PART = "part:"
+private const val ITEM = "item:"
 /** Lets a repeat that was undone be made again, past its delete. */
 private const val REVIVE = "revive"
 
@@ -145,10 +166,18 @@ data class TaskOp(val device: String, val at: Long, val id: String, val set: Map
                 "priority" -> number(Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong())
                 "completed", "splittable", "estimateGuessed", REVIVE -> flag()
                 "dependenciesJson", "pinnedBlocksJson" -> text()
-                "recurrenceJson", "sourceProvider", "sourceId", "sourceJson", "kind" -> optionalText()
+                "recurrenceJson", "sourceProvider", "sourceId", "sourceJson", "kind", "shape", "claudeWhy", "sheet" -> optionalText()
+                "claudeMillis" -> number(0..Long.MAX_VALUE / 1000)
                 else -> when {
                     key.startsWith(SPENT) && key.length > SPENT.length -> number(0..MAX_LOG_MILLIS)
                     key.startsWith(PART) && key.length > PART.length -> text()
+                    key.startsWith(ITEM) -> when (key.substringAfterLast(':')) {
+                        "name", "why" -> text()
+                        "done", "gone" -> flag()
+                        "order", "effort" -> number(0..100_000L)
+                        "user", "claude" -> number(0..Long.MAX_VALUE / 1000)
+                        else -> null
+                    }
                     else -> null
                 }
             }
@@ -201,6 +230,15 @@ fun materialize(ops: Collection<TaskOp>): List<SyncTask> =
             ),
             kind = fields["kind"] as? String,
             estimateGuessed = fields["estimateGuessed"] as? Boolean ?: false,
+            shape = (fields["shape"] as? String)?.takeIf { it == STEPS || it == UNITS },
+            claudeMillis = fields["claudeMillis"] as? Long ?: 0,
+            claudeWhy = fields["claudeWhy"] as? String,
+            sheet = fields["sheet"] as? String,
+            itemsJson = itemsJson(
+                fields.entries.filter { it.key.startsWith(ITEM) && it.value != null }
+                    .groupBy { it.key.removePrefix(ITEM).substringBeforeLast(':') }
+                    .mapValues { (_, props) -> props.associate { it.key.substringAfterLast(':') to it.value!! } },
+            ),
         )
     }
 
