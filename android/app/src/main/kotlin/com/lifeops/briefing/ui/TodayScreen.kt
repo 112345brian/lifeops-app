@@ -3,8 +3,9 @@ package com.lifeops.briefing.ui
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import com.lifeops.briefing.data.LifeOpsDatabase
-import com.lifeops.briefing.routineSummary
-import com.lifeops.briefing.RoutineFlag
+import com.lifeops.briefing.laneState
+import com.lifeops.briefing.data.OwnedTaskRepository
+import androidx.compose.runtime.collectAsState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.DropdownMenuItem
@@ -93,8 +94,10 @@ fun TodayScreen(modifier: Modifier = Modifier) {
 
     var routines by remember { mutableStateOf(emptyList<RoutineView>()) }
     suspend fun reloadRoutines() {
-        routines = withContext(Dispatchers.IO) { RoutineLog.load(LifeOpsDatabase.getInstance(context)) }
+        routines = keepOrder(routines, withContext(Dispatchers.IO) { RoutineLog.load(LifeOpsDatabase.getInstance(context)) })
     }
+    val db = remember(context) { LifeOpsDatabase.getInstance(context) }
+    val owned by remember(db) { db.ownedTaskDao().observeAll() }.collectAsState(emptyList())
     LaunchedEffect(Unit) {
         reload()
         reloadRoutines()
@@ -154,7 +157,7 @@ fun TodayScreen(modifier: Modifier = Modifier) {
                     briefing = data.briefing.copy(reasons = data.briefing.reasons.filterNot { reason ->
                         routines.any { it.routine.id == reason.domain && (it.skipped || LocalDate.now() in it.doneDays) }
                     }),
-                    nextTasks = data.nextTasks,
+                    nextTasks = withLocalTasks(data.nextTasks, owned),
                     loading = loading,
                     notice = "Add the LifeOps widget to start syncing."
                         .takeIf { data.noWidgetPlaced && !loading },
@@ -164,21 +167,19 @@ fun TodayScreen(modifier: Modifier = Modifier) {
                         completingTaskId = taskId
                         runAction("Complete") {
                             try {
-                                TodayRepository.completeTask(context, taskId)
+                                if (owned.any { it.id == taskId }) {
+                                    OwnedTaskRepository(db).setCompleted(taskId, true)
+                                } else {
+                                    TodayRepository.completeTask(context, taskId)
+                                }
                             } finally {
                                 completingTaskId = null
                             }
                         }
                     },
                     routines = routines.map { view ->
-                        val summary = routineSummary(view.routine.timesPerWindow, view.routine.perDays, view.status, view.skipped)
-                        val state = when (summary.flag) {
-                            RoutineFlag.LATE -> "${summary.aside} late"
-                            RoutineFlag.OK -> summary.aside.ifEmpty { "On track" }
-                            else -> summary.label
-                        }
                         RoutineLane(
-                            view.routine.id, view.routine.title, state,
+                            view.routine.id, view.routine.title, view.summary().laneState,
                             onDone = { log(view.routine.id, view.routine.title, false) },
                             onSkip = { log(view.routine.id, view.routine.title, true) },
                         )

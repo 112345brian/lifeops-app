@@ -3,6 +3,11 @@ package com.lifeops.briefing.ui
 import androidx.room.Room
 import org.robolectric.RuntimeEnvironment
 import com.lifeops.briefing.data.LifeOpsDatabase
+import com.lifeops.briefing.data.NextTask
+import com.lifeops.briefing.data.NextTasksState
+import com.lifeops.briefing.data.OwnedTaskEntity
+import com.lifeops.briefing.data.RoutineEntity
+import org.junit.Assert.assertThrows
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -13,6 +18,59 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class RoutineLogTest {
+    private fun inMemory() = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), LifeOpsDatabase::class.java)
+        .allowMainThreadQueries().build()
+
+    private fun custom(id: String) = RoutineEntity(id, id, 1, 14, RoutineEntity.ANCHOR_SINCE_LAST, RoutineEntity.ON_DUE_NOTIFY)
+
+    @Test
+    fun `deleting a routine keeps its history and refuses a built-in`() = runBlocking {
+        val db = inMemory()
+        try {
+            db.routineDao().insert(custom("plants"))
+            RoutineLog.load(db)
+            RoutineLog.record(db, "plants", skipped = false)
+            RoutineLog.delete(db, "plants")
+            assertTrue(RoutineLog.load(db).none { it.routine.id == "plants" })
+            assertEquals(1, db.historyEventDao().getForDomain("plants").size)
+            for (builtIn in listOf("gym", "partner", "friends", "meal")) {
+                assertFalse(RoutineLog.canDelete(builtIn))
+                assertThrows(IllegalArgumentException::class.java) { runBlocking { RoutineLog.delete(db, builtIn) } }
+            }
+            assertEquals(4, RoutineLog.load(db).size)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `a reload keeps rows where they are`() = runBlocking {
+        val db = inMemory()
+        try {
+            val shown = RoutineLog.load(db)
+            RoutineLog.record(db, shown.first().routine.id, skipped = false)
+            db.routineDao().insert(custom("aaa"))
+            val fresh = RoutineLog.load(db)
+            assertEquals(shown.map { it.routine.id } + "aaa", keepOrder(shown, fresh).map { it.routine.id })
+            assertEquals(fresh, keepOrder(emptyList(), fresh))
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `local tasks join the board once`() {
+        fun task(id: String, priority: Int = 0, done: Boolean = false, source: String? = null) = OwnedTaskEntity(
+            id = id, title = id, estimatedDurationMillis = 60_000, earliestStartEpochMillis = 0,
+            priority = priority, completed = done, sourceProvider = source?.let { "flowsavvy" }, sourceId = source,
+        )
+        val remote = NextTasksState(tasks = listOf(NextTask("7", "Remote", null)))
+        val owned = listOf(task("local:a"), task("local:b", priority = 2), task("local:done", done = true),
+            task("flowsavvy:7", source = "7"), task("flowsavvy:8", source = "8"))
+        assertEquals(listOf("7", "local:b", "local:a", "flowsavvy:8"), withLocalTasks(remote, owned).tasks.map { it.id })
+        assertEquals(remote, withLocalTasks(remote, emptyList()))
+    }
+
     @Test
     fun `done and skip change what a routine shows, and undo puts it back`() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), LifeOpsDatabase::class.java)

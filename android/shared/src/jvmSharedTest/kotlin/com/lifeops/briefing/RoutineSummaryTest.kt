@@ -45,7 +45,49 @@ class RoutineSummaryTest {
         assertEquals("Next tomorrow", line(1, 6, 5))
         assertEquals("Next Wed", line(1, 6, 2))
         assertEquals("Next 7 Jan", line(1, 14, 2))
-        assertEquals("Every 6 days", line(1, 6, 30, skipped = true))
-        assertEquals("Every 6 days", routineSummary(1, 6, null, false, today = today).line)
+        assertEquals("Next Fri", line(1, 6, 30, skipped = true))
+        assertEquals("", routineSummary(1, 6, null, false, today = today).line)
+    }
+
+    @Test
+    fun `a skipped unusual interval says when it comes back`() {
+        val today = now.toLocalDate()
+        val due = RoutineStatus.SinceLast(daysSinceLast = null, due = true)
+        fun line(skippedOn: java.time.LocalDate?) =
+            routineSummary(1, 14, due, true, today = today, skippedOn = skippedOn).line
+        assertEquals("Next 9 Jan", line(today))
+        assertEquals("Next 7 Jan", line(today.minusDays(2)))
+        assertEquals("Next 9 Jan", line(null))
+    }
+
+    @Test
+    fun `an unusual several-times period says when it is next`() {
+        val today = now.toLocalDate()
+        val days = setOf(today.minusDays(8), today.minusDays(3))
+        assertEquals("Next Mon", routineSummary(2, 10, RoutineStatus.Window(due = false, timesThisWindow = 2), false, days, today).line)
+        assertEquals("Next today", routineSummary(2, 10, RoutineStatus.Window(due = true, timesThisWindow = 1), false, days, today).line)
+    }
+
+    @Test
+    fun `done today reads as done and keeps the count`() {
+        val today = now.toLocalDate()
+        fun gym(done: Set<java.time.LocalDate>, count: Int) =
+            routineSummary(4, 7, RoutineStatus.Window(due = count < 4, timesThisWindow = count), false, done, today)
+        assertEquals("Done today, 1 of 4", gym(setOf(today), 1).laneState)
+        assertEquals("Done today" to "4 of 4", gym(setOf(today), 4).let { it.label to it.aside })
+        assertEquals("Due", gym(setOf(today.minusDays(1)), 1).laneState)
+        assertEquals("1 of 4" to RoutineFlag.DUE, gym(setOf(today.minusDays(1)), 1).let { it.aside to it.flag })
+        val weekly = routineSummary(1, 7, RoutineStatus.SinceLast(due = false, daysSinceLast = 0), false, setOf(today), today)
+        assertEquals("Done today", weekly.laneState)
+        val thrice = routineSummary(3, 1, RoutineStatus.Window(due = true, timesThisWindow = 1), false, setOf(today), today)
+        assertEquals(RoutineFlag.DUE, thrice.flag)
+    }
+
+    @Test
+    fun `the skip day is only reported while the skip holds`() {
+        val skip = listOf("2026-12-21T09:00:00")
+        assertEquals(java.time.LocalDate.parse("2026-12-21"), skippedOn(1, 7, skip, emptyList(), now))
+        assertEquals(null, skippedOn(4, 7, skip, emptyList(), now))
+        assertEquals(null, skippedOn(1, 7, listOf("junk"), emptyList(), now))
     }
 }

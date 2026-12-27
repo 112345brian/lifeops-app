@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -118,13 +119,17 @@ private fun AttentionSign(
                 HorizontalDivider(rule(), thickness = 3.dp, color = ink)
                 Text(notice ?: nextUp(nextTasks), Modifier.padding(vertical = 12.dp), fontWeight = FontWeight.Bold)
             } else {
+                // Keyed rows here and below: a swipe belongs to its item, not to
+                // whatever moves into that position when the list changes.
                 briefing.reasons.forEach { reason ->
-                    HorizontalDivider(rule(), thickness = 3.dp, color = ink)
-                    val actions = swipe(reason)
-                    SwipeRow(onDone = actions.onDone, onSkip = actions.onSkip) {
-                        Column(Modifier.fillMaxWidth().background(signColor()).padding(vertical = 10.dp)) {
-                            Text(reason.title ?: reason.domain.replaceFirstChar { it.uppercase() }, fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.ExtraBold)
-                            reason.recommendedAction?.let { Text(it, fontSize = 12.5.sp) }
+                    key(reason.domain, reason.title) {
+                        HorizontalDivider(rule(), thickness = 3.dp, color = ink)
+                        val actions = swipe(reason)
+                        SwipeRow(onDone = actions.onDone, onSkip = actions.onSkip) {
+                            Column(Modifier.fillMaxWidth().background(signColor()).padding(vertical = 10.dp)) {
+                                Text(reason.title ?: reason.domain.replaceFirstChar { it.uppercase() }, fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.ExtraBold)
+                                reason.recommendedAction?.let { Text(it, fontSize = 12.5.sp) }
+                            }
                         }
                     }
                 }
@@ -160,22 +165,24 @@ private fun Board(state: NextTasksState, completingTaskId: String?, onComplete: 
             val rows = state.events.map { Triple(it.start, it.title, null as String?) } +
                 state.tasks.map { Triple(it.start, it.title, it.id as String?) }
             rows.sortedBy { it.first ?: "~" }.forEachIndexed { index, (start, title, taskId) ->
-                if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 12.dp), thickness = 1.dp, color = Signboard.BoardLine)
-                val busy = taskId != null && taskId == completingTaskId
-                val complete = if (taskId != null && onComplete != null && !busy) ({ onComplete(taskId) }) else null
-                SwipeRow(onDone = complete) {
-                    Row(
-                        Modifier.fillMaxWidth().background(board)
-                            .then(if (taskId != null) Modifier.toggleable(value = busy, enabled = complete != null, role = Role.Checkbox, onValueChange = { complete?.invoke() }) else Modifier)
-                            .heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(boardTime(start), Modifier.width(52.dp), color = Signboard.Yellow, fontWeight = FontWeight.ExtraBold)
-                        Column(Modifier.weight(1f)) {
-                            Text(title, fontWeight = FontWeight.Bold, textDecoration = if (busy) TextDecoration.LineThrough else null)
-                            Text(if (taskId == null) "Event" else "Task", color = Signboard.BoardMuted, fontSize = 12.sp)
+                key(taskId ?: "$start $title") {
+                    if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 12.dp), thickness = 1.dp, color = Signboard.BoardLine)
+                    val busy = taskId != null && taskId == completingTaskId
+                    val complete = if (taskId != null && onComplete != null && !busy) ({ onComplete(taskId) }) else null
+                    SwipeRow(onDone = complete) {
+                        Row(
+                            Modifier.fillMaxWidth().background(board)
+                                .then(if (taskId != null) Modifier.toggleable(value = busy, enabled = complete != null, role = Role.Checkbox, onValueChange = { complete?.invoke() }) else Modifier)
+                                .heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(boardTime(start), Modifier.width(52.dp), color = Signboard.Yellow, fontWeight = FontWeight.ExtraBold)
+                            Column(Modifier.weight(1f)) {
+                                Text(title, fontWeight = FontWeight.Bold, textDecoration = if (busy) TextDecoration.LineThrough else null)
+                                Text(if (taskId == null) "Event" else "Task", color = Signboard.BoardMuted, fontSize = 12.sp)
+                            }
+                            if (taskId != null) TickBox(busy, Signboard.BoardInk)
                         }
-                        if (taskId != null) TickBox(busy, Signboard.BoardInk)
                     }
                 }
             }
@@ -237,7 +244,7 @@ private fun Lanes(routines: List<RoutineLane>, briefing: BriefingState) {
     if (routines.isNotEmpty()) {
         SectionLabel("Routines")
         routines.forEach { lane ->
-            SwipeRow(onDone = lane.onDone, onSkip = lane.onSkip) { Lane(lane.title, lane.state) }
+            key(lane.id) { SwipeRow(onDone = lane.onDone, onSkip = lane.onSkip) { Lane(lane.title, lane.state) } }
         }
     }
     if (briefing.notableEvents.isNotEmpty()) {

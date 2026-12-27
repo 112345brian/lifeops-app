@@ -43,8 +43,10 @@ fun RoutineCard(
     doneDays: Set<LocalDate> = emptySet(),
     onDone: (() -> Unit)? = null,
     onSkip: (() -> Unit)? = null,
+    skippedOn: LocalDate? = null,
+    today: LocalDate = LocalDate.now(),
 ) {
-    val summary = routineSummary(timesPerWindow, perDays, status, skipped, lastDone = doneDays.maxOrNull())
+    val summary = routineSummary(timesPerWindow, perDays, status, skipped, doneDays, today, skippedOn)
     val colors = MaterialTheme.colorScheme
     val (strip, ink) = when (summary.flag) {
         RoutineFlag.LATE -> Signboard.Yellow to Signboard.Charcoal
@@ -72,7 +74,6 @@ fun RoutineCard(
                     Text(title, fontSize = 19.sp, fontWeight = FontWeight.Black)
                     Text(summary.line, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     if (timesPerWindow > 1) {
-                        val today = LocalDate.now()
                         Row(Modifier.fillMaxWidth().padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             for (back in 6L downTo 0L) {
                                 val day = today.minusDays(back)

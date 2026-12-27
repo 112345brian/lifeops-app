@@ -39,6 +39,21 @@ class PhoneSnapshotTest : PlatformTest() {
     }
 
     @Test
+    fun `a skip or a session today quiets the reason for it`() {
+        val reasons = listOf("gym", "meal", "coursework").map { AttentionReason(it, "watch", it, null, null) }
+        val asked = snapshot.copy(briefing = snapshot.briefing.copy(reasons = reasons))
+        fun left(vararg extra: SnapshotEvent) = asked.copy(history = asked.history + extra)
+            .quietBriefing(now).reasons.map { it.domain }
+        assertEquals(listOf("gym", "meal", "coursework"), left())
+        val skip = SnapshotEvent("meal_skip", millis(now.minusDays(2)))
+        assertEquals(listOf("gym", "coursework"), left(skip))
+        assertEquals(now.minusDays(2).toLocalDate(), asked.copy(history = asked.history + skip).routineDay(meal, now).skippedOn)
+        assertEquals(listOf("meal", "coursework"), left(SnapshotEvent("gym_skip", millis(now.minusHours(1)))))
+        assertEquals(listOf("meal", "coursework"), left(SnapshotEvent("gym", millis(now.minusHours(1)))))
+        assertEquals(listOf("gym", "meal", "coursework"), left(SnapshotEvent("gym_skip", millis(now.minusDays(1)))))
+    }
+
+    @Test
     fun `rejects empty, half-synced and newer-format files`() {
         val full = snapshot.toJson()
         for (bad in listOf("", "{}", full.dropLast(20), full.replace("\"version\":1", "\"version\":2"), "\u0000\u0000")) {

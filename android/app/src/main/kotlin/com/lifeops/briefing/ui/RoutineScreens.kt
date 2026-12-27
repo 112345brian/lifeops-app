@@ -8,6 +8,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.verticalScroll
@@ -85,7 +86,7 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
     val snackbar = remember { SnackbarHostState() }
     var routines by remember { mutableStateOf(emptyList<RoutineView>()) }
     suspend fun reload() {
-        routines = withContext(Dispatchers.IO) { RoutineLog.load(LifeOpsDatabase.getInstance(context)) }
+        routines = keepOrder(routines, withContext(Dispatchers.IO) { RoutineLog.load(LifeOpsDatabase.getInstance(context)) })
     }
     LaunchedEffect(Unit) { reload() }
 
@@ -136,6 +137,7 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
                     doneDays = view.doneDays,
                     onDone = { log(routine, false) },
                     onSkip = { log(routine, true) },
+                    skippedOn = view.skippedOn,
                 )
             }
             item {
@@ -161,6 +163,7 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
     var constraintsJson by remember { mutableStateOf("") }
     var advanced by remember { mutableStateOf(false) }
     var loaded by remember { mutableStateOf(routineId == null) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
     LaunchedEffect(routineId) {
         if (routineId != null) {
@@ -305,6 +308,27 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                     }
                 },
             ) { Text("Save") }
+            if (routineId != null && RoutineLog.canDelete(routineId)) {
+                TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            }
+            if (confirmDelete && routineId != null) {
+                AlertDialog(
+                    onDismissRequest = { confirmDelete = false },
+                    title = { Text("Delete ${title.ifBlank { routineId }}?") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            confirmDelete = false
+                            scope.launch {
+                                RoutineLog.delete(LifeOpsDatabase.getInstance(context), routineId)
+                                onSaved()
+                            }
+                        }) { Text("Delete") }
+                    },
+                    dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+                )
+            }
         }
     }
 }

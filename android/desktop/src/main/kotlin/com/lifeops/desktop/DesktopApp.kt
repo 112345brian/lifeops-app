@@ -87,8 +87,8 @@ fun DesktopApp(
                     SyncLine(state, onRefresh, nowEpochMillis)
                     Spacer(Modifier.height(12.dp))
                     when (page) {
-                        Page.TODAY -> TodayPage(state, completingTaskId, onComplete)
-                        Page.ATTENTION -> state.snapshot?.let { AttentionScreen(it.briefing) } ?: NothingYet()
+                        Page.TODAY -> TodayPage(state, completingTaskId, onComplete, now)
+                        Page.ATTENTION -> state.snapshot?.let { AttentionScreen(it.quietBriefing(now)) } ?: NothingYet()
                         Page.ROUTINES -> state.snapshot?.let { RoutinesPage(it, now) } ?: NothingYet()
                         Page.SETTINGS -> SettingsPage(config, onSaveConfig)
                     }
@@ -123,10 +123,10 @@ private fun NothingYet() {
 }
 
 @Composable
-private fun TodayPage(state: DesktopState, completingTaskId: String?, onComplete: ((String) -> Unit)?) {
+private fun TodayPage(state: DesktopState, completingTaskId: String?, onComplete: ((String) -> Unit)?, now: LocalDateTime) {
     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
         TodaySummary(
-            briefing = state.snapshot?.briefing ?: BriefingState.empty(),
+            briefing = state.snapshot?.quietBriefing(now) ?: BriefingState.empty(),
             nextTasks = state.tasks,
             notice = "Waiting for the phone's first sync.".takeIf { state.snapshot == null },
             completingTaskId = completingTaskId,
@@ -140,12 +140,17 @@ private fun TodayPage(state: DesktopState, completingTaskId: String?, onComplete
 private fun RoutinesPage(snapshot: PhoneSnapshot, now: LocalDateTime) {
     LazyColumn {
         items(snapshot.routines, key = { it.id }) { routine ->
+            val day = snapshot.routineDay(routine, now)
             RoutineCard(
                 title = routine.title,
                 cadence = cadenceLabel(routine.anchor, routine.timesPerWindow, routine.perDays),
                 timesPerWindow = routine.timesPerWindow,
                 perDays = routine.perDays,
-                status = snapshot.routineStatus(routine, now),
+                status = day.status,
+                skipped = day.skippedOn != null,
+                doneDays = day.doneDays,
+                skippedOn = day.skippedOn,
+                today = now.toLocalDate(),
             )
         }
     }
