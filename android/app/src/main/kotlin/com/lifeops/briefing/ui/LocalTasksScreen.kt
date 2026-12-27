@@ -32,6 +32,7 @@ import com.lifeops.briefing.FlowSavvyClient
 import com.lifeops.briefing.WidgetConfigStore
 import com.lifeops.briefing.localTasksChanged
 import com.lifeops.briefing.planningHours
+import com.lifeops.briefing.TaskCompletion
 import com.lifeops.briefing.TaskTimers
 import com.lifeops.briefing.Pomodoro
 import com.lifeops.briefing.leftLabel
@@ -131,15 +132,20 @@ fun LocalTasksScreen() {
                     FilterChip(selected = hoursPerDay == hours, label = { Text("$hours h") }, onClick = {
                         hoursPerDay = hours
                         prefs.edit().putInt("hoursPerDay", hours).apply()
+                        // Alarms, reminders and the calendar all count these hours.
+                        scope.launch { localTasksChanged(context) }
                     })
                 }
             }
             PomodoroRow()
             val now = Instant.now()
             val lastDeadline = tasks.filter { !it.completed }.mapNotNull { it.deadlineEpochMillis }.maxOrNull()
-            val busyTime = remember(lastDeadline, showSchedule) {
-                val endOfToday = LocalDate.now().plusDays(1).atStartOfDay(zone).toInstant()
-                PhoneCalendar.busy(context, now, maxOf(endOfToday, lastDeadline?.let(Instant::ofEpochMilli) ?: endOfToday))
+            // Up to a year of calendar: read off the main thread.
+            val busyTime by produceState(emptyList<TimeSpan>(), lastDeadline, showSchedule) {
+                value = withContext(Dispatchers.IO) {
+                    val endOfToday = LocalDate.now().plusDays(1).atStartOfDay(zone).toInstant()
+                    PhoneCalendar.busy(context, now, maxOf(endOfToday, lastDeadline?.let(Instant::ofEpochMilli) ?: endOfToday))
+                }
             }
             val hours = planningHours(context).copy(perDay = Duration.ofHours(hoursPerDay.toLong()))
             val verdicts = ownedFits(tasks, hours, now, zone, busyTime)
@@ -199,9 +205,7 @@ fun LocalTasksScreen() {
             ordered.forEach { task ->
                 key(task.id) {
                 SwipeRow(onDone = if (task.completed) null else ({ command {
-                    TaskTimers.stop(context, repository, task.id)
-                    Pomodoro.stopped(context, task.id)
-                    repository.setCompleted(task.id, true)
+                    TaskCompletion.set(context, db, task.id, true)
                 } })) {
                 Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
                     Column(Modifier.fillMaxWidth().padding(14.dp)) {
@@ -250,11 +254,7 @@ fun LocalTasksScreen() {
                         task.deadlineEpochMillis?.let { Text("Due ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall) }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(enabled = !busy, onClick = { command {
-                                if (!task.completed) {
-                                    TaskTimers.stop(context, repository, task.id)
-                                    Pomodoro.stopped(context, task.id)
-                                }
-                                repository.setCompleted(task.id, !task.completed)
+                                TaskCompletion.set(context, db, task.id, !task.completed)
                             } }) {
                                 Text(if (task.completed) "Undo done" else "Mark done")
                             }

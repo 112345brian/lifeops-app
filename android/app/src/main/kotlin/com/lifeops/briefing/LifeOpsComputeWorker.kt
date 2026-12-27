@@ -821,7 +821,9 @@ class LifeOpsComputeWorker(
         } catch (e: FlowSavvyConnectionException) {
             Log.e(TAG, "FlowSavvy unreachable during on-device compute tick", e)
             RoutineRules.tick(applicationContext, db, now)
-            return Result.retry()
+            // Not retry(): in backoff, hours long, this run would hold up every
+            // tick asked for after it, local alarms included. The next one tries.
+            return Result.success()
         } catch (e: FlowSavvyHttpException) {
             // Mirrors the old worker's "malformed body shouldn't crash the
             // worker or hammer a response shape that won't change" posture.

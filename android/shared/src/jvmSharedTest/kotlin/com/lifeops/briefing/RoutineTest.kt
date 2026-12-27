@@ -25,7 +25,8 @@ class RoutineTest {
         val out = status(r, listOf("2026-07-25T12:00:00"), now) as RoutineStatus.SinceLast
 
         assertFalse(out.due)
-        assertEquals(4, out.daysSinceLast)
+        // Calendar days; the Python version counted 24 h periods and said 4.
+        assertEquals(5, out.daysSinceLast)
     }
 
     // Corresponds to test_since_last_due_at_exact_boundary
@@ -135,5 +136,14 @@ class RoutineTest {
     fun nextDueDate_rejectsWindowAnchor() {
         val r = Routine(id = "gym", times = 4, perDays = 7, anchor = Anchor.WINDOW)
         nextDueDate(r, LocalDate.of(2026, 7, 20))
+    }
+
+    @Test
+    fun sinceLast_countsCalendarDaysAsNextDueDateDoes() {
+        val r = Routine("plants", 1, 7, Anchor.SINCE_LAST)
+        val done = listOf("2026-07-20T21:00:00")
+        assertFalse(status(r, done, LocalDateTime.parse("2026-07-26T23:59:00")).due)
+        assertTrue(status(r, done, LocalDateTime.parse("2026-07-27T08:00:00")).due)
+        assertEquals(LocalDate.of(2026, 7, 27), nextDueDate(r, LocalDate.of(2026, 7, 20)))
     }
 }

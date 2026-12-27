@@ -9,7 +9,6 @@ import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.state.updateAppWidgetState
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.NextTask
-import com.lifeops.briefing.data.OwnedTaskRepository
 import com.lifeops.briefing.data.NextTasksState
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -36,7 +35,7 @@ class CompleteTaskAction : ActionCallback {
     ) {
         val taskId = parameters[TASK_ID_KEY] ?: return
         // A task kept on the phone is finished here and never sent anywhere.
-        if (completeOwnedTask(LifeOpsDatabase.getInstance(context), taskId)) {
+        if (completeOwnedTask(context, LifeOpsDatabase.getInstance(context), taskId)) {
             localTasksChanged(context)
             return
         }
@@ -127,8 +126,8 @@ class CompleteTaskAction : ActionCallback {
 }
 
 /** True when [taskId] is a phone task, which is then done. A second tap changes nothing. */
-internal suspend fun completeOwnedTask(db: LifeOpsDatabase, taskId: String): Boolean {
+internal suspend fun completeOwnedTask(context: Context, db: LifeOpsDatabase, taskId: String): Boolean {
     if (db.ownedTaskDao().getById(taskId) == null) return false
-    OwnedTaskRepository(db).setCompleted(taskId, true)
+    TaskCompletion.set(context, db, taskId, true)
     return true
 }

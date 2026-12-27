@@ -52,6 +52,7 @@ internal object ReminderOutputs {
         mutex.withLock {
             try {
                 val data = db ?: LifeOpsDatabase.getInstance(context)
+                TaskCompletion.settle(context, data)
                 val tasks = data.ownedTaskDao().getAll()
                 if (ReminderSettings.notify(context)) {
                     DeadlineReminders.dismissStale(context, tasks, now)

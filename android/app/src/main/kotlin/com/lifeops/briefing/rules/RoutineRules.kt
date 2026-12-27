@@ -1,5 +1,6 @@
 package com.lifeops.briefing.rules
 
+import com.lifeops.briefing.TaskCompletion
 import com.lifeops.briefing.data.supersededRemoteIds
 import android.content.Context
 import android.util.Log
@@ -135,7 +136,8 @@ object RoutineRules {
         RuleStore(context).labels = answer?.first?.labels().orEmpty()
         val (ruled, actions) = answer ?: return@withLock RuledRoutines()
         try {
-            RuleActions(db, RuleStore(context), notify).run(actions, now)
+            RuleActions(db, RuleStore(context), notify) { id, done -> TaskCompletion.set(context, db, id, done) }
+                .run(actions, now)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

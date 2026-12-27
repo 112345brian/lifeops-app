@@ -8,7 +8,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.laneState
-import com.lifeops.briefing.data.OwnedTaskRepository
 import androidx.compose.runtime.collectAsState
 import com.lifeops.briefing.rules.RoutineRules
 import androidx.compose.material3.SnackbarResult
@@ -53,6 +52,7 @@ import com.lifeops.briefing.PanelActivity
 import com.lifeops.briefing.currentNudges
 import java.time.LocalDateTime
 import com.lifeops.briefing.WidgetConfigStore
+import com.lifeops.briefing.TaskCompletion
 import com.lifeops.briefing.localTasksChanged
 import java.time.LocalDate
 import kotlinx.coroutines.launch
@@ -188,7 +188,7 @@ fun TodayScreen(modifier: Modifier = Modifier) {
                         runAction("Complete") {
                             try {
                                 if (owned.any { it.id == taskId }) {
-                                    OwnedTaskRepository(db).setCompleted(taskId, true)
+                                    TaskCompletion.set(context, db, taskId, true)
                                     localTasksChanged(context)
                                 } else {
                                     TodayRepository.completeTask(context, taskId)
