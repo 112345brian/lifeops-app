@@ -142,12 +142,39 @@ class TaskStoreTest {
     }
 
     @Test
+    fun `add_task reads a line, and a preview saves nothing`() {
+        // Monday 2027-01-04, 09:00 UTC.
+        val line = JSONObject().put("line", "essay 2h @friday !high every week")
+        val preview = tool("add_task", JSONObject(line.toString()).put("preview", true)).first
+        assertEquals("essay", preview.getString("title"))
+        assertEquals("2 h · Due Fri Jan 8, 11:59 PM · High · Every week", preview.getString("understood"))
+        assertTrue(store("mcp").list().tasks.isEmpty())
+
+        val saved = tool("add_task", line).first
+        assertEquals("essay", saved.getString("title"))
+        assertEquals(120, saved.getInt("minutes"))
+        assertEquals("2027-01-08 23:59", saved.getString("due"))
+        assertEquals(1, saved.getInt("priority"))
+        assertEquals("week", JSONObject(store("mcp").list().tasks.single().recurrenceJson!!).getString("unit"))
+
+        // Fields given win; a line without a time takes 30 minutes.
+        val other = tool("add_task", JSONObject("""{"line":"call friday","due":"2027-01-05","priority":2}""")).first
+        assertEquals(listOf("call", 30, "2027-01-05 23:59", 2),
+            listOf(other.getString("title"), other.getInt("minutes"), other.getString("due"), other.getInt("priority")))
+        // A title is taken as written, and still needs minutes.
+        assertEquals("Read Friday", tool("add_task", JSONObject("""{"title":"Read Friday","minutes":5}""")).first.getString("title"))
+        assertTrue(tool("add_task", JSONObject("""{"title":"x"}""")).second)
+        assertTrue(tool("add_task", JSONObject("""{"title":"x","line":"y","minutes":5}""")).second)
+        assertTrue(tool("add_task", JSONObject("""{"line":"  "}""")).second)
+    }
+
+    @Test
     fun `a tick goes to the right place`() {
         val desk = store("desk")
         val task = desk.add("Mine", 30)
         val ticked = mutableListOf<String>()
         val commands = object : TaskCommands {
-            override fun add(title: String, minutes: Long, due: String, priority: Int) = Unit
+            override fun add(title: String, minutes: Long, due: String, priority: Int, recurrenceJson: String?) = Unit
             override fun edit(id: String, title: String, minutes: Long, due: String, priority: Int) = Unit
             override fun setCompleted(id: String, completed: Boolean) {
                 ticked.add("shared:$id")

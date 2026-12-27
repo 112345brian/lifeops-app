@@ -6,6 +6,7 @@ import com.lifeops.briefing.scheduling.busySpans
 import com.lifeops.briefing.scheduling.fits
 import com.lifeops.briefing.scheduling.label
 import com.lifeops.briefing.sync.SyncTask
+import com.lifeops.briefing.tasks.parseQuickAdd
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -16,6 +17,7 @@ import java.io.FileOutputStream
 import java.io.PrintStream
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneId
 
 private val PROTOCOLS = listOf("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -97,14 +99,7 @@ class McpServer(
                 .sortedWith(TASK_ORDER)
             JSONObject().put("tasks", JSONArray(tasks.map(::json))).putOpt("sync_problem", problem).toString()
         }
-        "add_task" -> saved(
-            store.add(
-                title = args.text("title") ?: throw IllegalArgumentException("A title is needed"),
-                minutes = args.whole("minutes") ?: throw IllegalArgumentException("Minutes are needed"),
-                due = args.text("due"),
-                priority = args.whole("priority")?.toInt() ?: 0,
-            ),
-        )
+        "add_task" -> addTask(args)
         "complete_task" -> saved(store.setCompleted(args.id(), args.flag("done") ?: true))
         "edit_task" -> saved(
             store.edit(
@@ -117,6 +112,26 @@ class McpServer(
         )
         "list_events" -> listEvents(args.whole("days")?.toInt() ?: 7)
         else -> deadlineFit(args.whole("hours_per_day")?.toInt() ?: hoursPerDay())
+    }
+
+    /** A "title" is taken as written; a "line" is read, and fields given win over it. */
+    private fun addTask(args: JSONObject): String {
+        val line = args.text("line")
+        require(line == null || args.text("title") == null) { "Give a title or a line, not both" }
+        val read = line?.let { parseQuickAdd(it, LocalDateTime.ofInstant(now(), zone)) }
+        val title = (read?.title ?: args.text("title"))?.takeIf { it.isNotBlank() }
+            ?: throw IllegalArgumentException("A title is needed")
+        val minutes = args.whole("minutes") ?: read?.let { it.minutes ?: 30 }
+            ?: throw IllegalArgumentException("Minutes are needed")
+        val due = args.text("due") ?: read?.deadline?.let(::dueInput)
+        val priority = args.whole("priority")?.toInt() ?: read?.priority ?: 0
+        if (args.flag("preview") == true) {
+            return JSONObject().put("preview", true).put("title", title).put("minutes", minutes)
+                .putOpt("due", due).put("priority", priority).putOpt("understood", read?.summary()).toString()
+        }
+        val task = store.add(title, minutes, due, priority, read?.repeat?.toJson(read.deadline))
+        val problem = sync()
+        return json(task).putOpt("understood", read?.summary()).putOpt("sync_problem", problem).toString()
     }
 
     private fun saved(task: SyncTask): String {
@@ -227,7 +242,10 @@ class McpServer(
             listOf(
                 tool("list_tasks", "Tasks shared with the phone", emptyList(),
                     "include_done" to field("boolean", "Also list finished tasks")),
-                tool("add_task", "Add a task", listOf("title", "minutes"), title, minutes, due, priority),
+                tool("add_task", "Add a task: a title with minutes, or one typed line", emptyList(),
+                    "line" to field("string", "Instead of title, e.g. essay 2h @friday !high every week"),
+                    title, minutes, due, priority,
+                    "preview" to field("boolean", "Only show what would be saved")),
                 tool("complete_task", "Mark a task done, or reopen it", listOf("id"), id,
                     "done" to field("boolean", "False reopens; default true")),
                 tool("edit_task", "Change a task; only the fields given. An empty due removes the deadline", listOf("id"),
