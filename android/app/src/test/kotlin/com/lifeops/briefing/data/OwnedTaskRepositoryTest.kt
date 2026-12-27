@@ -76,10 +76,11 @@ class OwnedTaskRepositoryTest {
         // tables unchanged. Opening Room then executes and validates 3 -> 4.
         SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use {
             it.execSQL("DROP TABLE owned_tasks")
+            routinesBeforeSeven(it)
             it.version = 3
         }
         val after = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
-            .allowMainThreadQueries().addMigrations(LifeOpsDatabase.MIGRATION_3_4, LifeOpsDatabase.MIGRATION_4_5, LifeOpsDatabase.MIGRATION_5_6).build()
+            .allowMainThreadQueries().addMigrations(LifeOpsDatabase.MIGRATION_3_4, LifeOpsDatabase.MIGRATION_4_5, LifeOpsDatabase.MIGRATION_5_6, LifeOpsDatabase.MIGRATION_6_7).build()
         try {
             assertEquals("Keep this", after.taskCacheDao().getById("keep")?.title)
             assertTrue(after.ownedTaskDao().getAll().isEmpty())

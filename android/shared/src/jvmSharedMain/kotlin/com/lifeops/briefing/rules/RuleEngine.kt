@@ -27,6 +27,8 @@ data class RuleInput(
     val facts: JSONObject = JSONObject(),
     /** What earlier `set_state` actions stored. */
     val state: JSONObject = JSONObject(),
+    /** Routines that no longer exist, so a script naming one does not fail. */
+    val removed: List<RuleRoutine> = emptyList(),
 )
 
 /** [priority] is 0 unless a script sets it; higher sorts first. */
@@ -99,6 +101,10 @@ class RuleEngine(private val runtime: ScriptRuntime) {
         }))
         .put("history", JSONArray(input.history.map {
             JSONObject().put("routine", it.routine).put("at", it.at).put("kind", if (it.skipped) "skip" else "done")
+        }))
+        .put("removed", JSONArray(input.removed.map { r ->
+            JSONObject().put("id", r.id).put("title", r.title).put("times", r.times).put("perDays", r.perDays)
+                .put("anchor", r.anchor.name.lowercase())
         }))
         .put("facts", input.facts)
         .put("state", input.state)

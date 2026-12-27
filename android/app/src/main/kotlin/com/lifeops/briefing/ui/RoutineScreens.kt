@@ -47,7 +47,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.lifeops.briefing.RoutineRemoval
 import com.lifeops.briefing.RoutineStatus
+import com.lifeops.briefing.localTasksChanged
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.data.RoutineEntity
@@ -55,7 +57,9 @@ import com.lifeops.briefing.data.cadenceLabel
 import com.lifeops.briefing.data.toRoutine
 import com.lifeops.briefing.rules.RoutineRules
 import com.lifeops.briefing.status
+import java.time.LocalDate
 import java.time.LocalDateTime
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -89,6 +93,10 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
     val snackbar = remember { SnackbarHostState() }
     var routines by remember { mutableStateOf(emptyList<RoutineView>()) }
     suspend fun reload() {
+        withContext(Dispatchers.IO) {
+            // The queued tick clears FlowSavvy.
+            if (RoutineRemoval.removeEnded(context, LifeOpsDatabase.getInstance(context))) localTasksChanged(context)
+        }
         routines = keepOrder(routines, withContext(Dispatchers.IO) { RoutineRules.load(context).first })
     }
     LaunchedEffect(Unit) { reload() }
@@ -170,6 +178,10 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
     var perDays by remember { mutableStateOf("7") }
     var anchor by remember { mutableStateOf(RoutineEntity.ANCHOR_WINDOW) }
     var onDue by remember { mutableStateOf(RoutineEntity.ON_DUE_NOTIFY) }
+    var endsOn by remember { mutableStateOf("") }
+    var endAfter by remember { mutableStateOf("") }
+    var countFrom by remember { mutableStateOf<Long?>(null) }
+    var savedEndAfter by remember { mutableStateOf<Int?>(null) }
     var constraintsJson by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf("") }
     var advanced by remember { mutableStateOf(false) }
@@ -186,6 +198,10 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                 perDays = existing.perDays.toString()
                 anchor = existing.anchor
                 onDue = existing.onDue
+                endsOn = existing.endsOn.orEmpty()
+                endAfter = existing.endAfter?.toString().orEmpty()
+                savedEndAfter = existing.endAfter
+                countFrom = existing.endCountFrom
                 constraintsJson = existing.constraintsJson ?: ""
                 tags = tagsOf(constraintsJson)
             }
@@ -295,6 +311,29 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                         label = { Text("Schedule a task") },
                     )
                 }
+                // Built-in routines stay.
+                if (RoutineLog.canDelete(id.trim())) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedTextField(
+                            value = endsOn,
+                            onValueChange = { endsOn = it },
+                            label = { Text("End date") },
+                            placeholder = { Text("YYYY-MM-DD") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = endAfter,
+                            onValueChange = { endAfter = it },
+                            label = { Text("End after") },
+                            placeholder = { Text("Times") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
             } else {
                 OutlinedTextField(
                     value = constraintsJson,
@@ -314,12 +353,25 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                         scope.launch { snackbarHostState.showSnackbar("Id, times, and per-days must be valid") }
                         return@Button
                     }
+                    val ends = RoutineLog.canDelete(id.trim())
+                    val lastDay = endsOn.trim().takeIf { ends && it.isNotEmpty() }
+                    val count = endAfter.trim().takeIf { ends && it.isNotEmpty() }
+                    if (lastDay != null && !isDayFromToday(lastDay)) {
+                        scope.launch { snackbarHostState.showSnackbar("End date must be YYYY-MM-DD, today or later") }
+                        return@Button
+                    }
+                    if (count != null && (count.toIntOrNull() ?: 0) < 1) {
+                        scope.launch { snackbarHostState.showSnackbar("End after must be 1 or more") }
+                        return@Button
+                    }
                     scope.launch {
                         val dao = LifeOpsDatabase.getInstance(context).routineDao()
                         if (routineId == null && dao.getById(id.trim()) != null) {
                             snackbarHostState.showSnackbar("That id is already used")
                             return@launch
                         }
+                        // The new routine is not the removed one.
+                        if (routineId == null) RoutineRemoval.forget(context, id.trim())
                         dao.upsert(
                             RoutineEntity(
                                 id = id.trim(),
@@ -330,6 +382,12 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                                 onDue = onDue,
                                 constraintsJson = (if (advanced) constraintsJson else withTags(constraintsJson, tags))
                                     .ifBlank { null },
+                                endsOn = lastDay,
+                                endAfter = count?.toInt(),
+                                // An unchanged limit keeps counting from where it did.
+                                endCountFrom = count?.toInt()?.let {
+                                    countFrom.takeIf { _ -> it == savedEndAfter } ?: System.currentTimeMillis()
+                                },
                             ),
                         )
                         onSaved()
@@ -349,7 +407,12 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                         TextButton(onClick = {
                             confirmDelete = false
                             scope.launch {
-                                RoutineLog.delete(LifeOpsDatabase.getInstance(context), routineId)
+                                // Leaving the screen must not stop it halfway.
+                                withContext(NonCancellable + Dispatchers.IO) {
+                                    RoutineRemoval.remove(context, LifeOpsDatabase.getInstance(context), routineId)
+                                    // Redraws, and queues the tick that clears FlowSavvy.
+                                    localTasksChanged(context)
+                                }
                                 onSaved()
                             }
                         }) { Text("Delete") }
@@ -360,6 +423,10 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
         }
     }
 }
+
+/** Whether [text] is a date that has not passed. */
+internal fun isDayFromToday(text: String, today: LocalDate = LocalDate.now()): Boolean =
+    runCatching { !LocalDate.parse(text).isBefore(today) }.getOrDefault(false)
 
 /** A routine's tags, kept in its constraints for rule scripts. */
 internal fun tagsOf(constraintsJson: String): String {

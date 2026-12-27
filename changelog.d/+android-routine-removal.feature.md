@@ -1,0 +1,1 @@
+Android routines can end on a date or after a number of completions, then remove themselves. Removing a routine also removes its unfinished tasks, upcoming LifeOps calendar entries, notifications and script values; history and finished tasks stay.

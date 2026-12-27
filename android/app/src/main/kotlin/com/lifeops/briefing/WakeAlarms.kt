@@ -165,7 +165,10 @@ internal suspend fun handleWake(
 /** A wake's work where it may take its time: it waits for a running tick. */
 class WakeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        LifeOpsComputeWorker.tickMutex.withLock { catchUp(applicationContext, routines = true) }
+        LifeOpsComputeWorker.tickMutex.withLock {
+            RoutineRemoval.catchUp(applicationContext)
+            catchUp(applicationContext, routines = true)
+        }
         WakeAlarms.reschedule(applicationContext)
         return Result.success()
     }

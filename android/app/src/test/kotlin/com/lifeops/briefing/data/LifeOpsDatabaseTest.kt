@@ -1,5 +1,6 @@
 package com.lifeops.briefing.data
 
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -397,5 +398,34 @@ class LifeOpsDatabaseTest {
 
         assertEquals("""["c1","c2"]""", loaded?.processedIdsJoined)
         assertEquals(2_000L, loaded?.lastRunEpochMillis)
+    }
+
+    @Test
+    fun upgradingToSevenKeepsRoutinesAndNeverEndsThem() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val name = "migration-7.db"
+        context.deleteDatabase(name)
+        fun open() = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
+            .allowMainThreadQueries().addMigrations(LifeOpsDatabase.MIGRATION_6_7).build()
+        // Every other table is unchanged since 6, so only `routines` is put back.
+        open().apply { openHelper.writableDatabase }.close()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use {
+            routinesBeforeSeven(it)
+            it.execSQL("INSERT INTO routines VALUES ('plants','Plants',1,7,'since_last','notify',NULL)")
+            it.version = 6
+        }
+        val upgraded = open()
+        try {
+            val routine = upgraded.routineDao().getById("plants")!!
+            assertEquals("Plants", routine.title)
+            assertNull(routine.endsOn)
+            assertNull(routine.endAfter)
+            assertNull(routine.endCountFrom)
+            upgraded.routineDao().upsert(routine.copy(endsOn = "2027-02-01", endAfter = 3, endCountFrom = 5))
+            assertEquals(3, upgraded.routineDao().getById("plants")!!.endAfter)
+        } finally {
+            upgraded.close()
+            context.deleteDatabase(name)
+        }
     }
 }

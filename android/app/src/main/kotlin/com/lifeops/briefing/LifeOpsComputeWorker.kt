@@ -674,6 +674,8 @@ class LifeOpsComputeWorker(
         // runs its workers within this app's own single process, so a
         // static Mutex genuinely covers every possible concurrent caller.
         tickMutex.withLock {
+            // First, so nothing below acts on a routine that has ended.
+            RoutineRemoval.catchUp(applicationContext)
             doComputeTick().also { runRoutinesOnDue(applicationContext) }.also { TaskSync.syncIfConfigured(applicationContext) }
                 .also { DeadlineReminders.checkFromConfig(applicationContext) }
                 .also { Pomodoro.reschedule(applicationContext) }

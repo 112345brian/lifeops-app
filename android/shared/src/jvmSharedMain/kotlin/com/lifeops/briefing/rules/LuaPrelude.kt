@@ -21,6 +21,7 @@ local values, seen = saved.values or {}, saved.seen or {}
 local list, by_id, by_name, data_of = {}, {}, {}, {}
 local out = { nudges = {}, actions = {} }
 local current          -- the routine whose check is running
+local acting           -- the routine whose check or done is running
 local upto = input.now -- history after this is ignored, while done() replays
 local replaying = false
 
@@ -87,6 +88,7 @@ function computed.streak(d)
   return n
 end
 function computed.needed(d)
+  if d.gone then return 0 end
   if d.anchor == "since_last" then return d.base_due and 1 or 0 end
   return max(0, d.times - window_count(d))
 end
@@ -98,7 +100,7 @@ function computed.free_days(d)
   return n
 end
 function computed.overdue(d)
-  if d.anchor ~= "since_last" then return 0 end
+  if d.gone or d.anchor ~= "since_last" then return 0 end
   local at = last_at(d)
   if not at then return 0 end
   return max(0, days_between(at:sub(1, 10), as_of()) - d.per)
@@ -111,10 +113,10 @@ local function settle(d)
   if d.running then
     error(current.name .. " and " .. d.name .. " wait for each other", 0)
   end
-  local before = current
-  current, d.running = d, true
+  local before, actor = current, acting
+  current, acting, d.running = d, d, true
   d.check()
-  current, d.running, d.settled = before, false, true
+  current, acting, d.running, d.settled = before, actor, false, true
 end
 
 local function set_derived(d, key, value)
@@ -168,6 +170,8 @@ local function handle_for(d)
       return mine and mine[key]
     end,
     __newindex = function(_, key, value)
+      -- A removed routine takes nothing: no check or done runs, nothing is saved.
+      if d.gone then return end
       if key == "check" or key == "done" then
         if type(value) ~= "function" then error(d.name .. "." .. key .. " must be a function", 2) end
         -- The second would silently replace the first.
@@ -202,6 +206,20 @@ for _, r in ipairs(input.routines) do
   d.handle = handle_for(d)
   list[#list + 1] = d
   by_id[d.id] = d
+end
+-- Removed routines answer to their names, are never due and are in no list.
+for _, r in ipairs(input.removed or {}) do
+  local d = {
+    id = r.id, title = r.title, times = r.times, per = r.perDays, anchor = r.anchor, gone = true,
+    history = {}, tags = {}, out = { due = false, skipped = false, priority = 0 }, forced = {}, touched = {},
+  }
+  d.name = slug(r.title) ~= "" and slug(r.title) or r.id
+  d.handle = handle_for(d)
+  by_id[d.id] = by_id[d.id] or d
+  for _, name in ipairs({ d.id, slug(d.id), slug(d.title), d.title }) do
+    by_name[name] = by_name[name] or d
+    if name == slug(name) and name ~= "" and G[name] == nil then rawset(G, name, by_name[name].handle) end
+  end
 end
 for _, e in ipairs(input.history) do
   local d = by_id[e.routine]
@@ -263,8 +281,8 @@ end
 
 function G.notify(text, title)
   need_text(text, "notify")
-  out.actions[#out.actions + 1] =
-    { key = at_most_once("notify", text), type = "notify", args = { text = text, title = title } }
+  out.actions[#out.actions + 1] = { key = at_most_once("notify", text), type = "notify",
+    args = { text = text, title = title, routine = acting and acting.id } }
 end
 
 function G.add_task(title, options)
@@ -273,6 +291,7 @@ function G.add_task(title, options)
   for k, v in pairs(options or {}) do
     if k ~= "title" then args[k] = v end
   end
+  if acting then args.routine = acting.id end
   out.actions[#out.actions + 1] = { key = at_most_once("task", title), type = "create_task", args = args }
 end
 
@@ -330,9 +349,9 @@ local function replay_done(d)
   end
   for _, at in ipairs(times) do
     if at > last then
-      upto, replaying = at, true
+      upto, replaying, acting = at, true, d
       d.done()
-      upto, replaying = input.now, false
+      upto, replaying, acting = input.now, false, nil
       seen[d.id] = at
     end
   end

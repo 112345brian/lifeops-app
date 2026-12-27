@@ -1,6 +1,7 @@
 package com.lifeops.briefing.rules
 
 import android.content.Context
+import com.lifeops.briefing.Anchor
 import com.lifeops.briefing.FlowSavvyFetchResult
 import org.json.JSONArray
 import org.json.JSONObject
@@ -32,6 +33,33 @@ class RuleStore(context: Context) {
     var labels: Map<String, String>
         get() = json("labels").let { o -> o.keys().asSequence().associateWith { o.optString(it) } }
         set(value) { prefs.edit().putString("labels", JSONObject(value).toString()).apply() }
+
+    /** Routines that were removed, so a script naming one still runs. */
+    var removed: List<RuleRoutine>
+        get() {
+            val all = json("removed")
+            return all.keys().asSequence().toList().sorted().map { id ->
+                val r = all.getJSONObject(id)
+                val anchor = if (r.optBoolean("sinceLast")) Anchor.SINCE_LAST else Anchor.WINDOW
+                RuleRoutine(id, r.optString("title"), r.optInt("times", 1), r.optInt("perDays", 7), anchor)
+            }
+        }
+        set(value) {
+            val all = JSONObject()
+            value.forEach {
+                all.put(
+                    it.id,
+                    JSONObject().put("title", it.title).put("times", it.times).put("perDays", it.perDays)
+                        .put("sinceLast", it.anchor == Anchor.SINCE_LAST),
+                )
+            }
+            prefs.edit().putString("removed", all.toString()).commit()
+        }
+
+    /** Which routine posted each rule notification, by notification tag. */
+    var notified: Map<String, String>
+        get() = json("notified").let { o -> o.keys().asSequence().associateWith { o.optString(it) } }
+        set(value) { prefs.edit().putString("notified", JSONObject(value).toString()).apply() }
 
     var state: JSONObject
         get() = json("state")

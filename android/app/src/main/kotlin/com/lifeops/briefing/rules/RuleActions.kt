@@ -9,6 +9,8 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.coroutines.cancellation.CancellationException
 
+/** In a task's sourceJson: the routine a script made it for. */
+internal const val MADE_BY = "routine"
 private const val MAX_REMEMBERED = 1_000
 private const val MAX_STATE_CHARS = 32_000
 private const val MAX_MINUTES = 100_000L
@@ -53,6 +55,7 @@ internal class RuleActions(
             "notify" -> {
                 val text = requireNotNull(args.text("text")) { "notify needs text" }
                 check(notify(action.key, args.text("title") ?: "LifeOps", text)) { "Notifications are off" }
+                madeBy(args)?.let { store.notified = store.notified + (action.key to it) }
             }
             "set_state" -> {
                 val state = store.state
@@ -68,6 +71,8 @@ internal class RuleActions(
                     earliestStartEpochMillis = now.epochMillis(),
                     deadlineEpochMillis = args.text("due")?.let(::deadline),
                     priority = args.optInt("priority", 0),
+                    // Removing the routine removes the task.
+                    sourceJson = madeBy(args)?.let { JSONObject().put(MADE_BY, it).toString() },
                 )
                 db.ownedTaskDao().insertIfAbsent(listOf(task))
             }
@@ -95,6 +100,10 @@ internal class RuleActions(
             else -> error("Unknown action ${action.type}")
         }
     }
+
+    /** The routine whose check or done asked for this, if it exists. */
+    private suspend fun madeBy(args: JSONObject): String? =
+        args.text("routine")?.takeIf { db.routineDao().getById(it) != null }
 
     private suspend fun localTask(args: JSONObject): OwnedTaskEntity? {
         val id = requireNotNull(args.text("id")) { "A task id is needed" }

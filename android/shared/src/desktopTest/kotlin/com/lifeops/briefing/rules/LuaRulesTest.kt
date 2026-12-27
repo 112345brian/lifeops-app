@@ -233,4 +233,57 @@ class LuaRulesTest {
         assertEquals(0, out.of("partner").priority)
         assertTrue(run("function gym.check() gym.priority = 'high' end").error!!.contains("must be a number"))
     }
+
+    private val gone = listOf(
+        RuleRoutine("plants", "Water plants", 2, 7, Anchor.WINDOW),
+        RuleRoutine("car", "Car", 1, 7, Anchor.SINCE_LAST),
+    )
+
+    private fun withRemoved(script: String, state: JSONObject = JSONObject(), vararg history: RuleEvent) = runBlocking {
+        engine.evaluate(RuleInput(now, routines, history.toList(), JSONObject(), state, removed = gone), script)
+    }
+
+    @Test
+    fun `naming a removed routine does not fail`() {
+        val out = withRemoved(
+            """
+            function water_plants.check() nudge("never") end
+            function car.done() add_task("never") end
+            water_plants.note = 1
+            function gym.check()
+              if not plants.due and plants.needed == 0 and car.overdue == 0 and routine("car").count == 1 then
+                gym.label = "since " .. gym.count_since(car)
+              end
+              water_plants.skip("x")
+              water_plants.streak_note = 2
+              for _, r in ipairs(routines()) do
+                if r.id == "car" or r.id == "plants" then nudge("listed") end
+              end
+            end
+            """,
+            history = arrayOf(done("gym", 1), done("gym", 9), done("car", 3)),
+        ).ok()
+
+        assertEquals("since 1", out.of("gym").label)
+        assertTrue(out.nudges.isEmpty())
+        assertTrue(out.actions.isEmpty())
+        assertEquals(routines.map { it.id }.toSet(), out.states.keys)
+    }
+
+    @Test
+    fun `a name that never existed still fails`() {
+        assertTrue(withRemoved("function gym.check() local x = plnats.due end").error!!.contains("nothing is called"))
+    }
+
+    @Test
+    fun `tasks and notifications name the routine that asked`() {
+        val out = run(
+            """
+            function meal.check() add_task("Shop") notify("Cook") end
+            add_task("Loose")
+            """,
+        ).ok()
+        val by = out.actions.associate { it.args.optString("title").ifBlank { it.args.optString("text") } to it.args.optString("routine") }
+        assertEquals(mapOf("Shop" to "meal", "Cook" to "meal", "Loose" to ""), by)
+    }
 }
