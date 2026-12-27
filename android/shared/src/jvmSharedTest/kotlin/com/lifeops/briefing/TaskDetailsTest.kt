@@ -81,7 +81,7 @@ class TaskDetailsTest {
         fun spare(vararg tasks: Due) =
             fits(tasks.toList(), now, WorkHours(Duration.ofHours(3)), ZoneOffset.UTC).getValue("a").spare
         assertEquals(spare(due("a", 60)) - Duration.ofMinutes(45), spare(due("a", 60, 15, 30)))
-        val synced = task.copy(bufferBeforeMinutes = 15, bufferAfterMinutes = 30).toDue(at("23:00"))
+        val synced = task.copy(bufferBeforeMinutes = 15, bufferAfterMinutes = 30).toDue(at("23:00"), emptyList())
         assertEquals(Duration.ofMinutes(15), synced.bufferBefore)
         assertEquals(Duration.ofMinutes(30), synced.bufferAfter)
     }
