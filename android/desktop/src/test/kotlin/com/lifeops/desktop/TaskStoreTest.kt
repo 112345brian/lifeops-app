@@ -20,6 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import com.lifeops.briefing.scheduling.WorkHours
+import com.lifeops.briefing.scheduling.defaultChange
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -123,7 +124,7 @@ class TaskStoreTest {
         assertEquals("2025-06-18", hello.getString("protocolVersion"))
         assertTrue(hello.getJSONObject("capabilities").has("tools"))
         assertNull(server.handle("""{"jsonrpc":"2.0","method":"notifications/initialized"}"""))
-        assertEquals(14, send("tools/list").getJSONObject("result").getJSONArray("tools").length())
+        assertEquals(16, send("tools/list").getJSONObject("result").getJSONArray("tools").length())
         assertEquals(-32601, send("resources/list").getJSONObject("error").getInt("code"))
         assertEquals(-32602, send("tools/call", JSONObject().put("name", "delete_task")).getJSONObject("error").getInt("code"))
         assertEquals(-32700, JSONObject(server.handle("{oops")!!).getJSONObject("error").getInt("code"))
@@ -303,6 +304,49 @@ class TaskStoreTest {
         assertEquals(listOf(id), desk.list().tasks.map { it.id })
         desk.setCompleted(id, true)
         assertEquals(listOf(id, "$id~1"), desk.list().tasks.map { it.id }.sorted())
+    }
+
+    @Test
+    fun `the assistant makes named hours that limit what fits, and they sync`() {
+        val desk = store("hours")
+        val server = McpServer(desk, { WorkHours(Duration.ofHours(8)) },
+            { Instant.parse("2027-01-04T09:30:00Z") }, ZoneId.of("UTC"))
+        fun call(name: String, args: String): JSONObject {
+            val line = JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", "tools/call")
+                .put("params", JSONObject().put("name", name).put("arguments", JSONObject(args))).toString()
+            val result = JSONObject(server.handle(line)!!).getJSONObject("result")
+            assertFalse(result.toString(), result.getBoolean("isError"))
+            return JSONObject(result.getJSONArray("content").getJSONObject(0).getString("text"))
+        }
+        val made = call("set_hours", """{"name":"Work","weekly":"mon 09:00-10:00","default":true}""")
+        assertEquals("Work", made.getString("default"))
+        call("set_hours", """{"name":"work","date":"2027-01-11","date_hours":"off","for_list":"Job"}""")
+        call("set_hours", """{"date":"2027-01-06","day_off":true}""")
+        val id = call("add_task", """{"title":"Report","minutes":120,"due":"2027-01-04","hours":"Work"}""").getString("id")
+        assertEquals("Work", call("list_tasks", "{}").getJSONArray("tasks").getJSONObject(0).getString("hours"))
+        assertTrue(call("deadline_fit", """{"hours_per_day":8}""").getJSONArray("with_deadline")
+            .getJSONObject(0).getBoolean("short"))
+        val sets = desk.list().hourSets
+        assertEquals("@${sets.named("Work")!!.id}", desk.list().tasks.single { it.id == id }.hoursSpec)
+        assertEquals(sets.defaultId, sets.lists["Job"])
+        assertEquals(1, sets.daysOff.size)
+        // Only what differs is written again.
+        val before = File(root, "hours/tasks-state.jsonl").readText()
+        desk.changeHours(defaultChange(sets.defaultId))
+        assertEquals(before, File(root, "hours/tasks-state.jsonl").readText())
+    }
+
+    @Test
+    fun `days off kept on the computer move into the shared hours`() {
+        val desk = store("off")
+        val settings = DesktopSettings(File(root, "settings.properties"), object : SecretCipher {
+            override fun encrypt(plain: String) = plain
+            override fun decrypt(stored: String) = stored
+        })
+        settings.save(DesktopConfig(hoursByDay = ";2027-01-06"))
+        moveDaysOff(settings, desk)
+        assertEquals(";", settings.load().hoursByDay)
+        assertEquals(listOf("2027-01-06"), desk.hourSets().daysOff.map { it.toString() })
     }
 
     @Test

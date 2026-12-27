@@ -45,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +72,8 @@ import com.lifeops.briefing.formatCategoryNames
 import com.lifeops.briefing.localTasksChanged
 import com.lifeops.briefing.planningHours
 import com.lifeops.briefing.savePlanningHours
+import com.lifeops.briefing.saveHourSettings
+import com.lifeops.briefing.data.LifeOpsDatabase
 import java.time.LocalDate
 import com.lifeops.briefing.parseCategoryNames
 import com.lifeops.briefing.refreshYnabCategoriesIfConfigured
@@ -261,6 +264,13 @@ private fun HoursSetting(context: Context) {
                 savePlanningHours(context, changed)
                 scope.launch { localTasksChanged(context) }
             }) { pick -> DateButton(null, "Add day off", pick) }
+            val tasks by remember { LifeOpsDatabase.getInstance(context).ownedTaskDao().observeAll() }
+                .collectAsState(emptyList())
+            HourSetsEditor(hours.sets, tasks.mapNotNull { it.listName }.distinct().sorted(), LocalDate.now(), { changes ->
+                saveHourSettings(context, changes)
+                hours = planningHours(context)
+                scope.launch { localTasksChanged(context) }
+            }) { pick -> DateButton(null, "Change a date", pick) }
         }
         Rule()
     }

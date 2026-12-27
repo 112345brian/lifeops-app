@@ -39,7 +39,12 @@ fun main() = application {
         var completing by remember { mutableStateOf<String?>(null) }
         val scope = rememberCoroutineScope()
         var shared by remember { mutableStateOf(TaskList()) }
-        val store = remember { TaskStore().also { it.importFolder(settings.oldSyncDir()) } }
+        val store = remember {
+            TaskStore().also {
+                it.importFolder(settings.oldSyncDir())
+                runCatching { moveDaysOff(settings, it) }
+            }
+        }
         val cloud = remember { DesktopCloud() }
         var syncKey by remember { mutableStateOf(runCatching { cloud.key() }.getOrDefault("")) }
         var syncProblem by remember { mutableStateOf<String?>(null) }
@@ -149,6 +154,12 @@ fun main() = application {
                     }
                 },
                 shared = shared,
+                onHours = { changes ->
+                    scope.launch {
+                        tasksAfter { changeHours(changes) }
+                        syncNow()
+                    }
+                },
                 suggestion = suggestion?.takeIf { System.currentTimeMillis() - it.at < SUGGESTION_SHOWN_MS }?.text,
                 asks = asks,
                 commands = commands,

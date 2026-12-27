@@ -41,6 +41,7 @@ import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
+import com.lifeops.briefing.ui.HoursChoice
 import com.lifeops.briefing.scheduling.isLingering
 import com.lifeops.briefing.scheduling.label
 import com.lifeops.briefing.sync.SyncTask
@@ -175,6 +176,9 @@ fun TasksPage(
                             Text("Due ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall)
                         }
                         asks[task.id]?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        HoursChoice(task.hoursSpec, hours.sets) { picked ->
+                            commands?.change(task.id) { it.copy(hoursSpec = picked) }
+                        }
                         FlowRow {
                             if (!done) TextButton(onClick = { commands?.ask(task.id) }) { Text("Ask Claude") }
                             TextButton(onClick = { commands?.setCompleted(task.id, !done) }) {

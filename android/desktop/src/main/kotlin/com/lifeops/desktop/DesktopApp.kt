@@ -50,6 +50,9 @@ import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.scheduling.busySpans
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.ui.WorkHoursEditor
+import com.lifeops.briefing.ui.HourSetsEditor
+import com.lifeops.briefing.scheduling.daysOffChanges
+import com.lifeops.briefing.scheduling.including
 import com.lifeops.briefing.scheduling.mergeTodayEvents
 import com.lifeops.briefing.scheduling.todayEvents
 import java.time.ZoneId
@@ -93,6 +96,8 @@ fun DesktopApp(
     syncStatus: String = "Not synced yet",
     syncKey: String = "",
     onNewKey: () -> Unit = {},
+    /** A change to the named scheduling hours or days off. */
+    onHours: (Map<String, String>) -> Unit = {},
     /** The watcher's latest suggestion, shown on Today. Plain text, nothing acts on it. */
     suggestion: String? = null,
     /** The last request per task, null for the whole plan, as a line to show. */
@@ -127,15 +132,15 @@ fun DesktopApp(
                                 SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium) }
                                 Spacer(Modifier.height(12.dp))
                             }
-                            TodayPage(state, shared.tasks, config.workHours, completingTaskId, commands, onComplete, now)
+                            TodayPage(state, shared.tasks, config.workHours.including(shared.hourSets), completingTaskId, commands, onComplete, now)
                         }
-                        Page.TASKS -> TasksPage(shared.tasks, commands, config.workHours,
+                        Page.TASKS -> TasksPage(shared.tasks, commands, config.workHours.including(shared.hourSets),
                             { onSaveConfig(config.copy(hoursPerDay = it)) },
                             Instant.ofEpochMilli(nowEpochMillis),
                             busySpans(state.snapshot?.calendar.orEmpty()), shared.timers, asks = asks)
                         Page.ATTENTION -> state.snapshot?.let { AttentionScreen(it.quietBriefing(now)) } ?: NothingYet()
                         Page.ROUTINES -> state.snapshot?.let { RoutinesPage(it, now) } ?: NothingYet()
-                        Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig)
+                        Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours)
                     }
                 }
             }
@@ -235,18 +240,21 @@ private fun RoutinesPage(snapshot: PhoneSnapshot, now: LocalDateTime) {
 }
 
 @Composable
-private fun DayOffField(onPick: (LocalDate) -> Unit) {
+private fun DayOffField(label: String = "Day off", onPick: (LocalDate) -> Unit) {
     var text by remember { mutableStateOf("") }
     val date = runCatching { LocalDate.parse(text.trim()) }.getOrNull()
     Row(verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(text, { text = it }, label = { Text("Day off (2027-01-04)") }, singleLine = true,
+        OutlinedTextField(text, { text = it }, label = { Text("$label (2027-01-04)") }, singleLine = true,
             modifier = Modifier.weight(1f))
         TextButton(enabled = date != null, onClick = { date?.let(onPick); text = "" }) { Text("Add") }
     }
 }
 
 @Composable
-private fun SettingsPage(config: DesktopConfig, syncKey: String, onNewKey: () -> Unit, onSave: (DesktopConfig) -> Unit) {
+private fun SettingsPage(
+    config: DesktopConfig, syncKey: String, onNewKey: () -> Unit, onSave: (DesktopConfig) -> Unit,
+    shared: TaskList, onHours: (Map<String, String>) -> Unit,
+) {
     var url by remember(config) { mutableStateOf(config.flowSavvyUrl) }
     var token by remember(config) { mutableStateOf(config.flowSavvyToken) }
     var saved by remember { mutableStateOf(false) }
@@ -285,8 +293,13 @@ private fun SettingsPage(config: DesktopConfig, syncKey: String, onNewKey: () ->
         Spacer(Modifier.height(24.dp))
         Text("Hours", style = MaterialTheme.typography.titleMedium)
         Column(Modifier.widthIn(max = 420.dp)) {
-            WorkHoursEditor(config.workHours, LocalDate.now(),
-                { onSave(config.copy(hoursByDay = it.encode())) }) { pick -> DayOffField(pick) }
+            val hours = config.workHours.including(shared.hourSets)
+            WorkHoursEditor(hours, LocalDate.now(), { changed ->
+                onHours(daysOffChanges(hours.daysOff, changed.daysOff))
+                onSave(config.copy(hoursByDay = changed.copy(daysOff = emptySet()).encode()))
+            }) { pick -> DayOffField(onPick = pick) }
+            HourSetsEditor(shared.hourSets, shared.tasks.mapNotNull { it.listName }.distinct().sorted(), LocalDate.now(),
+                onHours) { pick -> DayOffField("Date", pick) }
         }
     }
 }

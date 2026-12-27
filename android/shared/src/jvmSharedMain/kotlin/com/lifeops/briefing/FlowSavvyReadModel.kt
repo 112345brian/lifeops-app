@@ -34,6 +34,8 @@ data class RawTaskItem(
     val priority: Int = 0,
     /** Weekly scheduling hours, for tasks kept on the phone. */
     val hours: String? = null,
+    /** The list it is filed in, for tasks kept on the phone. */
+    val list: String? = null,
 )
 
 data class FlowSavvyFetchResult(

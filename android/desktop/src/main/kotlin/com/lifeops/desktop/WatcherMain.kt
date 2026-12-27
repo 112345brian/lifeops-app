@@ -7,6 +7,7 @@ import com.lifeops.briefing.scheduling.CalendarEvent
 import com.lifeops.briefing.sync.AskState
 import com.lifeops.briefing.sync.AskStatus
 import com.lifeops.briefing.scheduling.WorkHours
+import com.lifeops.briefing.scheduling.including
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.writeAtomically
 import org.json.JSONArray
@@ -188,7 +189,7 @@ class Watcher(
         val until = (phone?.let { Instant.ofEpochMilli(it.exportedAtEpochMillis) } ?: at)
             .atZone(zone).toLocalDate().plusDays(14).atStartOfDay(zone).toInstant().toEpochMilli()
         val calendar = phone?.calendar.orEmpty()
-        val hours = hours()
+        val hours = hours().including(list.hourSets)
         val hooks = hooks(list.tasks)
         val evaluation = evaluate(previous, list.tasks, calendar, until, hours, at, zone, hooks)
         var state = evaluation.state
@@ -316,13 +317,14 @@ private fun log(dir: File, text: String) {
 fun dryRun(stateDir: File, hours: WorkHours, snapshot: PhoneSnapshot?, store: TaskStore, now: Instant, zone: ZoneId,
     worksheetFolders: List<String> = emptyList(),
 ): String {
-    val tasks = store.list().tasks
+    val list = store.list()
+    val tasks = list.tasks
     val calendar = snapshot?.calendar.orEmpty()
     // As if the last look had seen nothing, so that everything waiting is listed.
     val hooks = TaskHooks(tasks, worksheetFolders)
-    val evaluation = evaluate(WatchState(initialized = true), tasks, calendar, Long.MAX_VALUE, hours, now, zone, hooks)
+    val evaluation = evaluate(WatchState(initialized = true), tasks, calendar, Long.MAX_VALUE, hours.including(list.hourSets), now, zone, hooks)
     val message = nextBatch(evaluation.state.pending).takeIf { it.isNotEmpty() }
-        ?.let { judgmentMessage(it, tasks, calendar, evaluation.fits, hours, now, zone, hooks) }
+        ?.let { judgmentMessage(it, tasks, calendar, evaluation.fits, hours.including(list.hourSets), now, zone, hooks) }
     return "Plan: ${planJson(evaluation, now, zone)}\n" +
         (message?.let { "Would send:\n$it" } ?: "Nothing needs judgment.")
 }

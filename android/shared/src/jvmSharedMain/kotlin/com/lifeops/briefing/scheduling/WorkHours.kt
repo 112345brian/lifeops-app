@@ -12,6 +12,8 @@ data class WorkHours(
     val perDay: Duration,
     val weekly: Map<DayOfWeek, Duration> = emptyMap(),
     val daysOff: Set<LocalDate> = emptySet(),
+    /** Named scheduling hours, synced apart from the above; not in [encode]. */
+    val sets: HourSets = HourSets(),
 ) {
     fun on(date: LocalDate): Duration = if (date in daysOff) Duration.ZERO else weekly[date.dayOfWeek] ?: perDay
 

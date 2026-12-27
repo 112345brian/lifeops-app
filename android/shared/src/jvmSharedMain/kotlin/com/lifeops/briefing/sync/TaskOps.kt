@@ -183,6 +183,7 @@ data class TaskOp(val device: String, val at: Long, val id: String, val set: Map
                 else -> when {
                     key.startsWith(SPENT) && key.length > SPENT.length -> number(0..MAX_LOG_MILLIS)
                     key.startsWith(PART) && key.length > PART.length -> text()
+                    key.startsWith(HOUR_KEY) && key.length > HOUR_KEY.length -> text()
                     key.startsWith(ITEM) -> when (key.substringAfterLast(':')) {
                         "name", "why" -> text()
                         "done", "gone" -> flag()

@@ -1,6 +1,5 @@
 package com.lifeops.briefing.scheduling
 
-import com.lifeops.briefing.availability.WeeklyWindows
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -15,12 +14,14 @@ data class Due(
     val deadline: Instant,
     val earliest: Instant = Instant.MIN,
     val priority: Int = 0,
-    /** Weekly scheduling hours this task is kept to, or null for any time. */
+    /** The task's scheduling hours as stored (see [HourSets]); null follows [list] and the default. */
     val hours: String? = null,
     /** The shortest piece worth placing in a day schedule. */
     val minBlock: Duration = Duration.ofMinutes(15),
     /** Placed in one piece or not at all. */
     val whole: Boolean = false,
+    /** The list it is filed in, which may have its own scheduling hours. */
+    val list: String? = null,
 )
 
 /** Time to spare once this task and everything due before it is done; negative is a shortfall. */
@@ -56,6 +57,7 @@ fun fits(
     val starts = ordered.map { maxOf(it.earliest, now) }
     // Work that has to happen at or after each possible start, counted in deadline order.
     val needed = starts.toSortedSet().plus(now).associateWith { Duration.ZERO }.toMutableMap()
+    val windows = ordered.map { hours.sets.windowsFor(it.hours, it.list) }
     return ordered.withIndex().associate { (index, task) ->
         val own = starts[index]
         for (entry in needed) if (entry.key <= own) entry.setValue(entry.value + task.remaining)
@@ -81,13 +83,26 @@ fun fits(
         }
         // Work kept to its own hours must also fit inside those.
         var spare = binding.value
-        val window = WeeklyWindows.read(task.hours)
+        val window = windows[index]
         if (window != null && !overdue) {
             fun inside(from: Instant) = calendar.inside(window, from, task.deadline)
-            val sharing = (0..index).filter { ordered[it].hours == task.hours }
-            val together = inside(now) - sharing.fold(Duration.ZERO) { sum, i -> sum + ordered[i].remaining }
-            spare = minOf(spare, together, inside(own) - task.remaining)
+            val sharing = (0..index).filter { windows[it]?.key == window.key }
+            val shared = sharing.fold(Duration.ZERO) { sum, i -> sum + ordered[i].remaining }
+            val together = inside(now) - shared
+            val alone = inside(own) - task.remaining
+            spare = minOf(spare, together, alone)
             if (spare.isNegative && move == null) move = task.id
+            // Late within its hours, even where the day as a whole would do.
+            val finishes = listOfNotNull(
+                if (together.isNegative) now to shared else null,
+                if (alone.isNegative) own to task.remaining else null,
+            ).map { (from, work) -> calendar.finishInside(window, from, work) }
+            if (finishes.isNotEmpty()) {
+                val due = task.deadline.minusMillis(1).atZone(zone).toLocalDate()
+                lateDays = if (finishes.any { it == null }) null else {
+                    maxOf(lateDays ?: 1L, ChronoUnit.DAYS.between(due, finishes.filterNotNull().max()))
+                }
+            }
         }
         task.id to Fit(spare, needed.getValue(binding.key), overdue, lateDays, move)
     }
@@ -144,24 +159,46 @@ private class Capacity(
             if (to > last) part(last, to) else Duration.ZERO
     }
 
+    private val seen = mutableMapOf<Triple<String, Instant, Instant>, Duration>()
+
     /** Time on offer inside [window] between two moments, no day over its own hours. */
-    fun inside(window: WeeklyWindows, from: Instant, to: Instant): Duration {
+    fun inside(window: TaskWindows, from: Instant, to: Instant): Duration {
         if (from >= to) return Duration.ZERO
-        fun local(at: Instant) = at.atZone(zone).toLocalDateTime()
-        val perDay = mutableMapOf<LocalDate, Duration>()
-        for (span in window.spans(local(from), local(minOf(to, from.plus(Duration.ofDays(HORIZON_DAYS.toLong())))))) {
-            val start = maxOf(span.start.atZone(zone).toInstant(), from)
-            val stop = minOf(span.end.atZone(zone).toInstant(), to)
-            if (start >= stop) continue
-            val free = busy.fold(Duration.between(start, stop)) { left, taken ->
-                val a = maxOf(taken.start, start)
-                val b = minOf(taken.end, stop)
-                if (a < b) left - Duration.between(a, b) else left
+        return seen.getOrPut(Triple(window.key, from, to)) {
+            val perDay = mutableMapOf<LocalDate, Duration>()
+            val end = minOf(to, from.plus(Duration.ofDays(HORIZON_DAYS.toLong())))
+            for (span in window.spans(zone, from, end)) {
+                // Each day's share counts against that day's hours.
+                var start = span.start
+                while (start < span.end) {
+                    val day = start.atZone(zone).toLocalDate()
+                    val stop = minOf(span.end, midnight(day.plusDays(1)))
+                    val free = busy.fold(Duration.between(start, stop)) { left, taken ->
+                        val a = maxOf(taken.start, start)
+                        val b = minOf(taken.end, stop)
+                        if (a < b) left - Duration.between(a, b) else left
+                    }
+                    perDay[day] = minOf(hours.on(day), (perDay[day] ?: Duration.ZERO) + free)
+                    start = stop
+                }
             }
-            val day = span.start.toLocalDate()
-            perDay[day] = minOf(hours.on(day), (perDay[day] ?: Duration.ZERO) + free)
+            perDay.values.fold(Duration.ZERO, Duration::plus)
         }
-        return perDay.values.fold(Duration.ZERO, Duration::plus)
+    }
+
+    /** [finishDate] for work kept inside [window]. */
+    fun finishInside(window: TaskWindows, from: Instant, work: Duration): LocalDate? {
+        var date = from.atZone(zone).toLocalDate()
+        var start = from
+        var done = Duration.ZERO
+        repeat(HORIZON_DAYS) {
+            val next = midnight(date.plusDays(1))
+            done += inside(window, start, next)
+            if (done >= work) return date
+            date = date.plusDays(1)
+            start = next
+        }
+        return null
     }
 
     /** The day by which [work] started at [from] is done; null if not within [HORIZON_DAYS]. */

@@ -3,7 +3,6 @@ package com.lifeops.desktop
 import com.lifeops.briefing.DEFAULT_ESTIMATE_MILLIS
 import com.lifeops.briefing.MAX_LOG_MILLIS
 import com.lifeops.briefing.availability.RoutineGate
-import com.lifeops.briefing.availability.WeeklyWindows
 import com.lifeops.briefing.availability.completedAs
 import com.lifeops.briefing.availability.requireCanFinish
 import com.lifeops.briefing.data.withLead
@@ -30,6 +29,10 @@ import com.lifeops.briefing.sync.OpsRemote
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.TaskSyncState
 import com.lifeops.briefing.sync.changes
+import com.lifeops.briefing.sync.hourOp
+import com.lifeops.briefing.sync.hourValues
+import com.lifeops.briefing.scheduling.HourSets
+import com.lifeops.briefing.scheduling.hourSets as setsFromValues
 import com.lifeops.briefing.sync.materialize
 import com.lifeops.briefing.sync.parseOps
 import com.lifeops.briefing.sync.writeAtomically
@@ -51,6 +54,8 @@ data class TaskList(
     val problem: String? = null,
     /** Running timers, task id to start. */
     val timers: Map<String, Long> = emptyMap(),
+    /** The named scheduling hours shared with the phone. */
+    val hourSets: HourSets = HourSets(),
 )
 
 /**
@@ -70,6 +75,22 @@ class TaskStore(
     fun ask(task: String?, at: Long) = locked { appendAsks(stateDir, listOf(Ask.new(task, at))) }
 
     fun list(): TaskList = change { it }.copy(timers = timers())
+
+    fun hourSets(): HourSets = locked { setsOf(TaskSyncState.load(stateFile)) }
+
+    private fun setsOf(state: TaskSyncState) = setsFromValues(hourValues(state.log).mapValues { it.value.value })
+
+    /** A change to the named scheduling hours; only what differs is written. */
+    fun changeHours(changes: Map<String, String>) {
+        locked {
+            val state = TaskSyncState.load(stateFile)
+            val known = hourValues(state.log)
+            val ops = changes.filter { (key, value) -> (known[key]?.value ?: "") != value }.map { (key, value) ->
+                hourOp(state.device, maxOf(now(), (known[key]?.at ?: 0) + 1), key, value)
+            }
+            if (ops.isNotEmpty()) state.merge(ops).save(stateFile)
+        }
+    }
 
     /**
      * Takes what is new from [remote] and sends what it lacks; returns how many
@@ -140,7 +161,7 @@ class TaskStore(
             priority = checkedPriority(priority),
             recurrenceJson = if (from == null) recurrenceJson else withLead(recurrenceJson, from, deadline, zone),
             listName = cleanList(listName),
-            hoursSpec = cleanHours(hours),
+            hoursSpec = hourSets().spec(hours),
             estimateGuessed = minutes == null,
         )
         val saved = change { tasks ->
@@ -153,7 +174,9 @@ class TaskStore(
     fun edit(
         id: String, title: String? = null, minutes: Long? = null, due: String? = null, priority: Int? = null,
         kind: String? = null, availableFrom: String? = null, listName: String? = null, hours: String? = null,
-    ): SyncTask = editOne(id) { task ->
+    ): SyncTask {
+        val sets = hourSets()
+        return editOne(id) { task ->
         val deadline = if (due == null) task.deadlineEpochMillis else parseDue(due, zone)
         // Blank makes it available now.
         val from = availableFrom?.let { parseAvailable(it, zone) ?: minOf(now(), task.earliestStartEpochMillis) }
@@ -161,7 +184,7 @@ class TaskStore(
         task.copy(
             earliestStartEpochMillis = from ?: task.earliestStartEpochMillis,
             listName = if (listName == null) task.listName else cleanList(listName),
-            hoursSpec = if (hours == null) task.hoursSpec else cleanHours(hours),
+            hoursSpec = if (hours == null) task.hoursSpec else sets.spec(hours),
             title = title?.let(::cleanTitle) ?: task.title,
             estimatedDurationMillis = minutes?.let(::millisFor) ?: task.estimatedDurationMillis,
             estimateGuessed = task.estimateGuessed && minutes == null,
@@ -170,6 +193,7 @@ class TaskStore(
             priority = priority?.let(::checkedPriority) ?: task.priority,
             kind = if (kind == null) task.kind else cleanKind(kind),
         )
+        }
     }
 
     /** Same effect as the phone: time spent is kept either way, finishing a repeating
@@ -273,7 +297,7 @@ class TaskStore(
         val state = loaded.merge(changes(loaded.log, before, replan(edit(before)), loaded.device, now()))
         // Reading is not a reason to rewrite the only copy.
         if (state != loaded || !stateFile.exists()) state.save(stateFile)
-        TaskList(materialize(state.log))
+        TaskList(materialize(state.log), hourSets = setsOf(state))
     }
 
     /** A change to the steps, items or whose estimate counts. */
@@ -350,8 +374,6 @@ fun parseAvailable(text: String?, zone: ZoneId = ZoneId.systemDefault()): Long? 
 }
 
 fun cleanList(name: String?): String? = name?.trim()?.take(60)?.takeIf { it.isNotEmpty() }
-
-fun cleanHours(text: String?): String? = WeeklyWindows.parse(text)?.text()
 
 /** A deadline back in the form [parseDue] reads. */
 fun dueText(epochMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String =

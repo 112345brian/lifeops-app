@@ -319,7 +319,7 @@ private fun todayPlan(
     val window = TimeSpan(today.atTime(8, 0).atZone(zone).toInstant(), today.atTime(22, 0).atZone(zone).toInstant())
     val ordered = open.sortedWith(syncTaskOrder(verdicts)).map { it.toDue(Instant.MAX) }
     var left = hours.on(today)
-    return dayPlan(ordered, window, now, busy, zone).mapNotNull { (id, span) ->
+    return dayPlan(ordered, window, now, busy, zone, hours.sets).mapNotNull { (id, span) ->
         val length = minOf(left, span.duration)
         left -= length
         if (length <= Duration.ZERO) null else id to TimeSpan(span.start, span.start + length)

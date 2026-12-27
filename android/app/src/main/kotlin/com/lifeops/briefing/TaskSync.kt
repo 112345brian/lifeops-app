@@ -3,6 +3,7 @@ package com.lifeops.briefing
 import android.content.Context
 import android.util.Log
 import androidx.room.withTransaction
+import com.lifeops.briefing.data.HourSettingEntity
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.sync.OpsRemote
@@ -10,6 +11,8 @@ import com.lifeops.briefing.sync.SyncException
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.TaskSyncState
 import com.lifeops.briefing.sync.changes
+import com.lifeops.briefing.sync.hourOp
+import com.lifeops.briefing.sync.hourValues
 import com.lifeops.briefing.sync.materialize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -80,7 +83,13 @@ object TaskSync {
             // With nothing remembered, the other side says what is already known.
             val seen = if (before.log.isEmpty()) before.merge(fetched.ops).log else before.log
             val mine = changes(seen, before.base, current.values.map { it.toSync() }, before.device, now)
-            val merged = before.merge(mine).received(remote.id, fetched).copy(table = table)
+            // Scheduling hours carry their own change times, so they need no base.
+            val hourDao = db.hourSettingDao()
+            val hours = hourDao.getAll().associateBy { it.key }
+            val theirs = hourValues(before.log + fetched.ops)
+            val myHours = hours.values.filter { row -> theirs[row.key].let { it == null || row.changedAt > it.at } }
+                .map { hourOp(before.device, it.changedAt, it.key, it.value) }
+            val merged = before.merge(mine + myHours).received(remote.id, fetched).copy(table = table)
             // Saved before the table changes, so a delete is never forgotten.
             merged.save(stateFile)
             val tasks = materialize(merged.log)
@@ -98,6 +107,12 @@ object TaskSync {
             current.keys.filter { it !in kept && it in deleted }.forEach {
                 dao.deleteById(it)
                 changed = true
+            }
+            val newHours = hourValues(merged.log).map { (key, it) -> HourSettingEntity(key, it.value, it.at) }
+                .filter { it != hours[it.key] }
+            if (newHours.isNotEmpty()) {
+                hourDao.put(newHours)
+                if (newHours.any { it.value != hours[it.key]?.value }) changed = true
             }
             merged.copy(base = tasks)
         }
