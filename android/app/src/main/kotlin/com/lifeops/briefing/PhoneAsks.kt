@@ -82,6 +82,9 @@ object PhoneAsks {
         val byId = statuses.associateBy { it.id }
         val before = load(context)
         val after = before.map { asked -> byId[asked.ask.id]?.let { asked.copy(status = it) } ?: asked }
+        // An answer notifies as the suggestion; a request that ended without one says so here.
+        after.filter { it.status?.state == AskState.FAILED && before.any { b -> b.ask.id == it.ask.id && b.status?.finished != true } }
+            .forEach { Reminders.postOnce(context, "ask", it.ask.id, "Claude did not answer", it.status!!.text) }
         if (after != before) save(context, after)
     }
 }

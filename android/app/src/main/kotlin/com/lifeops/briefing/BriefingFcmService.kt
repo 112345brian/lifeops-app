@@ -41,6 +41,10 @@ private const val REGISTER_TOKEN_MIN_BACKOFF_MS = 30_000L
 class BriefingFcmService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
+        if (message.data["type"] == SyncPushWorker.TYPE) {
+            SyncPushWorker.enqueue(applicationContext)
+            return
+        }
         val payload = message.data["payload"] ?: return
         // "version" travels alongside the payload so the persist worker can
         // echo it back as an ack once persisted -- see runner.py's

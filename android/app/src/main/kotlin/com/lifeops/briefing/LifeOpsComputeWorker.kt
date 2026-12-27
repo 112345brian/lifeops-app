@@ -628,6 +628,20 @@ internal suspend fun applyComputeTickResult(context: Context, result: ComputeTic
 // The WorkManager periodic worker itself.
 // ---------------------------------------------------------------------
 
+/** Routine notifications and on-phone tasks; after a tick, and when a wake alarm goes off. */
+internal suspend fun runRoutinesOnDue(context: Context) {
+    val url = WidgetConfigStore.getFlowSavvyBaseUrl(context)
+    val token = WidgetConfigStore.getFlowSavvyToken(context)
+    val db = LifeOpsDatabase.getInstance(context)
+    val now = LocalDateTime.now()
+    runRoutineOnDue(
+        context, db, now,
+        gymPlanned = url != null && token != null,
+        flowSavvy = routineTaskCreator(context, url, token),
+        silenced = RoutineRules.current(context, db, now).silenced,
+    )
+}
+
 /**
  * The sole periodic on-device tick going forward -- replaces
  * `NextTasksRefreshWorker` (deleted; see this file's top-level kdoc) as the
@@ -664,26 +678,14 @@ class LifeOpsComputeWorker(
         // runs its workers within this app's own single process, so a
         // static Mutex genuinely covers every possible concurrent caller.
         tickMutex.withLock {
-            doComputeTick().also { runRoutineOnDueFromConfig() }.also { TaskSync.syncIfConfigured(applicationContext) }
+            doComputeTick().also { runRoutinesOnDue(applicationContext) }.also { TaskSync.syncIfConfigured(applicationContext) }
                 .also { DeadlineReminders.checkFromConfig(applicationContext) }
                 .also { Pomodoro.reschedule(applicationContext) }
                 .also { SnapshotExport.exportIfConfigured(applicationContext) }
                 .also { notifyWhatNeedsAttention(applicationContext) }
+                // Last, so the alarm is set from what this tick left behind.
+                .also { WakeAlarms.reschedule(applicationContext) }
         }
-    }
-
-    /** Routine notifications and on-phone tasks; after the tick, whatever its outcome. */
-    private suspend fun runRoutineOnDueFromConfig() {
-        val url = WidgetConfigStore.getFlowSavvyBaseUrl(applicationContext)
-        val token = WidgetConfigStore.getFlowSavvyToken(applicationContext)
-        val db = LifeOpsDatabase.getInstance(applicationContext)
-        val now = LocalDateTime.now()
-        runRoutineOnDue(
-            applicationContext, db, now,
-            gymPlanned = url != null && token != null,
-            flowSavvy = routineTaskCreator(applicationContext, url, token),
-            silenced = RoutineRules.current(applicationContext, db, now).silenced,
-        )
     }
 
     private fun upcomingBusy(): List<TimeSpan> =
@@ -948,7 +950,7 @@ class LifeOpsComputeWorker(
          * tick racing a manual one. A single companion-object [Mutex] is
          * correct here specifically because WorkManager executes workers
          * within this app's own process, not a separate one. */
-        private val tickMutex = Mutex()
+        internal val tickMutex = Mutex()
 
         /** Schedules the recurring 15-minute tick -- same cadence/backoff
          * policy the old `NextTasksRefreshWorker` used. Safe to call multiple

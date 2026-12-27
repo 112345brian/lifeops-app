@@ -40,6 +40,7 @@ object TaskSync {
                 )
             }
             PhoneCloud.succeeded(context)
+            withContext(Dispatchers.IO) { PushToken.share(context, remote) }
             // Tasks from the computer reach widgets and alerts now, not at the next tick.
             if (changed) localTasksChanged(context)
         } catch (e: CancellationException) {

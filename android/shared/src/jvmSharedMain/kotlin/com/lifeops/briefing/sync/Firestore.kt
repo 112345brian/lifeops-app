@@ -3,6 +3,7 @@ package com.lifeops.briefing.sync
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -29,6 +30,8 @@ class Fetched(
     val cursor: String?,
     /** Requests to ask Claude that came in the same way; only the computer acts on them. */
     val asks: List<Ask> = emptyList(),
+    /** The phone's newest push address, if one came in. */
+    val pushToken: String? = null,
 )
 
 /** Where operations are shared. Every call throws [IOException] on failure. */
@@ -103,6 +106,7 @@ class Firestore(
         val ops = mutableListOf<TaskOp>()
         val ids = mutableSetOf<String>()
         val asks = mutableListOf<Ask>()
+        var pushToken: String? = null
         var newest: Instant? = null
         var readTime: Instant? = null
         var startAt: JSONObject? = null
@@ -147,18 +151,33 @@ class Firestore(
                         ops.add(op)
                         ids.add(name.substringAfterLast('/'))
                     } else {
-                        Ask.parse(line)?.let(asks::add)
+                        // Rows come oldest first, so the last address wins.
+                        Ask.parse(line)?.let(asks::add) ?: parsePushToken(line)?.let { pushToken = it }
                     }
                 }
             }
         } while (count == pageSize)
-        return Fetched(ops, ids, cursor(since, newest, readTime), asks)
+        return Fetched(ops, ids, cursor(since, newest, readTime), asks, pushToken)
     }
 
     /** Sends a request to the computer. */
-    fun ask(ask: Ask) {
+    fun ask(ask: Ask) = post("ask-${ask.id}", ask.toLine())
+
+    /** Tells the computer where to push; see [Fetched.pushToken]. */
+    fun pushToken(token: String, at: Long) =
+        post("push-$at-${sha256(token).take(16)}", JSONObject().put("v", "push").put("token", token).toString())
+
+    private fun parsePushToken(line: String): String? = try {
+        (JSONTokener(line).nextValue() as? JSONObject)?.takeIf { it.optString("v") == "push" }
+            ?.optString("token")?.takeIf { it.length in 1..4096 }
+    } catch (e: JSONException) {
+        null
+    }
+
+    /** A line among the task changes that is not one. */
+    private fun post(name: String, line: String) {
         val reply = commit(listOf(
-            write("$space/ops/ask-${ask.id}", JSONObject().put("line", JSONObject().put("stringValue", ask.toLine())))
+            write("$space/ops/$name", JSONObject().put("line", JSONObject().put("stringValue", line)))
                 .put("currentDocument", JSONObject().put("exists", false)),
         ))
         if (reply.code != 200 && reply.code != 409) throw failure(reply)

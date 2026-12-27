@@ -247,6 +247,52 @@ class CloudSyncTest {
     }
 
     @Test
+    fun `computer changes and answers are pushed to the phone, work in progress is not`() {
+        val pushes = mutableListOf<Boolean>()
+        var key = true
+        // Push itself is covered in PushTest; here only when it is asked for.
+        val push = object : Pusher {
+            override fun send(deviceToken: String, urgent: Boolean): Push.Outcome {
+                assertEquals("device-1", deviceToken)
+                if (key) pushes += urgent
+                return if (key) Push.Outcome.SENT else Push.Outcome.GONE
+            }
+        }
+        val dir = File(root, "desk")
+        val cloud = DesktopCloud(dir, cipher, project, fake.url, push = push)
+        val phone = remote(syncKey = cloud.key())
+        val desk = store("desk")
+        desk.add("Before the phone said where", 30)
+        assertNull(cloud.sync(desk))
+        phone.pushToken("device-0", 1)
+        phone.pushToken("device-1", 2)
+        assertNull(cloud.sync(desk))
+        assertTrue(pushes.isEmpty())
+        desk.add("From Claude", 30)
+        assertNull(cloud.sync(desk))
+        assertNull(cloud.sync(desk))
+        assertEquals(listOf(false), pushes)
+
+        saveStatus(dir, AskStatus("a1", AskState.WORKING, 6))
+        assertNull(cloud.publishSuggestion())
+        assertEquals(listOf(false), pushes)
+        File(dir, SUGGESTION_FILE_NAME).writeText(Suggestion("s1", 7, "Move it.").toJson())
+        saveStatus(dir, AskStatus("a1", AskState.ANSWERED, 7, "Move it."))
+        assertNull(cloud.publishSuggestion())
+        assertNull(cloud.publishSuggestion())
+        assertEquals(listOf(false, true), pushes)
+        saveStatus(dir, AskStatus("a2", AskState.FAILED, 8, "Limit"))
+        assertNull(cloud.publishSuggestion())
+        assertEquals(listOf(false, true, false), pushes)
+
+        // An address that no longer works is dropped.
+        key = false
+        desk.add("Later", 30)
+        assertNull(cloud.sync(desk))
+        assertTrue(!File(dir, "phone-push-token").exists())
+    }
+
+    @Test
     fun `wrong keys say so`() {
         remote().announce()
         assertTrue(remote().paired())

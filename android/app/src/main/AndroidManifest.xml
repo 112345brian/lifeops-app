@@ -19,6 +19,9 @@
     <!-- Pomodoro block ends; without the user's grant the alarm is only approximate. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
+    <!-- Sets the wake alarm again after a restart. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <!-- LocationReporter's one-shot GPS fix (see that file for the
          reporting cadence), POSTed to /api/location so weather.py can use
          the phone's actual position instead of a fixed WEATHER_LAT/LON.
@@ -265,6 +268,16 @@
         <receiver
             android:name=".PomodoroReceiver"
             android:exported="false" />
+        <receiver
+            android:name=".WakeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

@@ -292,8 +292,8 @@ class BackgroundFixesTest {
         val sources = mainSources()
         val onDue = sources.single { it.name == "RoutineOnDue.kt" }.readText()
         val hook = sources.single { it.name == "LifeOpsComputeWorker.kt" }.readText()
-            .substringAfter("private suspend fun runRoutineOnDueFromConfig")
-            .substringBefore("private suspend fun doComputeTick")
+            .substringAfter("internal suspend fun runRoutinesOnDue")
+            .substringBefore("\n}")
         val writes = Regex("""FlowSavvyClient\(|RealRoutineTaskCreator|\b(createTask|createEvent|updateTask|completeTask|deleteItem)\b""")
 
         assertTrue("runRoutineOnDue(" in hook)

@@ -31,6 +31,7 @@ class DesktopCloud(
     private val cipher: SecretCipher = DpapiCipher,
     private val project: FirebaseProject? = bundledFirebaseProject(),
     private val endpoint: String = "https://firestore.googleapis.com",
+    private val push: Pusher = Push(),
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     val snapshotFile = File(dir, SNAPSHOT_FILE_NAME)
@@ -73,7 +74,8 @@ class DesktopCloud(
                 remote.announce(outbox(dir))
                 announced = true
             }
-            store.sync(remote)
+            // Changes made here reach a closed app; quietly, as they need no answer.
+            if (store.sync(remote) > 0) push(urgent = false)
             val at = snapshotAt
             if (freshSnapshot || at == null || now() - at >= SNAPSHOT_EVERY_MS) {
                 remote.getSnapshot()?.let {
@@ -98,10 +100,34 @@ class DesktopCloud(
         val project = project ?: return "Sync is off: no google-services.json in this build"
         return try {
             Firestore(project, key(), endpoint).announce(outbox(dir))
+            pushNews()
             null
         } catch (e: Exception) {
             e.message ?: "Sync failed"
         }
+    }
+
+    /**
+     * A new answer is pushed urgently, as the phone notifies it; a request that
+     * ended without one quietly; one still under way not at all.
+     */
+    private fun pushNews() {
+        val suggestion = Suggestion.load(dir)?.id.orEmpty()
+        val finished = loadStatuses(dir).lastOrNull { it.finished }?.id.orEmpty()
+        val file = File(dir, "pushed")
+        val before = if (file.isFile) file.readText().split("\n") else listOf("", "")
+        val answered = suggestion != before.getOrElse(0) { "" }
+        if (!answered && finished == before.getOrElse(1) { "" }) return
+        // A push that failed is not repeated: the phone's own tick still gets there.
+        push(urgent = answered)
+        writeAtomically(file, "$suggestion\n$finished")
+    }
+
+    private fun push(urgent: Boolean) {
+        val file = File(dir, PUSH_TOKEN_FILE)
+        val token = file.takeIf { it.isFile }?.readText()?.trim().orEmpty()
+        if (token.isEmpty()) return
+        if (push.send(token, urgent) == Push.Outcome.GONE) file.delete()
     }
 
     /** The phone's last snapshot, if one has arrived. */

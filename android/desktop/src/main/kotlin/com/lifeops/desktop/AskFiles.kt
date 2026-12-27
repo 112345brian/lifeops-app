@@ -20,6 +20,7 @@ import java.nio.channels.OverlappingFileLockException
 
 private const val ASKS_FILE = "asks.jsonl"
 private const val STATUS_FILE = "ask-status.json"
+internal const val PUSH_TOKEN_FILE = "phone-push-token"
 private const val KEPT = 50
 /** Sent to the phone. */
 private const val SENT = 5

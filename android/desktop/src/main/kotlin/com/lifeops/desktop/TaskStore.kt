@@ -65,20 +65,25 @@ class TaskStore(
 
     fun list(): TaskList = change { it }.copy(timers = timers())
 
-    /** Takes what is new from [remote] and sends what it lacks. Not locked while on the network. */
-    fun sync(remote: OpsRemote) {
+    /**
+     * Takes what is new from [remote] and sends what it lacks; returns how many
+     * changes it sent. Not locked while on the network.
+     */
+    fun sync(remote: OpsRemote): Int {
         val since = locked { TaskSyncState.load(stateFile).also { it.save(stateFile) }.since(remote.id) }
         val fetched = remote.fetch(since)
         val unsent = locked {
             // Before the cursor moves past them, so a crash cannot lose a request.
             appendAsks(stateDir, fetched.asks)
+            fetched.pushToken?.let { writeAtomically(File(stateDir, PUSH_TOKEN_FILE), it) }
             val state = TaskSyncState.load(stateFile).received(remote.id, fetched)
             state.save(stateFile)
             state.unsent(remote.id)
         }
-        if (unsent.isEmpty()) return
+        if (unsent.isEmpty()) return 0
         remote.create(unsent)
         locked { TaskSyncState.load(stateFile).sent(remote.id, unsent).save(stateFile) }
+        return unsent.size
     }
 
     /**
