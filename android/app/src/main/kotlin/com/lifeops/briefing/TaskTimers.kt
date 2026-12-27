@@ -26,7 +26,8 @@ object TaskTimers {
         millis: Long? = null,
     ) {
         val started = all(context)[id] ?: return
-        val spent = millis ?: (now - started)
+        // A work block bounds the session, however late the stop comes.
+        val spent = millis ?: (minOf(now, Pomodoro.workEndsAt(context, id) ?: now) - started)
         if (spent > 0) repository.addSession(id, "timer:$started", spent, part)
         discard(context, id)
     }

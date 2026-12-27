@@ -33,6 +33,7 @@ import com.lifeops.briefing.FlowSavvyClient
 import com.lifeops.briefing.WidgetConfigStore
 import com.lifeops.briefing.localTasksChanged
 import com.lifeops.briefing.TaskTimers
+import com.lifeops.briefing.Pomodoro
 import com.lifeops.briefing.leftLabel
 import com.lifeops.briefing.MAX_LOG_MILLIS
 import com.lifeops.briefing.lastSession
@@ -128,6 +129,7 @@ fun LocalTasksScreen() {
                     })
                 }
             }
+            PomodoroRow()
             val now = Instant.now()
             val lastDeadline = tasks.filter { !it.completed }.mapNotNull { it.deadlineEpochMillis }.maxOrNull()
             val busyTime = remember(lastDeadline, showSchedule) {
@@ -198,6 +200,7 @@ fun LocalTasksScreen() {
                 key(task.id) {
                 SwipeRow(onDone = if (task.completed) null else ({ command {
                     TaskTimers.stop(context, repository, task.id)
+                    Pomodoro.stopped(context, task.id)
                     repository.setCompleted(task.id, true)
                 } })) {
                 Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
@@ -209,6 +212,13 @@ fun LocalTasksScreen() {
                             Text("${task.spentDurationMillis / 60_000} min spent", style = MaterialTheme.typography.bodySmall)
                         }
                         val started = timers[task.id]
+                        Pomodoro.current(context)?.takeIf { it.task == task.id }?.let {
+                            val until = DateTimeFormatter.ofPattern("h:mm a").format(Instant.ofEpochMilli(it.endsAt).atZone(zone))
+                            Text("${if (it.working) "Break at" else "Break until"} $until", style = MaterialTheme.typography.bodySmall)
+                            if (!it.working) {
+                                TextButton(enabled = !busy, onClick = { command { Pomodoro.next(context, repository) } }) { Text("Start now") }
+                            }
+                        }
                         started?.let {
                             Text("Timing since ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall)
                         }
@@ -235,16 +245,25 @@ fun LocalTasksScreen() {
                         task.deadlineEpochMillis?.let { Text("Due ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall) }
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(enabled = !busy, onClick = { command {
-                                if (!task.completed) TaskTimers.stop(context, repository, task.id)
+                                if (!task.completed) {
+                                    TaskTimers.stop(context, repository, task.id)
+                                    Pomodoro.stopped(context, task.id)
+                                }
                                 repository.setCompleted(task.id, !task.completed)
                             } }) {
                                 Text(if (task.completed) "Undo done" else "Mark done")
                             }
                             if (started != null) {
-                                TextButton(enabled = !busy, onClick = { command { TaskTimers.stop(context, repository, task.id) } }) { Text("Stop") }
+                                TextButton(enabled = !busy, onClick = { command {
+                                    TaskTimers.stop(context, repository, task.id)
+                                    Pomodoro.stopped(context, task.id)
+                                } }) { Text("Stop") }
                                 TextButton(enabled = !busy, onClick = { portion = task }) { Text("Part done") }
                             } else if (!task.completed) {
-                                TextButton(enabled = !busy, onClick = { command { TaskTimers.start(context, task.id) } }) { Text("Start") }
+                                TextButton(enabled = !busy, onClick = { command {
+                                    TaskTimers.start(context, task.id)
+                                    Pomodoro.started(context, repository, task.id)
+                                } }) { Text("Start") }
                             }
                             if (started == null && lastSession(task.spentJson) != null) {
                                 TextButton(enabled = !busy, onClick = { fixing = task }) { Text("Fix time") }
@@ -266,7 +285,10 @@ fun LocalTasksScreen() {
         SessionDialog("Part done", started?.let { (System.currentTimeMillis() - it) / 60_000 } ?: 0, askName = true,
             onDismiss = { portion = null }) { name, minutes ->
             portion = null
-            command { TaskTimers.stop(context, repository, task.id, part = name, millis = minutes?.let { it * 60_000 }) }
+            command {
+                TaskTimers.stop(context, repository, task.id, part = name, millis = minutes?.let { it * 60_000 })
+                Pomodoro.stopped(context, task.id)
+            }
         }
     }
     fixing?.let { task ->
@@ -301,7 +323,11 @@ fun LocalTasksScreen() {
             title = { Text("Delete this task?") },
             text = { Text("\"${task.title}\" and its logged progress will be removed from this phone.") },
             confirmButton = {
-                TextButton(onClick = { deleting = null; command { TaskTimers.discard(context, task.id); db.ownedTaskDao().deleteById(task.id) } }) { Text("Delete") }
+                TextButton(onClick = { deleting = null; command {
+                    TaskTimers.discard(context, task.id)
+                    Pomodoro.stopped(context, task.id)
+                    db.ownedTaskDao().deleteById(task.id)
+                } }) { Text("Delete") }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } },
         )

@@ -46,6 +46,47 @@ class TimeAndReminderTest {
     private fun millis(day: Int, hour: Int = 8) = at(day, hour).toEpochMilli()
     private val posted get() = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications
 
+    @Test fun pomodoroBreaksNeverCountAsTaskTime() = runBlocking {
+        val task = repository.create("A", 3_600_000, 0)
+        val alarms = shadowOf(context.getSystemService(android.app.AlarmManager::class.java))
+        fun spent() = runBlocking { db.ownedTaskDao().getById(task.id)!!.spentDurationMillis }
+        // Off by default: a timer is just a timer.
+        TaskTimers.start(context, task.id, 0)
+        Pomodoro.started(context, repository, task.id, 0)
+        assertNull(Pomodoro.current(context))
+        TaskTimers.discard(context, task.id)
+        Pomodoro.save(context, PomodoroSettings(on = true, every = 2))
+
+        TaskTimers.start(context, task.id, 1_000)
+        Pomodoro.started(context, repository, task.id, 1_000)
+        val end = 1_000 + 25 * 60_000L
+        assertEquals(end, alarms.nextScheduledAlarm!!.triggerAtTime)
+        Pomodoro.end(context, repository, end - 5_000)
+        assertEquals(0L, spent())
+        // The alarm comes late; only the block counts.
+        Pomodoro.end(context, repository, end + 600_000)
+        assertEquals(25 * 60_000L, spent())
+        assertEquals(end + 5 * 60_000L, Pomodoro.current(context)!!.endsAt)
+        assertEquals("5 min break", posted.single().extras.getString("android.title"))
+        assertEquals("Skip break", posted.single().actions.single().title)
+
+        Pomodoro.next(context, repository, end + 700_000)
+        assertEquals(mapOf(task.id to end + 700_000), TaskTimers.all(context))
+        // Stopped by hand long after the block ran out.
+        TaskTimers.stop(context, repository, task.id, end + 700_000 + 3_600_000)
+        assertEquals(50 * 60_000L, spent())
+
+        TaskTimers.start(context, task.id, 0)
+        Pomodoro.started(context, repository, task.id, 0)
+        Pomodoro.end(context, repository, 25 * 60_000L)
+        assertEquals("15 min break", posted.single().extras.getString("android.title"))
+        Pomodoro.end(context, repository, 40 * 60_000L)
+        assertEquals("Break over", posted.single().extras.getString("android.title"))
+        assertEquals(emptyMap<String, Long>(), TaskTimers.all(context))
+        Pomodoro.stopped(context, task.id)
+        assertNull(Pomodoro.current(context))
+    }
+
     @Test fun timerIsLoggedOnceAndSurvivesARestart() = runBlocking {
         val task = repository.create("A", 60_000, 0)
         TaskTimers.start(context, task.id, 1_000)
