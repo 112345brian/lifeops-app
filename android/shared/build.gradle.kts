@@ -44,6 +44,10 @@ kotlin {
             api(compose.material3)
             api(compose.ui)
         }
+        // Runs the user's routine scripts (QuickJS, JavaScript).
+        jvmSharedMain.dependencies {
+            implementation("io.github.dokar3:quickjs-kt:1.1.4")
+        }
         getByName("desktopMain").resources.srcDir("src/androidMain/res")
         getByName("desktopMain").dependencies {
             // Android has org.json built in; desktop needs the artifact.
