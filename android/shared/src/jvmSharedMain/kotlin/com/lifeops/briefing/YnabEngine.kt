@@ -193,7 +193,8 @@ fun plan(
 fun cover(month: YnabMonth, coverOrder: List<String>): List<YnabCoverAction> {
     if (coverOrder.isEmpty()) return emptyList()
     val cats = month.categories
-    val byName = cats.associateBy { it.name.lowercase() }
+    // A name two categories share does not say which to drain, so neither is.
+    val byName = cats.groupBy { it.name.lowercase() }.filterValues { it.size == 1 }.mapValues { it.value.single() }
     val sources = coverOrder.mapNotNull { byName[it.lowercase()] }
     val avail = mutableMapOf<String, Int>()
     for (s in sources) avail[s.id] = s.balance

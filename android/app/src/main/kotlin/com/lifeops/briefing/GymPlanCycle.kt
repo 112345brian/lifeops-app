@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 
 /**
  * Wires `GymSchedule.kt`'s real scheduling engine (`plan()`) -- the ONE
@@ -67,7 +68,11 @@ import java.time.LocalDateTime
  *   flagged here as a real, documented gap rather than silently defaulted
  *   without comment.
  *
- * ## Dedup: no new Room entity needed
+ * ## Dedup
+ *
+ * The live read below is the main check; [GymBookedStore] also remembers what
+ * was booked, so a block the user deleted is not made again.
+ *
  *
  * Unlike chore next-occurrence creation (which needs [ChoreCycleStateEntity]
  * because a completed task disappears from FlowSavvy's "incomplete" set the
@@ -127,6 +132,8 @@ internal data class GymPlanFetchResult(
      * exists on -- mirrors `run_gym`'s own `existing` set, read live from
      * FlowSavvy rather than persisted, per this file's top-level kdoc. */
     val existingWindDownDates: Set<String>,
+    /** "Gym" tasks ticked off in FlowSavvy. */
+    val completedGymTasks: List<RawGymScheduledTask> = emptyList(),
 )
 
 /** Testability seam, same shape as [FlowSavvyFetch]/[ChoreCompletedFetch]: a
@@ -188,7 +195,20 @@ internal class RealGymPlanFetch(private val client: FlowSavvyClient) : GymPlanFe
             windDownArr.getJSONObject(i).optStringOrNull("startDateTime")?.take(10)
         }.toSet()
 
-        return GymPlanFetchResult(scheduledGymTasks, calendarEvents, existingWindDownDates)
+        val doneArr = client.listItems(
+            mapOf("itemType" to "task", "query" to "Gym", "completed" to true),
+        ).optJSONArray("items") ?: JSONArray()
+        val completedGymTasks = (0 until doneArr.length()).map(doneArr::getJSONObject)
+            .filter { it.optStringOrNull("title")?.startsWith("Gym") == true }
+            .map { o ->
+                RawGymScheduledTask(
+                    id = o.optStringOrNull("id"),
+                    startDateTime = o.optStringOrNull("startDateTime") ?: o.optStringOrNull("lastModified"),
+                    endDateTime = o.optStringOrNull("endDateTime"),
+                )
+            }
+
+        return GymPlanFetchResult(scheduledGymTasks, calendarEvents, existingWindDownDates, completedGymTasks)
     }
 }
 
@@ -271,6 +291,16 @@ internal fun buildGymCandidateDays(
     }
 }
 
+/** Today, without the slots that have already started. */
+private fun GymDay.stillAhead(now: LocalDateTime, rules: GymRules, skipped: Boolean): GymDay {
+    val time = now.toLocalTime()
+    return copy(
+        gymBlocked = gymBlocked || skipped,
+        eveningBlocked = eveningBlocked || time >= LocalTime.parse(rules.eveningStart),
+        sleepOk = sleepOk && time < LocalTime.parse(GYM_MORNING_START),
+    )
+}
+
 /** Ports `gather.py`'s own per-day coursework `load` map (the input
  * [buildGymCandidateDays]'s `heavy()` sums): `load[due_date] += max(0,
  * duration - progress)` for every fetched incomplete task carrying a real
@@ -328,6 +358,10 @@ internal suspend fun runGymPlanCycle(
     now: LocalDateTime = LocalDateTime.now(),
     // Evenings the phone's calendar has taken (data/PhoneCalendar.gymEvenings).
     busyEvenings: Set<LocalDate> = emptySet(),
+    // What this cycle already booked, so a deleted block stays deleted.
+    booked: GymBookedStore,
+    // The rule script says to stop asking about the gym.
+    silenced: Boolean = false,
 ): GymPlan {
     val today = now.toLocalDate()
     val windowDays = 14
@@ -341,7 +375,14 @@ internal suspend fun runGymPlanCycle(
         .filter { it.date in horizon }
     val scheduledById = fetched.scheduledGymTasks.filter { t -> dateOf(t.startDateTime)?.let { it in horizon } == true }
 
-    val completedDates = gymCompletedInTrailingWindow(db, today)
+    val doneInFlowSavvy = fetched.completedGymTasks.mapNotNull { dateOf(it.startDateTime) }
+        .filter { it >= today.minusDays(6) && it <= today.plusDays(6) }
+    val completedDates = gymCompletedInTrailingWindow(db, today) + doneInFlowSavvy
+    val done = db.historyEventDao().getTimestampsIsoForDomain("gym")
+    val skipped = isSkipped(rules.target, 7, db.historyEventDao().getTimestampsIsoForDomain("gym_skip"), done, now)
+    // A skip of a several-times routine is for today only.
+    val skippedToday = skipped && rules.target > 1
+    val stopped = silenced || (skipped && !skippedToday)
     val blockedDates = db.blockedDayDao().getDatesBetween(today.toString(), today.plusDays((windowDays - 1).toLong()).toString()).toSet()
     // Reuses the SAME incomplete-tasks fetch runComputeTick already performed
     // this tick (via FlowSavvyFetch) instead of a second, independent
@@ -349,6 +390,11 @@ internal suspend fun runGymPlanCycle(
     // it a different way" instruction this port follows throughout.
     val load = deadlineLoadMinutesByDate(incompleteTasks)
     val days = buildGymCandidateDays(today, windowDays, blockedDates, fetched.calendarEvents, load, busyEvenings)
+        .map { if (it.date == today) it.stillAhead(now, rules, skippedToday) else it }
+    // Booked earlier, now gone from FlowSavvy and not done: the user removed it.
+    val removed = booked.gymDates().filter {
+        it >= today && it.toString() !in blockedDates && it !in completedDates && scheduled.none { s -> s.date == it }
+    }
 
     val input = GymInput(
         today = today,
@@ -358,9 +404,13 @@ internal suspend fun runGymPlanCycle(
         days = days,
         rules = rules,
     )
-    val result = plan(input)
+    val planned = plan(input.copy(scheduled = scheduled + removed.map { ScheduledGym(it) }))
+    // The alert is about what is really booked; a removed day is simply not available.
+    val alert = plan(input.copy(days = days.map { if (it.date in removed) it.copy(gymBlocked = true) else it })).alert
+    val result = if (stopped) GymPlan(alert = alert, summary = planned.summary) else planned.copy(alert = alert)
 
-    val haveDates = scheduled.map { it.date }.toSet()
+    // Every open Gym block counts here, including ones past the 7-day window.
+    val haveDates = fetched.scheduledGymTasks.mapNotNull { dateOf(it.startDateTime) }.toSet() + booked.gymDates()
     for (action in result.actions) {
         when (action) {
             is GymAction.Create -> {
@@ -376,6 +426,7 @@ internal suspend fun runGymPlanCycle(
                         "notes" to "Auto-scheduled by LifeOps.",
                     ),
                 )
+                booked.addGym(action.date)
             }
             is GymAction.Delete -> {
                 val id = scheduledById.firstOrNull { dateOf(it.startDateTime) == action.date }?.id
@@ -385,7 +436,8 @@ internal suspend fun runGymPlanCycle(
     }
 
     for (w in result.windDown) {
-        if (w.date.toString() in fetched.existingWindDownDates) continue
+        if (w.date.toString() in fetched.existingWindDownDates || w.date in booked.windDownDates()) continue
+        if (!LocalDateTime.parse("${w.date}T${w.start}:00").isAfter(now)) continue
         creator.create(
             mapOf(
                 "title" to "Wind down — early gym",
@@ -394,6 +446,7 @@ internal suspend fun runGymPlanCycle(
                 "endDateTime" to "${w.date}T${w.end}:00",
             ),
         )
+        booked.addWindDown(w.date)
     }
 
     return result

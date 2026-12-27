@@ -857,6 +857,8 @@ class LifeOpsComputeWorker(
                 RealGymTaskDeleter(client),
                 now,
                 busyEvenings = PhoneCalendar.gymEvenings(applicationContext, now.toLocalDate()),
+                booked = PrefsGymBookedStore(applicationContext),
+                silenced = "gym" in RoutineRules.current(applicationContext, db, now).silenced,
             )
             publishGymPlanAlert(applicationContext, gymPlan.alert, now.toLocalDate())
         } catch (e: Exception) {

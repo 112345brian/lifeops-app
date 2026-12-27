@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.data.ChoreCycleStateEntity
 import android.app.NotificationManager
 import androidx.room.Room
 import com.lifeops.briefing.data.HistoryEventEntity
@@ -381,6 +382,7 @@ class BackgroundFixesTest {
         val fetch = ChoreCompletedFetch { _, _ -> listOf(chore("a"), chore("b")) }
         val created = mutableListOf<Any?>()
         var failB = true
+        db.choreCycleStateDao().upsert(ChoreCycleStateEntity(processedIdsJoined = "[]", lastRunEpochMillis = SEEDED))
         val creator = ChoreTaskCreator { body ->
             if (failB && body["title"] == "Chore b") throw FlowSavvyConnectionException("down")
             created.add(body["title"])
@@ -392,10 +394,12 @@ class BackgroundFixesTest {
         } catch (e: FlowSavvyConnectionException) {
             // expected
         }
-        assertEquals(0L, db.choreCycleStateDao().get()?.lastRunEpochMillis)
+        assertEquals(SEEDED, db.choreCycleStateDao().get()?.lastRunEpochMillis)
 
         failB = false
         assertEquals(1, runChoreCycle(db, fetch, creator, now.plusMinutes(15)))
         assertEquals(listOf<Any?>("Chore a", "Chore b"), created)
     }
+
+    private val SEEDED = now.minusDays(3).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
 }

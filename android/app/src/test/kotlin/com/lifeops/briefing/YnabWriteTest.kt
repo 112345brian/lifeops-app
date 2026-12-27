@@ -308,7 +308,7 @@ class YnabWriteTest {
         val cover = listOf(YnabCoverAction("c-over", 2000), YnabCoverAction("c-eat", 3000))
         val written = mutableListOf<Pair<String, Int>>()
 
-        applyCoverMoves(YnabBudgetWriteClient { categoryId, budgeted -> written.add(categoryId to budgeted) }, cover, oldMonth)
+        applyCoverMoves(YnabBudgetWriteClient { categoryId, budgeted -> written.add(categoryId to budgeted) }, coverMoves(cover, oldMonth), oldMonth)
 
         assertEquals(listOf("c-eat" to 3000, "c-over" to 2000), written)
     }
@@ -338,7 +338,7 @@ class YnabWriteTest {
                     if (calls == 2) throw java.io.IOException("simulated mid-batch failure")
                     written.add(categoryId to budgeted)
                 },
-                cover,
+                coverMoves(cover, oldMonth),
                 oldMonth,
             )
             fail("expected the simulated failure on the second write to propagate")
@@ -432,5 +432,121 @@ class YnabWriteTest {
         )
 
         assertEquals(listOf(YnabTxnUpdate("t1", "c-eat", true)), writtenUpdates)
+    }
+
+    // ---- W1: a cover that fails part-way ----
+
+    /** A budget that remembers writes and can refuse one category. */
+    private class FakeBudget(var refuse: String? = null) : YnabBudgetWriteClient {
+        // Dining is overspent by 40, Fun has 300 to give.
+        val budgeted = mutableMapOf("fun" to 300_000, "din" to 0)
+        val writes = mutableListOf<String>()
+
+        override fun setBudgeted(categoryId: String, budgeted: Int) {
+            if (categoryId == refuse) throw java.io.IOException("refused")
+            writes.add(categoryId)
+            this.budgeted[categoryId] = budgeted
+        }
+
+        fun month() = YnabMonth(
+            listOf(
+                YnabMonthCategory("din", "Dining", -40_000 + budgeted.getValue("din"), budgeted.getValue("din")),
+                YnabMonthCategory("fun", "Fun", budgeted.getValue("fun"), budgeted.getValue("fun")),
+            ),
+        )
+    }
+
+    private fun coverTick(budget: FakeBudget, at: LocalDateTime = now) = runYnabWriteTickIfDue(
+        context = RuntimeEnvironment.getApplication(),
+        now = at,
+        fetch = YnabFetch { fakeFetch(month = budget.month()).fetch(it) },
+        write = YnabWriteClient { },
+        budgetWrite = budget,
+        categorizeUnknownPayee = null,
+        coverOrder = listOf("Fun"),
+    )
+
+    @Test
+    fun failedCredit_isRetriedWithoutDebitingAgain() {
+        val budget = FakeBudget(refuse = "din")
+        coverTick(budget)
+        coverTick(budget, now.plusMinutes(15))
+        coverTick(budget, now.plusDays(1))
+        assertEquals(260_000, budget.budgeted["fun"])
+        assertEquals(listOf("fun"), budget.writes)
+
+        budget.refuse = null
+        coverTick(budget, now.plusDays(1).plusMinutes(15))
+
+        assertEquals(mapOf("fun" to 260_000, "din" to 40_000), budget.budgeted)
+    }
+
+    @Test
+    fun pendingCover_leavesACategoryChangedByHandAlone() {
+        val budget = FakeBudget(refuse = "din")
+        coverTick(budget)
+        budget.refuse = null
+        budget.budgeted["din"] = 50_000
+
+        coverTick(budget, now.plusMinutes(15))
+
+        assertEquals(mapOf("fun" to 260_000, "din" to 50_000), budget.budgeted)
+    }
+
+    @Test
+    fun changedSource_meansNothingIsCredited() {
+        val budget = FakeBudget()
+        val moves = listOf(CoverMove("fun", 300_000, 260_000), CoverMove("din", 0, 40_000))
+        budget.budgeted["fun"] = 10_000
+
+        applyCoverMoves(budget, moves, budget.month())
+
+        assertTrue(budget.writes.isEmpty())
+    }
+
+    @Test
+    fun unreadablePendingCover_writesNothingThatRun() {
+        val budget = FakeBudget()
+        RuntimeEnvironment.getApplication()
+            .getSharedPreferences(YNAB_WRITE_GATE_PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            .edit().putString(KEY_PENDING_COVER, "\u0000{").commit()
+
+        coverTick(budget)
+
+        assertTrue(budget.writes.isEmpty())
+    }
+
+    // ---- W9 ----
+
+    @Test
+    fun sharedCategoryName_isNeitherOfferedNorResolved() {
+        val cats = listOf(YnabCategory("a", "Gas"), YnabCategory("b", "Gas"), YnabCategory("c", "Food"))
+        val result = resolveNovelPayees(listOf(YnabNovelTxn("t", "Shell", -20.0)), cats, emptyList()) { _, _, names ->
+            assertEquals(listOf("Food"), names)
+            "Gas"
+        }
+        assertTrue(result.categorize.isEmpty() && result.approve.isEmpty())
+    }
+
+    @Test
+    fun internalCategories_areNotParsed() {
+        val categories = JSONObject(
+            """{"category_groups": [{"name": "Internal Master Category", "categories": [{"id": "r", "name": "Inflow: Ready to Assign"}]}]}""",
+        )
+        val month = JSONObject("""{"month": {"categories": [{"id": "u", "name": "Uncategorized", "balance": -5}]}}""")
+        assertTrue(parseYnabCategories(categories).isEmpty())
+        assertTrue(parseYnabMonth(month).categories.isEmpty())
+    }
+
+    @Test
+    fun sharedCategoryName_isNeverDrained() {
+        val month = YnabMonth(
+            listOf(
+                YnabMonthCategory("o", "Over", -10, 0),
+                YnabMonthCategory("a", "Fun", 100, 100),
+                YnabMonthCategory("b", "Fun", 100, 100),
+            ),
+        )
+        assertTrue(cover(month, listOf("Fun")).isEmpty())
     }
 }
