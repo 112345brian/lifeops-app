@@ -2,6 +2,7 @@ package com.lifeops.desktop
 
 import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.scheduling.WorkHours
+import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.writeAtomically
 import org.json.JSONArray
 import org.json.JSONException
@@ -64,7 +65,7 @@ sealed interface Reply {
 }
 
 fun interface Judge {
-    fun ask(message: String): Reply
+    fun ask(message: String, grant: Grant): Reply
 }
 
 /** Runs assistant/Invoke-Judgment.ps1, which puts the message into today's session. */
@@ -75,7 +76,7 @@ class ScriptJudge(
     private val shell: String = "pwsh",
     private val timeoutSeconds: Long = 420,
 ) : Judge {
-    override fun ask(message: String): Reply {
+    override fun ask(message: String, grant: Grant): Reply {
         if (!script.isFile) return Reply.NotStarted("No script at $script")
         workDir.mkdirs()
         val input = File(workDir, "judgment-message.txt")
@@ -87,6 +88,10 @@ class ScriptJudge(
             "-MessageFile", input.absolutePath,
         )
         if (model.isNotBlank()) command += listOf("-Model", model)
+        if (!grant.none) {
+            val file = File(workDir, "judgment-grant.json").apply { writeText(grant.toJson()) }
+            command += listOf("-GrantFile", file.absolutePath)
+        }
         val process = try {
             ProcessBuilder(command).redirectOutput(output)
                 .redirectError(ProcessBuilder.Redirect.DISCARD).start()
@@ -145,7 +150,7 @@ class Watcher(
     private val judge: Judge,
     /** Sends a new suggestion towards the phone. */
     private val publish: () -> String? = { null },
-    private val hooks: JudgmentHooks = JudgmentHooks.None,
+    private val hooks: (List<SyncTask>) -> JudgmentHooks = ::TaskHooks,
     private val now: () -> Instant = Instant::now,
     private val zone: ZoneId = ZoneId.systemDefault(),
 ) {
@@ -165,6 +170,7 @@ class Watcher(
             .atZone(zone).toLocalDate().plusDays(14).atStartOfDay(zone).toInstant().toEpochMilli()
         val calendar = phone?.calendar.orEmpty()
         val hours = hours()
+        val hooks = hooks(list.tasks)
         val evaluation = evaluate(previous, list.tasks, calendar, until, hours, at, zone, hooks)
         var state = evaluation.state
         state.save(stateFile)
@@ -172,8 +178,9 @@ class Watcher(
 
         val due = state.pending.any { at.toEpochMilli() - it.since >= config.batchMinutes * 60_000L }
         if (!config.judge || !due || state.calls >= config.maxCallsPerDay) return Poll(evaluation, problem = problem)
-        val sent = state.pending.take(10)
-        val message = judgmentMessage(sent, list.tasks, calendar, evaluation.fits, hours, at, zone, hooks)
+        val sent = nextBatch(state.pending)
+        val grant = grantFor(sent, list.tasks, hooks)
+        val message = judgmentMessage(sent, list.tasks, calendar, evaluation.fits, hours, at, zone, hooks, grant = grant)
         val waiting = state
         // Recorded before the call, so a crash in the middle cannot ask twice.
         state = state.copy(
@@ -182,7 +189,7 @@ class Watcher(
             calls = state.calls + 1,
         )
         state.save(stateFile)
-        val reply = judge.ask(message)
+        val reply = judge.ask(message, grant)
         when (reply) {
             is Reply.NotStarted -> waiting.save(stateFile)
             is Reply.Failed -> record(at, sent, "failed", reply.reason)
@@ -217,9 +224,10 @@ fun dryRun(stateDir: File, hours: WorkHours, snapshot: PhoneSnapshot?, store: Ta
     val tasks = store.list().tasks
     val calendar = snapshot?.calendar.orEmpty()
     // As if the last look had seen nothing, so that everything waiting is listed.
-    val evaluation = evaluate(WatchState(initialized = true), tasks, calendar, Long.MAX_VALUE, hours, now, zone)
-    val message = evaluation.state.pending.takeIf { it.isNotEmpty() }
-        ?.let { judgmentMessage(it.take(10), tasks, calendar, evaluation.fits, hours, now, zone) }
+    val hooks = TaskHooks(tasks)
+    val evaluation = evaluate(WatchState(initialized = true), tasks, calendar, Long.MAX_VALUE, hours, now, zone, hooks)
+    val message = nextBatch(evaluation.state.pending).takeIf { it.isNotEmpty() }
+        ?.let { judgmentMessage(it, tasks, calendar, evaluation.fits, hours, now, zone, hooks) }
     return "Plan: ${planJson(evaluation, now, zone)}\n" +
         (message?.let { "Would send:\n$it" } ?: "Nothing needs judgment.")
 }
@@ -256,7 +264,7 @@ fun main(args: Array<String>) {
         snapshot = cloud::snapshot,
         hours = { settings.load().workHours },
         config = { WatcherConfig.load(configFile) },
-        judge = { message -> ScriptJudge(script, stateDir, WatcherConfig.load(configFile).model).ask(message) },
+        judge = { message, grant -> ScriptJudge(script, stateDir, WatcherConfig.load(configFile).model).ask(message, grant) },
         publish = cloud::publishSuggestion,
     )
     var lastProblem: String? = null

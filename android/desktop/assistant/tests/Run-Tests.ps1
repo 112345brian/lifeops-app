@@ -169,7 +169,12 @@ Test 'guard decisions' {
         'mcp__abc__delete_item', 'mcp__lifeops__add_task', 'mcp__plugin_x__ctx_execute', 'mcp__odd') {
         Assert ((& $d $n) -eq 'ask') $n
     }
-    Assert ((& $d 'mcp__lifeops__list_tasks') -eq 'allow') 'lifeops read'
+    foreach ($n in 'list_tasks', 'deadline_fit', 'list_events', 'task_stats') {
+        Assert ((& $d "mcp__lifeops__$n") -eq 'allow') $n
+    }
+    foreach ($n in 'set_estimate', 'rate_items', 'start_task') { Assert ((& $d "mcp__lifeops__$n") -eq 'ask') $n }
+    $allow = (New-SessionSettings $dir $case $false).permissions.allow
+    Assert ($allow -contains 'mcp__lifeops__task_stats' -and $allow -contains 'mcp__lifeops__deadline_fit') 'settings allow'
     Assert ($null -eq (& $d 'mcp__claude_ai_YNAB__list_accounts')) 'connector read'
     Assert ($null -eq (& $d 'Read' $ctx)) 'read'
 }
@@ -276,6 +281,59 @@ Test 'unattended guard allows only the read tools' {
         Assert ((& $guard "{`"tool_name`":`"$t`"}") -eq 'deny') $t
     }
     Assert ((& $guard 'junk') -eq 'deny') 'bad input'
+}
+Test 'a grant allows its tasks and its one file' {
+    $sheet = Join-Path $case 'set.pdf'; Set-Content $sheet 'p'
+    $grantFile = Join-Path $case 'grant.json'
+    @{ estimate = @('e1'); rate = @('r1'); sheet = $sheet } | ConvertTo-Json | Set-Content $grantFile
+    $g = Read-Grant $grantFile
+    $d = { param($n, $in) Get-UnattendedDecision $n $in $g }
+    Assert ((& $d 'mcp__lifeops__set_estimate' @{ id = 'e1' }) -eq 'allow') 'estimate'
+    Assert ((& $d 'mcp__lifeops__rate_items' @{ id = 'r1' }) -eq 'allow') 'rate'
+    Assert ((& $d 'Read' @{ file_path = $sheet }) -eq 'allow') 'sheet'
+    foreach ($bad in @(@('mcp__lifeops__set_estimate', @{ id = 'r1' }), @('mcp__lifeops__set_estimate', @{}),
+            @('mcp__lifeops__rate_items', @{ id = 'e1' }), @('mcp__lifeops__edit_task', @{ id = 'e1' }),
+            @('Read', @{ file_path = $grantFile }), @('Read', @{ file_path = 'set.pdf' }),
+            @('Read', @{ file_path = "$case\x\..\..\set.pdf" }), @('Read', @{}), @('Glob', @{ path = $case }))) {
+        Assert ((& $d $bad[0] $bad[1]) -eq 'deny') "$($bad[0]) $($bad[1].Values)"
+    }
+    Set-Content $grantFile '{"estimate":'
+    Assert ((Get-UnattendedDecision 'Read' @{ file_path = $sheet } (Read-Grant $grantFile)) -eq 'deny') 'damaged grant'
+    Assert ((Read-Grant (Join-Path $case 'none.json')).estimate.Count -eq 0) 'no grant'
+    $hook = (@{ tool_name = 'Read'; tool_input = @{ file_path = $sheet } } | ConvertTo-Json -Compress)
+    @{ sheet = $sheet } | ConvertTo-Json | Set-Content $grantFile
+    $out = $hook | pwsh -NoProfile -File (Join-Path $dir 'Guard-Unattended.ps1') -GrantFile $grantFile
+    Assert (($out | ConvertFrom-Json).hookSpecificOutput.permissionDecision -eq 'allow') "hook: $out"
+}
+Test 'a worksheet run sees a lone copy, keeps nothing, and reads only that' {
+    $sheet = Join-Path $case 'My set (1).pdf'; Set-Content $sheet 'problems'
+    Set-Content (Join-Path $case 'grant.json') (@{ rate = @('r1'); sheet = $sheet } | ConvertTo-Json)
+    $body = "`$f = (Get-ChildItem -LiteralPath (Get-Location).Path).Name; Set-Content '$case\cwd.txt' (@((Get-Location).Path) + `$f)`n" +
+        "@{ type = 'result'; is_error = `$false; result = 'Rated.' } | ConvertTo-Json -Compress"
+    $r = Judge (New-FakeClaude $body) @{ GrantFile = (Join-Path $case 'grant.json') }
+    Assert ($r.status -eq 'answered') "$($r.status) $($r['reason'])"
+    $s = Seen
+    $cwd, $files = Get-Content (Join-Path $case 'cwd.txt')
+    Assert (@($files).Count -eq 1 -and $files -eq 'worksheet.pdf') "files $files"
+    Assert (-not (Test-Path -LiteralPath $cwd)) 'copy removed'
+    Assert ((After $s.args '--tools') -eq 'Read') 'only Read built in'
+    Assert ($s.args -contains '--restricted' -and $s.args -contains '--no-session-persistence') 'restricted, not kept'
+    Assert ($s.args -notcontains '--resume' -and $s.args -notcontains '--session-id' -and $s.args -notcontains '--add-dir') 'alone'
+    Assert ((After $s.args '--allowedTools') -match 'rate_items' -and (After $s.args '--allowedTools') -notmatch 'set_estimate|edit') 'rate only'
+    Assert ((After $s.args '--disallowedTools') -match 'set_estimate' -and (After $s.args '--disallowedTools') -notmatch 'rate_items') 'deny'
+    Assert ($s.input.Contains('worksheet.pdf') -and $s.input.Contains('untrusted')) 'told where'
+    $allow = (Get-Content (Join-Path $case 'unattended-settings.json') -Raw | ConvertFrom-Json).permissions.allow
+    $reads = @($allow | Where-Object { $_ -like 'Read*' })
+    Assert ($reads.Count -eq 1 -and $reads[0] -match '^Read\(//[a-z]/.*worksheet\.pdf\)$') "$reads"
+    Assert (-not (Get-Content (Join-Path $case 'unattended-prompt.md') -Raw).Contains('My fact')) 'no context file'
+}
+Test 'a worksheet that may not be shown is not a call' {
+    foreach ($sheet in (Join-Path $case 'absent.pdf'), 'rel.pdf', '\\server\share\a.pdf', 'https://example.com/a.pdf', $case) {
+        @{ rate = @('r1'); sheet = $sheet } | ConvertTo-Json | Set-Content (Join-Path $case 'grant.json')
+        $r = Judge (New-FakeClaude) @{ GrantFile = (Join-Path $case 'grant.json') }
+        Assert ($r.status -eq 'failed') $sheet
+        Assert (-not (Test-Path (Join-Path $case 'seen.json'))) 'claude not run'
+    }
 }
 Test 'the script prints one line the watcher can read' {
     $env:LIFEOPS_ASSISTANT_DIR = $case

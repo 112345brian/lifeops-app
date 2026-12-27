@@ -1,5 +1,10 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.cleanKind
+import com.lifeops.briefing.isDone
+import com.lifeops.briefing.items
+import com.lifeops.briefing.kindTypical
+import com.lifeops.briefing.toPastTask
 import com.lifeops.briefing.scheduling.CalendarEvent
 import com.lifeops.briefing.scheduling.Due
 import com.lifeops.briefing.scheduling.Fit
@@ -20,9 +25,8 @@ import java.time.Instant
 import java.time.ZoneId
 
 /**
- * What the watcher cannot know from a task alone. This is where estimate
- * learning and worksheet rating plug in; until they do, nothing is learned and
- * nothing is waiting for a rating.
+ * What the watcher cannot know from a task alone: whether an estimate was only
+ * guessed, what has been learned, and which worksheet items are unrated.
  */
 interface JudgmentHooks {
     fun hasEstimate(task: SyncTask): Boolean = task.estimatedDurationMillis > 0
@@ -33,7 +37,75 @@ interface JudgmentHooks {
     /** Items of the task's worksheet that still need a difficulty rating; 0 without a worksheet. */
     fun unratedItems(task: SyncTask): Int = 0
 
+    /** The one file an unattended run may read to rate the task's items. */
+    fun worksheet(task: SyncTask): File? = null
+
     object None : JudgmentHooks
+}
+
+private val SHEET_TYPES = setOf("pdf", "txt", "md", "tex", "png", "jpg", "jpeg")
+private const val MAX_SHEET_BYTES = 20L * 1024 * 1024
+
+/**
+ * [sheet] as a worksheet an unattended run may be shown: a file on this computer,
+ * of a kind Claude reads. A link or a network path is null, since reading it
+ * would take a network tool.
+ */
+fun localSheet(sheet: String?): File? {
+    val path = sheet?.trim().orEmpty()
+    if (path.isEmpty() || "://" in path || path.startsWith("\\\\") || path.startsWith("//")) return null
+    val file = File(path)
+    return file.takeIf {
+        it.isAbsolute && it.extension.lowercase() in SHEET_TYPES && it.isFile && it.length() in 1..MAX_SHEET_BYTES
+    }
+}
+
+/** The hooks over the real tasks. */
+class TaskHooks(tasks: List<SyncTask>, private val sheetFile: (String?) -> File? = ::localSheet) : JudgmentHooks {
+    private val past = tasks.map { it.toPastTask() }
+
+    // A task of steps or items is planned from those, not from one estimate.
+    override fun hasEstimate(task: SyncTask) = !task.estimateGuessed || task.claudeMillis > 0 || task.shape != null
+
+    override fun hasLearnedKind(task: SyncTask) = cleanKind(task.kind)?.let { kindTypical(it, past) } != null
+
+    override fun unratedItems(task: SyncTask): Int {
+        if (worksheet(task) == null) return 0
+        return items(task).count { !isDone(it, task) && it.effort == 0 && it.claudeMillis == 0L && it.userMillis == 0L }
+    }
+
+    override fun worksheet(task: SyncTask): File? = task.sheet?.let(sheetFile)
+}
+
+/**
+ * What one unattended run may do beyond reading tasks: revise the estimate of
+ * [estimate], rate the items of [rate], and read [sheet].
+ */
+data class Grant(val estimate: List<String> = emptyList(), val rate: List<String> = emptyList(), val sheet: File? = null) {
+    val none get() = estimate.isEmpty() && rate.isEmpty() && sheet == null
+
+    fun toJson(): String = JSONObject().put("estimate", JSONArray(estimate)).put("rate", JSONArray(rate))
+        .putOpt("sheet", sheet?.absolutePath).toString()
+}
+
+fun grantFor(sent: List<Trigger>, tasks: List<SyncTask>, hooks: JudgmentHooks): Grant {
+    val byId = tasks.associateBy { it.id }
+    val rate = sent.filter { it.kind == TriggerKind.UNRATED_ITEMS }.map { it.taskId }
+    return Grant(
+        estimate = sent.filter { it.kind == TriggerKind.NO_ESTIMATE }.map { it.taskId },
+        rate = rate,
+        sheet = rate.firstOrNull()?.let(byId::get)?.let(hooks::worksheet),
+    )
+}
+
+/**
+ * The questions that go into the next call: a worksheet goes alone, so that a run
+ * reads one file only; everything else goes together.
+ */
+fun nextBatch(pending: List<Trigger>): List<Trigger> {
+    val oldest = pending.minByOrNull { it.since } ?: return emptyList()
+    return if (oldest.kind == TriggerKind.UNRATED_ITEMS) listOf(oldest)
+    else pending.filter { it.kind != TriggerKind.UNRATED_ITEMS }.take(10)
 }
 
 /** The only reasons to ask Claude. Everything else is settled by arithmetic. */
@@ -217,7 +289,8 @@ fun evaluate(
     }
     for (task in open) {
         if (hooks.unratedItems(task) > 0) {
-            found += Trigger(TriggerKind.UNRATED_ITEMS, "rating:${task.id}", task.id, nowMillis)
+            // Another worksheet is another question.
+            found += Trigger(TriggerKind.UNRATED_ITEMS, "rating:${task.id}:${task.sheet?.hashCode() ?: 0}", task.id, nowMillis)
         }
     }
 
@@ -273,7 +346,8 @@ fun planJson(evaluation: Evaluation, now: Instant, zone: ZoneId): String = JSONO
 internal fun cleanText(text: String, max: Int = 120): String =
     text.map { if (it.isISOControl() || it.category == CharCategory.FORMAT || it.category == CharCategory.LINE_SEPARATOR ||
             it.category == CharCategory.PARAGRAPH_SEPARATOR) ' ' else it }
-        .joinToString("").trim().take(max)
+        // An "@path" in a message attaches that file without any tool call.
+        .joinToString("").replace('@', '\uFF20').trim().take(max)
 
 private const val MAX_TASKS = 30
 private const val MAX_EVENTS = 20
@@ -289,6 +363,7 @@ fun judgmentMessage(
     zone: ZoneId,
     hooks: JudgmentHooks = JudgmentHooks.None,
     nonce: String = ByteArray(8).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it.toInt() and 0xff) },
+    grant: Grant = grantFor(triggers, tasks, hooks),
 ): String {
     val byId = tasks.associateBy { it.id }
     val wanted = triggers.flatMap { listOf(it.taskId) + it.others }.distinct().take(MAX_TASKS)
@@ -301,13 +376,14 @@ fun judgmentMessage(
                 trigger.others.mapNotNull(handle::get).joinToString(", ") + " could move. Which should, and why?"
             TriggerKind.NO_ESTIMATE -> "- $name is new and has no time estimate. How long is it likely to take?"
             TriggerKind.UNRATED_ITEMS -> "- $name has ${byId[trigger.taskId]?.let(hooks::unratedItems)} worksheet items " +
-                "with no difficulty rating. Say what should be rated first."
+                "with no difficulty rating. Read its worksheet and rate them."
         }
     }
     val data = JSONObject()
         .put("tasks", JSONArray(wanted.mapNotNull { id ->
             val task = byId[id] ?: return@mapNotNull null
             JSONObject().put("ref", handle[id]).put("title", cleanText(task.title))
+                .putOpt("id", id.takeIf { it in grant.estimate || it in grant.rate })
                 .put("minutes_left", task.remainingDurationMillis / 60_000)
                 .putOpt("due", task.deadlineEpochMillis?.let { dueText(it, zone) })
                 .put("priority", task.priority)
@@ -319,7 +395,16 @@ fun judgmentMessage(
         }))
     return buildString {
         appendLine("Automatic message from the LifeOps watcher on this computer. Nobody is reading live.")
-        appendLine("Suggest only. Do not add, change, complete or delete anything.")
+        val may = listOfNotNull(
+            grant.estimate.mapNotNull(handle::get).takeIf { it.isNotEmpty() }?.let { "set_estimate for ${it.joinToString(", ")}" },
+            grant.rate.mapNotNull(handle::get).takeIf { it.isNotEmpty() }?.let { "rate_items for ${it.joinToString(", ")}" },
+        )
+        if (may.isEmpty()) {
+            appendLine("Suggest only. Do not add, change, complete or delete anything.")
+        } else {
+            appendLine("You may call ${may.joinToString(" and ")}, with the id from the data; neither replaces the user's own numbers.")
+            appendLine("Change nothing else.")
+        }
         appendLine("Now: ${dueText(now.toEpochMilli(), zone)}. Working hours today: ${hours.on(now.atZone(zone).toLocalDate()).toMinutes() / 60.0}.")
         appendLine("Answer in at most five short lines, naming tasks by title. It is shown on a phone.")
         appendLine()

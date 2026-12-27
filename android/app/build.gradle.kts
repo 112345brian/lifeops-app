@@ -131,6 +131,8 @@ dependencies {
     implementation("androidx.biometric:biometric:1.1.0")
 
     testImplementation("junit:junit:4.13.2")
+    // The real org.json: plain unit tests run task arithmetic against stubs otherwise.
+    testImplementation("org.json:json:20250517")
     testImplementation("androidx.glance:glance-testing:1.1.1")
     testImplementation("androidx.glance:glance-appwidget-testing:1.1.1")
     testImplementation("org.robolectric:robolectric:4.16.1")

@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.asUnits
+import com.lifeops.briefing.withItem
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.data.PhoneSnapshot
@@ -31,7 +33,9 @@ class WatcherTest {
     private var reply: Reply = Reply.Answered("Move Laundry.")
     private val messages = mutableListOf<String>()
     private var published = 0
-    private var hooks: JudgmentHooks = JudgmentHooks.None
+    /** Null for the real ones. */
+    private var hooks: JudgmentHooks? = null
+    private val grants = mutableListOf<Grant>()
     private val store = TaskStore(dir, { now.toEpochMilli() }, ZONE)
 
     @After
@@ -48,9 +52,9 @@ class WatcherTest {
         },
         hours = { WorkHours(Duration.ofHours(3)) },
         config = { config },
-        judge = { messages += it; reply },
+        judge = { message, grant -> messages += message; grants += grant; reply },
         publish = { published++; null },
-        hooks = hooks,
+        hooks = { hooks ?: TaskHooks(it) },
         now = { now },
         zone = ZONE,
     )
@@ -207,7 +211,7 @@ class WatcherTest {
         poll()
         busy()
         val crashing = Watcher(dir, store, { null }, { null }, { WorkHours(Duration.ofMinutes(1)) }, { config },
-            { error("power cut") }, now = { now }, zone = ZONE)
+            { _, _ -> error("power cut") }, now = { now }, zone = ZONE)
         store.add("Third", 60, "2027-01-05 22:00")
         calendar = emptyList()
         assertTrue(runCatching { crashing.poll() }.isFailure)
@@ -251,16 +255,85 @@ class WatcherTest {
     }
 
     @Test
+    fun `a guessed estimate with no learned kind is asked about, and may be revised`() {
+        poll()
+        store.add("Given", 45)
+        val guessed = store.add("Mystery", null)
+        poll()
+        assertEquals(listOf(guessed.id), grants.single().estimate)
+        assertTrue(grants.single().rate.isEmpty())
+        assertNull(grants.single().sheet)
+        assertTrue(messages.single().contains("set_estimate for T1"))
+        assertTrue(messages.single().contains(guessed.id))
+        // Three timed tasks of a kind are what has been learned; no question then.
+        repeat(3) {
+            val done = store.add("Reading $it", null, kind = "reading")
+            store.startTimer(done.id)
+            now = now.plusSeconds(1200)
+            store.stopTimer(done.id)
+            store.setCompleted(done.id, true)
+        }
+        poll()
+        val before = messages.size
+        store.add("Reading again", null, kind = "reading")
+        poll()
+        assertEquals(before, messages.size)
+    }
+
+    @Test
+    fun `a worksheet with unrated items goes alone, with that one file`() {
+        val sheet = File(dir, "set.pdf").apply { writeText("problems") }
+        poll()
+        val set = store.add("Problem set", null)
+        store.update(set.id) { asUnits(it, 3).copy(sheet = sheet.absolutePath) }
+        store.add("Plain", null)
+        val link = store.add("Linked set", null)
+        store.update(link.id) { asUnits(it, 3).copy(sheet = "https://example.com/set.pdf") }
+        poll()
+        poll()
+        poll()
+        val rating = grants.single { it.rate.isNotEmpty() }
+        assertEquals(listOf(set.id), rating.rate)
+        assertEquals(sheet.absolutePath, rating.sheet!!.absolutePath)
+        assertTrue(rating.estimate.isEmpty())
+        assertTrue(messages[grants.indexOf(rating)].contains("3 worksheet items"))
+        // The other question went separately, and nothing else was given a file.
+        assertEquals(2, messages.size)
+        assertTrue(grants.filter { it !== rating }.all { it.sheet == null && it.rate.isEmpty() })
+    }
+
+    @Test
+    fun `rated items and unreadable worksheets ask nothing`() {
+        val sheet = File(dir, "set.pdf").apply { writeText("x") }
+        val task = asUnits(store.add("Set", null), 2).copy(sheet = sheet.absolutePath)
+        val hooks = TaskHooks(listOf(task))
+        assertEquals(2, hooks.unratedItems(task))
+        assertEquals(0, hooks.unratedItems(task.withItem("1", "effort" to 100).withItem("2", "user" to 60_000L)))
+        assertEquals(0, hooks.unratedItems(task.copy(sheet = null)))
+        for (bad in listOf("", " ", "set.pdf", "\\\\server\\share\\set.pdf", "//server/share/set.pdf",
+            "file:///c:/set.pdf", File(dir, "none.pdf").absolutePath, dir.absolutePath,
+            File(dir, "key").apply { writeText("x") }.absolutePath,
+            File(dir, "empty.pdf").apply { writeText("") }.absolutePath, "a\u0000b")) {
+            assertNull(bad, localSheet(bad))
+        }
+    }
+
+    @Test
+    fun `an at sign in a title cannot attach a file`() {
+        assertFalse(cleanText("read @C:/secret.txt").contains('@'))
+    }
+
+    @Test
     fun `replies are read from the last line, anything else counts as failed`() {
         assertEquals(Reply.Answered("Move it"), parseReply("noise\n{\"status\":\"answered\",\"text\":\"Move it\"}\n"))
         assertEquals(Reply.NotStarted("no claude"), parseReply("{\"status\":\"notstarted\",\"reason\":\"no claude\"}"))
         assertTrue(parseReply("") is Reply.Failed)
         assertTrue(parseReply("{half") is Reply.Failed)
         assertTrue(parseReply("{\"status\":\"answered\",\"text\":\"  \"}") is Reply.Failed)
-        val missing = ScriptJudge(File(dir, "none.ps1"), dir).ask("x")
+        val missing = ScriptJudge(File(dir, "none.ps1"), dir).ask("x", Grant())
         assertTrue(missing is Reply.NotStarted)
         val script = File(dir, "s.ps1").apply { writeText("") }
-        assertTrue(ScriptJudge(script, dir, shell = "no-such-shell").ask("x") is Reply.NotStarted)
+        assertTrue(ScriptJudge(script, dir, shell = "no-such-shell").ask("x", Grant()) is Reply.NotStarted)
     }
 
     @Test

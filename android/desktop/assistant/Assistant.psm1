@@ -274,12 +274,17 @@ function New-SessionSettings {
     )
     [ordered]@{
         disableClaudeAiConnectors = -not $Connectors
-        permissions               = @{ deny = @('Bash', 'PowerShell', 'Monitor'); ask = $ask }
+        permissions               = @{ allow = @(Get-LifeOpsReadTools); deny = @('Bash', 'PowerShell', 'Monitor'); ask = $ask }
         hooks                     = @{
             PreToolUse = @(@{ matcher = '*'; hooks = @(& $hook 'Guard-Tools.ps1') })
             Stop       = @(@{ hooks = @(& $hook 'Save-Handoff.ps1') })
         }
     }
+}
+
+# The task tools that only read; they never ask.
+function Get-LifeOpsReadTools {
+    'list_tasks', 'deadline_fit', 'list_events', 'task_stats' | ForEach-Object { "mcp__lifeops__$_" }
 }
 
 # allow | ask | deny, or $null to leave the normal permission rules in charge.
@@ -291,11 +296,11 @@ function Get-ToolDecision([string]$ToolName, $ToolInput, [string]$RuntimeDir) {
             [IO.Path]::GetFullPath($file) -eq [IO.Path]::GetFullPath((Join-Path $RuntimeDir 'handoff.md'))) { return 'allow' }
         return 'ask'
     }
+    if ($ToolName -cin (Get-LifeOpsReadTools)) { return 'allow' }
     if ($ToolName -like 'mcp__*') {
         $parts = $ToolName -split '__', 3
         $read = $parts.Count -eq 3 -and $parts[2] -cmatch '^(get|list|search|read)_'
-        if (-not $read) { return 'ask' }
-        if ($parts[1] -ceq 'lifeops') { return 'allow' }
+        if (-not $read -or $parts[1] -ceq 'lifeops') { return 'ask' }
     }
     $null
 }

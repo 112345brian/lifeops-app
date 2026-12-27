@@ -30,6 +30,7 @@ Remove with `Unregister-ScheduledTask -TaskName 'LifeOps assistant'`.
 ## Permissions
 
 - Shell tools are refused. Any tool that is not a read asks first (on the phone too), except writing the handoff.
+- The LifeOps read tools (`list_tasks`, `deadline_fit`, `list_events`, `task_stats`) never ask.
 - Your global Claude settings, plugins and MCP servers are not loaded or changed (`useUserSettings`).
 - FlowSavvy, YNAB and other claude.ai connectors are off. `"claudeAiConnectors": true` turns them on; writes still ask.
 
@@ -53,17 +54,17 @@ Stop: `"enabled": false` (it exits at its next poll). Remove with `Unregister-Sc
 Only for these, each once:
 
 - A task became short, and two or more tasks of the same lowest priority could make room. With only one such task, the answer is arithmetic.
-- A new task with no estimate and no learned kind.
-- A worksheet with unrated items.
-
-The last two plug into `JudgmentHooks` (`Watcher.kt`). Until estimate learning and rating exist, neither fires: every task is saved with an estimate, and no task reports unrated items.
+- A new task whose estimate is only guessed, of a kind with fewer than three timed tasks.
+- A task with unrated steps or items and a worksheet: a file on this computer (pdf, txt, md, tex, png, jpg, up to 20 MB). Links and network paths are not rated automatically, since that would take a network tool; ask in the daily session.
 
 A question waits `batchMinutes` (10) so that several changes make one message, and is dropped if it answers itself. At most `maxCallsPerDay` (4) calls. A call that fails is not repeated; one that could not start waits.
 
 ### What it may do
 
 - The message goes into today's session (`claude -p --resume`), or starts it. If that session is open, a copy is asked instead and nothing is written to it, so the answer is not in the open chat.
-- The run can only call `list_tasks`, `deadline_fit` and `list_events`. No shell, files, web, FlowSavvy, YNAB or task changes.
+- The run can call `list_tasks`, `deadline_fit`, `list_events` and `task_stats`. No shell, web, FlowSavvy, YNAB or other task changes.
+- For a task asked about for its estimate it may also call `set_estimate`, on that task only. Your own numbers are never replaced.
+- A worksheet is rated in a run of its own: a copy of that one file is put alone in a new temporary folder, which is the run's only working directory (`--restricted` keeps the file tools inside it), and a hook allows `Read` of exactly that copy and `rate_items` on that task. The run gets no context file, is not kept in today's session, and the folder is deleted afterwards. The worksheet is treated as untrusted data.
 - Task and event titles are sent as data, marked as not to be obeyed. When the session was not open, the message and answer stay in today's conversation.
 - The answer is a suggestion: shown on the desktop's Today page for a day, and as a phone notification at the phone's next background tick (needs a placed widget). Nothing acts on it. All of them are in `%APPDATA%\LifeOps\tasks\suggestions.jsonl`; `watcher.log` is beside it.
 
