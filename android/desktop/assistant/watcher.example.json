@@ -1,0 +1,8 @@
+{
+  "enabled": false,
+  "judge": false,
+  "pollMinutes": 5,
+  "batchMinutes": 10,
+  "maxCallsPerDay": 4,
+  "model": ""
+}

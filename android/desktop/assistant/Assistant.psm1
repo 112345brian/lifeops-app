@@ -300,6 +300,16 @@ function Get-ToolDecision([string]$ToolName, $ToolInput, [string]$RuntimeDir) {
     $null
 }
 
+# The configured task server, or the one built by `gradlew :desktop:mcpInstall` if it is there.
+function Resolve-LifeOpsServer($Configured, [string]$ScriptDir) {
+    if ($Configured) { return $Configured }
+    $lib = Join-Path $ScriptDir '..\build\mcp\lib'
+    $java = if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME 'bin\java.exe' } else { (Get-Command java -ErrorAction Ignore).Source }
+    if ($java -and (Test-Path -LiteralPath $lib)) {
+        @{ command = $java; args = @('-cp', (Join-Path (Resolve-Path $lib) '*'), 'com.lifeops.desktop.McpServerKt') }
+    }
+}
+
 function Get-McpConfig($Server) {
     $servers = @{}
     if ($Server) {

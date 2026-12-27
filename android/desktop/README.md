@@ -12,6 +12,8 @@ and catch up later. Push messages are unaffected.
 - The phone syncs when the app is open, when a task changes and on each
   background refresh. The window syncs every minute and after each change, the
   MCP server on each tool call. The phone's snapshot is read every five minutes.
+- To have changes noticed with no window open, see the watcher in
+  [`assistant/README.md`](assistant/README.md#watcher).
 - With the phone's Calendar setting on, the snapshot holds 14 days of events
   from the counted calendars. They show on Today, count in deadline fit and are
   listed by `list_events`. Turning it off removes them. Nothing writes to a

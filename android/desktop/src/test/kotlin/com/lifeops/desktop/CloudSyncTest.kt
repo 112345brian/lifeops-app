@@ -280,6 +280,23 @@ class CloudSyncTest {
     }
 
     @Test
+    fun `a suggestion reaches the phone and survives the computer's mark being rewritten`() {
+        val dir = File(root, "desk")
+        val cloud = DesktopCloud(dir, cipher, project, fake.url)
+        val phone = remote(syncKey = cloud.key())
+        assertNull(phone.getSuggestion())
+        assertNull(cloud.sync(store("desk")))
+        assertNull(phone.getSuggestion())
+        File(dir, SUGGESTION_FILE_NAME).writeText(Suggestion("s1", 5, "Move Laundry.").toJson())
+        assertNull(cloud.publishSuggestion())
+        assertTrue(phone.getSuggestion()!!.contains("Move Laundry."))
+        // Another process announcing itself writes the same mark again.
+        assertNull(DesktopCloud(dir, cipher, project, fake.url).sync(store("desk")))
+        assertTrue(phone.getSuggestion()!!.contains("Move Laundry."))
+        assertTrue(phone.paired())
+    }
+
+    @Test
     fun `a build without a Firebase project says so and sends nothing`() {
         val cloud = DesktopCloud(File(root, "desk"), cipher, null, fake.url)
         assertTrue(cloud.sync(store("desk"))!!.startsWith("Sync is off"))

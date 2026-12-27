@@ -70,7 +70,7 @@ class DesktopCloud(
         return try {
             val remote = Firestore(project, key(), endpoint)
             if (!announced) {
-                remote.announce()
+                remote.announce(suggestion())
                 announced = true
             }
             store.sync(remote)
@@ -89,6 +89,20 @@ class DesktopCloud(
             e.message
         } catch (e: Exception) {
             "Sync failed: ${e.message ?: e.javaClass.simpleName}"
+        }
+    }
+
+    private fun suggestion(): String? = Suggestion.load(dir)?.toJson()
+
+    /** Sends a new suggestion to where the phone reads it. Null when it worked. */
+    @Synchronized
+    fun publishSuggestion(): String? {
+        val project = project ?: return "Sync is off: no google-services.json in this build"
+        return try {
+            Firestore(project, key(), endpoint).announce(suggestion())
+            null
+        } catch (e: Exception) {
+            e.message ?: "Sync failed"
         }
     }
 

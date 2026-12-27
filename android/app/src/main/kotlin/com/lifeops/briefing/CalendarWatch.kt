@@ -2,7 +2,6 @@ package com.lifeops.briefing
 
 import android.content.Context
 import android.provider.CalendarContract
-import androidx.glance.appwidget.updateAll
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -14,7 +13,7 @@ import com.lifeops.briefing.data.PhoneCalendar
 import java.time.Duration
 
 /**
- * Redraws the widgets when the phone's calendar changes, while the calendar
+ * Recomputes and redraws when the phone's calendar changes, while the calendar
  * setting is on. The system wakes it; it only reads, so it cannot retrigger itself.
  */
 object CalendarWatch {
@@ -50,7 +49,8 @@ class CalendarWatchWorker(context: Context, params: WorkerParameters) : Coroutin
         // A trigger fires once. The next one queues behind this run; REPLACE would cancel it.
         CalendarWatch.arm(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)
         PhoneCalendar.revision.value++
-        BriefingWidget().updateAll(applicationContext)
+        // Redraws, and queues a tick: what fits may have changed, and the computer needs the new events.
+        localTasksChanged(applicationContext)
         return Result.success()
     }
 }

@@ -666,6 +666,7 @@ class LifeOpsComputeWorker(
         tickMutex.withLock {
             doComputeTick().also { runRoutineOnDueFromConfig() }.also { TaskSync.syncIfConfigured(applicationContext) }
                 .also { SnapshotExport.exportIfConfigured(applicationContext) }
+                .also { notifyWhatNeedsAttention(applicationContext) }
         }
     }
 

@@ -92,6 +92,8 @@ fun DesktopApp(
     /** How sync with the phone is going, and the key to paste there. */
     syncStatus: String = "Not synced yet",
     syncKey: String = "",
+    /** The watcher's latest suggestion, shown on Today. Plain text, nothing acts on it. */
+    suggestion: String? = null,
 ) {
     Surface(modifier = Modifier.fillMaxSize()) {
         Row {
@@ -112,7 +114,14 @@ fun DesktopApp(
                     }
                     Spacer(Modifier.height(12.dp))
                     when (page) {
-                        Page.TODAY -> TodayPage(state, shared.tasks, config.workHours, completingTaskId, commands, onComplete, now)
+                        Page.TODAY -> Column {
+                            suggestion?.let {
+                                Text("Suggestion", style = MaterialTheme.typography.titleSmall)
+                                SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                                Spacer(Modifier.height(12.dp))
+                            }
+                            TodayPage(state, shared.tasks, config.workHours, completingTaskId, commands, onComplete, now)
+                        }
                         Page.TASKS -> TasksPage(shared.tasks, commands, config.workHours,
                             { onSaveConfig(config.copy(hoursPerDay = it)) },
                             Instant.ofEpochMilli(nowEpochMillis),
