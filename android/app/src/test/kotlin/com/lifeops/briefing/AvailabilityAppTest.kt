@@ -79,6 +79,13 @@ class AvailabilityAppTest {
         assertTrue(repository.setCompleted(task.id, true, later).completed)
     }
 
+    @Test fun aTaskNotYetAvailableStillWarnsThatTimeIsShort() = runBlocking {
+        val now = monday.atZone(zone).toInstant()
+        repository.create("Lab", 8 * 3_600_000L, millis(monday.plusDays(1)), millis(monday.plusDays(2)))
+        DeadlineReminders.check(context, db.ownedTaskDao().getAll(), now, WorkHours(Duration.ofHours(3)), zone)
+        assertEquals(1, posted().size)
+    }
+
     @Test fun optionsAreSavedAndAMissedRepeatMovesOn() = runBlocking {
         val due = millis(monday)
         val task = repository.create(

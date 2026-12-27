@@ -290,11 +290,9 @@ class McpServer(
         val problem = sync()
         val list = store.list()
         val calendar = phone()?.calendar.orEmpty()
-        val unfinished = list.tasks.filter { it.remainingDurationMillis > 0 }
-        // Work not yet available takes its share of time but is not listed or counted.
-        val open = unfinished.filter { it.isAvailable(now().toEpochMilli()) }
-        val verdicts = syncFits(unfinished, used, now(), zone, busySpans(calendar))
-            .filterKeys { id -> open.any { it.id == id } }
+        // Includes work not yet available (see available_from): its deadline still counts.
+        val open = list.tasks.filter { it.remainingDurationMillis > 0 }
+        val verdicts = syncFits(open, used, now(), zone, busySpans(calendar))
         val titles = open.associate { it.id to it.title }
         val learning = Learning(list.tasks)
         val rows = open.filter { it.id in verdicts }.sortedWith(syncTaskOrder(verdicts)).map { task ->

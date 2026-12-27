@@ -483,13 +483,12 @@ internal suspend fun runComputeTick(
     // Tasks kept on the phone count like any other, and replace their FlowSavvy originals.
     val owned = db.ownedTaskDao().getAll()
     val assignments = assignmentsFromTasks(withOwnedTasks(fetched.incompleteTasks, owned), now)
-    // Work not yet available takes its share of time but is not named or counted.
-    val ready = assignments.filter { (it.startsInHours ?: 0.0) <= 0 }
-    val overdue = overdueItemsFrom(ready)
-    val dueToday = dueTodayTitles(ready)
+    // Deadline warnings name work that is not available yet too: hearing later is too late.
+    val overdue = overdueItemsFrom(assignments)
+    val dueToday = dueTodayTitles(assignments)
     // A title that is short of time is listed once, with how late it would be.
     val short = shortOfTime(assignments, now, hours, busy = busy)
-    val courseworkAtRisk = (courseworkAtRiskTitles(ready) - short.map { it.title }.toSet() +
+    val courseworkAtRisk = (courseworkAtRiskTitles(assignments) - short.map { it.title }.toSet() +
         short.map { it.reason }).distinct()
     val hoursNext7d = courseworkHoursNext7d(assignments)
 

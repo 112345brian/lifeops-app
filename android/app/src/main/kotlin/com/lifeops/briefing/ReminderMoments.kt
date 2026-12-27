@@ -5,7 +5,6 @@ import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.data.RoutineEntity
 import com.lifeops.briefing.data.ownedFits
-import com.lifeops.briefing.data.isAvailable
 import com.lifeops.briefing.availability.RoutineGate
 import com.lifeops.briefing.data.toRoutine
 import com.lifeops.briefing.scheduling.TimeSpan
@@ -34,9 +33,7 @@ private val HORIZON = Duration.ofDays(60)
 internal fun taskMoments(
     tasks: List<OwnedTaskEntity>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan> = emptyList(),
 ): List<Moment> {
-    val open = tasks.filter {
-        !it.completed && it.deadlineEpochMillis != null && it.isAvailable(now.toEpochMilli())
-    }
+    val open = tasks.filter { !it.completed && it.deadlineEpochMillis != null }
     val seen = HashMap<Long, Map<String, Int>>()
     val floor = now.epochSecond / 60
     fun level(id: String, minute: Long) = seen.getOrPut(minute) {

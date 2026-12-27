@@ -233,9 +233,8 @@ fun evaluate(
     val nowMillis = now.toEpochMilli()
     val busy = busySpans(calendar)
     val verdicts = syncFits(tasks, hours, now, zone, busy)
-    val unfinished = tasks.filter { it.remainingDurationMillis > 0 }
-    // Nothing is asked or said about work that is not available yet.
-    val open = unfinished.filter { it.isAvailable(nowMillis) }
+    // Lateness is raised for any open task; other questions wait until it is available.
+    val open = tasks.filter { it.remainingDurationMillis > 0 }
     val byId = open.associateBy { it.id }
 
     val signatures = tasks.associate { it.id to signature(it) }
@@ -254,7 +253,7 @@ fun evaluate(
     )
 
     fun lateKey(task: SyncTask) = "late:${task.id}:${task.deadlineEpochMillis}"
-    val shortIds = verdicts.filterValues { it.short && !it.overdue }.keys.filter { it in byId }.toSet()
+    val shortIds = verdicts.filterValues { it.short && !it.overdue }.keys
     val late = shortIds.map { lateKey(byId.getValue(it)) }.toSet()
 
     /** The least important tasks competing for the time before [task] is due. */
@@ -278,14 +277,14 @@ fun evaluate(
             }
         }
         for (id in changes.added) {
-            val task = byId[id] ?: continue
+            val task = byId[id]?.takeIf { it.isAvailable(nowMillis) } ?: continue
             if (!hooks.hasEstimate(task) && !hooks.hasLearnedKind(task)) {
                 found += Trigger(TriggerKind.NO_ESTIMATE, "estimate:$id", id, nowMillis)
             }
         }
     }
     for (task in open) {
-        if (hooks.unratedItems(task) > 0) {
+        if (task.isAvailable(nowMillis) && hooks.unratedItems(task) > 0) {
             // Another worksheet is another question.
             found += Trigger(TriggerKind.UNRATED_ITEMS, "rating:${task.id}:${task.sheet?.hashCode() ?: 0}", task.id, nowMillis)
         }
@@ -296,8 +295,8 @@ fun evaluate(
         val task = byId[trigger.taskId]
         trigger.key !in previous.fired && task != null && when (trigger.kind) {
             TriggerKind.LATE_CHOICE -> trigger.key in late && couldMove(task).size > 1
-            TriggerKind.NO_ESTIMATE -> !hooks.hasEstimate(task) && !hooks.hasLearnedKind(task)
-            TriggerKind.UNRATED_ITEMS -> hooks.unratedItems(task) > 0
+            TriggerKind.NO_ESTIMATE -> task.isAvailable(nowMillis) && !hooks.hasEstimate(task) && !hooks.hasLearnedKind(task)
+            TriggerKind.UNRATED_ITEMS -> task.isAvailable(nowMillis) && hooks.unratedItems(task) > 0
             // Requests are handled as they come and never wait here.
             TriggerKind.ASKED -> false
         }

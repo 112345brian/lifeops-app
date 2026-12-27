@@ -52,8 +52,7 @@ fun shortOfTime(assignments: List<Assignment>, now: LocalDateTime, hours: WorkHo
     )
     return due.mapNotNull { entry ->
         val fit = verdicts.getValue(entry.index.toString())
-        // Not available yet: it holds its share of the hours but is not named.
-        if (!fit.short || fit.overdue || (entry.value.startsInHours ?: 0.0) > 0) return@mapNotNull null
+        if (!fit.short || fit.overdue) return@mapNotNull null
         val title = entry.value.title ?: ""
         entry.value.dueInHours!! to ShortTask(title, "$title, ${fit.howShort().replaceFirstChar { it.lowercase() }}")
     }.sortedBy { it.first }.map { it.second }

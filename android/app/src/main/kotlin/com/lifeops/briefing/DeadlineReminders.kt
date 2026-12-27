@@ -10,7 +10,6 @@ import androidx.core.app.NotificationCompat
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.OwnedTaskRepository
-import com.lifeops.briefing.data.isAvailable
 import com.lifeops.briefing.data.PhoneCalendar
 import com.lifeops.briefing.data.ownedFits
 import com.lifeops.briefing.scheduling.TimeSpan
@@ -63,10 +62,8 @@ internal object DeadlineReminders {
         zone: ZoneId = ZoneId.systemDefault(),
         busy: List<TimeSpan> = emptyList(),
     ) {
-        // Nothing is said about a task that is not available yet.
-        val open = tasks.filter {
-            !it.completed && it.deadlineEpochMillis != null && it.isAvailable(now.toEpochMilli())
-        }
+        // Not available yet is still warned about: by then there may be no time left.
+        val open = tasks.filter { !it.completed && it.deadlineEpochMillis != null }
         val verdicts = ownedFits(tasks, hours, now, zone, busy)
         val titles = tasks.associate { it.id to it.title }
         val prefs = prefs(context)

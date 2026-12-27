@@ -101,9 +101,9 @@ fun TasksPage(
     var deleting by remember { mutableStateOf<SyncTask?>(null) }
     val zone = ZoneId.systemDefault()
     val stamp = DateTimeFormatter.ofPattern("EEE MMM d, h:mm a")
-    // Work not yet available takes its share of time but is not listed or counted.
+    // Work not yet available is listed apart, but a deadline it cannot meet is still counted.
     val (available, upcoming) = tasks.partition { it.completed || it.isAvailable(now.toEpochMilli()) }
-    val verdicts = syncFits(tasks, hours, now, zone, busy).filterKeys { id -> available.any { it.id == id } }
+    val verdicts = syncFits(tasks, hours, now, zone, busy)
     var showUpcoming by remember { mutableStateOf(false) }
     var list by remember { mutableStateOf<String?>(null) }
     val lists = tasks.mapNotNull { it.listName }.distinct().sorted()
@@ -203,6 +203,11 @@ fun TasksPage(
                 upcoming.sortedBy { it.earliestStartEpochMillis }.forEach { task ->
                     val opens = stamp.format(Instant.ofEpochMilli(task.earliestStartEpochMillis).atZone(zone))
                     Text("${task.title} · $opens", style = MaterialTheme.typography.bodySmall)
+                    verdicts[task.id]?.takeIf { it.short || it.tight }?.let { fit ->
+                        Text(fit.label(task.id) { id -> tasks.find { it.id == id }?.title },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                    }
                     Row {
                         TextButton(onClick = { commands?.edit(task.id, task.title, null,
                             task.deadlineEpochMillis?.let { dueText(it) }.orEmpty(), task.priority, task.kind.orEmpty(),

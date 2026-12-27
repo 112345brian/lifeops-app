@@ -157,10 +157,9 @@ fun LocalTasksScreen() {
                 }
             }
             val hours = planningHours(context).copy(perDay = Duration.ofHours(hoursPerDay.toLong()))
-            // Work not yet available takes its share of time but is not listed or counted.
+            // Work not yet available is listed apart, but a deadline it cannot meet is still counted.
             val (available, upcoming) = tasks.partition { it.completed || it.isAvailable(now.toEpochMilli()) }
             val verdicts = ownedFits(tasks, hours, now, zone, busyTime)
-                .filterKeys { id -> available.any { it.id == id } }
             if (verdicts.isNotEmpty()) {
                 val short = verdicts.values.count { it.short }
                 Text(
@@ -310,6 +309,10 @@ fun LocalTasksScreen() {
                     upcoming.sortedBy { it.earliestStartEpochMillis }.forEach { task ->
                         val opens = stamp.format(Instant.ofEpochMilli(task.earliestStartEpochMillis).atZone(zone))
                         Text("${task.title} · $opens")
+                        verdicts[task.id]?.takeIf { it.short || it.tight }?.let { fit ->
+                            Text(fit.label(task.id) { id -> tasks.find { it.id == id }?.title },
+                                color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                        }
                         Row {
                             TextButton(enabled = !busy, onClick = { editing = task }) { Text("Edit") }
                             TextButton(enabled = !busy, onClick = { deleting = task }) { Text("Delete") }

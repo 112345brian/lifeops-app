@@ -108,15 +108,12 @@ class LocalTaskFirstClassTest {
             FlowSavvyFetchResult(emptyList(), listOf(RawTaskItem("8", "Paper", now.plusDays(2).toString(), 60, 0,
                 earliestDateTime = now.plusDays(4).toString())))
         }
-        fun titles(at: LocalDateTime, hours: WorkHours = WorkHours(Duration.ofHours(3))) =
-            runBlocking { runComputeTick(db, fetch, null, at, hours = hours).attention.reasons.map { it.title } }
-        // Neither is named before it can be started.
-        assertFalse(titles(now).toString(), titles(now).any { "Lab" in it || "Paper" in it })
-        val open = now.plusDays(9).plusHours(1)
-        assertTrue(titles(open).toString(), titles(open).any { "Lab, late by" in it })
-        assertTrue(titles(open).toString(), titles(open).any { "Paper" in it })
-        val none = titles(open, WorkHours(Duration.ZERO))
-        assertTrue(none.toString(), none.any { "Lab, short by" in it })
+        val titles = runComputeTick(db, fetch, null, now).attention.reasons.map { it.title }
+        assertTrue(titles.toString(), titles.any { "Lab, late by" in it })
+        assertTrue(titles.toString(), titles.any { "Paper, late by" in it })
+        val off = runComputeTick(db, FlowSavvyFetch { FlowSavvyFetchResult(emptyList(), emptyList()) }, null, now,
+            hours = WorkHours(Duration.ZERO))
+        assertTrue(off.attention.reasons.any { "Lab, short by 8 h" in it.title })
     }
 
     @Test fun finishingARepeatingTaskMakesOneNextInstanceAndUndoRemovesIt() = runBlocking {
