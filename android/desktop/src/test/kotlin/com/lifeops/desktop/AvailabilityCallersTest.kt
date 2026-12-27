@@ -21,7 +21,7 @@ class AvailabilityCallersTest {
     fun `the sources are found`() {
         assertTrue(sources.size > 50)
         for (module in listOf("app", "shared", "desktop")) {
-            assertTrue(module, sources.any { "$module/src" in it.canonicalPath })
+            assertTrue(module, sources.any { "$module/src" in it.canonicalFile.invariantSeparatorsPath })
         }
     }
 

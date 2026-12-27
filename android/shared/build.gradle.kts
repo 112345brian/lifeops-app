@@ -56,7 +56,11 @@ kotlin {
         }
         getByName("androidHostTest") {
             dependsOn(jvmSharedTest)
-            dependencies { implementation("org.robolectric:robolectric:4.16.1") }
+            dependencies {
+                implementation("org.robolectric:robolectric:4.16.1")
+                // Android's own org.json is a stub in host tests.
+                implementation("org.json:json:20250517")
+            }
         }
         jvmSharedTest.dependencies {
             implementation("junit:junit:4.13.2")
