@@ -2,7 +2,6 @@ package com.lifeops.briefing.data
 
 import androidx.room.withTransaction
 import com.lifeops.briefing.MAX_LOG_MILLIS
-import com.lifeops.briefing.availability.WeeklyWindows
 import com.lifeops.briefing.availability.completedAs
 import com.lifeops.briefing.addLogEntry
 import com.lifeops.briefing.cleanKind
@@ -111,13 +110,13 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
             .also { database.ownedTaskDao().update(it) }
     }
 
-    private fun OwnedTaskEntity.with(options: TaskOptions, now: Long): OwnedTaskEntity {
+    private suspend fun OwnedTaskEntity.with(options: TaskOptions, now: Long): OwnedTaskEntity {
         val from = options.availableFrom
         return copy(
             earliestStartEpochMillis = from ?: minOf(earliestStartEpochMillis, now),
             recurrenceJson = withLead(recurrenceJson, from, deadlineEpochMillis),
             listName = options.listName?.trim()?.take(60)?.takeIf { it.isNotEmpty() },
-            hoursSpec = WeeklyWindows.parse(options.hours)?.text(),
+            hoursSpec = database.hourSets().spec(options.hours),
             wholeBlock = options.wholeBlock,
             dropIfMissed = options.dropIfMissed,
             minimumBlockMillis = options.minimumBlockMillis,

@@ -23,7 +23,7 @@ fun ownedFits(
 
 fun OwnedTaskEntity.toDue(deadline: Instant) = Due(
     id, Duration.ofMillis(remainingDurationMillis), deadline, Instant.ofEpochMilli(earliestStartEpochMillis), priority,
-    hoursSpec, Duration.ofMillis(minimumBlockMillis), wholeBlock,
+    hoursSpec, Duration.ofMillis(minimumBlockMillis), wholeBlock, listName,
 )
 
 fun OwnedTaskEntity.isAvailable(now: Long): Boolean = isAvailable(earliestStartEpochMillis, now)

@@ -407,7 +407,7 @@ class LifeOpsDatabaseTest {
         context.deleteDatabase(name)
         fun open() = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
             .allowMainThreadQueries()
-            .addMigrations(LifeOpsDatabase.MIGRATION_6_7, LifeOpsDatabase.MIGRATION_7_8).build()
+            .addMigrations(LifeOpsDatabase.MIGRATION_6_7, LifeOpsDatabase.MIGRATION_7_8, LifeOpsDatabase.MIGRATION_8_9).build()
         // Only `routines` (7) and `owned_tasks` (8) changed since 6, so those are put back.
         open().apply { openHelper.writableDatabase }.close()
         SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use {
@@ -444,6 +444,47 @@ class LifeOpsDatabaseTest {
                 dropIfMissed = true)
             upgraded.ownedTaskDao().update(set)
             assertEquals(set, upgraded.ownedTaskDao().getById("a"))
+        } finally {
+            upgraded.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun upgradingFromEightMovesTaskHoursIntoNamedSets() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val name = "migration-8-9.db"
+        context.deleteDatabase(name)
+        fun open() = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
+            .allowMainThreadQueries().addMigrations(LifeOpsDatabase.MIGRATION_8_9).build()
+        open().apply { openHelper.writableDatabase }.close()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("DROP TABLE hour_settings")
+            fun task(id: String, hours: String?) = it.execSQL(
+                "INSERT INTO owned_tasks (id, title, estimatedDurationMillis, completedDurationMillis, " +
+                    "earliestStartEpochMillis, priority, completed, splittable, minimumBlockMillis, " +
+                    "dependenciesJson, pinnedBlocksJson, hoursSpec) VALUES (?,'T',60000,0,0,0,0,0,900000,'[]','[]',?)",
+                arrayOf<Any?>(id, hours),
+            )
+            task("a", "mon,tue,wed,thu,fri 09:00-17:00")
+            task("b", "weekdays 09:00-17:00")
+            task("c", "sat 10:00-12:00")
+            task("d", "whenever")
+            task("e", null)
+            it.version = 8
+        }
+        val upgraded = open()
+        try {
+            val sets = upgraded.hourSets()
+            val tasks = upgraded.ownedTaskDao().getAll().associate { it.id to it.hoursSpec }
+            assertEquals(listOf("sat 10:00-12:00", "Work"), sets.sets.map { it.name })
+            assertEquals("Work", sets.label(tasks["a"]))
+            assertEquals(tasks["a"], tasks["b"])
+            assertEquals("sat 10:00-12:00", sets.label(tasks["c"]))
+            assertEquals("whenever", tasks["d"])
+            assertNull(tasks["e"])
+            assertNull(sets.defaultId)
+            assertEquals(5, sets.byId(tasks["a"]!!.drop(1))!!.week.size)
         } finally {
             upgraded.close()
             context.deleteDatabase(name)

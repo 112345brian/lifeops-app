@@ -1,6 +1,7 @@
 package com.lifeops.desktop
 
 import com.lifeops.briefing.scheduling.WorkHours
+import com.lifeops.briefing.scheduling.daysOffChanges
 import com.lifeops.briefing.scheduling.workHours
 import com.sun.jna.platform.win32.Crypt32Util
 import java.time.Duration
@@ -33,6 +34,15 @@ data class DesktopConfig(
 ) {
     val workHours: WorkHours get() = workHours(Duration.ofHours(hoursPerDay.toLong()), hoursByDay)
     val canReachFlowSavvy: Boolean get() = flowSavvyUrl.isNotBlank() && flowSavvyToken.isNotBlank()
+}
+
+/** Days off were kept on this computer alone; they are synced now. */
+fun moveDaysOff(settings: DesktopSettings, store: TaskStore) {
+    val config = settings.load()
+    val hours = config.workHours
+    if (hours.daysOff.isEmpty()) return
+    store.changeHours(daysOffChanges(emptySet(), hours.daysOff))
+    settings.save(config.copy(hoursByDay = hours.copy(daysOff = emptySet()).encode()))
 }
 
 class DesktopSettings(

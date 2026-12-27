@@ -1,9 +1,7 @@
 package com.lifeops.briefing.scheduling
 
-import com.lifeops.briefing.availability.WeeklyWindows
 import java.time.Duration
 import java.time.Instant
-import java.time.LocalDateTime
 import java.time.ZoneId
 
 /**
@@ -15,6 +13,7 @@ import java.time.ZoneId
 fun dayPlan(
     tasks: List<Due>, window: TimeSpan, now: Instant, busy: List<TimeSpan> = emptyList(),
     zone: ZoneId = ZoneId.systemDefault(),
+    sets: HourSets = HourSets(),
 ): List<Pair<String, TimeSpan>> {
     val gaps = mutableListOf<TimeSpan>()
     var free = maxOf(window.start, now)
@@ -25,11 +24,8 @@ fun dayPlan(
     }
     if (free < window.end) gaps += TimeSpan(free, window.end)
     // Each task's own hours, within this window.
-    fun at(local: LocalDateTime) = local.atZone(zone).toInstant()
     val open = tasks.map { task ->
-        WeeklyWindows.read(task.hours)?.spans(
-            LocalDateTime.ofInstant(window.start, zone), LocalDateTime.ofInstant(window.end, zone),
-        )?.map { at(it.start) to at(it.end) }
+        sets.windowsFor(task.hours, task.list)?.spans(zone, window.start, window.end)?.map { it.start to it.end }
     }
     // Cut the free time where something becomes startable or its hours begin, so
     // it can be placed from then.

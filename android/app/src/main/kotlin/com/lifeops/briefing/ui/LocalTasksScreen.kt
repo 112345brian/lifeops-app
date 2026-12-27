@@ -204,6 +204,7 @@ fun LocalTasksScreen() {
                         now,
                         busyTime,
                         zone,
+                        hours.sets,
                     )
                     if (blocks.isEmpty()) Text("Nothing to schedule in the rest of today.")
                     val names = tasks.associate { it.id to it.title }

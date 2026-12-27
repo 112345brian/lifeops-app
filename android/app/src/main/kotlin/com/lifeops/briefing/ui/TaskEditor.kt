@@ -9,6 +9,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.lifeops.briefing.planningHours
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -19,7 +21,6 @@ import com.lifeops.briefing.suggestKind
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.data.TaskOptions
-import com.lifeops.briefing.availability.WeeklyWindows
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Locale
@@ -78,7 +79,9 @@ fun TaskEditor(
         }?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it.earliestStartEpochMillis), zone) })
     }
     var listName by remember(task?.id) { mutableStateOf(task?.listName.orEmpty()) }
-    var hours by remember(task?.id) { mutableStateOf(task?.hoursSpec.orEmpty()) }
+    val context = LocalContext.current
+    val sets = remember(task?.id) { planningHours(context).sets }
+    var hours by remember(task?.id) { mutableStateOf(sets.label(task?.hoursSpec)) }
     var block by remember(task?.id) {
         mutableStateOf(if (task?.wholeBlock == true) 0L else (task?.minimumBlockMillis ?: (15 * 60_000L)) / 60_000)
     }
@@ -109,8 +112,8 @@ fun TaskEditor(
             if (it.unit != Recurrence.Unit.MONTH) it else it.copy(dayOfMonth = deadline?.dayOfMonth ?: it.dayOfMonth)
         }
         val guessed = pickedMinutes == null && read?.minutes == null
-        if (hours.isNotBlank() && runCatching { WeeklyWindows.parse(hours) }.isFailure) {
-            return onBadInput("Hours look like mon-fri 09:00-17:00.")
+        if (runCatching { sets.spec(hours) }.isFailure) {
+            return onBadInput("Hours: a set name or mon-fri 09:00-17:00.")
         }
         val options = TaskOptions(
             availableFrom = from?.atZone(zone)?.toInstant()?.toEpochMilli(), listName = listName, hours = hours,
@@ -166,7 +169,11 @@ fun TaskEditor(
         }
         OutlinedTextField(listName, { listName = it }, label = { Text("List") }, singleLine = true,
             modifier = Modifier.fillMaxWidth())
-        Choices(HOUR_PRESETS, hours) { hours = it }
+        // Once there are named sets they replace the presets.
+        val choices = if (sets.sets.isEmpty()) HOUR_PRESETS else {
+            listOf("" to "Default", "Any time" to "Any time") + sets.sets.map { it.name to it.name }
+        }
+        Choices(choices, hours) { hours = it }
         OutlinedTextField(hours, { hours = it }, label = { Text("Hours") }, singleLine = true,
             modifier = Modifier.fillMaxWidth())
         Text("Shortest block", style = MaterialTheme.typography.labelLarge)
@@ -220,7 +227,7 @@ private fun <T> Choices(options: List<Pair<T, String>>, selected: T, onPick: (T)
 }
 
 private val HOUR_PRESETS = listOf(
-    "" to "Any time", "weekdays 09:00-17:00" to "Workdays 9–5", "daily 18:00-22:00" to "Evenings",
+    "" to "Default", "weekdays 09:00-17:00" to "Workdays 9–5", "daily 18:00-22:00" to "Evenings",
     "weekends 09:00-21:00" to "Weekends",
 )
 

@@ -6,6 +6,11 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.lifeops.briefing.availability.WeeklyWindows
+import com.lifeops.briefing.scheduling.migratedSetId
+import com.lifeops.briefing.scheduling.migratedSetName
+import com.lifeops.briefing.scheduling.nameChange
+import com.lifeops.briefing.scheduling.weekChange
 
 /**
  * The app's single Room database -- the on-device replacement for the
@@ -46,13 +51,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * - v7: adds when a routine ends; existing routines never do.
  * - v8: adds a task's list, scheduling hours and the whole-block and
  *   drop-if-missed flags.
+ * - v9: adds named scheduling hours and moves each task's own weekly hours into
+ *   one.
  */
 @Database(
     entities = [
         RoutineEntity::class, HistoryEventEntity::class, TaskCacheEntity::class,
         BlockedDayEntity::class, ChoreCycleStateEntity::class, OwnedTaskEntity::class,
+        HourSettingEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = false,
 )
 abstract class LifeOpsDatabase : RoomDatabase() {
@@ -62,6 +70,7 @@ abstract class LifeOpsDatabase : RoomDatabase() {
     abstract fun blockedDayDao(): BlockedDayDao
     abstract fun choreCycleStateDao(): ChoreCycleStateDao
     abstract fun ownedTaskDao(): OwnedTaskDao
+    abstract fun hourSettingDao(): HourSettingDao
 
     companion object {
         private const val DATABASE_NAME = "lifeops.db"
@@ -147,6 +156,33 @@ abstract class LifeOpsDatabase : RoomDatabase() {
             }
         }
 
+        /** v8 -> v9: named scheduling hours. Tasks with the same weekly hours share
+         * one set; hours that cannot be read stay as they are. Stamped 1, so a set
+         * renamed elsewhere is never renamed back. */
+        val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `hour_settings` (" +
+                        "`key` TEXT NOT NULL, `value` TEXT NOT NULL, `changedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`key`))"
+                )
+                val specs = mutableListOf<String>()
+                db.query("SELECT DISTINCT hoursSpec FROM owned_tasks WHERE hoursSpec IS NOT NULL").use {
+                    while (it.moveToNext()) specs += it.getString(0)
+                }
+                for (spec in specs) {
+                    if (spec.startsWith("@")) continue
+                    val weekly = WeeklyWindows.read(spec)?.text() ?: continue
+                    val id = migratedSetId(weekly)
+                    val rows = nameChange(id, migratedSetName(weekly)) + weekChange(id, weekly)
+                    rows.forEach { (key, value) ->
+                        db.execSQL("INSERT OR REPLACE INTO hour_settings VALUES (?, ?, 1)", arrayOf<Any>(key, value))
+                    }
+                    db.execSQL("UPDATE owned_tasks SET hoursSpec = ? WHERE hoursSpec = ?", arrayOf<Any>("@$id", spec))
+                }
+            }
+        }
+
         @Volatile
         private var instance: LifeOpsDatabase? = null
 
@@ -161,7 +197,7 @@ abstract class LifeOpsDatabase : RoomDatabase() {
                     context.applicationContext,
                     LifeOpsDatabase::class.java,
                     DATABASE_NAME,
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build().also { instance = it }
             }
         }
     }

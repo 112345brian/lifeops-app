@@ -81,7 +81,7 @@ class OwnedTaskRepositoryTest {
         }
         val after = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
             .allowMainThreadQueries().addMigrations(LifeOpsDatabase.MIGRATION_3_4, LifeOpsDatabase.MIGRATION_4_5, LifeOpsDatabase.MIGRATION_5_6, LifeOpsDatabase.MIGRATION_6_7,
-                LifeOpsDatabase.MIGRATION_7_8).build()
+                LifeOpsDatabase.MIGRATION_7_8, LifeOpsDatabase.MIGRATION_8_9).build()
         try {
             assertEquals("Keep this", after.taskCacheDao().getById("keep")?.title)
             assertTrue(after.ownedTaskDao().getAll().isEmpty())

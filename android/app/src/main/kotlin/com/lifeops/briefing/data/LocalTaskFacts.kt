@@ -30,6 +30,7 @@ fun withOwnedTasks(remote: List<RawTaskItem>, owned: List<OwnedTaskEntity>, zone
             earliestDateTime = LocalDateTime.ofInstant(Instant.ofEpochMilli(it.earliestStartEpochMillis), zone).toString(),
             priority = it.priority,
             hours = it.hoursSpec,
+            list = it.listName,
         )
     }
 }
@@ -46,7 +47,8 @@ fun shortOfTime(assignments: List<Assignment>, now: LocalDateTime, hours: WorkHo
     val verdicts = fits(
         due.map {
             Due(it.index.toString(), Duration.ofMinutes(it.value.remainingMin!!.toLong()),
-                after(it.value.dueInHours!!), it.value.startsInHours?.let(::after) ?: start, it.value.priority, it.value.hours)
+                after(it.value.dueInHours!!), it.value.startsInHours?.let(::after) ?: start, it.value.priority, it.value.hours,
+                list = it.value.list)
         },
         start, hours, zone, busy,
     )

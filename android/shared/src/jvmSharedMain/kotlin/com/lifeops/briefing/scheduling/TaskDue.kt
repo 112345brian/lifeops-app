@@ -7,5 +7,5 @@ import java.time.Instant
 /** A task's scheduling needs, with [deadline] as the time it is owed by. */
 fun SyncTask.toDue(deadline: Instant) = Due(
     id, Duration.ofMillis(remainingDurationMillis), deadline, Instant.ofEpochMilli(earliestStartEpochMillis), priority,
-    hoursSpec, Duration.ofMillis(minimumBlockMillis), wholeBlock,
+    hoursSpec, Duration.ofMillis(minimumBlockMillis), wholeBlock, listName,
 )

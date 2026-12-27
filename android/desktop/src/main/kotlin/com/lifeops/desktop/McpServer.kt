@@ -23,6 +23,16 @@ import com.lifeops.briefing.scheduling.fits
 import com.lifeops.briefing.scheduling.Fit
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
+import com.lifeops.briefing.scheduling.HourSets
+import com.lifeops.briefing.scheduling.dateChange
+import com.lifeops.briefing.scheduling.daysOffChanges
+import com.lifeops.briefing.scheduling.defaultChange
+import com.lifeops.briefing.scheduling.deleteChange
+import com.lifeops.briefing.scheduling.listChange
+import com.lifeops.briefing.scheduling.nameChange
+import com.lifeops.briefing.scheduling.rangesText
+import com.lifeops.briefing.scheduling.weekChange
+import com.lifeops.briefing.scheduling.including
 import com.lifeops.briefing.scheduling.isLingering
 import com.lifeops.briefing.scheduling.taskOrder
 import com.lifeops.briefing.scheduling.label
@@ -38,8 +48,10 @@ import java.io.FileOutputStream
 import java.io.PrintStream
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.UUID
 
 private val PROTOCOLS = listOf("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 
@@ -51,12 +63,15 @@ private val PROTOCOLS = listOf("2025-11-25", "2025-06-18", "2025-03-26", "2024-1
  */
 class McpServer(
     private val store: TaskStore,
-    private val hours: () -> WorkHours,
+    /** The computer's own hours a day; the shared named hours are added to them. */
+    private val localHours: () -> WorkHours,
     private val now: () -> Instant = Instant::now,
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val sync: () -> String? = { null },
     private val phone: () -> PhoneSnapshot? = { null },
 ) {
+    private fun hours() = localHours().including(store.hourSets())
+
     /** The reply to one line, or null when none is due. */
     fun handle(line: String): String? {
         val text = line.trim()
@@ -124,7 +139,7 @@ class McpServer(
                 .filter { wanted == null || it.listName.equals(wanted, ignoreCase = true) }
                 .sortedWith(syncTaskOrder(syncFits(list.tasks, hours(), now(), zone, busy())))
             val learning = Learning(list.tasks)
-            JSONObject().put("tasks", JSONArray(tasks.map { json(it, learning) })).putOpt("sync_problem", problem).toString()
+            JSONObject().put("tasks", JSONArray(tasks.map { json(it, learning, list.hourSets) })).putOpt("sync_problem", problem).toString()
         }
         "add_task" -> addTask(args)
         "start_task" -> {
@@ -171,6 +186,11 @@ class McpServer(
             ).let { edited -> options(edited, args) }.let { edited -> args.text("sheet")?.let { sheet -> store.update(edited.id) { it.copy(sheet = sheet.take(2000).ifBlank { null }) } } ?: edited },
         )
         "list_events" -> listEvents(args.whole("days")?.toInt() ?: 7)
+        "list_hours" -> {
+            val problem = sync()
+            hoursJson().putOpt("sync_problem", problem).toString()
+        }
+        "set_hours" -> setHours(args)
         else -> deadlineFit(args.whole("hours_per_day")?.toInt())
     }
 
@@ -286,7 +306,7 @@ class McpServer(
     private fun deadlineFit(every: Int?): String {
         require(every == null || every in 1..24) { "Hours a day must be between 1 and 24" }
         val set = hours()
-        val used = every?.let { WorkHours(Duration.ofHours(it.toLong()), daysOff = set.daysOff) } ?: set
+        val used = every?.let { set.copy(perDay = Duration.ofHours(it.toLong()), weekly = emptyMap()) } ?: set
         val problem = sync()
         val list = store.list()
         val calendar = phone()?.calendar.orEmpty()
@@ -297,7 +317,7 @@ class McpServer(
         val learning = Learning(list.tasks)
         val rows = open.filter { it.id in verdicts }.sortedWith(syncTaskOrder(verdicts)).map { task ->
             val fit = verdicts.getValue(task.id)
-            json(task, learning).put("verdict", fit.label(task.id, titles::get)).put("short", fit.short)
+            json(task, learning, list.hourSets).put("verdict", fit.label(task.id, titles::get)).put("short", fit.short)
                 .putOpt("late_days", fit.lateDays).putOpt("move", fit.move)
         }
         return JSONObject()
@@ -316,6 +336,60 @@ class McpServer(
             )
             .putOpt("sync_problem", problem)
             .toString()
+    }
+
+    private fun hoursJson(): JSONObject {
+        val all = store.hourSets()
+        return JSONObject()
+            .put("sets", JSONArray(all.sets.map { set ->
+                JSONObject().put("name", set.name)
+                    .put("days", JSONObject().also { json ->
+                        set.week.toSortedMap().forEach { (day, ranges) -> json.put(day.name.lowercase(), rangesText(ranges)) }
+                    })
+                    .put("dates", JSONObject().also { json ->
+                        set.dates.toSortedMap().forEach { (date, ranges) ->
+                            json.put(date.toString(), rangesText(ranges).ifEmpty { "off" })
+                        }
+                    })
+            }))
+            .putOpt("default", all.byId(all.defaultId)?.name)
+            .put("lists", JSONObject().also { json ->
+                all.lists.forEach { (list, id) -> json.put(list, all.byId(id)?.name ?: "Any time") }
+            })
+            .put("days_off", JSONArray(all.daysOff.sorted().map { it.toString() }))
+    }
+
+    /** Everything is read and checked before anything is written. */
+    private fun setHours(args: JSONObject): String {
+        val all = store.hourSets()
+        val name = args.text("name")?.trim()?.takeIf { it.isNotEmpty() }
+        val date = args.text("date")?.let {
+            requireNotNull(runCatching { LocalDate.parse(it) }.getOrNull()) { "Date must look like 2027-01-04" }
+        }
+        val changes = mutableMapOf<String, String>()
+        if (name == null) {
+            val off = args.flag("day_off")
+            require(date != null && off != null) { "Give a set name, or a date with day_off" }
+            changes += daysOffChanges(if (off) emptySet() else setOf(date), if (off) setOf(date) else emptySet())
+        } else {
+            val old = all.named(name)
+            require(old != null || args.flag("delete") != true) { "No hours called $name" }
+            val id = old?.id ?: UUID.randomUUID().toString().take(8)
+            if (old == null) changes += nameChange(id, name)
+            args.text("rename")?.takeIf { it.isNotBlank() }?.let { changes += nameChange(id, it) }
+            args.text("weekly")?.let { changes += weekChange(id, it) }
+            args.text("date_hours")?.let {
+                changes += dateChange(id, requireNotNull(date) { "A date is needed for date_hours" }, it)
+            }
+            args.flag("default")?.let {
+                if (it) changes += defaultChange(id) else if (all.defaultId == id) changes += defaultChange(null)
+            }
+            args.text("for_list")?.let { changes += listChange(it, id) }
+            if (args.flag("delete") == true) changes += deleteChange(id)
+        }
+        store.changeHours(changes)
+        val problem = sync()
+        return hoursJson().putOpt("sync_problem", problem).toString()
     }
 
     private fun listEvents(days: Int): String {
@@ -341,9 +415,11 @@ class McpServer(
             .toString()
     }
 
-    private fun json(task: SyncTask, learning: Learning = Learning(store.list().tasks)): JSONObject {
+    private fun json(
+        task: SyncTask, learning: Learning = Learning(store.list().tasks), sets: HourSets = store.hourSets(),
+    ): JSONObject {
         val plan = learning.plan(task)
-        val json = fields(task)
+        val json = fields(task, sets)
             .put("estimate_from", plan.estimate.source.label)
             .put("likely_minutes", plan.estimate.typical / 60_000)
             .put("planning_minutes", plan.estimate.upper / 60_000)
@@ -360,7 +436,7 @@ class McpServer(
         return json.put("shape", task.shape).put("items", items)
     }
 
-    private fun fields(task: SyncTask): JSONObject = JSONObject()
+    private fun fields(task: SyncTask, sets: HourSets): JSONObject = JSONObject()
         .putOpt("sheet", task.sheet)
         .put("id", task.id)
         .put("title", task.title)
@@ -373,7 +449,7 @@ class McpServer(
         .putOpt("available_from", task.earliestStartEpochMillis.takeIf { !task.isAvailable(now().toEpochMilli()) }
             ?.let { dueText(it, zone) })
         .putOpt("list", task.listName)
-        .putOpt("hours", task.hoursSpec)
+        .putOpt("hours", task.hoursSpec?.let(sets::label))
         .put("lingering", isLingering(task.deadlineEpochMillis, task.earliestStartEpochMillis,
             task.completed, now().toEpochMilli()))
         .putOpt("kind", task.kind)
@@ -423,7 +499,8 @@ class McpServer(
         val from = "available_from" to field("string",
             "Hidden and cannot be finished before this: 2027-01-04 or 2027-01-04 18:00. Empty removes it")
         val inList = "list" to field("string", "List name; empty removes it")
-        val hours = "hours" to field("string", "Scheduling hours such as mon-fri 09:00-17:00; empty for any time")
+        val hours = "hours" to field("string",
+            "A set name from list_hours, any, or weekly hours such as mon-fri 09:00-17:00; empty follows the list and default")
         val oneSitting = "one_sitting" to field("boolean", "Never split in a day schedule")
         val shortest = "shortest_block_minutes" to field("integer", "Shortest piece in a day schedule")
         val dropMissed = "drop_if_missed" to field("boolean", "A missed repeat moves to the next one")
@@ -477,6 +554,17 @@ class McpServer(
                     id, title, minutes, due, priority, kind, sheet, from, inList, hours, oneSitting, shortest, dropMissed),
                 tool("deadline_fit", "Whether there is enough time before each deadline", emptyList(),
                     "hours_per_day" to field("integer", "The same hours every working day; default is the desktop's hours by weekday")),
+                tool("list_hours", "Named scheduling hours, the default, each list's, and days off", emptyList()),
+                tool("set_hours", "Create or change named scheduling hours, or with only date and day_off, a day off", emptyList(),
+                    "name" to field("string", "The set; made if there is none"),
+                    "rename" to field("string", "New name"),
+                    "weekly" to field("string", "The whole week, such as mon-fri 09:00-12:00; sat 10:00-14:00"),
+                    "date" to field("string", "2027-01-04, for a one-off change"),
+                    "date_hours" to field("string", "That date's hours such as 13:00-17:00, off, or empty to remove the change"),
+                    "day_off" to field("boolean", "No time at all on the date; false takes it back"),
+                    "default" to field("boolean", "Use for tasks and lists with no hours of their own"),
+                    "for_list" to field("string", "List that uses this set"),
+                    "delete" to field("boolean", "Remove the set")),
                 tool("list_events", "Events from the phone's calendar, read only", emptyList(),
                     "days" to field("integer", "From today, 1 to 14; default 7")),
             ),
@@ -486,7 +574,7 @@ class McpServer(
     private companion object {
         val TOOL_NAMES = setOf("list_tasks", "add_task", "complete_task", "edit_task", "deadline_fit", "list_events",
             "start_task", "stop_task", "task_stats",
-            "set_steps", "set_items", "rate_items", "finish_item", "set_estimate")
+            "set_steps", "set_items", "rate_items", "finish_item", "set_estimate", "list_hours", "set_hours")
     }
 }
 
@@ -513,6 +601,7 @@ fun main(args: Array<String>) {
     val stateDir = options["--state-dir"]?.let(::File) ?: TaskStore.defaultStateDir()
     val store = TaskStore(stateDir)
     store.importFolder(settings.oldSyncDir())
+    moveDaysOff(settings, store)
     val cloud = DesktopCloud(stateDir)
     val server = McpServer(
         store,

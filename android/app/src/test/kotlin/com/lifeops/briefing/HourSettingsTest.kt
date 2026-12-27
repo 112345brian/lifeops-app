@@ -1,0 +1,80 @@
+package com.lifeops.briefing
+
+import androidx.room.Room
+import com.lifeops.briefing.data.LifeOpsDatabase
+import com.lifeops.briefing.data.OwnedTaskRepository
+import com.lifeops.briefing.data.TaskOptions
+import com.lifeops.briefing.data.hourSets
+import com.lifeops.briefing.data.ownedFits
+import com.lifeops.briefing.data.setHourSettings
+import com.lifeops.briefing.data.shortOfTime
+import com.lifeops.briefing.data.withOwnedTasks
+import com.lifeops.briefing.scheduling.WorkHours
+import com.lifeops.briefing.scheduling.defaultChange
+import com.lifeops.briefing.scheduling.including
+import com.lifeops.briefing.scheduling.listChange
+import com.lifeops.briefing.scheduling.nameChange
+import com.lifeops.briefing.scheduling.weekChange
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+
+@RunWith(RobolectricTestRunner::class)
+class HourSettingsTest {
+    private val context = RuntimeEnvironment.getApplication()
+    private val db = Room.inMemoryDatabaseBuilder(context, LifeOpsDatabase::class.java).allowMainThreadQueries().build()
+
+    @After
+    fun tearDown() = db.close()
+
+    @Test
+    fun `a change is stamped after what it replaces and repeating it writes nothing`() = runBlocking {
+        db.setHourSettings(nameChange("w", "Work"), now = 100)
+        db.setHourSettings(nameChange("w", "Job"), now = 50)
+        db.setHourSettings(nameChange("w", "Job"), now = 500)
+        assertEquals(101L, db.hourSettingDao().getAll().single().changedAt)
+        assertEquals("Job", db.hourSets().sets.single().name)
+    }
+
+    @Test
+    fun `a list's hours reach the verdicts and a set name can be typed on a task`() = runBlocking {
+        db.setHourSettings(nameChange("w", "Work") + weekChange("w", "mon 09:00-10:00") + listChange("Job", "w"))
+        val repository = OwnedTaskRepository(db)
+        val now = Instant.parse("2027-01-04T08:00:00Z")
+        val due = Instant.parse("2027-01-05T00:00:00Z").toEpochMilli()
+        val listed = repository.create("Report", 7_200_000, 0, due, options = TaskOptions(listName = "Job"))
+        val typed = repository.create("Mail", 60_000, 0, due, options = TaskOptions(hours = "work"))
+        assertEquals("@w", typed.hoursSpec)
+        val hours = WorkHours(Duration.ofHours(8)).including(db.hourSets())
+        val tasks = db.ownedTaskDao().getAll()
+        assertTrue(ownedFits(tasks, hours, now, ZoneOffset.UTC).getValue(listed.id).short)
+        // The widget and the compute tick read the same tasks another way.
+        val assignments = assignmentsFromTasks(withOwnedTasks(emptyList(), tasks, ZoneOffset.UTC),
+            LocalDateTime.parse("2027-01-04T08:00"))
+        assertTrue(shortOfTime(assignments, LocalDateTime.parse("2027-01-04T08:00"), hours, ZoneOffset.UTC)
+            .any { it.title == "Report" })
+    }
+
+    @Test
+    fun `days off kept on the phone move into the shared hours once`() {
+        val day = LocalDate.parse("2027-01-06")
+        val prefs = context.getSharedPreferences("planning", android.content.Context.MODE_PRIVATE)
+        prefs.edit().putString("workHours", ";$day").commit()
+        assertEquals(setOf(day), planningHours(context).daysOff)
+        assertEquals(";", prefs.getString("workHours", null))
+        assertEquals(setOf(day), planningHours(context).daysOff)
+        savePlanningHours(context, planningHours(context).copy(daysOff = emptySet()))
+        assertEquals(emptySet<LocalDate>(), planningHours(context).daysOff)
+        saveHourSettings(context, defaultChange(null))
+    }
+}

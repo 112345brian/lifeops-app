@@ -5,6 +5,12 @@ import org.robolectric.RuntimeEnvironment
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.OwnedTaskRepository
+import com.lifeops.briefing.data.hourSets
+import com.lifeops.briefing.data.setHourSettings
+import com.lifeops.briefing.scheduling.defaultChange
+import com.lifeops.briefing.scheduling.nameChange
+import com.lifeops.briefing.sync.hourOp
+import com.lifeops.briefing.sync.hourValues
 import com.lifeops.briefing.sync.Fetched
 import com.lifeops.briefing.sync.FirebaseProject
 import com.lifeops.briefing.sync.Firestore
@@ -82,6 +88,22 @@ class TaskSyncTest {
     private fun desktopTasks(): List<SyncTask> {
         desk = desk.merge(cloud.ops)
         return materialize(desk.log)
+    }
+
+    @Test
+    fun `scheduling hours go both ways and the later change wins`() = runBlocking {
+        db.setHourSettings(nameChange("w", "Work"), now = 100)
+        assertEquals(false, sync())
+        assertEquals("Work", hourValues(cloud.ops).getValue("set:w:name").value)
+        cloud.create(listOf(hourOp("desk", 200, "set:w:name", "Job"), hourOp("desk", 200, "default", "w")))
+        assertEquals(true, sync())
+        assertEquals("Job", db.hourSets().sets.single().name)
+        assertEquals("w", db.hourSets().defaultId)
+        db.setHourSettings(defaultChange(null), now = 150)
+        sync()
+        assertEquals("", hourValues(cloud.ops).getValue("default").value)
+        assertEquals(false, sync())
+        assertTrue(phoneTasks().isEmpty())
     }
 
     @Test
