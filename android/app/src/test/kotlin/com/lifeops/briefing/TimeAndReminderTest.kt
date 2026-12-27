@@ -47,6 +47,29 @@ class TimeAndReminderTest {
     private fun millis(day: Int, hour: Int = 8) = at(day, hour).toEpochMilli()
     private val posted get() = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications
 
+    @Test fun theTimerNotificationFollowsTheTimerAndStopsIt() = runBlocking {
+        val task = repository.create("Essay", 3_600_000, 0)
+        TaskTimers.start(context, task.id, System.currentTimeMillis() - 120_000)
+        TimerNotice.sync(context, db.ownedTaskDao())
+        TimerNotice.sync(context, db.ownedTaskDao())
+        val shown = posted.single()
+        assertEquals("Essay", shown.extras.getString("android.title"))
+        assertEquals("Stop", shown.actions.single().title)
+        assertTrue(shown.flags and android.app.Notification.FLAG_ONGOING_EVENT != 0)
+        TaskTimers.discard(context, task.id)
+        TimerNotice.sync(context, db.ownedTaskDao())
+        assertTrue(posted.isEmpty())
+    }
+
+    @Test fun fixingASessionBringsAStepEstimateUpToDate() = runBlocking {
+        val task = repository.create("Essay", 3_600_000, 0)
+        repository.change(task.id) { asSteps(it, listOf(NewStep("draft", 120)), false) }
+        repository.addSession(task.id, "timer:1", 60 * 60_000L)
+        val fixed = repository.fixSession(task.id, "timer:1", 10 * 60_000L)
+        assertEquals(120 * 60_000L, fixed.estimatedDurationMillis)
+        assertEquals(110 * 60_000L, fixed.remainingDurationMillis)
+    }
+
     @Test fun pomodoroBreaksNeverCountAsTaskTime() = runBlocking {
         val task = repository.create("A", 3_600_000, 0)
         val alarms = shadowOf(context.getSystemService(android.app.AlarmManager::class.java))
@@ -159,8 +182,8 @@ class TimeAndReminderTest {
         assertTrue(guessed.estimatedDurationMillis in 7_800_001L..12_000_000L)
         assertEquals(600_000L, db.ownedTaskDao().getById(given.id)!!.estimatedDurationMillis)
         val past = db.ownedTaskDao().getAll().map { it.toPast() }
-        assertEquals("usually 2h 10m, 3 times", learnedEstimate("essay", past).why)
-        assertEquals("draft usually 2h 10m", partsLabel("essay", past))
+        assertEquals("usually 2 h 10 min, 3 times", learnedEstimate("essay", past).why)
+        assertEquals("draft usually 2 h 10 min", partsLabel("essay", past))
         // A correction replaces what that session counted for.
         repository.addSession(given.id, "timer:5", 3_600_000)
         assertEquals(60_000L, repository.fixSession(given.id, "timer:5", 60_000).spentDurationMillis)

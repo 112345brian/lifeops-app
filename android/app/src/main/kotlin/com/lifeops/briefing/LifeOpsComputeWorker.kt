@@ -681,6 +681,7 @@ class LifeOpsComputeWorker(
             doComputeTick().also { runRoutinesOnDue(applicationContext) }.also { TaskSync.syncIfConfigured(applicationContext) }
                 .also { DeadlineReminders.checkFromConfig(applicationContext) }
                 .also { Pomodoro.reschedule(applicationContext) }
+                .also { TimerNotice.sync(applicationContext) }
                 .also { SnapshotExport.exportIfConfigured(applicationContext) }
                 .also { notifyWhatNeedsAttention(applicationContext) }
                 // Last, so the alarm is set from what this tick left behind.

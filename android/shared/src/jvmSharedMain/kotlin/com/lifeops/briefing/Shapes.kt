@@ -96,11 +96,20 @@ fun itemLabel(shape: String?, item: Item): String = item.name.ifBlank { if (shap
 /** Turns [task] into a set of [count] similar items; items already there are kept. */
 fun asUnits(task: SyncTask, count: Int): SyncTask {
     require(count in 1..MAX_ITEMS) { "Count must be 1 to $MAX_ITEMS" }
-    var out = task.copy(shape = UNITS)
+    var out = closePlainTime(task).copy(shape = UNITS)
     val there = itemMap(task.itemsJson)
     there.keys.filter { (it.toIntOrNull() ?: Int.MAX_VALUE) > count }.forEach { out = out.withItem(it, "gone" to true) }
     (1..count).forEach { n -> out = out.withItem("$n", "order" to n, "gone" to false) }
     return out
+}
+
+/** Ends an unnamed portion at the last session of a plain task, so that the first
+ * item finished is not recorded as having taken all the time spent before. */
+private fun closePlainTime(task: SyncTask): SyncTask {
+    if (task.shape != null) return task
+    val last = lastSession(task.spentJson)?.first ?: return task
+    val marks = partMarks(task.partsJson)
+    return if (last in marks) task else task.copy(partsJson = partsJson(marks + (last to "")))
 }
 
 data class NewStep(val name: String, val minutes: Long = 0, val why: String = "")
@@ -118,7 +127,7 @@ fun parseSteps(text: String): List<NewStep> = text.lines().mapNotNull { line ->
 fun asSteps(task: SyncTask, steps: List<NewStep>, byClaude: Boolean): SyncTask {
     require(steps.size in 1..MAX_ITEMS) { "Give 1 to $MAX_ITEMS steps" }
     val old = if (task.shape == STEPS) items(task).toMutableList() else mutableListOf()
-    var out = task.copy(shape = STEPS)
+    var out = closePlainTime(task).copy(shape = STEPS)
     val kept = mutableSetOf<String>()
     steps.forEachIndexed { index, step ->
         val name = cleanPart(step.name)
@@ -292,21 +301,19 @@ class Learning(tasks: List<SyncTask>) {
             0.0
         }
         val upper = typical + (Z * sqrt(own + shared * shared)).toLong()
-        val source = plans.map { it.estimate.source }.maxOrNull() ?: Source.APP
-        // Time already on the item in hand is part of its figure.
-        val unfinished = (upper - openRun(task)).coerceAtLeast(if (left.isEmpty()) 0 else task.minimumBlockMillis)
+        // One figure the app filled in makes the total partly the app's.
+        val source = plans.map { it.estimate.source }.minOrNull() ?: Source.APP
+        // Time spent that no finished item accounts for, from before the breakdown too,
+        // comes off what is left. A finished item with no timed session accounts for its figure.
+        val times = marked(task)
+        val open = plans.filter { !it.done }.map { it.item.id.lowercase() }.toSet()
+        val accounted = times.filterKeys { it !in open }.values.sum() +
+            plans.filter { it.done && it.item.id.lowercase() !in times }.sumOf { it.estimate.upper }
+        val credit = (task.spentDurationMillis - accounted).coerceAtLeast(0)
+        val unfinished = (upper - credit)
+            .coerceAtLeast(if (left.isEmpty()) 0 else reserveMillis(upper, task.minimumBlockMillis))
         val total = task.spentDurationMillis + unfinished.coerceAtLeast(60_000)
         return Plan(Estimate(typical, upper, source), plans, total)
-    }
-
-    /** Sessions since the last portion was finished. */
-    private fun openRun(task: SyncTask): Long {
-        val marks = partMarks(task.partsJson)
-        var run = 0L
-        logEntries(task.spentJson).entries.sortedWith(compareBy({ sessionTime(it.key) }, { it.key })).forEach {
-            run = if (it.key in marks) 0 else run + it.value
-        }
-        return run
     }
 
     private fun roundUp(millis: Long): Long = (millis + 59_999) / 60_000 * 60_000

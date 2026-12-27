@@ -31,6 +31,7 @@ import com.lifeops.briefing.asUnits
 import com.lifeops.briefing.durationWords
 import com.lifeops.briefing.itemLabel
 import com.lifeops.briefing.label
+import com.lifeops.briefing.namedParts
 import com.lifeops.briefing.parseSteps
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.useSuggestion
@@ -45,6 +46,11 @@ fun TaskBreakdown(task: SyncTask, plan: Plan, change: ((SyncTask) -> SyncTask) -
     var setting by remember(task.id) { mutableStateOf(false) }
     var editing by remember(task.id) { mutableStateOf<ItemPlan?>(null) }
     var all by remember(task.id) { mutableStateOf(false) }
+    val parts = namedParts(task.spentJson, task.partsJson)
+    if (parts.isNotEmpty()) {
+        Text("Parts: " + parts.joinToString(", ") { "${it.first} ${durationWords(it.second)}" },
+            style = MaterialTheme.typography.bodySmall)
+    }
     if (task.completed) return
     Column {
         Text(plan.estimate.label(), style = MaterialTheme.typography.bodySmall)
@@ -66,7 +72,17 @@ fun TaskBreakdown(task: SyncTask, plan: Plan, change: ((SyncTask) -> SyncTask) -
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (plan.items.size > SHOWN) TextButton(onClick = { all = !all }) { Text(if (all) "Less" else "All") }
+            val finished = plan.items.size - open.size
+            if (plan.items.size > SHOWN || finished > 0) {
+                TextButton(onClick = { all = !all }) {
+                    Text(when {
+                        all -> "Less"
+                        finished == 0 -> "All"
+                        open.size > SHOWN -> "All, with done"
+                        else -> "Show done"
+                    })
+                }
+            }
             TextButton(onClick = { setting = true }) { Text("Break down") }
             if (task.shape == null && plan.estimate.source != Source.APP) {
                 TextButton(onClick = { change(::useSuggestion) }) { Text("Use suggestion") }

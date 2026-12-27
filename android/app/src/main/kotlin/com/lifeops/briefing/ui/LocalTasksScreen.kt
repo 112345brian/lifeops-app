@@ -35,12 +35,14 @@ import com.lifeops.briefing.planningHours
 import com.lifeops.briefing.TaskTimers
 import com.lifeops.briefing.Pomodoro
 import com.lifeops.briefing.leftLabel
+import com.lifeops.briefing.durationWords
+import com.lifeops.briefing.shownMinutes
+import com.lifeops.briefing.TimerNotice
 import com.lifeops.briefing.MAX_LOG_MILLIS
 import com.lifeops.briefing.lastSession
 import com.lifeops.briefing.Learning
 import com.lifeops.briefing.toSync
 import com.lifeops.briefing.withItem
-import androidx.compose.foundation.horizontalScroll
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -50,7 +52,7 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 
 /** Local task commands are deliberately separate from the connected calendar until migration is reviewed. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun LocalTasksScreen() {
     val context = LocalContext.current
@@ -69,7 +71,10 @@ fun LocalTasksScreen() {
     var adding by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var timers by remember { mutableStateOf(TaskTimers.all(context)) }
+    val tick = rememberTimerTick(context)
+    val timers = remember(tick, busy) { TaskTimers.all(context) }
+    val block = remember(tick, busy) { Pomodoro.current(context) }
+    LaunchedEffect(timers) { TimerNotice.sync(context) }
     val past = remember(tasks) { tasks.map { it.toPast() } }
     var portion by remember { mutableStateOf<OwnedTaskEntity?>(null) }
     var fixing by remember { mutableStateOf<OwnedTaskEntity?>(null) }
@@ -84,7 +89,7 @@ fun LocalTasksScreen() {
             try { block(); message = null; localTasksChanged(context) }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { message = e.message ?: "Couldn't save the task." }
-            finally { busy = false; timers = TaskTimers.all(context) }
+            finally { busy = false }
         }
     }
 
@@ -204,15 +209,19 @@ fun LocalTasksScreen() {
                         Text(if (task.completed) "Done" else leftLabel(task.estimatedDurationMillis, task.spentDurationMillis, task.remainingDurationMillis),
                             style = MaterialTheme.typography.bodySmall)
                         if (lingering(task)) Text("Lingering", style = MaterialTheme.typography.bodySmall)
-                        if (task.spentDurationMillis > 0) {
-                            Text("${task.spentDurationMillis / 60_000} min spent", style = MaterialTheme.typography.bodySmall)
+                        if (shownMinutes(task.spentDurationMillis) > 0) {
+                            Text("${durationWords(task.spentDurationMillis)} spent", style = MaterialTheme.typography.bodySmall)
                         }
                         val started = timers[task.id]
-                        Pomodoro.current(context)?.takeIf { it.task == task.id }?.let {
+                        block?.takeIf { it.task == task.id }?.let {
                             val until = DateTimeFormatter.ofPattern("h:mm a").format(Instant.ofEpochMilli(it.endsAt).atZone(zone))
-                            Text("${if (it.working) "Break at" else "Break until"} $until", style = MaterialTheme.typography.bodySmall)
+                            val over = !it.working && now.toEpochMilli() >= it.endsAt
+                            Text(if (over) "Break over" else "${if (it.working) "Break at" else "Break until"} $until",
+                                style = MaterialTheme.typography.bodySmall)
                             if (!it.working) {
-                                TextButton(enabled = !busy, onClick = { command { Pomodoro.next(context, repository) } }) { Text("Start now") }
+                                TextButton(enabled = !busy, onClick = { command { Pomodoro.next(context, repository) } }) {
+                                    Text(if (over) "Start" else "Start now")
+                                }
                             }
                         }
                         started?.let {
@@ -239,7 +248,7 @@ fun LocalTasksScreen() {
                                 }
                             })
                         task.deadlineEpochMillis?.let { Text("Due ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall) }
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(enabled = !busy, onClick = { command {
                                 if (!task.completed) {
                                     TaskTimers.stop(context, repository, task.id)

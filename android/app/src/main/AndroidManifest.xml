@@ -278,6 +278,9 @@
                 <action android:name="android.intent.action.TIME_SET" />
             </intent-filter>
         </receiver>
+        <receiver
+            android:name=".TimerStopReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>
