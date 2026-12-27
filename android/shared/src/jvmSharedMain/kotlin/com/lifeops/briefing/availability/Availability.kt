@@ -20,19 +20,26 @@ fun availableWords(at: LocalDateTime): String = at.format(WHEN)
 
 fun isAvailable(earliestStartEpochMillis: Long, now: Long): Boolean = earliestStartEpochMillis <= now
 
-fun SyncTask.isAvailable(now: Long): Boolean = isAvailable(earliestStartEpochMillis, now)
+/** [waiting] is [waitingOn] over every task. */
+fun SyncTask.isAvailable(now: Long, waiting: Map<String, List<String>>): Boolean =
+    isAvailable(earliestStartEpochMillis, now) && id !in waiting
 
 /** Throws unless [task] may be finished at [now]. Reopening is always allowed. */
-fun requireCanFinish(task: SyncTask, now: Long) {
-    if (task.completed || task.isAvailable(now)) return
+fun requireCanFinish(task: SyncTask, now: Long, all: Collection<SyncTask>) {
+    if (task.completed) return
+    if (isAvailable(task.earliestStartEpochMillis, now)) {
+        val before = waitingOn(all)[task.id] ?: return
+        val titles = all.associate { it.id to it.title }
+        throw NotAvailableException(waitingWords(before, titles::get))
+    }
     val at = java.time.Instant.ofEpochMilli(task.earliestStartEpochMillis)
         .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
     throw NotAvailableException("Not available until ${availableWords(at)}")
 }
 
 /** The one way a task's done flag changes on either device. */
-fun SyncTask.completedAs(completed: Boolean, now: Long): SyncTask {
-    if (completed) requireCanFinish(this, now)
+fun SyncTask.completedAs(completed: Boolean, now: Long, all: Collection<SyncTask>): SyncTask {
+    if (completed) requireCanFinish(this, now, all)
     return copy(completed = completed)
 }
 

@@ -37,6 +37,10 @@ import com.lifeops.briefing.learnedEstimate
 import com.lifeops.briefing.partsLabel
 import com.lifeops.briefing.suggestKind
 import com.lifeops.briefing.availability.isAvailable
+import com.lifeops.briefing.availability.waitingOn
+import com.lifeops.briefing.availability.waitingWords
+import com.lifeops.briefing.availability.withDependencies
+import com.lifeops.briefing.ui.WaitsFor
 import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.scheduling.TimeSpan
@@ -75,8 +79,9 @@ fun withSharedTasks(
     next: NextTasksState, shared: List<SyncTask>, hours: WorkHours, now: Instant, busy: List<TimeSpan> = emptyList(),
 ): NextTasksState {
     val shown = next.tasks.map { it.id }.toSet()
+    val waiting = waitingOn(shared)
     val local = shared.filter {
-        it.remainingDurationMillis > 0 && it.isAvailable(now.toEpochMilli()) && it.id !in shown && it.sourceId !in shown
+        it.remainingDurationMillis > 0 && it.isAvailable(now.toEpochMilli(), waiting) && it.id !in shown && it.sourceId !in shown
     }
         .sortedWith(syncTaskOrder(syncFits(shared, hours, now, ZoneId.systemDefault(), busy)))
         .map { NextTask(id = it.id, title = it.title, start = null) }
@@ -101,8 +106,9 @@ fun TasksPage(
     var deleting by remember { mutableStateOf<SyncTask?>(null) }
     val zone = ZoneId.systemDefault()
     val stamp = DateTimeFormatter.ofPattern("EEE MMM d, h:mm a")
-    // Work not yet available is listed apart, but a deadline it cannot meet is still counted.
-    val (available, upcoming) = tasks.partition { it.completed || it.isAvailable(now.toEpochMilli()) }
+    // Work not yet available or waiting is listed apart, but a deadline it cannot meet is still counted.
+    val waiting = waitingOn(tasks)
+    val (available, upcoming) = tasks.partition { it.completed || it.isAvailable(now.toEpochMilli(), waiting) }
     val verdicts = syncFits(tasks, hours, now, zone, busy)
     var showUpcoming by remember { mutableStateOf(false) }
     var list by remember { mutableStateOf<String?>(null) }
@@ -191,6 +197,9 @@ fun TasksPage(
                                 TextButton(onClick = { session = task to false }) { Text("Fix time") }
                             }
                             TextButton(onClick = { editing = task.id }) { Text("Edit") }
+                            if (!done) WaitsFor(task, tasks) { ids ->
+                                commands?.change(task.id) { it.withDependencies(ids, tasks) }
+                            }
                             TextButton(onClick = { deleting = task }) { Text("Delete") }
                         }
                     }
@@ -202,16 +211,19 @@ fun TasksPage(
             if (showUpcoming) {
                 upcoming.sortedBy { it.earliestStartEpochMillis }.forEach { task ->
                     val opens = stamp.format(Instant.ofEpochMilli(task.earliestStartEpochMillis).atZone(zone))
-                    Text("${task.title} · $opens", style = MaterialTheme.typography.bodySmall)
+                        .takeIf { task.earliestStartEpochMillis > now.toEpochMilli() }
+                    val waits = waiting[task.id]?.let { ids -> waitingWords(ids) { id -> tasks.find { it.id == id }?.title } }
+                    Text(listOfNotNull(task.title, opens, waits).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                     verdicts[task.id]?.takeIf { it.short || it.tight }?.let { fit ->
                         Text(fit.label(task.id) { id -> tasks.find { it.id == id }?.title },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                     }
                     Row {
-                        TextButton(onClick = { commands?.edit(task.id, task.title, null,
+                        if (opens != null) TextButton(onClick = { commands?.edit(task.id, task.title, null,
                             task.deadlineEpochMillis?.let { dueText(it) }.orEmpty(), task.priority, task.kind.orEmpty(),
                             "", task.listName.orEmpty()) }) { Text("Available now") }
+                        WaitsFor(task, tasks) { ids -> commands?.change(task.id) { it.withDependencies(ids, tasks) } }
                         TextButton(onClick = { deleting = task }) { Text("Delete") }
                     }
                 }

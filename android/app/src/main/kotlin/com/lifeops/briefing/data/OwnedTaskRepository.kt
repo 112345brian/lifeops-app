@@ -4,6 +4,8 @@ import androidx.room.withTransaction
 import com.lifeops.briefing.MAX_LOG_MILLIS
 import com.lifeops.briefing.availability.WeeklyWindows
 import com.lifeops.briefing.availability.completedAs
+import com.lifeops.briefing.availability.dependencyIds
+import com.lifeops.briefing.availability.withDependencies
 import com.lifeops.briefing.addLogEntry
 import com.lifeops.briefing.cleanKind
 import com.lifeops.briefing.cleanPart
@@ -16,6 +18,7 @@ import com.lifeops.briefing.logJson
 import com.lifeops.briefing.partMarks
 import com.lifeops.briefing.partsJson
 import java.util.UUID
+import org.json.JSONArray
 
 /** Explicit local commands only. No periodic worker, remote mutation or source
  * switch is registered by constructing this repository. */
@@ -92,6 +95,13 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
         requireNotNull(database.ownedTaskDao().getById(id))
     }
 
+    /** What [id] waits for. Rejects a missing id or a loop. */
+    suspend fun setDependencies(id: String, wanted: List<String>): OwnedTaskEntity = database.withTransaction {
+        val all = database.ownedTaskDao().getAll().map { it.toSync() }
+        val task = requireNotNull(all.find { it.id == id }) { "Unknown task: $id" }
+        task.withDependencies(wanted, all).toEntity().also { database.ownedTaskDao().update(it) }
+    }
+
     /** What the edit form saves. Time spent is kept whatever the new estimate. */
     suspend fun edit(id: String, title: String, durationMillis: Long, deadlineEpochMillis: Long?,
                      priority: Int, recurrence: Recurrence?, kind: String? = null,
@@ -133,6 +143,13 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
             val next = nextInstance(task, now) ?: continue
             database.ownedTaskDao().deleteById(task.id)
             database.ownedTaskDao().insertIfAbsent(listOf(next))
+            // What waited for the missed one now waits for the one that replaced it.
+            for (waiter in database.ownedTaskDao().getAll()) {
+                val before = dependencyIds(waiter.dependenciesJson)
+                if (task.id !in before) continue
+                val moved = JSONArray(before.map { if (it == task.id) next.id else it }).toString()
+                database.ownedTaskDao().update(waiter.copy(dependenciesJson = moved))
+            }
             rolled++
         }
         rolled
@@ -142,7 +159,8 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
     suspend fun setCompleted(id: String, completed: Boolean, now: Long = System.currentTimeMillis()): OwnedTaskEntity =
         database.withTransaction {
         val task = requireNotNull(database.ownedTaskDao().getById(id)) { "Unknown task: $id" }
-        task.toSync().completedAs(completed, now).toEntity()
+        val all = database.ownedTaskDao().getAll().map { it.toSync() }
+        task.toSync().completedAs(completed, now, all).toEntity()
             .also { database.ownedTaskDao().update(it) }
             .also {
                 if (completed && !task.completed) repeat(it)

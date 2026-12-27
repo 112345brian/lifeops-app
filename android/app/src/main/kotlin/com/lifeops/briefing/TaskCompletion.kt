@@ -15,7 +15,10 @@ internal object TaskCompletion {
     suspend fun set(context: Context, db: LifeOpsDatabase, id: String, completed: Boolean): OwnedTaskEntity {
         val repository = OwnedTaskRepository(db)
         // Refused before the running time is touched.
-        if (completed) db.ownedTaskDao().getById(id)?.let { requireCanFinish(it.toSync(), System.currentTimeMillis()) }
+        if (completed) {
+            val all = db.ownedTaskDao().getAll().map { it.toSync() }
+            all.find { it.id == id }?.let { requireCanFinish(it, System.currentTimeMillis(), all) }
+        }
         if (completed) TaskTimers.stop(context, repository, id)
         val task = repository.setCompleted(id, completed)
         if (completed) {

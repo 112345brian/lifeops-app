@@ -10,7 +10,9 @@ import java.time.ZoneId
  * The optional "schedule for the day": fills the window with [tasks] in the
  * order given, taking as much of each as fits, around the [busy] time. Unlike
  * [scheduleTasks] a long task may appear in part, because the rest can happen
- * another day, or after an event. Nothing is placed before its earliest start.
+ * another day, or after an event. Nothing is placed before its earliest start,
+ * or before everything in its [Due.after] is placed in full; an id there that is
+ * not in [tasks] holds it back.
  */
 fun dayPlan(
     tasks: List<Due>, window: TimeSpan, now: Instant, busy: List<TimeSpan> = emptyList(),
@@ -44,15 +46,25 @@ fun dayPlan(
 
     val remaining = tasks.map { it.remaining }.toMutableList()
     val blocks = mutableListOf<Pair<String, TimeSpan>>()
+    val index = tasks.indices.associateBy { tasks[it].id }
     for (gap in gaps) {
         var cursor = gap.start
-        tasks.forEachIndexed { i, task ->
-            if (task.earliest > cursor) return@forEachIndexed
-            val hours = open[i]?.let { spans -> spans.firstOrNull { cursor >= it.first && cursor < it.second } ?: return@forEachIndexed }
+        // How long task i can run from the cursor; null when it cannot go there.
+        fun fitting(i: Int): Duration? {
+            val task = tasks[i]
+            if (task.earliest > cursor) return null
+            if (task.after.any { id -> index[id]?.let { remaining[it] > Duration.ZERO } ?: true }) return null
+            val hours = open[i]?.let { spans -> spans.firstOrNull { cursor >= it.first && cursor < it.second } ?: return null }
             val end = if (hours == null) gap.end else minOf(gap.end, hours.second)
             val length = minOf(remaining[i], Duration.between(cursor, end))
             // A sliver at the end of a free stretch is not worth starting on.
-            if (length <= Duration.ZERO || (length < remaining[i] && (task.whole || length < task.minBlock))) return@forEachIndexed
+            if (length <= Duration.ZERO || (length < remaining[i] && (task.whole || length < task.minBlock))) return null
+            return length
+        }
+        // Looked through from the top each time: finishing one can free an earlier one.
+        while (true) {
+            val (i, length) = tasks.indices.firstNotNullOfOrNull { i -> fitting(i)?.let { i to it } } ?: break
+            val task = tasks[i]
             val last = blocks.lastOrNull()
             if (last != null && last.first == task.id && last.second.end == cursor) {
                 blocks[blocks.lastIndex] = task.id to TimeSpan(last.second.start, cursor + length)

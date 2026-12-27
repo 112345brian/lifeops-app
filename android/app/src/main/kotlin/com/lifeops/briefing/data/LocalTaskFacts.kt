@@ -21,6 +21,7 @@ fun supersededRemoteIds(owned: List<OwnedTaskEntity>): Set<String> =
 /** [remote] tasks plus the open ones on this phone, each counted once. */
 fun withOwnedTasks(remote: List<RawTaskItem>, owned: List<OwnedTaskEntity>, zone: ZoneId = ZoneId.systemDefault()): List<RawTaskItem> {
     val superseded = supersededRemoteIds(owned)
+    val waiting = ownedWaiting(owned)
     return remote.filterNot { it.id in superseded } + owned.filter { it.remainingDurationMillis > 0 }.map {
         RawTaskItem(
             id = it.id, title = it.title,
@@ -30,8 +31,16 @@ fun withOwnedTasks(remote: List<RawTaskItem>, owned: List<OwnedTaskEntity>, zone
             earliestDateTime = LocalDateTime.ofInstant(Instant.ofEpochMilli(it.earliestStartEpochMillis), zone).toString(),
             priority = it.priority,
             hours = it.hoursSpec,
+            after = waiting[it.id].orEmpty(),
         )
     }
+}
+
+/** Open tasks on this phone with no due date: they count when a dated one waits for them. */
+fun undatedDue(owned: List<OwnedTaskEntity>): List<Due> {
+    val waiting = ownedWaiting(owned)
+    return owned.filter { it.remainingDurationMillis > 0 && it.deadlineEpochMillis == null }
+        .map { it.toDue(Instant.MAX, waiting[it.id].orEmpty()) }
 }
 
 /** A task that is short of time: its title, and the title with how late it would be. */
@@ -39,19 +48,21 @@ data class ShortTask(val title: String, val reason: String)
 
 /** Upcoming work that cannot be finished in time with [hours]. Overdue work
  * is reported separately but still uses up hours. */
-fun shortOfTime(assignments: List<Assignment>, now: LocalDateTime, hours: WorkHours, zone: ZoneId = ZoneId.systemDefault(), busy: List<TimeSpan> = emptyList()): List<ShortTask> {
+fun shortOfTime(assignments: List<Assignment>, now: LocalDateTime, hours: WorkHours, zone: ZoneId = ZoneId.systemDefault(), busy: List<TimeSpan> = emptyList(), undated: List<Due> = emptyList()): List<ShortTask> {
     val start = now.atZone(zone).toInstant()
     val due = assignments.withIndex().filter { (it.value.remainingMin ?: 0.0) > 0 && it.value.dueInHours != null }
     fun after(hoursFromNow: Double) = start.plusSeconds((hoursFromNow * 3600).toLong())
+    fun key(entry: IndexedValue<Assignment>) = entry.value.id ?: "#${entry.index}"
     val verdicts = fits(
         due.map {
-            Due(it.index.toString(), Duration.ofMinutes(it.value.remainingMin!!.toLong()),
-                after(it.value.dueInHours!!), it.value.startsInHours?.let(::after) ?: start, it.value.priority, it.value.hours)
-        },
+            Due(key(it), Duration.ofMinutes(it.value.remainingMin!!.toLong()),
+                after(it.value.dueInHours!!), it.value.startsInHours?.let(::after) ?: start, it.value.priority, it.value.hours,
+                after = it.value.after)
+        } + undated,
         start, hours, zone, busy,
     )
     return due.mapNotNull { entry ->
-        val fit = verdicts.getValue(entry.index.toString())
+        val fit = verdicts.getValue(key(entry))
         if (!fit.short || fit.overdue) return@mapNotNull null
         val title = entry.value.title ?: ""
         entry.value.dueInHours!! to ShortTask(title, "$title, ${fit.howShort().replaceFirstChar { it.lowercase() }}")

@@ -1,6 +1,7 @@
 package com.lifeops.briefing.data
 
 import com.lifeops.briefing.availability.isAvailable
+import com.lifeops.briefing.availability.waitingOn
 import com.lifeops.briefing.scheduling.Due
 import com.lifeops.briefing.scheduling.Fit
 import com.lifeops.briefing.scheduling.TimeSpan
@@ -14,19 +15,28 @@ import java.time.ZoneId
 /** Whether each open task with a deadline fits. */
 fun ownedFits(
     tasks: List<OwnedTaskEntity>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan> = emptyList(),
-): Map<String, Fit> = fits(
-    tasks.filter { it.remainingDurationMillis > 0 }.mapNotNull { task ->
-        task.deadlineEpochMillis?.let { task.toDue(Instant.ofEpochMilli(it)) }
-    },
-    now, hours, zone, busy,
-)
+): Map<String, Fit> {
+    val waiting = ownedWaiting(tasks)
+    return fits(
+        tasks.filter { it.remainingDurationMillis > 0 }.map { task ->
+            task.toDue(task.deadlineEpochMillis?.let(Instant::ofEpochMilli) ?: Instant.MAX, waiting[task.id].orEmpty())
+        },
+        now, hours, zone, busy,
+    )
+}
 
-fun OwnedTaskEntity.toDue(deadline: Instant) = Due(
+/** For each task on this phone that waits, the open tasks it waits for. */
+fun ownedWaiting(tasks: List<OwnedTaskEntity>): Map<String, List<String>> =
+    waitingOn(tasks, { it.id }, { it.completed }, { it.dependenciesJson })
+
+fun OwnedTaskEntity.toDue(deadline: Instant, after: List<String>) = Due(
     id, Duration.ofMillis(remainingDurationMillis), deadline, Instant.ofEpochMilli(earliestStartEpochMillis), priority,
-    hoursSpec, Duration.ofMillis(minimumBlockMillis), wholeBlock,
+    hoursSpec, Duration.ofMillis(minimumBlockMillis), wholeBlock, after,
 )
 
-fun OwnedTaskEntity.isAvailable(now: Long): Boolean = isAvailable(earliestStartEpochMillis, now)
+/** [waiting] is [ownedWaiting] over every task. */
+fun OwnedTaskEntity.isAvailable(now: Long, waiting: Map<String, List<String>>): Boolean =
+    isAvailable(earliestStartEpochMillis, now) && id !in waiting
 
 fun ownedTaskOrder(fits: Map<String, Fit>): Comparator<OwnedTaskEntity> =
     taskOrder(fits, { it.id }, { it.completed }, { it.priority }, { it.deadlineEpochMillis })

@@ -3,6 +3,7 @@ package com.lifeops.briefing.rules
 import com.lifeops.briefing.TaskCompletion
 import com.lifeops.briefing.availability.RoutineGate
 import com.lifeops.briefing.data.isAvailable
+import com.lifeops.briefing.data.ownedWaiting
 import com.lifeops.briefing.routinesWithDefaults
 import com.lifeops.briefing.data.supersededRemoteIds
 import android.content.Context
@@ -259,7 +260,8 @@ object RoutineRules {
         }
         val owned = db.ownedTaskDao().getAll()
         val superseded = supersededRemoteIds(owned)
-        val local = owned.filter { it.completed || it.isAvailable(now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()) }.map {
+        val waiting = ownedWaiting(owned)
+        val local = owned.filter { it.completed || it.isAvailable(now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), waiting) }.map {
             JSONObject().put("id", it.id).put("title", it.title).put("due", it.deadlineEpochMillis?.let(::day))
                 .put("minutes", it.estimatedDurationMillis / 60_000).put("done", it.completed)
                 .put("priority", it.priority).put("local", it.sourceProvider == null)
