@@ -97,6 +97,9 @@ internal suspend fun routineMoments(
     val done = db.historyEventDao().getTimestampsIsoForDomain(entity.id)
     val last = done.maxOfOrNull { it.take(10) }?.let(java.time.LocalDate::parse) ?: return@mapNotNull null
     val day = nextDueDate(routine, last)
+    if (entity.endsOn?.let { day.toString() > it } == true || RoutineRemoval.countReached(db, entity)) {
+        return@mapNotNull null
+    }
     val at = day.atTime(8, 0)
     val skips = db.historyEventDao().getTimestampsIsoForDomain("${entity.id}_skip")
     if (isSkipped(routine.times, routine.perDays, skips, done, at)) return@mapNotNull null

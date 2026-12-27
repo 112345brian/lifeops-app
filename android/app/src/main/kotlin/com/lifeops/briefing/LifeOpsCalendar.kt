@@ -109,6 +109,16 @@ internal object LifeOpsCalendar {
         }
     }.orEmpty()
 
+    /** Takes out our entries still ahead whose key [matches], whatever the settings keep. */
+    fun removeUpcoming(context: Context, now: Instant, matches: (String) -> Boolean) {
+        if (!hasPermission(context)) return
+        for (calendar in ids(context)) {
+            entries(context, calendar).filter { isOurs(it) && it.start > now && matches(it.key) }.forEach {
+                context.contentResolver.delete(own(ContentUris.withAppendedId(Events.CONTENT_URI, it.id)), null, null)
+            }
+        }
+    }
+
     /** Makes the calendar match what is ahead, or removes it when switched off. */
     suspend fun sync(context: Context, db: LifeOpsDatabase, tasks: List<OwnedTaskEntity>, now: Instant, zone: ZoneId) {
         if (!hasPermission(context)) return

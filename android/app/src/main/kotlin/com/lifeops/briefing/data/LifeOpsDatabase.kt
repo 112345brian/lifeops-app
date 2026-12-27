@@ -43,13 +43,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *   the estimate was guessed to `owned_tasks`. Existing progress stays in
  *   completedDurationMillis and existing estimates count as given.
  * - v6: adds the steps or items of a task, Claude's revision and the worksheet.
+ * - v7: adds when a routine ends; existing routines never do.
  */
 @Database(
     entities = [
         RoutineEntity::class, HistoryEventEntity::class, TaskCacheEntity::class,
         BlockedDayEntity::class, ChoreCycleStateEntity::class, OwnedTaskEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class LifeOpsDatabase : RoomDatabase() {
@@ -125,6 +126,14 @@ abstract class LifeOpsDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `routines` ADD COLUMN `endsOn` TEXT")
+                db.execSQL("ALTER TABLE `routines` ADD COLUMN `endAfter` INTEGER")
+                db.execSQL("ALTER TABLE `routines` ADD COLUMN `endCountFrom` INTEGER")
+            }
+        }
+
         @Volatile
         private var instance: LifeOpsDatabase? = null
 
@@ -139,7 +148,7 @@ abstract class LifeOpsDatabase : RoomDatabase() {
                     context.applicationContext,
                     LifeOpsDatabase::class.java,
                     DATABASE_NAME,
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build().also { instance = it }
             }
         }
     }

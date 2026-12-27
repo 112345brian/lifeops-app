@@ -199,6 +199,7 @@ class TimeAndReminderTest {
         }
         SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use {
             it.execSQL("DROP TABLE owned_tasks")
+            com.lifeops.briefing.data.routinesBeforeSeven(it)
             it.execSQL(
                 "CREATE TABLE `owned_tasks` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, " +
                     "`estimatedDurationMillis` INTEGER NOT NULL, `completedDurationMillis` INTEGER NOT NULL, " +
@@ -212,7 +213,7 @@ class TimeAndReminderTest {
             it.version = 4
         }
         val after = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
-            .allowMainThreadQueries().addMigrations(LifeOpsDatabase.MIGRATION_4_5, LifeOpsDatabase.MIGRATION_5_6).build()
+            .allowMainThreadQueries().addMigrations(LifeOpsDatabase.MIGRATION_4_5, LifeOpsDatabase.MIGRATION_5_6, LifeOpsDatabase.MIGRATION_6_7).build()
         try {
             val task = after.ownedTaskDao().getById("a")!!
             assertEquals(20_000L, task.spentDurationMillis)

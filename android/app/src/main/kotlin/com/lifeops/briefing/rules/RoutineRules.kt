@@ -94,6 +94,9 @@ object RoutineRules {
     private val engine = RuleEngine(RoutineScripts())
     private val actionLock = Mutex()
 
+    /** Keeps a tick from acting while [block] changes what it reads. */
+    internal suspend fun <T> withoutActions(block: suspend () -> T): T = actionLock.withLock { block() }
+
     /** Routines as screens show them, with the script's nudges. */
     suspend fun load(
         context: Context,
@@ -220,6 +223,7 @@ object RoutineRules {
                 RuleRoutine(it.id, it.title, it.timesPerWindow, it.perDays, anchor)
             },
             history = history,
+            removed = store.removed.filter { gone -> routines.none { it.id == gone.id } },
             facts = facts(context, db, now, routines, store),
             state = store.state,
         )

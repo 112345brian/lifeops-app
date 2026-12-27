@@ -71,6 +71,12 @@ data class RoutineEntity(
      * persisted Python field. */
     val onDue: String,
     val constraintsJson: String? = null,
+    /** Last day ("YYYY-MM-DD") the routine runs; it removes itself after it. Null is never. */
+    val endsOn: String? = null,
+    /** Removes itself after this many completions since [endCountFrom]. Null is never. */
+    val endAfter: Int? = null,
+    /** When [endAfter] was set; earlier history does not count. */
+    val endCountFrom: Long? = null,
 ) {
     companion object {
         const val ANCHOR_WINDOW = "window"

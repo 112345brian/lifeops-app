@@ -13,6 +13,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.sync.withLock
 
 /** The FlowSavvy side of "schedule a task", used only when Settings sends tasks there. */
 internal interface RoutineTaskCreator {
@@ -79,7 +80,7 @@ internal suspend fun runRoutineOnDue(
     flowSavvy: RoutineTaskCreator? = null,
     /** Routines the rule script says to stop asking about. */
     silenced: Set<String> = emptySet(),
-) {
+) = RoutineRemoval.lock.withLock {
     // Defaults are only written when the Routines screen is first opened.
     val saved = db.routineDao().getAll()
     val routines = saved + RoutineDefaults.ALL.filter { d -> saved.none { it.id == d.id } }
@@ -110,7 +111,7 @@ private suspend fun runOnDue(
     val lastDone = done.maxOfOrNull { it.take(10) }
     // A several-times routine stays "due" after today's session; do not nag about it today.
     val doneToday = lastDone == now.toLocalDate().toString()
-    val due = status.due && !doneToday && !quiet &&
+    val due = status.due && !doneToday && !quiet && !RoutineRemoval.isOver(db, entity, now.toLocalDate()) &&
         !isSkipped(routine.times, routine.perDays, skips, done, now) &&
         !(entity.id in SILENT_UNTIL_LOGGED && done.isEmpty())
     val key = "routine:${entity.id}"
