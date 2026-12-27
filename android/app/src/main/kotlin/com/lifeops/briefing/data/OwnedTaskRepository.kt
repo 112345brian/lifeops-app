@@ -1,6 +1,15 @@
 package com.lifeops.briefing.data
 
 import androidx.room.withTransaction
+import com.lifeops.briefing.MAX_LOG_MILLIS
+import com.lifeops.briefing.addLogEntry
+import com.lifeops.briefing.cleanKind
+import com.lifeops.briefing.cleanPart
+import com.lifeops.briefing.learnedEstimate
+import com.lifeops.briefing.logEntries
+import com.lifeops.briefing.logJson
+import com.lifeops.briefing.partMarks
+import com.lifeops.briefing.partsJson
 import java.util.UUID
 
 /** Explicit local commands only. No periodic worker, remote mutation or source
@@ -8,55 +17,89 @@ import java.util.UUID
 class OwnedTaskRepository(private val database: LifeOpsDatabase) {
     suspend fun create(title: String, durationMillis: Long, earliestStartEpochMillis: Long,
                        deadlineEpochMillis: Long? = null, priority: Int = 0,
-                       recurrence: Recurrence? = null): OwnedTaskEntity {
+                       recurrence: Recurrence? = null, kind: String? = null,
+                       estimateGuessed: Boolean = false): OwnedTaskEntity {
         val task = OwnedTaskEntity(
             id = "local:${UUID.randomUUID()}", title = cleanTitle(title),
             estimatedDurationMillis = durationMillis, earliestStartEpochMillis = earliestStartEpochMillis,
             deadlineEpochMillis = deadlineEpochMillis, priority = priority, recurrenceJson = recurrence?.toJson(),
+            kind = cleanKind(kind), estimateGuessed = estimateGuessed,
         )
         database.ownedTaskDao().insert(task)
-        return task
+        applyLearned()
+        return database.ownedTaskDao().getById(task.id) ?: task
     }
 
-    /** Positive effort is recorded transactionally so simultaneous taps cannot
-     * lose progress. Reaching the estimate completes the task. */
+    /** Real time is added as its own session, past the estimate too. Only the user
+     * says when a task is done. */
     suspend fun recordProgress(id: String, elapsedMillis: Long): OwnedTaskEntity = database.withTransaction {
-        require(elapsedMillis > 0) { "Progress must be positive" }
         val task = requireNotNull(database.ownedTaskDao().getById(id)) { "Unknown task: $id" }
         require(!task.completed) { "Task is already complete" }
-        val remaining = task.estimatedDurationMillis - task.completedDurationMillis
-        val progress = task.completedDurationMillis + minOf(elapsedMillis, remaining)
-        task.copy(completedDurationMillis = progress, completed = progress == task.estimatedDurationMillis)
-            .also { database.ownedTaskDao().update(it) }
-            .also { if (it.completed) repeat(it) }
+        add(task, "log:${System.currentTimeMillis()}:${UUID.randomUUID().toString().take(8)}", elapsedMillis, null)
     }
 
-    /** What the edit form saves. Progress is kept, so the estimate cannot drop below it. */
-    suspend fun edit(id: String, title: String, durationMillis: Long, deadlineEpochMillis: Long?,
-                     priority: Int, recurrence: Recurrence?): OwnedTaskEntity = database.withTransaction {
-        val task = requireNotNull(database.ownedTaskDao().getById(id)) { "Unknown task: $id" }
-        require(task.completed || durationMillis > task.completedDurationMillis) {
-            "${task.completedDurationMillis / 60_000} min already logged"
+    /** A timer's session, recorded even if the task has since been finished. The same
+     * [entryId] counts once. A [part], named or "", marks a portion done. Null when
+     * the task no longer exists. */
+    suspend fun addSession(id: String, entryId: String, elapsedMillis: Long, part: String? = null): OwnedTaskEntity? =
+        database.withTransaction {
+            database.ownedTaskDao().getById(id)?.let { add(it, entryId, elapsedMillis, part) }
         }
+
+    private suspend fun add(task: OwnedTaskEntity, entryId: String, elapsedMillis: Long, part: String?): OwnedTaskEntity {
+        var next = task.copy(spentJson = addLogEntry(task.spentJson, entryId, elapsedMillis))
+        if (part != null) next = next.copy(partsJson = partsJson(partMarks(next.partsJson) + (entryId to cleanPart(part))))
+        database.ownedTaskDao().update(next)
+        return next
+    }
+
+    /** Corrects one session, for a timer that was left running; 0 takes it back. */
+    suspend fun fixSession(id: String, entryId: String, millis: Long): OwnedTaskEntity = database.withTransaction {
+        val task = requireNotNull(database.ownedTaskDao().getById(id)) { "Unknown task: $id" }
+        val entries = logEntries(task.spentJson)
+        require(entryId in entries) { "No such session" }
+        require(millis in 0..MAX_LOG_MILLIS) { "Minutes must be 0 to ${MAX_LOG_MILLIS / 60_000}" }
+        task.copy(spentJson = logJson(entries + (entryId to millis)))
+            .also { database.ownedTaskDao().update(it) }
+    }
+
+    /** Puts what has been learned into open tasks whose estimate the user never gave. */
+    suspend fun applyLearned() = database.withTransaction {
+        val all = database.ownedTaskDao().getAll()
+        val past = all.map { it.toPast() }
+        all.filter { it.estimateGuessed && !it.completed }.forEach {
+            val learned = learnedEstimate(it.kind, past).millis
+            if (learned != it.estimatedDurationMillis) {
+                database.ownedTaskDao().update(it.copy(estimatedDurationMillis = learned))
+            }
+        }
+    }
+
+    /** What the edit form saves. Time spent is kept whatever the new estimate. */
+    suspend fun edit(id: String, title: String, durationMillis: Long, deadlineEpochMillis: Long?,
+                     priority: Int, recurrence: Recurrence?, kind: String? = null,
+                     estimateGuessed: Boolean? = null): OwnedTaskEntity = database.withTransaction {
+        val task = requireNotNull(database.ownedTaskDao().getById(id)) { "Unknown task: $id" }
         task.copy(
             title = cleanTitle(title), estimatedDurationMillis = durationMillis,
-            completedDurationMillis = minOf(task.completedDurationMillis, durationMillis),
             deadlineEpochMillis = deadlineEpochMillis, priority = priority,
+            // Null leaves the kind; blank removes it.
+            kind = if (kind == null) task.kind else cleanKind(kind),
+            estimateGuessed = estimateGuessed ?: (task.estimateGuessed && durationMillis == task.estimatedDurationMillis),
             // A rule this form cannot show is left alone.
             recurrenceJson = recurrence?.toJson() ?: task.recurrenceJson.takeIf { Recurrence.parse(it) == null },
         ).also { database.ownedTaskDao().update(it) }
     }
 
-    /** Mark done without fabricating elapsed effort. Undo reopens the task and
-     * clears full progress only when it otherwise has no remaining effort. */
+    /** Mark done without fabricating elapsed effort; undo keeps what was spent. */
     suspend fun setCompleted(id: String, completed: Boolean): OwnedTaskEntity = database.withTransaction {
         val task = requireNotNull(database.ownedTaskDao().getById(id)) { "Unknown task: $id" }
-        task.copy(completed = completed, completedDurationMillis =
-            if (!completed && task.completedDurationMillis == task.estimatedDurationMillis) 0 else task.completedDurationMillis)
+        task.copy(completed = completed)
             .also { database.ownedTaskDao().update(it) }
             .also {
                 if (completed && !task.completed) repeat(it)
                 if (!completed && task.completed) unrepeat(it)
+                applyLearned()
             }
     }
 

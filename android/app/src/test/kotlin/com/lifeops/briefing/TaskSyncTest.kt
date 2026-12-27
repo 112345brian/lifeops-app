@@ -208,4 +208,17 @@ class TaskSyncTest {
         assertEquals(full, full.toEntity().toSync())
         assertEquals(listOf(full), materialize(changes(emptyList(), emptyList(), listOf(full), "d", 1)))
     }
+
+    @Test
+    fun timeLoggedOnBothSidesAddsUp() {
+        val repository = OwnedTaskRepository(db)
+        val task = runBlocking { repository.create("Essay", 3_600_000, 0) }
+        sync()
+        desktop { tasks -> tasks.map { it.copy(spentJson = "{\"desk\":600000}") } }
+        runBlocking { repository.recordProgress(task.id, 900_000) }
+        sync()
+        sync()
+        assertEquals(1_500_000L, phoneTasks().single().spentDurationMillis)
+        assertEquals(1_500_000L, desktopTasks().single().spentDurationMillis)
+    }
 }

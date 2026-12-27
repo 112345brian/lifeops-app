@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.sync.changes
+import com.lifeops.briefing.sync.TaskSyncState
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.PhoneSnapshot
@@ -117,7 +119,7 @@ class TaskStoreTest {
         assertEquals("2025-06-18", hello.getString("protocolVersion"))
         assertTrue(hello.getJSONObject("capabilities").has("tools"))
         assertNull(server.handle("""{"jsonrpc":"2.0","method":"notifications/initialized"}"""))
-        assertEquals(6, send("tools/list").getJSONObject("result").getJSONArray("tools").length())
+        assertEquals(9, send("tools/list").getJSONObject("result").getJSONArray("tools").length())
         assertEquals(-32601, send("resources/list").getJSONObject("error").getInt("code"))
         assertEquals(-32602, send("tools/call", JSONObject().put("name", "delete_task")).getJSONObject("error").getInt("code"))
         assertEquals(-32700, JSONObject(server.handle("{oops")!!).getJSONObject("error").getInt("code"))
@@ -147,12 +149,16 @@ class TaskStoreTest {
         val task = desk.add("Mine", 30)
         val ticked = mutableListOf<String>()
         val commands = object : TaskCommands {
-            override fun add(title: String, minutes: Long, due: String, priority: Int) = Unit
-            override fun edit(id: String, title: String, minutes: Long, due: String, priority: Int) = Unit
+            override fun add(title: String, minutes: Long?, due: String, priority: Int, kind: String) = Unit
+            override fun edit(id: String, title: String, minutes: Long?, due: String, priority: Int, kind: String) = Unit
             override fun setCompleted(id: String, completed: Boolean) {
                 ticked.add("shared:$id")
             }
             override fun delete(id: String) = Unit
+            override fun logTime(id: String, minutes: Long) = Unit
+            override fun startTimer(id: String) = Unit
+            override fun stopTimer(id: String, part: String?, minutes: Long?) = Unit
+            override fun fixLast(id: String, minutes: Long) = Unit
         }
         val complete = completer(desk.list().tasks, commands) { ticked.add("remote:$it") }!!
         complete(task.id)
@@ -161,5 +167,62 @@ class TaskStoreTest {
 
         val board = withSharedTasks(NextTasksState(listOf(NextTask("77", "Theirs", null))), desk.list().tasks)
         assertEquals(listOf("77", task.id), board.tasks.map { it.id })
+    }
+
+    @Test
+    fun `timers and logs add up and survive reopening the app`() {
+        val id = store("timer").add("Essay", 60).id
+        store("timer").startTimer(id)
+        clock += 90 * 60_000L
+        val reopened = store("timer")
+        assertEquals(setOf(id), reopened.list().timers.keys)
+        reopened.logTime(id, 15)
+        reopened.setCompleted(id, true)
+        val task = reopened.list().tasks.single()
+        assertEquals(105L, task.spentDurationMillis / 60_000)
+        assertTrue(reopened.list().timers.isEmpty())
+    }
+
+    @Test
+    fun `start, part done and stats through the assistant tools`() {
+        val desk = store("tools")
+        val server = McpServer(desk, { 3 }, zone = ZoneId.of("UTC"))
+        fun call(name: String, args: String): JSONObject {
+            val line = JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", "tools/call")
+                .put("params", JSONObject().put("name", name).put("arguments", JSONObject(args))).toString()
+            val result = JSONObject(server.handle(line)!!).getJSONObject("result")
+            assertFalse(result.toString(), result.getBoolean("isError"))
+            return JSONObject(result.getJSONArray("content").getJSONObject(0).getString("text"))
+        }
+        repeat(3) { n ->
+            val id = call("add_task", """{"title":"Essay $n","kind":"essay"}""").getString("id")
+            call("start_task", """{"id":"$id"}""")
+            clock += 60 * 60_000L
+            call("stop_task", """{"part":"draft","task_done":true}""")
+        }
+        val stats = call("task_stats", "{}").getJSONArray("kinds").getJSONObject(0)
+        assertEquals(60, stats.getJSONObject("whole_task").getInt("median_minutes"))
+        assertEquals(3, stats.getJSONObject("parts").getJSONObject("draft").getInt("times"))
+        // No kind and no minutes: both come from the earlier essays.
+        val next = call("add_task", """{"title":"Essay on rivers"}""")
+        assertEquals("essay", next.getString("kind"))
+        assertEquals(60, next.getInt("minutes"))
+    }
+
+    @Test
+    fun `finishing a repeating task here makes the next one once`() {
+        val desk = store("repeat")
+        val id = desk.add("Water", 5, "2027-01-04 17:00").id
+        val state = File(File(root, "repeat"), "tasks-state.jsonl")
+        val loaded = TaskSyncState.load(state)
+        val rule = desk.list().tasks.single().copy(recurrenceJson = "{\"every\":1,\"unit\":\"day\"}")
+        loaded.merge(changes(loaded.log, desk.list().tasks, listOf(rule), loaded.device, clock++)).save(state)
+        desk.setCompleted(id, true)
+        desk.setCompleted(id, true)
+        assertEquals(listOf(id, "$id~1"), desk.list().tasks.map { it.id }.sorted())
+        desk.setCompleted(id, false)
+        assertEquals(listOf(id), desk.list().tasks.map { it.id })
+        desk.setCompleted(id, true)
+        assertEquals(listOf(id, "$id~1"), desk.list().tasks.map { it.id }.sorted())
     }
 }

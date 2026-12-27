@@ -61,12 +61,16 @@ fun main() = application {
                 private fun run(change: TaskStore.() -> Unit) {
                     scope.launch { tasksAfter(change); syncNow() }
                 }
-                override fun add(title: String, minutes: Long, due: String, priority: Int) =
-                    run { add(title, minutes, due, priority) }
-                override fun edit(id: String, title: String, minutes: Long, due: String, priority: Int) =
-                    run { edit(id, title, minutes, due, priority) }
+                override fun add(title: String, minutes: Long?, due: String, priority: Int, kind: String) =
+                    run { add(title, minutes, due, priority, kind) }
+                override fun edit(id: String, title: String, minutes: Long?, due: String, priority: Int, kind: String) =
+                    run { edit(id, title, minutes, due, priority, kind) }
                 override fun setCompleted(id: String, completed: Boolean) = run { setCompleted(id, completed) }
                 override fun delete(id: String) = run { delete(id) }
+                override fun logTime(id: String, minutes: Long) = run { logTime(id, minutes) }
+                override fun startTimer(id: String) = run { startTimer(id) }
+                override fun stopTimer(id: String, part: String?, minutes: Long?) = run { stopTimer(id, part, minutes) }
+                override fun fixLast(id: String, minutes: Long) = run { fixLast(id, minutes) }
             }
         }
         LaunchedEffect(store) {

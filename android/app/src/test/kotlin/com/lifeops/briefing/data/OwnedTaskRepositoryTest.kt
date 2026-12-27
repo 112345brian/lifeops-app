@@ -34,14 +34,18 @@ class OwnedTaskRepositoryTest {
         assertTrue(db.taskCacheDao().getAll().isEmpty())
     }
 
-    @Test fun progressIsCappedAndUndoReopensCompletedTask() = runBlocking {
+    @Test fun progressKeepsOverrunsAndNeverCompletes() = runBlocking {
         val a = repository.create("Report", 60_000, 0)
         assertEquals(40_000L, repository.recordProgress(a.id, 20_000).remainingDurationMillis)
-        val done = repository.recordProgress(a.id, Long.MAX_VALUE)
-        assertTrue(done.completed)
-        assertEquals(60_000L, done.completedDurationMillis)
+        val over = repository.recordProgress(a.id, 100_000)
+        assertFalse(over.completed)
+        assertEquals(120_000L, over.spentDurationMillis)
+        // Still open and never negative.
+        assertEquals(60_000L, over.remainingDurationMillis)
+        assertEquals(listOf(a.id), db.ownedTaskDao().getOutstanding().map { it.id })
+        repository.setCompleted(a.id, true)
         val reopened = repository.setCompleted(a.id, false)
-        assertEquals(60_000L, reopened.remainingDurationMillis)
+        assertEquals(120_000L, reopened.spentDurationMillis)
         assertEquals(listOf(a.id), db.ownedTaskDao().getOutstanding().map { it.id })
     }
 
@@ -129,7 +133,7 @@ class OwnedTaskRepositoryTest {
             it.version = 3
         }
         val after = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
-            .allowMainThreadQueries().addMigrations(LifeOpsDatabase.MIGRATION_3_4).build()
+            .allowMainThreadQueries().addMigrations(LifeOpsDatabase.MIGRATION_3_4, LifeOpsDatabase.MIGRATION_4_5).build()
         try {
             assertEquals("Keep this", after.taskCacheDao().getById("keep")?.title)
             assertTrue(after.ownedTaskDao().getAll().isEmpty())

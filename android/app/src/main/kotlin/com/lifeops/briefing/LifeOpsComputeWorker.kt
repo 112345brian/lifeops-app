@@ -656,6 +656,7 @@ class LifeOpsComputeWorker(
         // static Mutex genuinely covers every possible concurrent caller.
         tickMutex.withLock {
             doComputeTick().also { runRoutineOnDueFromConfig() }.also { TaskSync.syncIfConfigured(applicationContext) }
+                .also { DeadlineReminders.checkFromConfig(applicationContext) }
                 .also { SnapshotExport.exportIfConfigured(applicationContext) }
         }
     }

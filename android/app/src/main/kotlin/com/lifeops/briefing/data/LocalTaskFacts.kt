@@ -24,7 +24,7 @@ fun withOwnedTasks(remote: List<RawTaskItem>, owned: List<OwnedTaskEntity>, zone
             id = it.id, title = it.title,
             dueDateTime = it.deadlineEpochMillis?.let { due -> LocalDateTime.ofInstant(Instant.ofEpochMilli(due), zone).toString() },
             durationMinutes = (it.estimatedDurationMillis / 60_000).toInt(),
-            progressMinutes = (it.completedDurationMillis / 60_000).toInt(),
+            progressMinutes = ((it.estimatedDurationMillis - it.remainingDurationMillis) / 60_000).toInt(),
         )
     }
 }

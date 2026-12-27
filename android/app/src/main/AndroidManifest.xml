@@ -241,6 +241,10 @@
             </intent-filter>
         </service>
 
+        <!-- "Tomorrow" on a deadline reminder; only this app sends it. -->
+        <receiver
+            android:name=".DeadlineSnoozeReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

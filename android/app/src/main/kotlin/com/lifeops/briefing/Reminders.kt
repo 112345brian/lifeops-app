@@ -36,7 +36,10 @@ internal object Reminders {
      * phone would not show it (no permission, or blocked): nothing is recorded
      * then, so it is posted once notifications are allowed.
      */
-    fun postOnce(context: Context, key: String, instance: String, title: String, text: String): Boolean {
+    fun postOnce(
+        context: Context, key: String, instance: String, title: String, text: String,
+        action: NotificationCompat.Action? = null,
+    ): Boolean {
         if (prefs(context).getString(key, null) == instance) return true
         ensureChannel(context)
         val manager = NotificationManagerCompat.from(context)
@@ -54,6 +57,7 @@ internal object Reminders {
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(open)
             .setAutoCancel(true)
+            .apply { action?.let(::addAction) }
             .build()
         try {
             manager.notify(key, 0, notification)
@@ -67,6 +71,11 @@ internal object Reminders {
     /** Takes a notification off the shade without forgetting it was sent. */
     fun cancel(context: Context, key: String) {
         NotificationManagerCompat.from(context).cancel(key, 0)
+    }
+
+    /** Lets the same instance be posted again. */
+    fun forget(context: Context, key: String) {
+        prefs(context).edit().remove(key).apply()
     }
 
     /** Asks for POST_NOTIFICATIONS (Android 13+) the first time the app is opened. */

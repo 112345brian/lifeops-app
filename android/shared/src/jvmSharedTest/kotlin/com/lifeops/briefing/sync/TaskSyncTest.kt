@@ -1,6 +1,7 @@
 package com.lifeops.briefing.sync
 
 import com.lifeops.briefing.PlatformTest
+import com.lifeops.briefing.data.nextInstance
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -168,7 +169,7 @@ class TaskSyncTest : PlatformTest() {
             "{\"v\":1,\"d\":\"b\",\"t\":9,\"id\":\"t\",\"set\":{\"title\":\"  \",\"estimatedDurationMillis\":0," +
                 "\"completed\":\"yes\",\"completedDurationMillis\":999999999,\"deadlineEpochMillis\":\"soon\"}}",
         )!!
-        assertEquals(task("t").copy(completedDurationMillis = 60_000), materialize(listOf(create, bad)).single())
+        assertEquals(task("t").copy(completedDurationMillis = 999_999_999), materialize(listOf(create, bad)).single())
         assertNull(TaskOp.parse("{\"v\":1,\"d\":\"b\",\"t\":-1,\"id\":\"t\",\"del\":true}"))
     }
 
@@ -210,5 +211,55 @@ class TaskSyncTest : PlatformTest() {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    private val repeating = SyncTask(
+        "local:r", "Water", 60_000, earliestStartEpochMillis = 0, deadlineEpochMillis = 1_000_000,
+        recurrenceJson = "{\"every\":1,\"unit\":\"day\"}",
+    )
+
+    /** Finishes [id] the way either device does: the next instance comes with it. */
+    private fun Device.finish(id: String, at: Long) = edit(at) { tasks ->
+        val done = tasks.single { it.id == id }.copy(completed = true)
+        val next = nextInstance(done, at)!!
+        tasks.map { if (it.id == id) done else it } + listOfNotNull(next.takeIf { n -> tasks.none { it.id == n.id } })
+    }
+
+    @Test
+    fun `both devices finishing a repeat make one next instance, and later work on it stays`() {
+        val (phone, desk) = pair()
+        desk.edit(10) { listOf(repeating) }
+        desk.sync()
+        phone.sync()
+        desk.finish("local:r", 20)
+        desk.finish("local:r~1", 30)
+        // The phone, offline, finishes the first one much later.
+        phone.finish("local:r", 5_000)
+        phone.sync()
+        desk.sync()
+        phone.sync()
+        assertEquals(phone.tasks, desk.tasks)
+        assertEquals(listOf("local:r", "local:r~1", "local:r~2"), desk.tasks.map { it.id })
+        assertEquals(listOf("local:r~2"), desk.tasks.filter { !it.completed }.map { it.id })
+    }
+
+    @Test
+    fun `a repeat undone and finished again comes back on both devices`() {
+        val (phone, desk) = pair()
+        phone.edit(10) { listOf(repeating) }
+        phone.finish("local:r", 20)
+        phone.sync()
+        desk.sync()
+        desk.edit(30) { tasks -> tasks.filter { it.id == "local:r" }.map { it.copy(completed = false) } }
+        desk.finish("local:r", 40)
+        desk.sync()
+        phone.sync()
+        assertEquals(desk.tasks, phone.tasks)
+        assertEquals(listOf("local:r", "local:r~1"), phone.tasks.map { it.id })
+        // Deleting it still ends it.
+        phone.edit(50) { tasks -> tasks.filter { it.id != "local:r~1" } }
+        phone.sync()
+        desk.sync()
+        assertEquals(listOf("local:r"), desk.tasks.map { it.id })
     }
 }

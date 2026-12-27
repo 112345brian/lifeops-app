@@ -1,5 +1,10 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.Typical
+import com.lifeops.briefing.cleanKind
+import com.lifeops.briefing.kindTypical
+import com.lifeops.briefing.overallFactor
+import com.lifeops.briefing.partTypicals
 import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.scheduling.Due
 import com.lifeops.briefing.scheduling.busySpans
@@ -100,11 +105,19 @@ class McpServer(
         "add_task" -> saved(
             store.add(
                 title = args.text("title") ?: throw IllegalArgumentException("A title is needed"),
-                minutes = args.whole("minutes") ?: throw IllegalArgumentException("Minutes are needed"),
+                minutes = args.whole("minutes"),
                 due = args.text("due"),
                 priority = args.whole("priority")?.toInt() ?: 0,
+                kind = args.text("kind"),
             ),
         )
+        "start_task" -> {
+            val id = args.id()
+            store.startTimer(id)
+            JSONObject().put("id", id).put("started", dueText(store.timers().getValue(id), zone)).toString()
+        }
+        "stop_task" -> stopTask(args)
+        "task_stats" -> stats(args.text("kind"))
         "complete_task" -> saved(store.setCompleted(args.id(), args.flag("done") ?: true))
         "edit_task" -> saved(
             store.edit(
@@ -113,6 +126,7 @@ class McpServer(
                 minutes = args.whole("minutes"),
                 due = args.text("due"),
                 priority = args.whole("priority")?.toInt(),
+                kind = args.text("kind"),
             ),
         )
         "list_events" -> listEvents(args.whole("days")?.toInt() ?: 7)
@@ -123,6 +137,38 @@ class McpServer(
         // A change that has not reached the phone's side must not read as synced.
         val problem = sync()
         return json(task).putOpt("sync_problem", problem).toString()
+    }
+
+    private fun stopTask(args: JSONObject): String {
+        val running = store.timers().keys
+        val id = args.text("id") ?: running.singleOrNull()
+            ?: throw IllegalArgumentException(if (running.isEmpty()) "Nothing is being timed" else "A task id is needed")
+        require(id in running) { "That task is not being timed" }
+        // Naming a part is enough to mark it done.
+        val part = args.text("part") ?: "".takeIf { args.flag("part_done") == true }
+        store.stopTimer(id, part, args.whole("minutes"))
+        if (args.flag("task_done") == true) store.setCompleted(id, true)
+        return saved(requireNotNull(store.list().tasks.find { it.id == id }) { "No such task" })
+    }
+
+    private fun stats(kind: String?): String {
+        val problem = sync()
+        val list = store.list()
+        val past = list.tasks.map { it.toPast() }
+        fun typical(t: Typical) = JSONObject().put("median_minutes", t.median / 60_000)
+            .put("low_minutes", t.low / 60_000).put("high_minutes", t.high / 60_000).put("times", t.count)
+        val kinds = (kind?.let(::listOf) ?: past.mapNotNull { cleanKind(it.kind) }).distinctBy { it.lowercase() }
+        return JSONObject()
+            .put("kinds", JSONArray(kinds.map { name ->
+                JSONObject().put("kind", name).putOpt("whole_task", kindTypical(name, past)?.let(::typical))
+                    .put("parts", JSONObject().also { json ->
+                        partTypicals(name, past).forEach { (part, t) -> json.put(part, typical(t)) }
+                    })
+            }))
+            .putOpt("actual_over_estimate", overallFactor(past))
+            .put("running", JSONArray(list.timers.map { (id, at) -> JSONObject().put("id", id).put("since", dueText(at, zone)) }))
+            .putOpt("sync_problem", problem)
+            .toString()
     }
 
     private fun deadlineFit(hours: Int): String {
@@ -180,9 +226,12 @@ class McpServer(
         .put("title", task.title)
         .put("minutes", task.estimatedDurationMillis / 60_000)
         .put("minutes_left", task.remainingDurationMillis / 60_000)
+        .put("minutes_spent", task.spentDurationMillis / 60_000)
         .putOpt("due", task.deadlineEpochMillis?.let { dueText(it, zone) })
         .put("priority", task.priority)
         .put("done", task.completed)
+        .putOpt("kind", task.kind)
+        .put("minutes_guessed", task.estimateGuessed)
 
     private fun JSONObject.id(): String = text("id") ?: throw IllegalArgumentException("A task id is needed")
 
@@ -220,18 +269,28 @@ class McpServer(
             )
         val id = "id" to field("string", "Task id from list_tasks")
         val title = "title" to field("string", "What needs doing")
-        val minutes = "minutes" to field("integer", "Total time needed, in minutes")
+        val minutes = "minutes" to field("integer", "Total time needed, in minutes; leave out if the user gave none")
+        val kind = "kind" to field("string", "What sort of task, such as essay; suggested from the title if left out")
         val due = "due" to field("string", "2027-01-04 (end of day) or 2027-01-04 17:00, local time")
         val priority = "priority" to field("integer", "0 normal, 1 high, 2 highest")
         return JSONArray(
             listOf(
                 tool("list_tasks", "Tasks shared with the phone", emptyList(),
                     "include_done" to field("boolean", "Also list finished tasks")),
-                tool("add_task", "Add a task", listOf("title", "minutes"), title, minutes, due, priority),
+                tool("add_task", "Add a task", listOf("title"), title, minutes, due, priority, kind),
+                tool("start_task", "Start timing a task, when the user says they are starting it", listOf("id"), id),
+                tool("stop_task", "Stop timing and record the session", emptyList(),
+                    "id" to field("string", "Task id; may be left out when one task is being timed"),
+                    "part" to field("string", "Portion just finished, such as outline"),
+                    "part_done" to field("boolean", "A portion was finished, without a name"),
+                    "task_done" to field("boolean", "The whole task is finished"),
+                    "minutes" to field("integer", "What the session really took, if the timer was left running")),
+                tool("task_stats", "How long kinds of task and their parts usually take", emptyList(),
+                    "kind" to field("string", "Only this kind")),
                 tool("complete_task", "Mark a task done, or reopen it", listOf("id"), id,
                     "done" to field("boolean", "False reopens; default true")),
                 tool("edit_task", "Change a task; only the fields given. An empty due removes the deadline", listOf("id"),
-                    id, title, minutes, due, priority),
+                    id, title, minutes, due, priority, kind),
                 tool("deadline_fit", "Whether there is enough time before each deadline", emptyList(),
                     "hours_per_day" to field("integer", "Hours a day for these tasks; default is the desktop setting")),
                 tool("list_events", "Events from the phone's calendar, read only", emptyList(),
@@ -241,7 +300,8 @@ class McpServer(
     }
 
     private companion object {
-        val TOOL_NAMES = setOf("list_tasks", "add_task", "complete_task", "edit_task", "deadline_fit", "list_events")
+        val TOOL_NAMES = setOf("list_tasks", "add_task", "complete_task", "edit_task", "deadline_fit", "list_events",
+            "start_task", "stop_task", "task_stats")
     }
 }
 
