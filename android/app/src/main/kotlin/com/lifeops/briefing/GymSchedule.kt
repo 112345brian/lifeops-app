@@ -1,6 +1,8 @@
 package com.lifeops.briefing
 
 import com.lifeops.briefing.data.BlockedDayDao
+import com.lifeops.briefing.data.RoutineEntity
+import org.json.JSONObject
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
@@ -147,6 +149,31 @@ data class GymRules(
     val eveningEnd: String = "20:00",
     val windDownExemptWeekdays: Set<String> = DEFAULT_WIND_DOWN_EXEMPT_WEEKDAYS,
 )
+
+/**
+ * The saved "gym" routine as [GymRules]: its target, plus the overrides in
+ * [RoutineEntity.constraintsJson], keyed as `routine_store.py` and `plan()`'s
+ * `rules` name them (`floor`, `max_consecutive`, ...). A missing or unusable
+ * value keeps the default, so a half-typed edit cannot stop the tick.
+ */
+fun gymRulesFrom(routine: RoutineEntity?): GymRules {
+    val defaults = GymRules()
+    val target = routine?.timesPerWindow ?: defaults.target
+    val o = routine?.constraintsJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+        ?: return defaults.copy(target = target)
+    fun int(key: String, min: Int) = (o.opt(key) as? Int)?.takeIf { it >= min }
+    fun time(key: String) = (o.opt(key) as? String)?.takeIf { Regex("([01]\\d|2[0-3]):[0-5]\\d").matches(it) }
+    val exempt = o.optJSONArray("wind_down_exempt_weekdays")?.let { a -> (0 until a.length()).mapNotNull { a.opt(it) as? String }.toSet() }
+    return GymRules(
+        target = target,
+        floor = int("floor", 0) ?: defaults.floor,
+        maxConsecutive = int("max_consecutive", 1) ?: defaults.maxConsecutive,
+        allowMorning = o.opt("allow_morning") as? Boolean ?: defaults.allowMorning,
+        eveningStart = time("evening_start") ?: defaults.eveningStart,
+        eveningEnd = time("evening_end") ?: defaults.eveningEnd,
+        windDownExemptWeekdays = exempt ?: defaults.windDownExemptWeekdays,
+    )
+}
 
 /** `plan()`'s full input shape. Matches the top-level keys `plan()` reads
  * off `inp`: `today`, `sick_until`, `completed_count`, `completed_dates`,

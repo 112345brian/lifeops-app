@@ -158,9 +158,7 @@ fun TodayScreen(modifier: Modifier = Modifier) {
                 TodaySummary(
                     // A routine skipped or done today stops asking here; the next
                     // refresh recomputes the rest.
-                    briefing = data.briefing.copy(reasons = data.briefing.reasons.filterNot { reason ->
-                        routines.any { it.routine.id == reason.domain && (it.skipped || LocalDate.now() in it.doneDays) }
-                    }),
+                    briefing = data.briefing.quietFor(routines),
                     nextTasks = withLocalTasks(data.nextTasks, owned),
                     loading = loading,
                     notice = "Add the LifeOps widget to start syncing."

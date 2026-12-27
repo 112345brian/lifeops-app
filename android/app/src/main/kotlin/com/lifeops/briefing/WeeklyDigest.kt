@@ -2,11 +2,6 @@ package com.lifeops.briefing
 
 import android.content.Context
 import android.util.Log
-import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.state.getAppWidgetState
-import androidx.glance.appwidget.state.updateAppWidgetState
-import androidx.glance.state.PreferencesGlanceStateDefinition
-import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.LifeOpsDatabase
 import org.json.JSONObject
 import java.time.DayOfWeek
@@ -90,7 +85,7 @@ internal suspend fun buildDigestFacts(db: LifeOpsDatabase, now: LocalDateTime): 
 
     return JSONObject().apply {
         put("gym_done", daysWith("gym"))
-        put("gym_target", 4) // matches routine_store.py's own gym default
+        put("gym_target", db.routineDao().getById("gym")?.timesPerWindow ?: 4) // 4 = routine_store.py's default
         put("chores_done", daysWith("laundry") + daysWith("clean_room") + daysWith("clean_bathroom"))
         put("saw_partner", daysWith("partner"))
         put("saw_friends", daysWith("friends"))
@@ -104,13 +99,7 @@ internal suspend fun buildDigestFacts(db: LifeOpsDatabase, now: LocalDateTime): 
  * Anthropic API key is configured (`not config.ANTHROPIC_API_KEY`'s
  * on-device equivalent).
  *
- * Surfaces the digest text via [BriefingState.nudges] rather than a real
- * push notification -- this port's scope is moving the LLM call itself
- * on-device, not building a new phone-side notification-delivery mechanism
- * for it (the existing `nudges` list is the closest already-shipped surface
- * for "a sentence the widget should show," and reuses it rather than
- * inventing a parallel one). Wiring a dedicated notification for this is a
- * reasonable follow-up, not done here.
+ * Surfaces the digest text through [publishDigest] (widget nudge and notification).
  */
 internal suspend fun runWeeklyDigestIfDue(context: Context, db: LifeOpsDatabase, now: LocalDateTime) {
     val gatePrefs = context.getSharedPreferences(DIGEST_GATE_PREFS_NAME, Context.MODE_PRIVATE)
@@ -135,16 +124,13 @@ internal suspend fun runWeeklyDigestIfDue(context: Context, db: LifeOpsDatabase,
     // Mark done only now -- see KEY_LAST_DIGEST_SENT_DATE's kdoc.
     gatePrefs.edit().putString(KEY_LAST_DIGEST_SENT_DATE, now.toLocalDate().toString()).apply()
 
-    val manager = GlanceAppWidgetManager(context)
-    for (glanceId in manager.getGlanceIds(BriefingWidget::class.java)) {
-        val current = try {
-            getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId)[WidgetKeys.BRIEFING_JSON]
-                ?.let { BriefingState.fromJson(it) }
-        } catch (e: Exception) {
-            null
-        } ?: BriefingState.empty()
-        val updated = current.copy(nudges = current.nudges + digestText)
-        updateAppWidgetState(context, glanceId) { prefs -> prefs[WidgetKeys.BRIEFING_JSON] = updated.toJson() }
-        BriefingWidget().update(context, glanceId)
-    }
+    publishDigest(context, digestText, now)
+}
+
+/** On the widgets through Monday, and announced once. */
+internal suspend fun publishDigest(context: Context, text: String, now: LocalDateTime) {
+    val today = now.toLocalDate()
+    StickyNudges.publish(context, StickyNudges.DIGEST, text, today.plusDays(1))
+    // The digest is not regenerated, so a refused post is left to the widget.
+    Reminders.postOnce(context, StickyNudges.DIGEST, today.toString(), "Your week", text)
 }

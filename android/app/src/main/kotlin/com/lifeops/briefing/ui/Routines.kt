@@ -16,6 +16,7 @@ import com.lifeops.briefing.refreshSocialStateForAllWidgets
 import com.lifeops.briefing.status
 import java.time.LocalDate
 import java.time.LocalDateTime
+import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.withRule
 
 /** A routine with what its history says about it today. */
@@ -44,6 +45,12 @@ fun keepOrder(shown: List<RoutineView>, fresh: List<RoutineView>): List<RoutineV
     val place = shown.withIndex().associate { it.value.routine.id to it.index }
     return fresh.sortedBy { place[it.routine.id] ?: place.size }
 }
+
+/** The briefing without reasons for routines already skipped or done today. */
+fun BriefingState.quietFor(routines: List<RoutineView>, today: LocalDate = LocalDate.now()): BriefingState =
+    copy(reasons = reasons.filterNot { reason ->
+        routines.any { it.routine.id == reason.domain && (it.skipped || today in it.doneDays) }
+    })
 
 /** Reads and records routine history on this phone. Nothing here writes to an account. */
 object RoutineLog {

@@ -57,25 +57,9 @@ import java.time.ZoneOffset
  * `modifiedAfter` narrows what gets fetched at all (that's purely a fetch-
  * size optimization -- correctness comes entirely from the by-id check).
  *
- * **Known gap, mirrored faithfully from the Python source, not introduced by
- * this port**: [result.processed]/`lastRunEpochMillis` are only persisted
- * ONCE, after every create in this run's `result.creates` has been
- * attempted (same order of operations as `run_chore`: the `for c in
- * out["creates"]:` loop runs to completion BEFORE `st["processed"] =
- * out["processed"]` is ever assigned). If [creator]'s `create` call throws
- * partway through a multi-create batch (e.g. a real, non-429 FlowSavvy HTTP
- * error on the second of three), NONE of this run's newly-processed ids get
- * persisted -- not even the ones whose `createTask` call already succeeded
- * moments earlier -- so a retried next tick can call `createTask` AGAIN for
- * those already-created occurrences, producing a duplicate FlowSavvy task.
- * This is a real, live risk, but it is the Python source's own behavior
- * (same all-or-nothing ordering), not a regression this port introduces; a
- * per-create incremental persist would close it, but `plan()`'s output
- * shape (`ChoreCreate` carries no originating chore id to key an incremental
- * write off of) would need to change to do that safely, which is out of
- * scope for reusing the already-tested `plan()` verbatim. Flagged here per
- * this task's own "document rather than silently pick" instruction, not
- * silently fixed or silently ignored.
+ * Unlike the Python source, the ledger is saved after each successful create,
+ * not once per batch. What remains: a create the server applied but never
+ * answered can still be repeated.
  */
 
 /** One completed FlowSavvy task's raw fields this cycle needs -- mirrors
@@ -244,34 +228,45 @@ internal suspend fun runChoreCycle(
         )
     }
 
-    val result = plan(ChorePlanInput(completed = completed, processed = processed))
-
-    // Batch commit -- see this file's top-level kdoc for the exact ordering
-    // this mirrors from `run_chore` (and the known partial-failure gap that
-    // ordering carries, unchanged from the Python source).
-    for (c in result.creates) {
-        creator.create(
-            mapOf(
-                "title" to c.title,
-                "listId" to c.listId,
-                "durationMinutes" to c.durationMinutes,
-                "minLengthMinutes" to c.minLengthMinutes,
-                "priority" to c.priority,
-                "schedulingHoursId" to c.schedulingHoursId,
-                "notes" to c.notes,
-                "dueDateTime" to c.dueDateTime,
-                "canBeStartedAt" to c.canBeStartedAt,
-                "isAutoIgnored" to false,
-            ),
-        )
+    // One completion at a time, saving after each create, so a failure part-way
+    // does not re-create the earlier ones on retry. The fetch cursor only moves
+    // once everything succeeded.
+    var ledger = processed
+    var created = 0
+    for (chore in completed) {
+        val result = plan(ChorePlanInput(completed = listOf(chore), processed = ledger))
+        ledger = result.processed
+        for (c in result.creates) {
+            creator.create(
+                mapOf(
+                    "title" to c.title,
+                    "listId" to c.listId,
+                    "durationMinutes" to c.durationMinutes,
+                    "minLengthMinutes" to c.minLengthMinutes,
+                    "priority" to c.priority,
+                    "schedulingHoursId" to c.schedulingHoursId,
+                    "notes" to c.notes,
+                    "dueDateTime" to c.dueDateTime,
+                    "canBeStartedAt" to c.canBeStartedAt,
+                    "isAutoIgnored" to false,
+                ),
+            )
+            created++
+            db.choreCycleStateDao().upsert(
+                ChoreCycleStateEntity(
+                    processedIdsJoined = encodeProcessedIds(ledger),
+                    lastRunEpochMillis = state?.lastRunEpochMillis ?: 0L,
+                ),
+            )
+        }
     }
 
     db.choreCycleStateDao().upsert(
         ChoreCycleStateEntity(
-            processedIdsJoined = encodeProcessedIds(result.processed),
+            processedIdsJoined = encodeProcessedIds(ledger),
             lastRunEpochMillis = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
         ),
     )
 
-    return result.creates.size
+    return created
 }

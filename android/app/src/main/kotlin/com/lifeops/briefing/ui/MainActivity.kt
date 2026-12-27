@@ -1,5 +1,8 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.rules.RoutineRules
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.selectable
@@ -67,6 +70,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
         )
         ThemePref.load(this)
+        com.lifeops.briefing.Reminders.requestPermissionOnce(this)
         setContent {
             val dark = ThemePref.isDark()
             // The system bar icons follow the chosen theme, not only the system's.
@@ -120,7 +124,8 @@ private fun LifeOpsApp() {
                 var briefing by remember { mutableStateOf(BriefingState.empty()) }
                 val context = LocalContext.current
                 LaunchedEffect(Unit) {
-                    briefing = TodayRepository.load(context).briefing
+                    val loaded = TodayRepository.load(context).briefing
+                    briefing = loaded.quietFor(withContext(Dispatchers.IO) { RoutineRules.load(context).first })
                 }
                 Scaffold(topBar = { TopAppBar(title = { Text("Attention") }) }) { inner ->
                     AttentionScreen(briefing = briefing, modifier = Modifier.padding(inner))

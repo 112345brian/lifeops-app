@@ -12,7 +12,7 @@
          registering the FCM token with the server (the briefing push itself,
          once delivered, needs no permission: Firebase handles that). -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Notifications a rule script asks for. -->
+    <!-- Routine, gym, weekly-digest and rule-script notifications. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- LocationReporter's one-shot GPS fix (see that file for the
