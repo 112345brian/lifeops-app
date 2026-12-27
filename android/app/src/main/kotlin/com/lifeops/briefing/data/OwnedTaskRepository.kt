@@ -63,8 +63,9 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
         val entries = logEntries(task.spentJson)
         require(entryId in entries) { "No such session" }
         require(millis in 0..MAX_LOG_MILLIS) { "Minutes must be 0 to ${MAX_LOG_MILLIS / 60_000}" }
-        task.copy(spentJson = logJson(entries + (entryId to millis)))
-            .also { database.ownedTaskDao().update(it) }
+        database.ownedTaskDao().update(task.copy(spentJson = logJson(entries + (entryId to millis))))
+        applyLearned()
+        requireNotNull(database.ownedTaskDao().getById(id))
     }
 
     /** Puts what has been learned into open tasks: those whose estimate the user never

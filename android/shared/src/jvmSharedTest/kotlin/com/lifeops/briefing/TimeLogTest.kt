@@ -36,7 +36,7 @@ class TimeLogTest : PlatformTest() {
         assertEquals(7_200_000L, over.spentDurationMillis)
         assertEquals(900_000L, over.remainingDurationMillis)
         assertEquals(0L, over.copy(completed = true).remainingDurationMillis)
-        assertEquals("Over by 60 min", leftLabel(3_600_000, 7_200_000, 900_000))
+        assertEquals("Over by 1 h, 15 min left", leftLabel(3_600_000, 7_200_000, 900_000))
         val legacy = materialize(listOf(TaskOp.parse("{\"v\":1,\"d\":\"d\",\"t\":1,\"id\":\"a\",\"set\":{\"title\":\"E\"," +
             "\"estimatedDurationMillis\":60000,\"earliestStartEpochMillis\":0,\"completedDurationMillis\":90000}}")!!)).single()
         assertEquals(90_000L, legacy.spentDurationMillis)

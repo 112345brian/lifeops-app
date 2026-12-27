@@ -43,17 +43,29 @@ fun spentMillis(base: Long, json: String?): Long = logEntries(json).values.fold(
     minOf(sum + millis, MAX_TOTAL_MILLIS)
 }
 
-/** Never negative. An open task that has run past its estimate still needs a little
- * ([block]); how much more is unknown. */
+/** What work that should have been finished is still given: a quarter of [estimate],
+ * at least one [block], never more than the whole. */
+fun reserveMillis(estimate: Long, block: Long): Long = minOf(estimate, maxOf(block, estimate / 4))
+
+/** Never negative. An open task that has run past its estimate keeps [reserveMillis],
+ * since how much more is unknown. */
 fun remainingMillis(estimate: Long, spent: Long, block: Long, completed: Boolean): Long = when {
     completed -> 0
     spent < estimate -> estimate - spent
-    else -> minOf(block, estimate)
+    else -> reserveMillis(estimate, block)
 }
 
-/** "25 min left", or "Over by 10 min" once the estimate has passed. */
-fun leftLabel(estimate: Long, spent: Long, remaining: Long): String =
-    if (spent > estimate) "Over by ${(spent - estimate) / 60_000} min" else "${remaining / 60_000} min left"
+/** Whole minutes as shown, to the nearest. */
+fun shownMinutes(millis: Long): Long = (millis + 30_000) / 60_000
+
+/** "25 min left", or "Over by 10 min, 30 min left" once the estimate has passed.
+ * The figures agree with the time spent shown beside them. */
+fun leftLabel(estimate: Long, spent: Long, remaining: Long): String {
+    fun words(minutes: Long) = durationWords(minutes * 60_000)
+    val over = shownMinutes(spent) - shownMinutes(estimate)
+    val left = if (remaining == estimate - spent) -over else shownMinutes(remaining)
+    return (if (over > 0) "Over by ${words(over)}, " else "") + "${words(left)} left"
+}
 
 private const val MIN_SAMPLES = 5
 

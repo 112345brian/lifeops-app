@@ -151,6 +151,7 @@ class PomodoroReceiver : BroadcastReceiver() {
             try {
                 val repository = OwnedTaskRepository(LifeOpsDatabase.getInstance(app))
                 if (Pomodoro.isNext(intent.action)) Pomodoro.next(app, repository) else Pomodoro.end(app, repository)
+                TimerNotice.sync(app)
             } catch (e: Exception) {
                 Log.w("Pomodoro", "could not move on", e)
             } finally {

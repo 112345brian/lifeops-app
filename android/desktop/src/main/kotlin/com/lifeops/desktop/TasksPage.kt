@@ -24,6 +24,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.leftLabel
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import com.lifeops.briefing.durationWords
+import com.lifeops.briefing.shownMinutes
 import com.lifeops.briefing.Learning
 import com.lifeops.briefing.PastTask
 import com.lifeops.briefing.toPastTask
@@ -72,6 +76,7 @@ fun withSharedTasks(
     return next.copy(tasks = next.tasks + local)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TasksPage(
     tasks: List<SyncTask>,
@@ -129,8 +134,8 @@ fun TasksPage(
                         if (isLingering(task.deadlineEpochMillis, task.earliestStartEpochMillis, done, now.toEpochMilli())) {
                             Text("Lingering", style = MaterialTheme.typography.bodySmall)
                         }
-                        if (task.spentDurationMillis > 0) {
-                            Text("${task.spentDurationMillis / 60_000} min spent", style = MaterialTheme.typography.bodySmall)
+                        if (shownMinutes(task.spentDurationMillis) > 0) {
+                            Text("${durationWords(task.spentDurationMillis)} spent", style = MaterialTheme.typography.bodySmall)
                         }
                         val started = timers[task.id]
                         started?.let {
@@ -146,7 +151,7 @@ fun TasksPage(
                         task.deadlineEpochMillis?.let {
                             Text("Due ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall)
                         }
-                        Row {
+                        FlowRow {
                             TextButton(onClick = { commands?.setCompleted(task.id, !done) }) {
                                 Text(if (done) "Undo done" else "Mark done")
                             }

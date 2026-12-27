@@ -6,10 +6,16 @@ import com.lifeops.briefing.scheduling.WorkHours
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 
+// The tasks' logs are org.json, which only Robolectric provides here.
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class LateNoticeTest {
     private val now = Instant.parse("2027-01-04T08:00:00Z")
 

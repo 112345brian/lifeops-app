@@ -265,6 +265,9 @@
         <receiver
             android:name=".PomodoroReceiver"
             android:exported="false" />
+        <receiver
+            android:name=".TimerStopReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

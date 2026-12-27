@@ -55,7 +55,14 @@ fun lastSession(spentJson: String): Pair<String, Long>? =
     logEntries(spentJson).entries.maxWithOrNull(BY_TIME)?.let { it.key to it.value }
 
 /** Each named portion's time: every session since the portion before it. */
-fun partDurations(spentJson: String, partsJson: String): List<Pair<String, Long>> {
+fun partDurations(spentJson: String, partsJson: String): List<Pair<String, Long>> =
+    portions(spentJson, partsJson).map { it.first.lowercase() to it.second }
+
+/** The parts the user named, as typed, without the items of a breakdown. */
+fun namedParts(spentJson: String, partsJson: String): List<Pair<String, Long>> =
+    portions(spentJson, partsJson).filter { !it.first.startsWith("#") }
+
+private fun portions(spentJson: String, partsJson: String): List<Pair<String, Long>> {
     val marks = partMarks(partsJson)
     var running = 0L
     return logEntries(spentJson).entries.sortedWith(BY_TIME).mapNotNull { (id, millis) ->
@@ -63,7 +70,7 @@ fun partDurations(spentJson: String, partsJson: String): List<Pair<String, Long>
         val name = marks[id] ?: return@mapNotNull null
         val total = running
         running = 0
-        if (name.isBlank() || total <= 0) null else name.lowercase() to total
+        if (name.isBlank() || total <= 0) null else name to total
     }
 }
 
@@ -101,11 +108,11 @@ private fun rounded(millis: Long): Long {
 }
 
 fun durationWords(millis: Long): String {
-    val minutes = millis / 60_000
+    val minutes = shownMinutes(millis)
     return when {
         minutes < 60 -> "$minutes min"
-        minutes % 60 == 0L -> "${minutes / 60}h"
-        else -> "${minutes / 60}h ${minutes % 60}m"
+        minutes % 60 == 0L -> "${minutes / 60} h"
+        else -> "${minutes / 60} h ${minutes % 60} min"
     }
 }
 
