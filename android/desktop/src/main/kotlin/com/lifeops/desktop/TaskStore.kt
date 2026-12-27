@@ -14,6 +14,7 @@ import com.lifeops.briefing.items
 import com.lifeops.briefing.replan
 import com.lifeops.briefing.toPastTask
 import com.lifeops.briefing.withItem
+import com.lifeops.briefing.withDetails
 import com.lifeops.briefing.logEntries
 import com.lifeops.briefing.logJson
 import com.lifeops.briefing.partMarks
@@ -147,11 +148,13 @@ class TaskStore(
     fun add(
         title: String, minutes: Long?, due: String? = null, priority: Int = 0, kind: String? = null,
         recurrenceJson: String? = null, availableFrom: String? = null, listName: String? = null, hours: String? = null,
+        extras: TaskExtras = TaskExtras(),
     ): SyncTask {
         val name = cleanTitle(title)
         val id = "local:${UUID.randomUUID()}"
         val from = parseAvailable(availableFrom, zone)
         val deadline = parseDue(due, zone)
+        val repeat = extras.repeat.let { if (it == null) recurrenceJson else repeatFor(it, null, deadline, zone) }
         val task = SyncTask(
             id = id,
             title = name,
@@ -159,11 +162,11 @@ class TaskStore(
             earliestStartEpochMillis = from ?: now(),
             deadlineEpochMillis = deadline,
             priority = checkedPriority(priority),
-            recurrenceJson = if (from == null) recurrenceJson else withLead(recurrenceJson, from, deadline, zone),
+            recurrenceJson = if (from == null) repeat else withLead(repeat, from, deadline, zone),
             listName = cleanList(listName),
-            hoursSpec = hourSets().spec(hours),
+            hoursSpec = hourSets().spec(extras.hours ?: hours),
             estimateGuessed = minutes == null,
-        )
+        ).withExtras(extras)
         val saved = change { tasks ->
             tasks + task.copy(kind = if (kind == null) suggestKind(name, tasks.map { it.toPastTask() })?.kind else cleanKind(kind))
         }
@@ -174,17 +177,22 @@ class TaskStore(
     fun edit(
         id: String, title: String? = null, minutes: Long? = null, due: String? = null, priority: Int? = null,
         kind: String? = null, availableFrom: String? = null, listName: String? = null, hours: String? = null,
+        extras: TaskExtras = TaskExtras(),
     ): SyncTask {
         val sets = hourSets()
         return editOne(id) { task ->
         val deadline = if (due == null) task.deadlineEpochMillis else parseDue(due, zone)
         // Blank makes it available now.
         val from = availableFrom?.let { parseAvailable(it, zone) ?: minOf(now(), task.earliestStartEpochMillis) }
-        val rule = reanchored(task.recurrenceJson, task.deadlineEpochMillis, deadline, zone)
+        val rule = extras.repeat.let {
+            if (it == null) reanchored(task.recurrenceJson, task.deadlineEpochMillis, deadline, zone)
+            else repeatFor(it, task.recurrenceJson, deadline, zone)
+        }
+        val newHours = extras.hours ?: hours
         task.copy(
             earliestStartEpochMillis = from ?: task.earliestStartEpochMillis,
             listName = if (listName == null) task.listName else cleanList(listName),
-            hoursSpec = if (hours == null) task.hoursSpec else sets.spec(hours),
+            hoursSpec = if (newHours == null) task.hoursSpec else sets.spec(newHours),
             title = title?.let(::cleanTitle) ?: task.title,
             estimatedDurationMillis = minutes?.let(::millisFor) ?: task.estimatedDurationMillis,
             estimateGuessed = task.estimateGuessed && minutes == null,
@@ -192,8 +200,18 @@ class TaskStore(
             recurrenceJson = if (availableFrom == null) rule else withLead(rule, parseAvailable(availableFrom, zone), deadline, zone),
             priority = priority?.let(::checkedPriority) ?: task.priority,
             kind = if (kind == null) task.kind else cleanKind(kind),
-        )
+        ).withExtras(extras)
         }
+    }
+
+    private fun SyncTask.withExtras(extras: TaskExtras): SyncTask {
+        require(extras.minimumBlockMillis == null || extras.minimumBlockMillis > 0) { "Shortest block must be positive" }
+        val task = copy(
+            wholeBlock = extras.wholeBlock ?: wholeBlock,
+            dropIfMissed = extras.dropIfMissed ?: dropIfMissed,
+            minimumBlockMillis = extras.minimumBlockMillis ?: minimumBlockMillis,
+        )
+        return extras.details?.let(task::withDetails) ?: task
     }
 
     /** Same effect as the phone: time spent is kept either way, finishing a repeating

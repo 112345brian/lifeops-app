@@ -10,6 +10,11 @@ import com.lifeops.briefing.items
 import com.lifeops.briefing.toPastTask
 import com.lifeops.briefing.withItem
 import com.lifeops.briefing.cleanKind
+import com.lifeops.briefing.cleanColour
+import com.lifeops.briefing.withDetails
+import com.lifeops.briefing.TaskDetails
+import com.lifeops.briefing.TASK_COLOURS
+import com.lifeops.briefing.MAX_BUFFER_MINUTES
 import com.lifeops.briefing.learnedEstimate
 import com.lifeops.briefing.suggestKind
 import com.lifeops.briefing.kindTypical
@@ -173,7 +178,8 @@ class McpServer(
         }
         "complete_task" -> saved(store.setCompleted(args.id(), args.flag("done") ?: true))
         "edit_task" -> saved(
-            store.edit(
+            // Read first, so a bad value changes nothing.
+            options(args).let { options -> store.edit(
                 id = args.id(),
                 title = args.text("title"),
                 minutes = args.whole("minutes"),
@@ -183,7 +189,7 @@ class McpServer(
                 availableFrom = args.text("available_from"),
                 listName = args.text("list"),
                 hours = args.text("hours"),
-            ).let { edited -> options(edited, args) }.let { edited -> args.text("sheet")?.let { sheet -> store.update(edited.id) { it.copy(sheet = sheet.take(2000).ifBlank { null }) } } ?: edited },
+            ).let { edited -> options?.let { store.update(edited.id, it) } ?: edited }.let { edited -> args.text("sheet")?.let { sheet -> store.update(edited.id) { it.copy(sheet = sheet.take(2000).ifBlank { null }) } } ?: edited } },
         )
         "list_events" -> listEvents(args.whole("days")?.toInt() ?: 7)
         "list_hours" -> {
@@ -213,26 +219,42 @@ class McpServer(
                 .put("minutes_guessed", minutes == null).putOpt("kind", cleanKind(kind))
                 .putOpt("due", due).put("priority", priority).putOpt("understood", read?.summary()).toString()
         }
-        val added = options(
-            store.add(title, minutes, due, priority, args.text("kind"), read?.repeat?.toJson(read.deadline),
-                args.text("available_from"), args.text("list"), args.text("hours")),
-            args,
-        )
+        val options = options(args)
+        val plain = store.add(title, minutes, due, priority, args.text("kind"), read?.repeat?.toJson(read.deadline),
+            args.text("available_from"), args.text("list"), args.text("hours"))
+        val added = options?.let { store.update(plain.id, it) } ?: plain
         val task = args.text("sheet")?.let { sheet -> store.update(added.id) { it.copy(sheet = sheet.take(2000)) } } ?: added
         val problem = sync()
         return json(task).putOpt("understood", read?.summary()).putOpt("sync_problem", problem).toString()
     }
 
-    /** The flags that only need storing. */
-    private fun options(task: SyncTask, args: JSONObject): SyncTask {
+    /** The fields that only need storing, checked; null when none is given. */
+    private fun options(args: JSONObject): ((SyncTask) -> SyncTask)? {
         val whole = args.flag("one_sitting")
         val drop = args.flag("drop_if_missed")
         val block = args.whole("shortest_block_minutes")
         require(block == null || block in 1..1440) { "Shortest block is 1 to 1440 minutes" }
-        if (whole == null && drop == null && block == null) return task
-        return store.update(task.id) {
-            it.copy(wholeBlock = whole ?: it.wholeBlock, dropIfMissed = drop ?: it.dropIfMissed,
-                minimumBlockMillis = block?.times(60_000) ?: it.minimumBlockMillis)
+        val notes = args.text("notes")
+        val location = args.text("location")
+        val colour = args.text("colour")
+        require(colour == null || colour.isBlank() || cleanColour(colour) != null) {
+            "Colour is ${TASK_COLOURS.joinToString { it.first.lowercase() }} or #RRGGBB"
+        }
+        fun buffer(name: String): Int? = args.whole(name)?.also {
+            require(it in 0..MAX_BUFFER_MINUTES) { "A buffer is 0 to $MAX_BUFFER_MINUTES minutes" }
+        }?.toInt()
+        val before = buffer("buffer_before_minutes")
+        val after = buffer("buffer_after_minutes")
+        if (listOf(whole, drop, block, notes, location, colour, before, after).all { it == null }) return null
+        return { task ->
+            task.copy(wholeBlock = whole ?: task.wholeBlock, dropIfMissed = drop ?: task.dropIfMissed,
+                minimumBlockMillis = block?.times(60_000) ?: task.minimumBlockMillis,
+            ).withDetails(
+                TaskDetails(
+                    notes ?: task.notes, location ?: task.location, colour ?: task.colour,
+                    before ?: task.bufferBeforeMinutes, after ?: task.bufferAfterMinutes,
+                ),
+            )
         }
     }
 
@@ -449,6 +471,11 @@ class McpServer(
         .putOpt("available_from", task.earliestStartEpochMillis.takeIf { !task.isAvailable(now().toEpochMilli()) }
             ?.let { dueText(it, zone) })
         .putOpt("list", task.listName)
+        .putOpt("notes", task.notes)
+        .putOpt("location", task.location)
+        .putOpt("colour", task.colour)
+        .putOpt("buffer_before_minutes", task.bufferBeforeMinutes.takeIf { it > 0 })
+        .putOpt("buffer_after_minutes", task.bufferAfterMinutes.takeIf { it > 0 })
         .putOpt("hours", task.hoursSpec?.let(sets::label))
         .put("lingering", isLingering(task.deadlineEpochMillis, task.earliestStartEpochMillis,
             task.completed, now().toEpochMilli()))
@@ -504,6 +531,11 @@ class McpServer(
         val oneSitting = "one_sitting" to field("boolean", "Never split in a day schedule")
         val shortest = "shortest_block_minutes" to field("integer", "Shortest piece in a day schedule")
         val dropMissed = "drop_if_missed" to field("boolean", "A missed repeat moves to the next one")
+        val notes = "notes" to field("string", "Plain text; empty removes them")
+        val location = "location" to field("string", "Where; empty removes it")
+        val colour = "colour" to field("string", "red, orange, yellow, green, blue, purple, grey or #RRGGBB; empty removes it")
+        val before = "buffer_before_minutes" to field("integer", "Time kept free before the work")
+        val after = "buffer_after_minutes" to field("integer", "Time kept free after the work")
         fun list(description: String, required: List<String>, vararg fields: Pair<String, JSONObject>) =
             JSONObject().put("type", "array").put("description", description).put(
                 "items",
@@ -538,6 +570,7 @@ class McpServer(
                 tool("add_task", "Add a task: a title, or one typed line", emptyList(),
                     "line" to field("string", "Instead of title, e.g. essay 2h @friday !high every week"),
                     title, minutes, due, priority, kind, sheet, from, inList, hours, oneSitting, shortest, dropMissed,
+                    notes, location, colour, before, after,
                     "preview" to field("boolean", "Only show what would be saved")),
                 tool("start_task", "Start timing a task, when the user says they are starting it", listOf("id"), id),
                 tool("stop_task", "Stop timing and record the session", emptyList(),
@@ -551,7 +584,8 @@ class McpServer(
                 tool("complete_task", "Mark a task done, or reopen it", listOf("id"), id,
                     "done" to field("boolean", "False reopens; default true")),
                 tool("edit_task", "Change a task; only the fields given. An empty due removes the deadline", listOf("id"),
-                    id, title, minutes, due, priority, kind, sheet, from, inList, hours, oneSitting, shortest, dropMissed),
+                    id, title, minutes, due, priority, kind, sheet, from, inList, hours, oneSitting, shortest, dropMissed,
+                    notes, location, colour, before, after),
                 tool("deadline_fit", "Whether there is enough time before each deadline", emptyList(),
                     "hours_per_day" to field("integer", "The same hours every working day; default is the desktop's hours by weekday")),
                 tool("list_hours", "Named scheduling hours, the default, each list's, and days off", emptyList()),

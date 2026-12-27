@@ -29,3 +29,11 @@ fun ownedTasksBeforeEight(db: SQLiteDatabase) {
             "`claudeWhy` TEXT, `sheet` TEXT, PRIMARY KEY(`id`))",
     )
 }
+
+/** The columns v8 added to `owned_tasks`, on top of [ownedTasksBeforeEight]. */
+fun ownedTasksAtEight(db: SQLiteDatabase) {
+    db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `listName` TEXT")
+    db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `hoursSpec` TEXT")
+    db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `wholeBlock` INTEGER NOT NULL DEFAULT 0")
+    db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `dropIfMissed` INTEGER NOT NULL DEFAULT 0")
+}

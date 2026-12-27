@@ -1,6 +1,7 @@
 package com.lifeops.briefing.data
 
 import com.lifeops.briefing.availability.WeeklyWindows
+import com.lifeops.briefing.details
 import com.lifeops.briefing.freshItems
 import com.lifeops.briefing.sync.SyncTask
 import java.time.DayOfWeek
@@ -166,7 +167,8 @@ fun isUntouchedSuccessor(previous: SyncTask, successor: SyncTask): Boolean {
     return !successor.completed && successor.spentDurationMillis == 0L &&
         successor.title == previous.title && successor.priority == previous.priority &&
         (successor.estimateGuessed || successor.estimatedDurationMillis == previous.estimatedDurationMillis) &&
-        successor.recurrenceJson == previous.recurrenceJson && (successor.deadlineEpochMillis ?: -1L) == made
+        successor.recurrenceJson == previous.recurrenceJson && successor.details == previous.details &&
+        (successor.deadlineEpochMillis ?: -1L) == made
 }
 
 /** The instance [id] repeats, or null if it is the first. */

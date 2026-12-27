@@ -192,6 +192,7 @@ internal fun assignmentsFromTasks(tasks: List<RawTaskItem>, now: LocalDateTime):
             priority = t.priority,
             hours = t.hours,
             list = t.list,
+            bufferMinutes = t.bufferMinutes,
             title = t.title ?: "",
             dueInHours = hours,
             dueInDays = hours / 24.0,

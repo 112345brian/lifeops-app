@@ -55,7 +55,7 @@ object TaskSync {
         }
     }
 
-    /** True when the sync changed the phone's tasks. */
+    /** True when the sync changed the phone's tasks or routine windows. */
     internal suspend fun sync(
         db: LifeOpsDatabase,
         remote: OpsRemote,
@@ -74,6 +74,13 @@ object TaskSync {
         } catch (e: IOException) {
             record(db, stateFile, now)
             throw e
+        }
+        // Before the cursor is saved, so a crash fetches them again; applying twice does nothing.
+        fetched.routineEdits.sortedBy { it.at }.forEach { edit ->
+            val routine = routinesWithDefaults(db).find { it.id == edit.routine } ?: return@forEach
+            val constraints = edit.applyTo(routine.constraintsJson) ?: return@forEach
+            db.routineDao().upsert(routine.copy(constraintsJson = constraints))
+            changed = true
         }
         // In one transaction, so an edit made meanwhile cannot be written over.
         val state = db.withTransaction {
@@ -163,12 +170,12 @@ internal fun OwnedTaskEntity.toSync() = SyncTask(
     id, title, estimatedDurationMillis, completedDurationMillis, earliestStartEpochMillis, deadlineEpochMillis,
     priority, completed, splittable, minimumBlockMillis, dependenciesJson, pinnedBlocksJson, recurrenceJson,
     sourceProvider, sourceId, sourceJson, spentJson, partsJson, kind, estimateGuessed, shape, itemsJson, claudeMillis, claudeWhy, sheet,
-    listName, hoursSpec, wholeBlock, dropIfMissed,
+    listName, hoursSpec, wholeBlock, dropIfMissed, notes, location, colour, bufferBeforeMinutes, bufferAfterMinutes,
 )
 
 internal fun SyncTask.toEntity() = OwnedTaskEntity(
     id, title, estimatedDurationMillis, completedDurationMillis, earliestStartEpochMillis, deadlineEpochMillis,
     priority, completed, splittable, minimumBlockMillis, dependenciesJson, pinnedBlocksJson, recurrenceJson,
     sourceProvider, sourceId, sourceJson, spentJson, partsJson, kind, estimateGuessed, shape, itemsJson, claudeMillis, claudeWhy, sheet,
-    listName, hoursSpec, wholeBlock, dropIfMissed,
+    listName, hoursSpec, wholeBlock, dropIfMissed, notes, location, colour, bufferBeforeMinutes, bufferAfterMinutes,
 )

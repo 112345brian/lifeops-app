@@ -95,6 +95,7 @@ data class Assignment(
     val hours: String? = null,
     /** The list it is filed in. */
     val list: String? = null,
+    val bufferMinutes: Int = 0,
 )
 
 /** One `(message, severity)` alert, mirroring the Python tuple shape verbatim. */

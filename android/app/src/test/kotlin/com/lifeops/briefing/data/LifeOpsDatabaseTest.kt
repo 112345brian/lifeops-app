@@ -407,7 +407,8 @@ class LifeOpsDatabaseTest {
         context.deleteDatabase(name)
         fun open() = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
             .allowMainThreadQueries()
-            .addMigrations(LifeOpsDatabase.MIGRATION_6_7, LifeOpsDatabase.MIGRATION_7_8, LifeOpsDatabase.MIGRATION_8_9).build()
+            .addMigrations(LifeOpsDatabase.MIGRATION_6_7, LifeOpsDatabase.MIGRATION_7_8, LifeOpsDatabase.MIGRATION_8_9,
+                LifeOpsDatabase.MIGRATION_9_10).build()
         // Only `routines` (7) and `owned_tasks` (8) changed since 6, so those are put back.
         open().apply { openHelper.writableDatabase }.close()
         SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use {
@@ -451,15 +452,17 @@ class LifeOpsDatabaseTest {
     }
 
     @Test
-    fun upgradingFromEightMovesTaskHoursIntoNamedSets() = runBlocking {
+    fun upgradingFromEightThroughTenKeepsRowsAndMovesTaskHoursIntoNamedSets() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val name = "migration-8-9.db"
         context.deleteDatabase(name)
         fun open() = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
-            .allowMainThreadQueries().addMigrations(LifeOpsDatabase.MIGRATION_8_9).build()
+            .allowMainThreadQueries().addMigrations(LifeOpsDatabase.MIGRATION_8_9, LifeOpsDatabase.MIGRATION_9_10).build()
         open().apply { openHelper.writableDatabase }.close()
         SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use {
             it.execSQL("DROP TABLE hour_settings")
+            ownedTasksBeforeEight(it)
+            ownedTasksAtEight(it)
             fun task(id: String, hours: String?) = it.execSQL(
                 "INSERT INTO owned_tasks (id, title, estimatedDurationMillis, completedDurationMillis, " +
                     "earliestStartEpochMillis, priority, completed, splittable, minimumBlockMillis, " +
@@ -485,6 +488,41 @@ class LifeOpsDatabaseTest {
             assertNull(tasks["e"])
             assertNull(sets.defaultId)
             assertEquals(5, sets.byId(tasks["a"]!!.drop(1))!!.week.size)
+            val kept = upgraded.ownedTaskDao().getAll()
+            assertEquals(listOf("a", "b", "c", "d", "e"), kept.map { it.id }.sorted())
+            assertTrue(kept.all { it.title == "T" && it.notes == null && it.bufferBeforeMinutes == 0 })
+        } finally {
+            upgraded.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun upgradingFromNineAddsTaskDetails() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val name = "migration-9-10.db"
+        context.deleteDatabase(name)
+        fun open() = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
+            .allowMainThreadQueries().addMigrations(LifeOpsDatabase.MIGRATION_9_10).build()
+        open().apply { openHelper.writableDatabase }.close()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use {
+            ownedTasksBeforeEight(it)
+            ownedTasksAtEight(it)
+            it.execSQL(
+                "INSERT INTO owned_tasks (id, title, estimatedDurationMillis, completedDurationMillis, " +
+                    "earliestStartEpochMillis, priority, completed, splittable, minimumBlockMillis, " +
+                    "dependenciesJson, pinnedBlocksJson) VALUES ('a','A',60000,0,0,0,0,0,900000,'[]','[]')",
+            )
+            it.version = 9
+        }
+        val upgraded = open()
+        try {
+            val task = upgraded.ownedTaskDao().getById("a")!!
+            assertNull(task.notes)
+            assertNull(task.location)
+            assertNull(task.colour)
+            assertEquals(0, task.bufferBeforeMinutes)
+            assertEquals(0, task.bufferAfterMinutes)
         } finally {
             upgraded.close()
             context.deleteDatabase(name)

@@ -4,6 +4,7 @@ import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.data.SNAPSHOT_FILE_NAME
 import com.lifeops.briefing.sync.FirebaseProject
 import com.lifeops.briefing.sync.Firestore
+import com.lifeops.briefing.sync.RoutineEdit
 import com.lifeops.briefing.sync.SyncException
 import com.lifeops.briefing.sync.isSyncKey
 import com.lifeops.briefing.sync.newSyncKey
@@ -64,6 +65,32 @@ class DesktopCloud(
         return fresh
     }
 
+    private val editsFile = File(dir, "routine-edits.jsonl")
+    private val editsSentFile = File(dir, "routine-edits-sent")
+
+    /** The newest change made here to each routine's window. */
+    fun routineEdits(): Map<String, RoutineEdit> = if (!editsFile.isFile) emptyMap() else
+        editsFile.readLines().mapNotNull(RoutineEdit::parse).associateBy { it.routine }
+
+    /** Kept on disk, so it still reaches the phone after being offline. */
+    @Synchronized
+    fun editRoutine(edit: RoutineEdit) {
+        val all = routineEdits() + (edit.routine to edit)
+        writeAtomically(editsFile, all.values.joinToString("") { it.toLine() + "\n" })
+    }
+
+    private fun sendRoutineEdits(remote: Firestore): Int {
+        val sent = if (editsSentFile.isFile) editsSentFile.readLines().toSet() else emptySet()
+        val waiting = routineEdits().values.filter { "${remote.id} ${it.id}" !in sent }
+        var done = sent
+        waiting.forEach {
+            remote.routineEdit(it)
+            done = done + "${remote.id} ${it.id}"
+            writeAtomically(editsSentFile, done.joinToString("\n"))
+        }
+        return waiting.size
+    }
+
     /**
      * Revokes the current key, deleting what is stored under it, and makes another
      * for the phone. The old one stays unless that worked, so it can be tried
@@ -97,7 +124,7 @@ class DesktopCloud(
                 announced = true
             }
             // Changes made here reach a closed app; quietly, as they need no answer.
-            if (store.sync(remote) > 0) push(urgent = false)
+            if (store.sync(remote) + sendRoutineEdits(remote) > 0) push(urgent = false)
             val at = snapshotAt
             if (freshSnapshot || at == null || now() - at >= SNAPSHOT_EVERY_MS) {
                 remote.getSnapshot()?.let {

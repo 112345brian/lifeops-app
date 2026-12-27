@@ -22,6 +22,9 @@ data class Due(
     val whole: Boolean = false,
     /** The list it is filed in, which may have its own scheduling hours. */
     val list: String? = null,
+    /** Time kept free before and after the work. */
+    val before: Duration = Duration.ZERO,
+    val after: Duration = Duration.ZERO,
 )
 
 /** Time to spare once this task and everything due before it is done; negative is a shortfall. */
@@ -53,7 +56,9 @@ fun fits(
     tasks: List<Due>, now: Instant, hours: WorkHours, zone: ZoneId, busy: List<TimeSpan> = emptyList(),
 ): Map<String, Fit> {
     val calendar = Capacity(now, hours, zone, busy)
-    val ordered = tasks.sortedWith(compareBy<Due> { it.deadline }.thenBy { it.id })
+    // Buffers take time too; counted once, as if each task were done in one piece.
+    val ordered = tasks.map { it.copy(remaining = it.remaining + it.before + it.after) }
+        .sortedWith(compareBy<Due> { it.deadline }.thenBy { it.id })
     val starts = ordered.map { maxOf(it.earliest, now) }
     // Work that has to happen at or after each possible start, counted in deadline order.
     val needed = starts.toSortedSet().plus(now).associateWith { Duration.ZERO }.toMutableMap()

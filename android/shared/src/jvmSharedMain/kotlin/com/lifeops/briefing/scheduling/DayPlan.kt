@@ -9,6 +9,8 @@ import java.time.ZoneId
  * order given, taking as much of each as fits, around the [busy] time. Unlike
  * [scheduleTasks] a long task may appear in part, because the rest can happen
  * another day, or after an event. Nothing is placed before its earliest start.
+ * A task's buffers are kept free around each piece of it, clear of the busy
+ * time, the window and its hours; the pieces returned are the work alone.
  */
 fun dayPlan(
     tasks: List<Due>, window: TimeSpan, now: Instant, busy: List<TimeSpan> = emptyList(),
@@ -27,6 +29,8 @@ fun dayPlan(
     val open = tasks.map { task ->
         sets.windowsFor(task.hours, task.list)?.spans(zone, window.start, window.end)?.map { it.start to it.end }
     }
+    // Where each stretch of free time really ends, before it is cut below.
+    val stretches = gaps.toList()
     // Cut the free time where something becomes startable or its hours begin, so
     // it can be placed from then.
     val cuts = tasks.map { it.earliest } + open.flatMap { it.orEmpty().map { span -> span.first } }
@@ -40,21 +44,28 @@ fun dayPlan(
 
     val remaining = tasks.map { it.remaining }.toMutableList()
     val blocks = mutableListOf<Pair<String, TimeSpan>>()
+    // A buffer may run past a cut, so where the last one ended is carried on.
+    var taken = Instant.MIN
     for (gap in gaps) {
-        var cursor = gap.start
+        var cursor = maxOf(gap.start, taken)
+        val stretch = stretches.first { gap.start >= it.start && gap.end <= it.end }.end
         tasks.forEachIndexed { i, task ->
-            if (task.earliest > cursor) return@forEachIndexed
+            if (task.earliest > cursor || cursor >= gap.end) return@forEachIndexed
             val hours = open[i]?.let { spans -> spans.firstOrNull { cursor >= it.first && cursor < it.second } ?: return@forEachIndexed }
-            val end = if (hours == null) gap.end else minOf(gap.end, hours.second)
-            val length = minOf(remaining[i], Duration.between(cursor, end))
+            // Carrying straight on with the same task needs no second buffer.
+            val last = blocks.lastOrNull()?.takeIf { it.first == task.id && it.second.end + task.after == cursor }
+            val start = last?.second?.end ?: (cursor + task.before)
+            var end = minOf(gap.end, stretch - task.after)
+            if (hours != null) end = minOf(end, hours.second - task.after)
+            val length = minOf(remaining[i], Duration.between(start, end))
             // A sliver at the end of a free stretch is not worth starting on.
             if (length <= Duration.ZERO || (length < remaining[i] && (task.whole || length < task.minBlock))) return@forEachIndexed
-            val last = blocks.lastOrNull()
-            if (last != null && last.first == task.id && last.second.end == cursor) {
-                blocks[blocks.lastIndex] = task.id to TimeSpan(last.second.start, cursor + length)
-            } else blocks += task.id to TimeSpan(cursor, cursor + length)
+            if (last != null) {
+                blocks[blocks.lastIndex] = task.id to TimeSpan(last.second.start, start + length)
+            } else blocks += task.id to TimeSpan(start, start + length)
             remaining[i] = remaining[i] - length
-            cursor += length
+            cursor = start + length + task.after
+            taken = cursor
         }
     }
     return blocks

@@ -15,6 +15,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.PastTask
+import com.lifeops.briefing.TaskDetails
 import com.lifeops.briefing.learnedEstimate
 import com.lifeops.briefing.partsLabel
 import com.lifeops.briefing.suggestKind
@@ -86,6 +87,11 @@ fun TaskEditor(
         mutableStateOf(if (task?.wholeBlock == true) 0L else (task?.minimumBlockMillis ?: (15 * 60_000L)) / 60_000)
     }
     var dropIfMissed by remember(task?.id) { mutableStateOf(task?.dropIfMissed ?: false) }
+    var details by remember(task?.id) {
+        mutableStateOf(task?.let {
+            TaskDetails(it.notes, it.location, it.colour, it.bufferBeforeMinutes, it.bufferAfterMinutes)
+        } ?: TaskDetails())
+    }
 
     val found = if (task == null && title != initialText) {
         parseQuickAdd(title, LocalDateTime.now()).takeIf { it.understoodSomething }
@@ -119,12 +125,13 @@ fun TaskEditor(
             availableFrom = from?.atZone(zone)?.toInstant()?.toEpochMilli(), listName = listName, hours = hours,
             wholeBlock = block == 0L, dropIfMissed = dropIfMissed && rule != null,
             minimumBlockMillis = (if (block == 0L) 15 else block) * 60_000,
+            details = details,
         )
         onSave(TaskDraft(read?.title ?: title, estimate, due, priority, rule, kind, guessed, options))
         if (task == null) {
             title = ""; asTyped = false; pickedMinutes = null; typedKind = null; pickedDeadline = null
             pickedPriority = null; pickedRepeat = null; repeatPicked = false
-            from = null; hours = ""; block = 15; dropIfMissed = false
+            from = null; hours = ""; block = 15; dropIfMissed = false; details = TaskDetails()
         }
     }
 
@@ -176,6 +183,7 @@ fun TaskEditor(
         Choices(choices, hours) { hours = it }
         OutlinedTextField(hours, { hours = it }, label = { Text("Hours") }, singleLine = true,
             modifier = Modifier.fillMaxWidth())
+        TaskDetailsFields(details) { details = it }
         Text("Shortest block", style = MaterialTheme.typography.labelLarge)
         Choices(listOf(15L to "15 min", 30L to "30 min", 60L to "1 h", 0L to "All"), block) { block = it }
         val units = listOf(

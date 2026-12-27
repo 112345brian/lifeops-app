@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.availability.RoutineGate
 import com.lifeops.briefing.availability.WeeklyWindows
 import com.lifeops.briefing.availability.Window
+import com.lifeops.briefing.sync.RoutineEdit
 import java.time.DayOfWeek
 import java.time.LocalTime
 import java.time.format.TextStyle
@@ -34,7 +35,9 @@ internal fun AvailabilityFields(constraintsJson: String, onChange: (String) -> U
     fun write(key: String, value: String?) {
         val next = JSONObject(json.toString())
         if (value == null) next.remove(key) else next.put(key, value)
-        onChange(if (next.length() == 0) "" else next.toString())
+        // So that an older change made on the computer does not replace this one.
+        next.put(RoutineEdit.EDITED_AT, System.currentTimeMillis())
+        onChange(next.toString())
     }
     val text = json.optString(RoutineGate.WINDOW)
     val windows = WeeklyWindows.read(text)?.windows.orEmpty()

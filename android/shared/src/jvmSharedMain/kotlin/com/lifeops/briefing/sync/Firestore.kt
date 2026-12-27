@@ -32,6 +32,8 @@ class Fetched(
     val asks: List<Ask> = emptyList(),
     /** The phone's newest push address, if one came in. */
     val pushToken: String? = null,
+    /** Routine windows changed on the computer; only the phone acts on them. */
+    val routineEdits: List<RoutineEdit> = emptyList(),
 )
 
 /** Where operations are shared. Every call throws [IOException] on failure. */
@@ -140,6 +142,7 @@ class Firestore(
         val ops = mutableListOf<TaskOp>()
         val ids = mutableSetOf<String>()
         val asks = mutableListOf<Ask>()
+        val routineEdits = mutableListOf<RoutineEdit>()
         var pushToken: String? = null
         var newest: Instant? = null
         var readTime: Instant? = null
@@ -186,16 +189,28 @@ class Firestore(
                         ids.add(name.substringAfterLast('/'))
                     } else {
                         // Rows come oldest first, so the last address wins.
-                        Ask.parse(line)?.let(asks::add) ?: parsePushToken(line)?.let { pushToken = it }
+                        Ask.parse(line)?.let(asks::add) ?: RoutineEdit.parse(line)?.let(routineEdits::add)
+                            ?: parsePushToken(line)?.let { pushToken = it }
                     }
                 }
             }
         } while (count == pageSize)
-        return Fetched(ops, ids, cursor(since, newest, readTime), asks, pushToken)
+        return Fetched(ops, ids, cursor(since, newest, readTime), asks, pushToken, routineEdits)
     }
 
     /** Sends a request to the computer. */
     fun ask(ask: Ask) = post("ask-${ask.id}", ask.toLine())
+
+    /** Sends a routine change to the phone. */
+    fun routineEdit(edit: RoutineEdit) {
+        val name = "routine-${edit.id}"
+        try {
+            post(name, edit.toLine())
+        } catch (e: SyncException) {
+            // Already there from a try whose answer was lost.
+            if (get("$space/ops/$name") == null) throw e
+        }
+    }
 
     /** Tells the computer where to push; see [Fetched.pushToken]. */
     fun pushToken(token: String, at: Long) =

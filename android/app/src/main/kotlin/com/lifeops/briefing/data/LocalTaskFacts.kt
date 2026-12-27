@@ -31,6 +31,7 @@ fun withOwnedTasks(remote: List<RawTaskItem>, owned: List<OwnedTaskEntity>, zone
             priority = it.priority,
             hours = it.hoursSpec,
             list = it.listName,
+            bufferMinutes = it.bufferBeforeMinutes + it.bufferAfterMinutes,
         )
     }
 }
@@ -48,7 +49,7 @@ fun shortOfTime(assignments: List<Assignment>, now: LocalDateTime, hours: WorkHo
         due.map {
             Due(it.index.toString(), Duration.ofMinutes(it.value.remainingMin!!.toLong()),
                 after(it.value.dueInHours!!), it.value.startsInHours?.let(::after) ?: start, it.value.priority, it.value.hours,
-                list = it.value.list)
+                list = it.value.list, before = Duration.ofMinutes(it.value.bufferMinutes.toLong()))
         },
         start, hours, zone, busy,
     )

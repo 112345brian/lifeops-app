@@ -36,6 +36,8 @@ data class RawTaskItem(
     val hours: String? = null,
     /** The list it is filed in, for tasks kept on the phone. */
     val list: String? = null,
+    /** Buffers before and after together, for tasks kept on the phone. */
+    val bufferMinutes: Int = 0,
 )
 
 data class FlowSavvyFetchResult(
