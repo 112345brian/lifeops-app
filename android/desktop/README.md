@@ -9,9 +9,9 @@ Firebase project the app already uses for push messages. Both sides work offline
 and catch up later. Push messages are unaffected.
 
 - A delete is final. For other edits of the same field, the later one wins.
-- The phone syncs when the app is open, when a task changes and on each
-  background refresh. The window syncs every minute and after each change, the
-  MCP server on each tool call. The phone's snapshot is read every five minutes.
+- The phone syncs when the app comes to the front, every 30 seconds while it is
+  on screen, when a task changes and on each background refresh. The window syncs every minute and after each change, the
+  MCP server on each tool call. The phone's snapshot is read every five minutes (every look by the watcher).
 - To have changes noticed with no window open, see the watcher in
   [`assistant/README.md`](assistant/README.md#watcher).
 - With the phone's Calendar setting on, the snapshot holds 14 days of events

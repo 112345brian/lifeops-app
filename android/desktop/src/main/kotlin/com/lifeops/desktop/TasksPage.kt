@@ -59,6 +59,8 @@ interface TaskCommands {
     fun fixLast(id: String, minutes: Long)
     fun change(id: String, edit: (SyncTask) -> SyncTask)
     fun finishItem(id: String, item: String)
+    /** Ask Claude about one task, or the whole plan. */
+    fun ask(id: String?)
 }
 
 /** Today's board with the shared tasks on it, as the phone shows them. */
@@ -82,6 +84,8 @@ fun TasksPage(
     busy: List<TimeSpan> = emptyList(),
     /** Running timers, task id to start. */
     timers: Map<String, Long> = emptyMap(),
+    /** What became of the last request about each task. */
+    asks: Map<String?, String> = emptyMap(),
 ) {
     var editing by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<SyncTask?>(null) }
@@ -146,7 +150,9 @@ fun TasksPage(
                         task.deadlineEpochMillis?.let {
                             Text("Due ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall)
                         }
+                        asks[task.id]?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         Row {
+                            if (!done) TextButton(onClick = { commands?.ask(task.id) }) { Text("Ask Claude") }
                             TextButton(onClick = { commands?.setCompleted(task.id, !done) }) {
                                 Text(if (done) "Undo done" else "Mark done")
                             }

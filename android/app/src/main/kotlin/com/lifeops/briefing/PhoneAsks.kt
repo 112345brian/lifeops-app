@@ -1,0 +1,87 @@
+package com.lifeops.briefing
+
+import android.content.Context
+import com.lifeops.briefing.sync.Ask
+import com.lifeops.briefing.sync.AskState
+import com.lifeops.briefing.sync.AskStatus
+import com.lifeops.briefing.sync.askStatuses
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+
+private const val KEPT = 10
+/** Past this an unanswered request is no longer looked for. */
+private const val LOOKED_FOR_MS = 2 * 60 * 60 * 1000L
+
+/** One request made on this phone and what the computer last said about it. */
+data class Asked(val ask: Ask, val status: AskStatus? = null)
+
+/** The phone's "Ask Claude" requests; kept so an answer is still there after a restart. */
+object PhoneAsks {
+    private val state = MutableStateFlow<List<Asked>?>(null)
+
+    private fun prefs(context: Context) = context.getSharedPreferences("phone_asks", Context.MODE_PRIVATE)
+
+    fun all(context: Context): StateFlow<List<Asked>?> {
+        if (state.value == null) state.value = load(context)
+        return state
+    }
+
+    private fun load(context: Context): List<Asked> = runCatching {
+        val array = JSONArray(prefs(context).getString("asks", "[]"))
+        (0 until array.length()).mapNotNull { i ->
+            val o = array.getJSONObject(i)
+            val ask = Ask.parse(o.getString("ask")) ?: return@mapNotNull null
+            Asked(ask, askStatuses(o.optJSONArray("status")).firstOrNull())
+        }
+    }.getOrDefault(emptyList())
+
+    @Synchronized
+    private fun save(context: Context, asks: List<Asked>) {
+        val kept = asks.takeLast(KEPT)
+        prefs(context).edit().putString("asks", JSONArray(kept.map { asked ->
+            JSONObject().put("ask", asked.ask.toLine())
+                .put("status", JSONArray(listOfNotNull(asked.status).map { it.toJson() }))
+        }).toString()).apply()
+        state.value = kept
+    }
+
+    /** Sends the tasks first, so the computer judges what is on this phone now. */
+    suspend fun send(context: Context, task: String?) = withContext(Dispatchers.IO) {
+        val ask = Ask.new(task)
+        save(context, load(context) + Asked(ask))
+        TaskSync.syncIfConfigured(context)
+        val problem = try {
+            val remote = PhoneCloud.remote(context)
+            if (remote == null) "Sync is off." else null.also { remote.ask(ask) }
+        } catch (e: IOException) {
+            e.message ?: "Could not send"
+        }
+        problem?.let { record(context, listOf(AskStatus(ask.id, AskState.FAILED, ask.at, it, task))) }
+    }
+
+    /** One read, and only while a request is still open. */
+    suspend fun refresh(context: Context, now: Long = System.currentTimeMillis()) = withContext(Dispatchers.IO) {
+        if (load(context).none { it.status?.finished != true && now - it.ask.at < LOOKED_FOR_MS }) {
+            // Still redraws, so that silence turns into "computer off" on screen.
+            return@withContext
+        }
+        runCatching { PhoneCloud.remote(context)?.getSuggestion()?.let { received(context, JSONObject(it)) } }
+        Unit
+    }
+
+    /** Takes in the computer's document. */
+    fun received(context: Context, outbox: JSONObject) = record(context, askStatuses(outbox.optJSONArray("asks")))
+
+    private fun record(context: Context, statuses: List<AskStatus>) {
+        if (statuses.isEmpty()) return
+        val byId = statuses.associateBy { it.id }
+        val before = load(context)
+        val after = before.map { asked -> byId[asked.ask.id]?.let { asked.copy(status = it) } ?: asked }
+        if (after != before) save(context, after)
+    }
+}

@@ -45,6 +45,8 @@ fun main() = application {
         var syncProblem by remember { mutableStateOf<String?>(null) }
         var suggestion by remember { mutableStateOf<Suggestion?>(null) }
 
+        var asks by remember { mutableStateOf(emptyMap<String?, String>()) }
+        fun readAskLines(): Map<String?, String> = askLines(TaskStore.defaultStateDir(), System.currentTimeMillis())
         /** Runs one change, if any, then reads the tasks again. */
         suspend fun tasksAfter(change: TaskStore.() -> Unit) {
             shared = withContext(Dispatchers.IO) {
@@ -76,12 +78,19 @@ fun main() = application {
                 override fun fixLast(id: String, minutes: Long) = run { fixLast(id, minutes) }
                 override fun change(id: String, edit: (SyncTask) -> SyncTask) = run { update(id, edit) }
                 override fun finishItem(id: String, item: String) = run { finishItem(id, item) }
+                override fun ask(id: String?) {
+                    scope.launch {
+                        tasksAfter { ask(id, System.currentTimeMillis()) }
+                        asks = withContext(Dispatchers.IO) { readAskLines() }
+                    }
+                }
             }
         }
         LaunchedEffect(store) {
             while (true) {
                 tasksAfter {}
                 suggestion = withContext(Dispatchers.IO) { Suggestion.load(TaskStore.defaultStateDir()) }
+                asks = withContext(Dispatchers.IO) { readAskLines() }
                 delay(TASKS_EVERY_MS)
             }
         }
@@ -132,6 +141,7 @@ fun main() = application {
                 syncKey = syncKey,
                 shared = shared,
                 suggestion = suggestion?.takeIf { System.currentTimeMillis() - it.at < SUGGESTION_SHOWN_MS }?.text,
+                asks = asks,
                 commands = commands,
                 completingTaskId = completing,
                 onComplete = tasks?.takeIf { state.live }?.let { live ->

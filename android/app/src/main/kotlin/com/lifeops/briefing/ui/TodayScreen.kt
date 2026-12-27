@@ -223,6 +223,7 @@ fun TodayScreen(modifier: Modifier = Modifier) {
                         },
                     ).joinToString(" "),
                 )
+                AskClaude(task = null, modifier = Modifier.padding(start = 4.dp))
                 MoreMenu(
                     enabled = !actionInFlight,
                     actions = listOf(

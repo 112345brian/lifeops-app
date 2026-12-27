@@ -94,6 +94,8 @@ fun DesktopApp(
     syncKey: String = "",
     /** The watcher's latest suggestion, shown on Today. Plain text, nothing acts on it. */
     suggestion: String? = null,
+    /** The last request per task, null for the whole plan, as a line to show. */
+    asks: Map<String?, String> = emptyMap(),
 ) {
     Surface(modifier = Modifier.fillMaxSize()) {
         Row {
@@ -115,6 +117,10 @@ fun DesktopApp(
                     Spacer(Modifier.height(12.dp))
                     when (page) {
                         Page.TODAY -> Column {
+                            if (commands != null) {
+                                TextButton(onClick = { commands.ask(null) }) { Text("Ask Claude") }
+                                asks[null]?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                            }
                             suggestion?.let {
                                 Text("Suggestion", style = MaterialTheme.typography.titleSmall)
                                 SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium) }
@@ -125,7 +131,7 @@ fun DesktopApp(
                         Page.TASKS -> TasksPage(shared.tasks, commands, config.workHours,
                             { onSaveConfig(config.copy(hoursPerDay = it)) },
                             Instant.ofEpochMilli(nowEpochMillis),
-                            busySpans(state.snapshot?.calendar.orEmpty()), shared.timers)
+                            busySpans(state.snapshot?.calendar.orEmpty()), shared.timers, asks = asks)
                         Page.ATTENTION -> state.snapshot?.let { AttentionScreen(it.quietBriefing(now)) } ?: NothingYet()
                         Page.ROUTINES -> state.snapshot?.let { RoutinesPage(it, now) } ?: NothingYet()
                         Page.SETTINGS -> SettingsPage(config, syncKey, onSaveConfig)

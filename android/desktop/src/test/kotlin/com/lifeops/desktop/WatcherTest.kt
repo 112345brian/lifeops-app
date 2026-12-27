@@ -8,7 +8,12 @@ import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.scheduling.CalendarEvent
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
+import com.lifeops.briefing.sync.ASK_SILENCE_MS
+import com.lifeops.briefing.sync.Ask
+import com.lifeops.briefing.sync.AskState
+import com.lifeops.briefing.sync.AskStatus
 import com.lifeops.briefing.sync.SyncTask
+import com.lifeops.briefing.sync.askLine
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -17,6 +22,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.io.RandomAccessFile
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
@@ -117,6 +123,7 @@ class WatcherTest {
     fun `off by default, and without judge only the arithmetic runs`() {
         assertFalse(WatcherConfig().enabled)
         assertFalse(WatcherConfig().judge)
+        assertEquals(30, WatcherConfig().pollSeconds)
         assertEquals(WatcherConfig(), WatcherConfig.load(File(dir, "none.json")))
         val damaged = File(dir, "bad.json").apply { writeText("{\"enabled\": tr") }
         assertEquals(WatcherConfig(), WatcherConfig.load(damaged))
@@ -321,6 +328,116 @@ class WatcherTest {
     @Test
     fun `an at sign in a title cannot attach a file`() {
         assertFalse(cleanText("read @C:/secret.txt").contains('@'))
+    }
+
+    private fun statuses() = loadStatuses(dir).associate { it.id to it.state }
+
+    @Test
+    fun `asking is answered at once, again and again, without spending the automatic calls`() {
+        config = config.copy(batchMinutes = 10, maxCallsPerDay = 0)
+        twoTasks()
+        poll()
+        store.ask(null, now.toEpochMilli())
+        val first = poll()
+        assertEquals(reply, first.asked)
+        assertTrue(messages.single().contains("whole plan"))
+        assertTrue(messages.single().contains("Essay"))
+        assertEquals(AskState.ANSWERED, loadStatuses(dir).single().state)
+        assertEquals("Move Laundry.", loadStatuses(dir).single().text)
+        // Working, then answered.
+        assertEquals(2, published)
+        // The same request is not repeated; a new one is, however alike.
+        poll()
+        assertEquals(1, messages.size)
+        store.ask(null, now.toEpochMilli())
+        poll()
+        assertEquals(2, messages.size)
+        assertEquals(0, WatchState.load(File(dir, "watch-state.json")).calls)
+    }
+
+    @Test
+    fun `asking about one task grants only that task, or its worksheet`() {
+        val sheet = File(dir, "set.pdf").apply { writeText("problems") }
+        val plain = store.add("Guessed", null)
+        val set = store.add("Set", null)
+        store.update(set.id) { asUnits(it, 2).withItem("1", "effort" to 100).copy(sheet = sheet.absolutePath) }
+        config = config.copy(batchMinutes = 60)
+        poll()
+        store.ask(plain.id, now.toEpochMilli())
+        poll()
+        assertEquals(Grant(estimate = listOf(plain.id)), grants.last())
+        store.ask(set.id, now.toEpochMilli())
+        poll()
+        assertEquals(listOf(set.id), grants.last().rate)
+        assertTrue(grants.last().estimate.isEmpty())
+        assertEquals(sheet.absolutePath, grants.last().sheet!!.absolutePath)
+        assertTrue(messages.last().contains("rate the items again"))
+    }
+
+    @Test
+    fun `a request that cannot be answered says why`() {
+        config = config.copy(maxManualPerDay = 1)
+        twoTasks()
+        poll()
+        fun ask(task: String? = null, age: Long = 0): AskStatus {
+            val before = loadStatuses(dir).map { it.id }.toSet()
+            store.ask(task, now.toEpochMilli() - age)
+            poll()
+            return loadStatuses(dir).single { it.id !in before }
+        }
+        assertEquals(AskState.FAILED, ask("gone").state)
+        assertTrue(ask(age = 2 * 60 * 60_000L).text.startsWith("Too old"))
+        assertEquals(AskState.ANSWERED, ask().state)
+        assertTrue(ask().text.startsWith("Daily limit"))
+        config = config.copy(judge = false, maxManualPerDay = 5)
+        assertTrue(ask().text.contains("turned off"))
+        assertEquals(1, messages.size)
+        // A day old is history, not even refused.
+        val count = loadStatuses(dir).size
+        store.ask(null, now.toEpochMilli() - 25 * 60 * 60_000L)
+        poll()
+        assertEquals(count, loadStatuses(dir).size)
+    }
+
+    @Test
+    fun `a request that could not start waits, a failed or interrupted one does not`() {
+        twoTasks()
+        poll()
+        reply = Reply.NotStarted("busy")
+        store.ask(null, now.toEpochMilli())
+        poll()
+        val once = published
+        poll()
+        assertEquals(AskState.WAITING, loadStatuses(dir).single().state)
+        // The same reason is not sent twice; no call was counted.
+        assertEquals(once + 1, published)
+        assertEquals(0, WatchState.load(File(dir, "watch-state.json")).manualCalls)
+        reply = Reply.Failed("boom")
+        poll()
+        poll()
+        assertEquals(3, messages.size)
+        assertEquals(AskState.FAILED, loadStatuses(dir).single().state)
+        saveStatus(dir, AskStatus("cut", AskState.WORKING, 0))
+        store.ask(null, now.toEpochMilli())
+        poll()
+        assertEquals(AskState.FAILED, statuses()["cut"])
+    }
+
+    @Test
+    fun `what to show for a request, and whether a watcher is listening`() {
+        val ask = Ask("a", 1000)
+        assertEquals("Asking Claude…", askLine(ask, null, 2000))
+        assertTrue(askLine(ask, null, 1000 + ASK_SILENCE_MS).contains("Computer off"))
+        assertEquals("Move it", askLine(ask, AskStatus("a", AskState.ANSWERED, 1, "Move it"), 5000))
+        assertNull(Ask.parse("{\"v\":1}"))
+        assertNull(Ask.parse("junk"))
+        assertFalse(watcherRunning(dir))
+        store.ask(null, now.toEpochMilli())
+        assertTrue(askLines(dir, now.toEpochMilli())[null]!!.startsWith("Watcher not running"))
+        RandomAccessFile(File(dir, "watcher.lock"), "rw").use {
+            it.channel.lock()
+            assertTrue(watcherRunning(dir))
+        }
     }
 
     @Test

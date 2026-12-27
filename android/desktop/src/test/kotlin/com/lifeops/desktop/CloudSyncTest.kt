@@ -5,6 +5,10 @@ import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.scheduling.CalendarEvent
 import com.lifeops.briefing.scheduling.TimeSpan
+import com.lifeops.briefing.sync.Ask
+import com.lifeops.briefing.sync.AskState
+import com.lifeops.briefing.sync.AskStatus
+import com.lifeops.briefing.sync.askStatuses
 import com.lifeops.briefing.sync.FirebaseProject
 import com.lifeops.briefing.sync.Firestore
 import com.lifeops.briefing.sync.SyncException
@@ -226,6 +230,23 @@ class CloudSyncTest {
     }
 
     @Test
+    fun `a request travels with the task changes and reaches only the computer's list`() {
+        val phone = remote()
+        val asked = Ask("a1", 5, "task-1")
+        phone.ask(asked)
+        phone.ask(asked)
+        val desk = store("desk")
+        desk.sync(remote())
+        // The cursor rewinds a little, so the same one can arrive again.
+        desk.sync(remote())
+        assertEquals(listOf(asked), readAsks(File(root, "desk")))
+        assertTrue(desk.titles().isEmpty())
+        val other = store("phone")
+        other.sync(remote())
+        assertTrue(other.titles().isEmpty())
+    }
+
+    @Test
     fun `wrong keys say so`() {
         remote().announce()
         assertTrue(remote().paired())
@@ -293,6 +314,9 @@ class CloudSyncTest {
         // Another process announcing itself writes the same mark again.
         assertNull(DesktopCloud(dir, cipher, project, fake.url).sync(store("desk")))
         assertTrue(phone.getSuggestion()!!.contains("Move Laundry."))
+        saveStatus(dir, AskStatus("a1", AskState.WORKING, 6))
+        assertNull(cloud.publishSuggestion())
+        assertEquals(AskState.WORKING, askStatuses(JSONObject(phone.getSuggestion()!!).getJSONArray("asks")).single().state)
         assertTrue(phone.paired())
     }
 

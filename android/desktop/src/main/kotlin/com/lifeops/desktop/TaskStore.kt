@@ -19,6 +19,7 @@ import com.lifeops.briefing.data.isUntouchedSuccessor
 import com.lifeops.briefing.data.nextInstance
 import com.lifeops.briefing.data.nextInstanceId
 import com.lifeops.briefing.data.SNAPSHOT_FILE_NAME
+import com.lifeops.briefing.sync.Ask
 import com.lifeops.briefing.sync.OpsRemote
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.TaskSyncState
@@ -59,6 +60,9 @@ class TaskStore(
 ) {
     private val stateFile = File(stateDir, "tasks-state.jsonl")
 
+    /** A request made on this computer, for the watcher to act on. */
+    fun ask(task: String?, at: Long) = locked { appendAsks(stateDir, listOf(Ask.new(task, at))) }
+
     fun list(): TaskList = change { it }.copy(timers = timers())
 
     /** Takes what is new from [remote] and sends what it lacks. Not locked while on the network. */
@@ -66,6 +70,8 @@ class TaskStore(
         val since = locked { TaskSyncState.load(stateFile).also { it.save(stateFile) }.since(remote.id) }
         val fetched = remote.fetch(since)
         val unsent = locked {
+            // Before the cursor moves past them, so a crash cannot lose a request.
+            appendAsks(stateDir, fetched.asks)
             val state = TaskSyncState.load(stateFile).received(remote.id, fetched)
             state.save(stateFile)
             state.unsent(remote.id)

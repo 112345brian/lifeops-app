@@ -53,6 +53,7 @@ import androidx.navigation.navArgument
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.lifeops.briefing.PhoneAsks
 import com.lifeops.briefing.TaskSync
 import com.lifeops.briefing.data.LifeOpsDatabase
 import kotlinx.coroutines.NonCancellable
@@ -60,6 +61,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import com.lifeops.briefing.data.BriefingState
+
+private const val WHILE_VISIBLE_MS = 30_000L
 
 /**
  * The app's new single-Activity entry point, replacing SettingsActivity as
@@ -73,6 +76,16 @@ import com.lifeops.briefing.data.BriefingState
 class MainActivity : ComponentActivity() {
     /** On opening, and after each change to a local task. */
     private fun syncTasksWhileOpen() {
+        // While on screen: the computer's changes and answers, without waiting for a tick.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    PhoneAsks.refresh(applicationContext)
+                    delay(WHILE_VISIBLE_MS)
+                    withContext(NonCancellable) { TaskSync.syncIfConfigured(applicationContext) }
+                }
+            }
+        }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 LifeOpsDatabase.getInstance(this@MainActivity).ownedTaskDao().observeAll().collectLatest {

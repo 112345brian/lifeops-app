@@ -23,7 +23,13 @@ class FirebaseProject(val projectId: String, val apiKey: String)
 class SyncException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 /** What arrived since the last fetch. [ids] are the documents they came in. */
-class Fetched(val ops: List<TaskOp>, val ids: Set<String>, val cursor: String?)
+class Fetched(
+    val ops: List<TaskOp>,
+    val ids: Set<String>,
+    val cursor: String?,
+    /** Requests to ask Claude that came in the same way; only the computer acts on them. */
+    val asks: List<Ask> = emptyList(),
+)
 
 /** Where operations are shared. Every call throws [IOException] on failure. */
 interface OpsRemote {
@@ -96,6 +102,7 @@ class Firestore(
     override fun fetch(since: String?): Fetched {
         val ops = mutableListOf<TaskOp>()
         val ids = mutableSetOf<String>()
+        val asks = mutableListOf<Ask>()
         var newest: Instant? = null
         var readTime: Instant? = null
         var startAt: JSONObject? = null
@@ -134,14 +141,27 @@ class Firestore(
                         JSONArray().put(JSONObject().put("timestampValue", stamp))
                             .put(JSONObject().put("referenceValue", name)),
                     )
-                    TaskOp.parse(fields.getJSONObject("line").getString("stringValue"))?.let {
-                        ops.add(it)
+                    val line = fields.getJSONObject("line").getString("stringValue")
+                    val op = TaskOp.parse(line)
+                    if (op != null) {
+                        ops.add(op)
                         ids.add(name.substringAfterLast('/'))
+                    } else {
+                        Ask.parse(line)?.let(asks::add)
                     }
                 }
             }
         } while (count == pageSize)
-        return Fetched(ops, ids, cursor(since, newest, readTime))
+        return Fetched(ops, ids, cursor(since, newest, readTime), asks)
+    }
+
+    /** Sends a request to the computer. */
+    fun ask(ask: Ask) {
+        val reply = commit(listOf(
+            write("$space/ops/ask-${ask.id}", JSONObject().put("line", JSONObject().put("stringValue", ask.toLine())))
+                .put("currentDocument", JSONObject().put("exists", false)),
+        ))
+        if (reply.code != 200 && reply.code != 409) throw failure(reply)
     }
 
     /**

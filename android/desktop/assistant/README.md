@@ -57,7 +57,15 @@ Only for these, each once:
 - A new task whose estimate is only guessed, of a kind with fewer than three timed tasks.
 - A task with unrated steps or items and a worksheet: a file on this computer (pdf, txt, md, tex, png, jpg, up to 20 MB). Links and network paths are not rated automatically, since that would take a network tool; ask in the daily session.
 
-A question waits `batchMinutes` (10) so that several changes make one message, and is dropped if it answers itself. At most `maxCallsPerDay` (4) calls. A call that fails is not repeated; one that could not start waits.
+It looks every `pollSeconds` (30). A question waits `batchMinutes` (10) so that several changes make one message, and is dropped if it answers itself. At most `maxCallsPerDay` (4) calls. A call that fails is not repeated; one that could not start waits.
+
+### Ask Claude
+
+"Ask Claude" on the phone (Today for the whole plan, or on a task) and on the desktop (Today, or on a task) asks again however often it was asked before. It does not wait for a batch and has its own cap, `maxManualPerDay` (10). It needs `"judge": true` and the watcher running. About a task with a worksheet and unfinished items, it rates them again.
+
+The line under the button says what became of it: asking, looking, the answer, or why not (turned off, limit reached, task gone). With nothing from the computer for 2 minutes it says the computer is off or the watcher is not running; a request seen more than an hour late is refused rather than answered out of date. The phone needs no new Firebase rules: the request is one more line among the task changes. The phone only sees the answer while the app is open, or at its next background tick.
+
+Lateness and today's plan are plain arithmetic and are recomputed as you look; they need no request.
 
 ### What it may do
 
@@ -70,7 +78,7 @@ A question waits `batchMinutes` (10) so that several changes make one message, a
 
 ### Cost
 
-- Polling uses no Claude usage. Firestore: about 600 reads a day at the default 5 minutes, plus about 100 from the phone, of 50,000 free.
+- Polling uses no Claude usage. Firestore, of 50,000 reads a day free: each look is two reads (a query, billed one read even when empty, and the phone's snapshot), so about 5,800 a day at 30 seconds around the clock; an open desktop window about 1,700; the phone on screen 2 a minute at most, under 2,000 even at 16 hours; its background ticks about 100. Together under 10,000, a fifth of the free allowance. Writes are only changes and answers, of 20,000 free.
 - Each question is one run on your subscription, at most 4 a day. It sends today's whole conversation and your context file (up to 12,000 characters), then usually one or two tool calls, so it costs more late in a long session. `"model"` picks a cheaper model; `""` is your default.
 
 ## Tests

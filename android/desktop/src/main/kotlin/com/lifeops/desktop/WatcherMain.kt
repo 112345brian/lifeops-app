@@ -1,6 +1,11 @@
 package com.lifeops.desktop
 
 import com.lifeops.briefing.data.PhoneSnapshot
+import com.lifeops.briefing.isDone
+import com.lifeops.briefing.items
+import com.lifeops.briefing.scheduling.CalendarEvent
+import com.lifeops.briefing.sync.AskState
+import com.lifeops.briefing.sync.AskStatus
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.writeAtomically
@@ -22,11 +27,14 @@ data class WatcherConfig(
     val enabled: Boolean = false,
     /** Whether Claude may be asked; without it only the arithmetic runs. */
     val judge: Boolean = false,
-    val pollMinutes: Int = 5,
+    /** How often tasks, the calendar and requests are looked at. Each look is two reads. */
+    val pollSeconds: Int = 30,
     /** A question waits this long, so that changes arriving together make one call. */
     val batchMinutes: Int = 10,
     val maxCallsPerDay: Int = 4,
     val model: String = "",
+    /** Calls a day for the user's own requests, apart from [maxCallsPerDay]. */
+    val maxManualPerDay: Int = 10,
 ) {
     companion object {
         /** Anything unreadable is off. */
@@ -38,10 +46,11 @@ data class WatcherConfig(
                 WatcherConfig(
                     enabled = o.optBoolean("enabled", false),
                     judge = o.optBoolean("judge", false),
-                    pollMinutes = o.optInt("pollMinutes", d.pollMinutes).coerceIn(1, 24 * 60),
+                    pollSeconds = o.optInt("pollSeconds", d.pollSeconds).coerceIn(15, 24 * 3600),
                     batchMinutes = o.optInt("batchMinutes", d.batchMinutes).coerceIn(0, 24 * 60),
                     maxCallsPerDay = o.optInt("maxCallsPerDay", d.maxCallsPerDay).coerceIn(0, 48),
                     model = o.optString("model"),
+                    maxManualPerDay = o.optInt("maxManualPerDay", d.maxManualPerDay).coerceIn(0, 48),
                 )
             } catch (e: JSONException) {
                 WatcherConfig()
@@ -123,6 +132,12 @@ fun parseReply(output: String): Reply {
     }
 }
 
+/** A request the computer sees later than this is refused rather than answered out of date. */
+private const val ASK_EXPIRES_MS = 60 * 60_000L
+/** Older ones are history, not even worth refusing. */
+private const val ASK_KEPT_MS = 24 * 60 * 60_000L
+private const val MAX_ASKED_TASKS = 30
+
 const val SUGGESTION_FILE_NAME = "suggestion.json"
 private const val MAX_SUGGESTION = 1500
 
@@ -176,6 +191,11 @@ class Watcher(
         state.save(stateFile)
         writeAtomically(File(stateDir, "plan.json"), planJson(evaluation, at, zone))
 
+        // The user's own request comes first, without waiting for a batch.
+        handleAsk(config, evaluation, list.tasks, calendar, hours, hooks, at)?.let {
+            return Poll(evaluation, it.first, it.second ?: problem)
+        }
+
         val due = state.pending.any { at.toEpochMilli() - it.since >= config.batchMinutes * 60_000L }
         if (!config.judge || !due || state.calls >= config.maxCallsPerDay) return Poll(evaluation, problem = problem)
         val sent = nextBatch(state.pending)
@@ -196,14 +216,83 @@ class Watcher(
             is Reply.Answered -> {
                 val text = reply.text.take(MAX_SUGGESTION)
                 record(at, sent, "answered", text)
-                writeAtomically(
-                    File(stateDir, SUGGESTION_FILE_NAME),
-                    Suggestion(UUID.randomUUID().toString(), at.toEpochMilli(), text).toJson(),
-                )
+                suggest(at, text)
                 return Poll(evaluation, reply, publish() ?: problem)
             }
         }
         return Poll(evaluation, reply, problem)
+    }
+
+    private fun suggest(at: Instant, text: String) = writeAtomically(
+        File(stateDir, SUGGESTION_FILE_NAME),
+        Suggestion(UUID.randomUUID().toString(), at.toEpochMilli(), text).toJson(),
+    )
+
+    /**
+     * The oldest request nothing has come of yet. Asking again is the point, so
+     * nothing is deduplicated but the request itself. Null when there is none;
+     * otherwise what was asked of Claude, if anything, and any problem sending.
+     */
+    private fun handleAsk(
+        config: WatcherConfig, evaluation: Evaluation, tasks: List<SyncTask>, calendar: List<CalendarEvent>,
+        hours: WorkHours, hooks: JudgmentHooks, at: Instant,
+    ): Pair<Reply?, String?>? {
+        val now = at.toEpochMilli()
+        var statuses = loadStatuses(stateDir)
+        // A call cut off by a crash or shutdown is not repeated.
+        statuses.filter { it.state == AskState.WORKING }.forEach {
+            saveStatus(stateDir, it.copy(state = AskState.FAILED, text = "Interrupted. Ask again."))
+        }
+        statuses = loadStatuses(stateDir).associateBy { it.id }.values.toList()
+        val done = statuses.filter { it.state != AskState.WAITING }.mapTo(mutableSetOf()) { it.id }
+        val ask = readAsks(stateDir).filter { it.id !in done && now - it.at < ASK_KEPT_MS }.minByOrNull { it.at } ?: return null
+        val before = statuses.find { it.id == ask.id }
+
+        fun set(state: AskState, text: String): String? {
+            saveStatus(stateDir, AskStatus(ask.id, state, now, text, ask.task))
+            return publish()
+        }
+        fun refuse(why: String) = null to set(AskState.FAILED, why)
+
+        if (now - ask.at > ASK_EXPIRES_MS) return refuse("Too old by the time the computer saw it. Ask again.")
+        if (!config.judge) return refuse("Asking Claude is turned off on the computer.")
+        val state = WatchState.load(stateFile)
+        if (state.manualCalls >= config.maxManualPerDay) return refuse("Daily limit of ${config.maxManualPerDay} reached.")
+        val open = tasks.filter { it.remainingDurationMillis > 0 }
+        val task = ask.task?.let { id -> open.find { it.id == id } ?: return refuse("That task is done or gone.") }
+
+        val others = if (task != null) emptyList()
+        else open.sortedWith(syncTaskOrder(evaluation.fits)).take(MAX_ASKED_TASKS).map { it.id }
+        val sheet = task?.takeIf { t -> t.shape != null && items(t).any { !isDone(it, t) } }?.let(hooks::worksheet)
+        val grant = when {
+            sheet != null -> Grant(rate = listOf(task.id), sheet = sheet)
+            else -> Grant(estimate = (task?.let(::listOf) ?: open.filter { it.id in others })
+                .filter { it.shape == null && it.estimateGuessed }.map { it.id })
+        }
+        val trigger = Trigger(TriggerKind.ASKED, "ask:${ask.id}", task?.id.orEmpty(), ask.at, others)
+        val message = judgmentMessage(listOf(trigger), tasks, calendar, evaluation.fits, hours, at, zone, hooks, grant = grant)
+
+        state.copy(manualCalls = state.manualCalls + 1).save(stateFile)
+        set(AskState.WORKING, "")
+        val reply = judge.ask(message, grant)
+        return reply to when (reply) {
+            is Reply.NotStarted -> {
+                state.save(stateFile)
+                saveStatus(stateDir, AskStatus(ask.id, AskState.WAITING, now, reply.reason, ask.task))
+                // The same reason again every poll is not news.
+                if (before?.text == reply.reason) null else publish()
+            }
+            is Reply.Failed -> {
+                record(at, listOf(trigger), "failed", reply.reason)
+                set(AskState.FAILED, reply.reason.ifBlank { "No answer" })
+            }
+            is Reply.Answered -> {
+                val text = reply.text.take(MAX_SUGGESTION)
+                record(at, listOf(trigger), "answered", text)
+                suggest(at, text)
+                set(AskState.ANSWERED, text)
+            }
+        }
     }
 
     private fun record(at: Instant, triggers: List<Trigger>, status: String, text: String) {
@@ -284,6 +373,6 @@ fun main(args: Array<String>) {
             log(stateDir, "Poll failed: ${e.message ?: e.javaClass.simpleName}")
         }
         if ("--once" in args) return
-        Thread.sleep(config.pollMinutes * 60_000L)
+        Thread.sleep(config.pollSeconds * 1_000L)
     }
 }

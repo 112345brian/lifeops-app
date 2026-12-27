@@ -116,6 +116,8 @@ enum class TriggerKind {
     NO_ESTIMATE,
     /** A worksheet with items nobody has rated. */
     UNRATED_ITEMS,
+    /** The user asked, about one task or (with a blank task id) the whole plan. */
+    ASKED,
 }
 
 /** [key] names one occurrence; a key is sent at most once. [others] are the tasks that could move. */
@@ -141,6 +143,8 @@ data class WatchState(
     val fired: Set<String> = emptySet(),
     val day: String = "",
     val calls: Int = 0,
+    /** Calls made today because the user asked; capped apart from [calls]. */
+    val manualCalls: Int = 0,
 ) {
     fun toJson(): String = JSONObject()
         .put("initialized", initialized)
@@ -151,6 +155,7 @@ data class WatchState(
         .put("fired", JSONArray(fired))
         .put("day", day)
         .put("calls", calls)
+        .put("manualCalls", manualCalls)
         .put("pending", JSONArray(pending.map {
             JSONObject().put("kind", it.kind.name).put("key", it.key).put("task", it.taskId)
                 .put("since", it.since).put("others", JSONArray(it.others))
@@ -177,6 +182,7 @@ data class WatchState(
                     fired = strings(o.getJSONArray("fired")).toSet(),
                     day = o.getString("day"),
                     calls = o.getInt("calls"),
+                    manualCalls = o.optInt("manualCalls"),
                     pending = (0 until pending.length()).map(pending::getJSONObject).map {
                         Trigger(
                             TriggerKind.valueOf(it.getString("kind")), it.getString("key"), it.getString("task"),
@@ -301,6 +307,8 @@ fun evaluate(
             TriggerKind.LATE_CHOICE -> trigger.key in late && couldMove(task).size > 1
             TriggerKind.NO_ESTIMATE -> !hooks.hasEstimate(task) && !hooks.hasLearnedKind(task)
             TriggerKind.UNRATED_ITEMS -> hooks.unratedItems(task) > 0
+            // Requests are handled as they come and never wait here.
+            TriggerKind.ASKED -> false
         }
     }.map { if (it.kind == TriggerKind.LATE_CHOICE) it.copy(others = couldMove(byId.getValue(it.taskId))) else it }
 
@@ -308,6 +316,7 @@ fun evaluate(
     val state = previous.copy(
         initialized = true, tasks = signatures, events = events, eventsUntil = calendarUntil, late = late, pending = pending,
         day = today.toString(), calls = if (previous.day == today.toString()) previous.calls else 0,
+        manualCalls = if (previous.day == today.toString()) previous.manualCalls else 0,
     )
     return Evaluation(state, changes, verdicts, todayPlan(open, verdicts, busy, hours, now, zone))
 }
@@ -366,10 +375,15 @@ fun judgmentMessage(
     grant: Grant = grantFor(triggers, tasks, hooks),
 ): String {
     val byId = tasks.associateBy { it.id }
-    val wanted = triggers.flatMap { listOf(it.taskId) + it.others }.distinct().take(MAX_TASKS)
+    val wanted = triggers.flatMap { listOf(it.taskId) + it.others }.filter { it in byId }.distinct().take(MAX_TASKS)
     // Short handles, so that nothing from a synced id appears outside the data block.
     val handle = wanted.withIndex().associate { it.value to "T${it.index + 1}" }
+    val asked = triggers.any { it.kind == TriggerKind.ASKED }
     val questions = triggers.mapNotNull { trigger ->
+        if (trigger.kind == TriggerKind.ASKED && trigger.taskId.isEmpty()) {
+            return@mapNotNull "- Look at the whole plan again: what matters most, does it fit, what should move, " +
+                "and is any guessed estimate wrong?"
+        }
         val name = handle[trigger.taskId] ?: return@mapNotNull null
         when (trigger.kind) {
             TriggerKind.LATE_CHOICE -> "- $name no longer fits before its deadline. Any of " +
@@ -377,6 +391,8 @@ fun judgmentMessage(
             TriggerKind.NO_ESTIMATE -> "- $name is new and has no time estimate. How long is it likely to take?"
             TriggerKind.UNRATED_ITEMS -> "- $name has ${byId[trigger.taskId]?.let(hooks::unratedItems)} worksheet items " +
                 "with no difficulty rating. Read its worksheet and rate them."
+            TriggerKind.ASKED -> "- Look at $name again: is its estimate right, does it fit, what should be done?" +
+                if (trigger.taskId in grant.rate) " Read its worksheet and rate the items again." else ""
         }
     }
     val data = JSONObject()
@@ -386,7 +402,7 @@ fun judgmentMessage(
                 .putOpt("id", id.takeIf { it in grant.estimate || it in grant.rate })
                 .put("minutes_left", task.remainingDurationMillis / 60_000)
                 .putOpt("due", task.deadlineEpochMillis?.let { dueText(it, zone) })
-                .put("priority", task.priority)
+                .put("priority", task.priority).put("minutes_guessed", task.estimateGuessed)
                 .putOpt("verdict", fits[id]?.let { if (it.short) it.howShort() else null })
         }))
         .put("events", JSONArray(calendar.filter { it.busy && it.span.end > now }.sortedBy { it.span.start }.take(MAX_EVENTS).map {
@@ -394,7 +410,10 @@ fun judgmentMessage(
                 .put("end", dueText(it.span.end.toEpochMilli(), zone))
         }))
     return buildString {
-        appendLine("Automatic message from the LifeOps watcher on this computer. Nobody is reading live.")
+        appendLine(
+            if (asked) "The user asked this from LifeOps; the answer is shown to them there."
+            else "Automatic message from the LifeOps watcher on this computer. Nobody is reading live.",
+        )
         val may = listOfNotNull(
             grant.estimate.mapNotNull(handle::get).takeIf { it.isNotEmpty() }?.let { "set_estimate for ${it.joinToString(", ")}" },
             grant.rate.mapNotNull(handle::get).takeIf { it.isNotEmpty() }?.let { "rate_items for ${it.joinToString(", ")}" },

@@ -66,6 +66,9 @@ private suspend fun announceLate(context: Context) {
 /** The computer's latest suggestion, shown once. One read a tick while sync is on. */
 private fun announceSuggestion(context: Context) {
     val json = JSONObject(PhoneCloud.remote(context)?.getSuggestion() ?: return)
+    PhoneAsks.received(context, json)
+    // With no suggestion yet the document may carry only what became of requests.
+    if (!json.has("id")) return
     if (System.currentTimeMillis() - json.getLong("at") > SUGGESTION_FRESH_MS) return
     Reminders.postOnce(context, "suggestion", json.getString("id"), "Suggestion", json.getString("text"))
 }
