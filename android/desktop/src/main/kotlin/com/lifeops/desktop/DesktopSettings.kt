@@ -25,7 +25,11 @@ data class DesktopConfig(
     val snapshotPath: String,
     val flowSavvyUrl: String = "",
     val flowSavvyToken: String = "",
+    /** For the "is there enough time" verdicts. */
+    val hoursPerDay: Int = 3,
 ) {
+    /** The synced folder is the one the snapshot arrives in. */
+    val syncDir: File get() = File(snapshotPath).absoluteFile.parentFile ?: File(snapshotPath).absoluteFile
     val canReachFlowSavvy: Boolean get() = flowSavvyUrl.isNotBlank() && flowSavvyToken.isNotBlank()
 }
 
@@ -45,6 +49,7 @@ class DesktopSettings(
             snapshotPath = p.getProperty(KEY_SNAPSHOT) ?: defaultSnapshotPath(),
             flowSavvyUrl = p.getProperty(KEY_URL).orEmpty(),
             flowSavvyToken = token.orEmpty(),
+            hoursPerDay = p.getProperty(KEY_HOURS)?.toIntOrNull()?.coerceIn(1, 24) ?: 3,
         )
     }
 
@@ -52,6 +57,7 @@ class DesktopSettings(
         val p = Properties()
         p.setProperty(KEY_SNAPSHOT, config.snapshotPath)
         p.setProperty(KEY_URL, config.flowSavvyUrl)
+        p.setProperty(KEY_HOURS, config.hoursPerDay.toString())
         if (config.flowSavvyToken.isNotBlank()) p.setProperty(KEY_TOKEN, cipher.encrypt(config.flowSavvyToken))
         file.parentFile?.mkdirs()
         file.outputStream().use { p.store(it, "LifeOps desktop") }
@@ -59,6 +65,7 @@ class DesktopSettings(
 
     private companion object {
         const val KEY_SNAPSHOT = "snapshot.path"
+        const val KEY_HOURS = "hours.per.day"
         const val KEY_URL = "flowsavvy.url"
         const val KEY_TOKEN = "flowsavvy.token.dpapi"
 

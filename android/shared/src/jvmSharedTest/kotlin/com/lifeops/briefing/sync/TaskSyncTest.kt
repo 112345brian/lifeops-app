@@ -1,12 +1,13 @@
 package com.lifeops.briefing.sync
 
+import com.lifeops.briefing.PlatformTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-class TaskSyncTest {
+class TaskSyncTest : PlatformTest() {
     private fun task(id: String, title: String = "Essay") =
         SyncTask(id, title, 60_000, earliestStartEpochMillis = 0)
 
