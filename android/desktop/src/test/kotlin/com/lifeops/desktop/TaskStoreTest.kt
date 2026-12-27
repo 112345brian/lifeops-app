@@ -1,0 +1,146 @@
+package com.lifeops.desktop
+
+import com.lifeops.briefing.data.NextTask
+import com.lifeops.briefing.data.NextTasksState
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+
+class TaskStoreTest {
+    private val root = File.createTempFile("tasks", "").also { it.delete(); it.mkdirs() }
+    private val sync = File(root, "sync").apply { mkdirs() }
+    private var clock = Instant.parse("2027-01-04T09:00:00Z").toEpochMilli()
+
+    private fun store(name: String, folder: File = sync) = TaskStore({ folder }, File(root, name), { clock++ }, ZoneId.of("UTC"))
+
+    private val server = McpServer(store("mcp"), { 2 }, { Instant.parse("2027-01-04T09:00:00Z") }, ZoneId.of("UTC"))
+
+    @After
+    fun tearDown() {
+        root.deleteRecursively()
+    }
+
+    @Test
+    fun `two devices see each other's changes`() {
+        val phone = store("phone")
+        val desk = store("desk")
+        val task = phone.add("Essay", 60, "2027-01-06")
+        assertEquals(listOf(task), desk.list().tasks)
+        desk.edit(task.id, title = "Essay draft", due = "")
+        desk.setCompleted(task.id, true)
+        val seen = phone.list().tasks.single()
+        assertEquals("Essay draft", seen.title)
+        assertNull(seen.deadlineEpochMillis)
+        assertTrue(seen.completed)
+        phone.delete(task.id)
+        assertTrue(desk.list().tasks.isEmpty())
+        assertTrue(runCatching { desk.setCompleted(task.id, false) }.isFailure)
+        assertTrue(desk.list().tasks.isEmpty())
+        assertEquals(2, sync.listFiles()!!.size)
+    }
+
+    @Test
+    fun `changes made without the folder are published when it appears`() {
+        val later = File(root, "later")
+        val desk = store("desk", later)
+        desk.add("Offline", 30)
+        assertNotNull(desk.list().problem)
+        later.mkdirs()
+        assertNull(desk.list().problem)
+        assertEquals("Offline", store("phone", later).list().tasks.single().title)
+    }
+
+    @Test
+    fun `bad input is refused and nothing is written`() {
+        val desk = store("desk")
+        listOf<() -> Unit>(
+            { desk.add("  ", 30) },
+            { desk.add("x", 0) },
+            { desk.add("x", 30, "tomorrow") },
+            { desk.add("x", 30, priority = 9) },
+            { desk.edit("nope", title = "x") },
+        ).forEach { assertTrue(runCatching(it).exceptionOrNull() is IllegalArgumentException) }
+        assertTrue(sync.listFiles()!!.isEmpty())
+    }
+
+    @Test
+    fun `two stores on one state folder lose nothing`() {
+        val threads = (1..4).map { n ->
+            Thread { repeat(5) { TaskStore({ sync }, File(root, "desk")).add("t$n-$it", 15) } }.apply { start() }
+        }
+        threads.forEach { it.join() }
+        assertEquals(20, store("desk").list().tasks.size)
+        assertEquals(20, store("phone").list().tasks.size)
+    }
+
+    private fun send(method: String, params: JSONObject? = null): JSONObject = JSONObject(
+        server.handle(JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", method).putOpt("params", params).toString())!!,
+    )
+
+    private fun tool(name: String, arguments: JSONObject = JSONObject()): Pair<JSONObject, Boolean> {
+        val result = send("tools/call", JSONObject().put("name", name).put("arguments", arguments)).getJSONObject("result")
+        val text = result.getJSONArray("content").getJSONObject(0).getString("text")
+        val failed = result.getBoolean("isError")
+        return (if (failed) JSONObject().put("message", text) else JSONObject(text)) to failed
+    }
+
+    @Test
+    fun `the server speaks the protocol`() {
+        val hello = send("initialize", JSONObject().put("protocolVersion", "2025-06-18")).getJSONObject("result")
+        assertEquals("2025-06-18", hello.getString("protocolVersion"))
+        assertTrue(hello.getJSONObject("capabilities").has("tools"))
+        assertNull(server.handle("""{"jsonrpc":"2.0","method":"notifications/initialized"}"""))
+        assertEquals(5, send("tools/list").getJSONObject("result").getJSONArray("tools").length())
+        assertEquals(-32601, send("resources/list").getJSONObject("error").getInt("code"))
+        assertEquals(-32602, send("tools/call", JSONObject().put("name", "delete_task")).getJSONObject("error").getInt("code"))
+        assertEquals(-32700, JSONObject(server.handle("{oops")!!).getJSONObject("error").getInt("code"))
+        assertEquals(-32600, JSONObject(server.handle("[]")!!).getJSONObject("error").getInt("code"))
+    }
+
+    @Test
+    fun `the tools add, edit, complete and judge deadlines`() {
+        val added = tool("add_task", JSONObject("""{"title":"Essay","minutes":180,"due":"2027-01-04 17:00"}""")).first
+        val id = added.getString("id")
+        val fit = tool("deadline_fit").first
+        assertEquals(1, fit.getInt("short_count"))
+        assertEquals("Short by 1 h", fit.getJSONArray("with_deadline").getJSONObject(0).getString("verdict"))
+        assertEquals(0, tool("deadline_fit", JSONObject("""{"hours_per_day":8}""")).first.getInt("short_count"))
+        assertEquals("Essay 2", tool("edit_task", JSONObject().put("id", id).put("title", "Essay 2")).first.getString("title"))
+        assertTrue(tool("complete_task", JSONObject().put("id", id)).first.getBoolean("done"))
+        assertEquals(0, tool("list_tasks").first.getJSONArray("tasks").length())
+        assertEquals(1, tool("list_tasks", JSONObject("""{"include_done":true}""")).first.getJSONArray("tasks").length())
+        assertTrue(tool("add_task", JSONObject("""{"title":"x","minutes":"ten"}""")).second)
+        assertTrue(tool("complete_task", JSONObject("""{"id":"nope"}""")).second)
+        assertFalse(store("phone").list().tasks.isEmpty())
+    }
+
+    @Test
+    fun `a tick goes to the right place`() {
+        val desk = store("desk")
+        val task = desk.add("Mine", 30)
+        val ticked = mutableListOf<String>()
+        val commands = object : TaskCommands {
+            override fun add(title: String, minutes: Long, due: String, priority: Int) = Unit
+            override fun edit(id: String, title: String, minutes: Long, due: String, priority: Int) = Unit
+            override fun setCompleted(id: String, completed: Boolean) {
+                ticked.add("shared:$id")
+            }
+            override fun delete(id: String) = Unit
+        }
+        val complete = completer(desk.list().tasks, commands) { ticked.add("remote:$it") }!!
+        complete(task.id)
+        complete("77")
+        assertEquals(listOf("shared:${task.id}", "remote:77"), ticked)
+
+        val board = withSharedTasks(NextTasksState(listOf(NextTask("77", "Theirs", null))), desk.list().tasks)
+        assertEquals(listOf("77", task.id), board.tasks.map { it.id })
+    }
+}

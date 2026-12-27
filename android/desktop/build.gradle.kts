@@ -31,6 +31,13 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
+// The MCP server's jars in one folder, so it can be launched with plain java.
+tasks.register<Sync>("mcpInstall") {
+    from(tasks.named("jar"))
+    from(configurations.named("runtimeClasspath"))
+    into(layout.buildDirectory.dir("mcp/lib"))
+}
+
 compose.desktop {
     application {
         mainClass = "com.lifeops.desktop.MainKt"

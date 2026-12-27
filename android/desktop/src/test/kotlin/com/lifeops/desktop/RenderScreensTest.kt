@@ -11,6 +11,7 @@ import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.data.SnapshotEvent
 import com.lifeops.briefing.data.SnapshotRoutine
 import com.lifeops.briefing.data.TodayEvent
+import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.ui.LifeOpsTheme
 import org.jetbrains.skia.EncodedImageFormat
 import org.junit.Assert.assertTrue
@@ -68,6 +69,11 @@ class RenderScreensTest {
                         onRefresh = {},
                         completingTaskId = null,
                         onComplete = {},
+                        shared = TaskList(listOf(
+                            SyncTask("local:1", "Read chapter 4", 90 * 60_000, earliestStartEpochMillis = 0,
+                                deadlineEpochMillis = millis + 86_400_000, priority = 1),
+                            SyncTask("local:2", "Call the bank", 15 * 60_000, earliestStartEpochMillis = 0, completed = true),
+                        )),
                         now = now,
                         nowEpochMillis = millis,
                     )

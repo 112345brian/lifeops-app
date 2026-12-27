@@ -655,7 +655,8 @@ class LifeOpsComputeWorker(
         // runs its workers within this app's own single process, so a
         // static Mutex genuinely covers every possible concurrent caller.
         tickMutex.withLock {
-            doComputeTick().also { runRoutineOnDueFromConfig() }.also { SnapshotExport.exportIfConfigured(applicationContext) }
+            doComputeTick().also { runRoutineOnDueFromConfig() }.also { TaskSync.syncIfConfigured(applicationContext) }
+                .also { SnapshotExport.exportIfConfigured(applicationContext) }
         }
     }
 

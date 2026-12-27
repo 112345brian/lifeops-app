@@ -46,6 +46,8 @@ import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.data.cadenceLabel
 import com.lifeops.briefing.data.isoLocalDateTime
+import com.lifeops.briefing.sync.SyncTask
+import java.time.Instant
 import com.lifeops.briefing.withDue
 import java.time.LocalDate
 import com.lifeops.briefing.ui.AttentionScreen
@@ -55,6 +57,7 @@ import java.time.LocalDateTime
 
 enum class Page(val label: String, val icon: ImageVector) {
     TODAY("Today", Icons.Default.DateRange),
+    TASKS("Tasks", Icons.Default.DateRange),
     ATTENTION("Attention", Icons.Default.Warning),
     ROUTINES("Routines", Icons.Default.Refresh),
     SETTINGS("Settings", Icons.Default.Settings),
@@ -73,6 +76,9 @@ fun DesktopApp(
     onComplete: ((String) -> Unit)?,
     now: LocalDateTime = LocalDateTime.now(),
     nowEpochMillis: Long = System.currentTimeMillis(),
+    shared: TaskList = TaskList(),
+    /** Null only where nothing can be changed, as in a preview. */
+    commands: TaskCommands? = null,
 ) {
     Surface(modifier = Modifier.fillMaxSize()) {
         Row {
@@ -88,9 +94,15 @@ fun DesktopApp(
             Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
                 Column(modifier = Modifier.widthIn(max = 1100.dp)) {
                     SyncLine(state, onRefresh, nowEpochMillis)
+                    shared.problem?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
                     Spacer(Modifier.height(12.dp))
                     when (page) {
-                        Page.TODAY -> TodayPage(state, completingTaskId, onComplete, now)
+                        Page.TODAY -> TodayPage(state, shared.tasks, completingTaskId, commands, onComplete, now)
+                        Page.TASKS -> TasksPage(shared.tasks, commands, config.hoursPerDay,
+                            { onSaveConfig(config.copy(hoursPerDay = it)) },
+                            Instant.ofEpochMilli(nowEpochMillis))
                         Page.ATTENTION -> state.snapshot?.let { AttentionScreen(it.quietBriefing(now)) } ?: NothingYet()
                         Page.ROUTINES -> state.snapshot?.let { RoutinesPage(it, now) } ?: NothingYet()
                         Page.SETTINGS -> SettingsPage(config, onSaveConfig)
@@ -126,16 +138,32 @@ private fun NothingYet() {
 }
 
 @Composable
-private fun TodayPage(state: DesktopState, completingTaskId: String?, onComplete: ((String) -> Unit)?, now: LocalDateTime) {
+private fun TodayPage(state: DesktopState, shared: List<SyncTask>, completingTaskId: String?, commands: TaskCommands?, onComplete: ((String) -> Unit)?, now: LocalDateTime) {
+    var note by remember { mutableStateOf<String?>(null) }
+    // With shared tasks on the board every row has a live tick, so say why one did nothing.
+    val remote = onComplete ?: if (shared.isEmpty()) null else { _: String -> note = "Connect FlowSavvy to tick that off." }
     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+        note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         TodaySummary(
             briefing = state.snapshot?.quietBriefing(now) ?: BriefingState.empty(),
-            nextTasks = state.tasks,
+            nextTasks = withSharedTasks(state.tasks, shared),
             notice = "Waiting for the phone's first sync.".takeIf { state.snapshot == null },
             completingTaskId = completingTaskId,
-            onComplete = onComplete,
+            onComplete = completer(shared, commands, remote),
             wide = true,
         )
+    }
+}
+
+/** A tick on a shared task is recorded here; any other goes to FlowSavvy. */
+internal fun completer(
+    shared: List<SyncTask>,
+    commands: TaskCommands?,
+    remote: ((String) -> Unit)?,
+): ((String) -> Unit)? {
+    if (commands == null || shared.isEmpty()) return remote
+    return { id ->
+        if (shared.any { it.id == id }) commands.setCompleted(id, true) else remote?.invoke(id)
     }
 }
 
@@ -186,7 +214,7 @@ private fun SettingsPage(config: DesktopConfig, onSave: (DesktopConfig) -> Unit)
         )
         Spacer(Modifier.height(12.dp))
         Button(onClick = {
-            onSave(DesktopConfig(path.trim(), url.trim(), token.trim()))
+            onSave(config.copy(snapshotPath = path.trim(), flowSavvyUrl = url.trim(), flowSavvyToken = token.trim()))
             saved = true
         }) { Text("Save") }
         if (saved) Text("Saved.", style = MaterialTheme.typography.bodySmall)
