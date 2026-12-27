@@ -141,7 +141,7 @@ private fun AttentionSign(
 }
 
 private fun nextUp(state: NextTasksState): String {
-    val next = state.events.firstOrNull()?.let { it.title to it.start }
+    val next = state.events.firstOrNull { it.start != null }?.let { it.title to it.start }
         ?: state.tasks.firstOrNull()?.let { it.title to it.start }
         ?: return "You are clear."
     return "Next up: ${next.first}" + (next.second?.let { " at ${boardTime(it)}" } ?: "") + "."
@@ -178,7 +178,7 @@ private fun Board(state: NextTasksState, completingTaskId: String?, onComplete: 
                                 .heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(boardTime(start), Modifier.width(52.dp), color = Signboard.Yellow, fontWeight = FontWeight.ExtraBold)
+                            Text(if (taskId == null && start == null) "All day" else boardTime(start), Modifier.width(52.dp), color = Signboard.Yellow, fontWeight = FontWeight.ExtraBold)
                             Column(Modifier.weight(1f)) {
                                 Text(title, fontWeight = FontWeight.Bold, textDecoration = if (busy) TextDecoration.LineThrough else null)
                                 Text(if (taskId == null) "Event" else "Task", color = Signboard.BoardMuted, fontSize = 12.sp)

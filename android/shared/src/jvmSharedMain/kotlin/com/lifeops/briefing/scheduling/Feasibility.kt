@@ -2,6 +2,7 @@ package com.lifeops.briefing.scheduling
 
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
 
 /** Effort still owed on one task and when it is owed by. */
@@ -18,22 +19,42 @@ data class Fit(val spare: Duration, val needed: Duration, val overdue: Boolean) 
  * Answers "is there enough time?" without saying when to do anything. Each day
  * offers [perDay], less whatever part of today has already gone. Work due
  * earlier is counted first, so a deadline fits only if everything due by then
- * does. Calendar events are not subtracted.
+ * does. A day with [busy] time offers no more than is left free of it between
+ * 08:00 and 22:00, so a full calendar lowers the day and a short appointment
+ * does not. [busy] must not overlap itself (see [busySpans]).
  */
-fun fits(tasks: List<Due>, now: Instant, perDay: Duration, zone: ZoneId): Map<String, Fit> {
+fun fits(
+    tasks: List<Due>, now: Instant, perDay: Duration, zone: ZoneId, busy: List<TimeSpan> = emptyList(),
+): Map<String, Fit> {
     var needed = Duration.ZERO
     return tasks.sortedWith(compareBy<Due> { it.deadline }.thenBy { it.id }).associate { task ->
         needed += task.remaining
-        task.id to Fit(capacity(now, task.deadline, perDay, zone) - needed, needed, task.deadline <= now)
+        task.id to Fit(capacity(now, task.deadline, perDay, zone, busy) - needed, needed, task.deadline <= now)
     }
 }
 
-private fun capacity(from: Instant, to: Instant, perDay: Duration, zone: ZoneId): Duration {
+private val DAY_START = LocalTime.of(8, 0)
+private val DAY_END = LocalTime.of(22, 0)
+
+private fun capacity(from: Instant, to: Instant, perDay: Duration, zone: ZoneId, busy: List<TimeSpan>): Duration {
     var total = Duration.ZERO
     var cursor = from
     while (cursor < to) {
         val midnight = cursor.atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant()
-        total += minOf(perDay, Duration.between(cursor, minOf(midnight, to)))
+        val end = minOf(midnight, to)
+        var offered = minOf(perDay, Duration.between(cursor, end))
+        val date = cursor.atZone(zone).toLocalDate()
+        val open = maxOf(cursor, date.atTime(DAY_START).atZone(zone).toInstant())
+        val close = minOf(end, date.atTime(DAY_END).atZone(zone).toInstant())
+        if (open < close) {
+            val taken = busy.fold(Duration.ZERO) { sum, span ->
+                val start = maxOf(span.start, open)
+                val stop = minOf(span.end, close)
+                if (start < stop) sum + Duration.between(start, stop) else sum
+            }
+            if (!taken.isZero) offered = minOf(offered, Duration.between(open, close) - taken)
+        }
+        total += offered
         cursor = midnight
     }
     return total

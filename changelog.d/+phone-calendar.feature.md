@@ -1,0 +1,1 @@
+The phone's calendar can now count (Settings, off by default): busy time lowers "enough time?" and the day plan, events show on Today and widgets, gym planning avoids busy evenings, and rule scripts see them.

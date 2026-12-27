@@ -120,13 +120,19 @@ fun LocalTasksScreen() {
                     })
                 }
             }
+            val now = Instant.now()
+            val lastDeadline = tasks.filter { !it.completed }.mapNotNull { it.deadlineEpochMillis }.maxOrNull()
+            val busyTime = remember(lastDeadline, showSchedule) {
+                val endOfToday = LocalDate.now().plusDays(1).atStartOfDay(zone).toInstant()
+                PhoneCalendar.busy(context, now, maxOf(endOfToday, lastDeadline?.let(Instant::ofEpochMilli) ?: endOfToday))
+            }
             val verdicts = fits(
                 tasks.filter { !it.completed && it.remainingDurationMillis > 0 }.mapNotNull { task ->
                     task.deadlineEpochMillis?.let {
                         Due(task.id, Duration.ofMillis(task.remainingDurationMillis), Instant.ofEpochMilli(it))
                     }
                 },
-                Instant.now(), Duration.ofHours(hoursPerDay.toLong()), zone,
+                now, Duration.ofHours(hoursPerDay.toLong()), zone, busyTime,
             )
             if (verdicts.isNotEmpty()) {
                 val short = verdicts.values.count { it.short }
@@ -135,8 +141,10 @@ fun LocalTasksScreen() {
                     style = MaterialTheme.typography.titleMedium,
                     color = if (short == 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
                 )
-                Text("Calendar events aren't counted yet.", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!PhoneCalendar.isOn(context) || !PhoneCalendar.hasPermission(context)) {
+                    Text("Calendar not counted", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             if (tasks.isEmpty()) Text("No tasks yet.")
             val ordered = tasks.sortedWith(compareBy<OwnedTaskEntity> { it.completed }.thenByDescending { it.priority }
@@ -165,7 +173,8 @@ fun LocalTasksScreen() {
                             Due(it.id, Duration.ofMillis(it.remainingDurationMillis), Instant.MAX)
                         },
                         TimeSpan(today.atTime(from).atZone(zone).toInstant(), today.atTime(until).atZone(zone).toInstant()),
-                        Instant.now(),
+                        now,
+                        busyTime,
                     )
                     if (blocks.isEmpty()) Text("Nothing to schedule in the rest of today.")
                     val names = tasks.associate { it.id to it.title }

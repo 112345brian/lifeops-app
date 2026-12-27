@@ -12,6 +12,8 @@
          registering the FCM token with the server (the briefing push itself,
          once delivered, needs no permission: Firebase handles that). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Phone calendar events, asked for only when turned on in Settings. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!-- Routine, gym, weekly-digest and rule-script notifications. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 

@@ -1,5 +1,7 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.data.PhoneCalendar
+import java.time.LocalDate
 import android.content.Context
 import android.util.Log
 import androidx.glance.GlanceId
@@ -331,12 +333,14 @@ internal suspend fun refreshGymStateForAllWidgets(context: Context, db: LifeOpsD
  * schedule/alert on, not just a Room row nothing reads. Called from
  * `blockDay`'s on-device action.
  */
-internal suspend fun computeGymPlanRespectingBlocks(db: LifeOpsDatabase, now: LocalDateTime): GymPlan {
+internal suspend fun computeGymPlanRespectingBlocks(
+    db: LifeOpsDatabase, now: LocalDateTime, busyEvenings: Set<LocalDate> = emptySet(),
+): GymPlan {
     val persistedGym = db.routineDao().getById("gym")
     val rules = gymRulesFrom(persistedGym)
     val today = now.toLocalDate()
     val completedDates = gymCompletedInTrailingWindow(db, today)
-    val days = gymDaysRespectingBlocks(db.blockedDayDao(), today, days = 14)
+    val days = gymDaysRespectingBlocks(db.blockedDayDao(), today, days = 14, busyEvenings = busyEvenings)
     val input = GymInput(
         today = today,
         completedCount = completedDates.size,
@@ -744,7 +748,8 @@ class LifeOpsComputeWorker(
             val rules = RoutineRules.tick(applicationContext, db, now)
             val result = runComputeTick(db, EmptyFlowSavvyFetch, discretionaryDollars, now, systemHealth = systemHealth, rules = rules)
             applyComputeTickResult(applicationContext, result)
-            publishGymPlanAlert(applicationContext, computeGymPlanRespectingBlocks(db, now).alert, now.toLocalDate())
+            val evenings = PhoneCalendar.gymEvenings(applicationContext, now.toLocalDate())
+            publishGymPlanAlert(applicationContext, computeGymPlanRespectingBlocks(db, now, busyEvenings = evenings).alert, now.toLocalDate())
             return Result.success()
         }
 
@@ -824,6 +829,7 @@ class LifeOpsComputeWorker(
                 RealGymTaskCreator(client),
                 RealGymTaskDeleter(client),
                 now,
+                busyEvenings = PhoneCalendar.gymEvenings(applicationContext, now.toLocalDate()),
             )
             publishGymPlanAlert(applicationContext, gymPlan.alert, now.toLocalDate())
         } catch (e: Exception) {

@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.lifeops.briefing.Anchor
 import com.lifeops.briefing.computeGymPlanRespectingBlocks
+import com.lifeops.briefing.data.PhoneCalendar
 import com.lifeops.briefing.GymAction
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.GymRing
@@ -214,7 +215,7 @@ object RoutineRules {
         routines.forEach { r ->
             r.constraintsJson?.let { runCatching { JSONObject(it) }.getOrNull() }?.let { constraints.put(r.id, it) }
         }
-        val gym = computeGymPlanRespectingBlocks(db, now)
+        val gym = computeGymPlanRespectingBlocks(db, now, busyEvenings = PhoneCalendar.gymEvenings(context, now.toLocalDate()))
         // What the widgets last showed: money, sleep, weather, coursework.
         val briefing = try {
             TodayRepository.load(context).briefing
@@ -227,7 +228,9 @@ object RoutineRules {
         briefing.ynabCategoryBalances.forEach { balances.put(it.name, it.dollars) }
         return JSONObject()
             .put("blockedDays", JSONArray(db.blockedDayDao().getAll().map { it.date }))
-            .put("events", JSONArray(list("events").filter { it.optString("date") >= today }))
+            .put("events", JSONArray(
+                PhoneCalendar.addToRules(context, list("events").filter { it.optString("date") >= today }, now.toLocalDate()),
+            ))
             .put("tasks", JSONArray(local + list("tasks")))
             .put("constraints", constraints)
             .put(

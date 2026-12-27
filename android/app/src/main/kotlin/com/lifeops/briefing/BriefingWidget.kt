@@ -1,5 +1,7 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.data.PhoneCalendar
+import androidx.compose.runtime.remember
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -200,10 +202,15 @@ class BriefingWidget : GlanceAppWidget() {
                 BriefingState.empty()
             }
             val nextTasksJson = prefs[WidgetKeys.NEXT_TASKS_JSON]
-            val nextTasks = try {
+            val synced = try {
                 if (nextTasksJson != null) NextTasksState.fromJson(nextTasksJson) else NextTasksState.empty()
             } catch (e: org.json.JSONException) {
                 NextTasksState.empty()
+            }
+            // Phone events are added at draw time and never persisted, so a
+            // moved or unticked one cannot linger.
+            val nextTasks = remember(nextTasksJson, prefs[WidgetKeys.LAST_FETCHED_AT]) {
+                PhoneCalendar.addToday(context, synced)
             }
             val configJson = prefs[WidgetKeys.DISPLAY_CONFIG_JSON]
             val config = try {
