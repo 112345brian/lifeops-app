@@ -16,6 +16,7 @@ import com.lifeops.briefing.authenticatedUrl
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.NextTasksState
+import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.httpRequest
 import com.lifeops.briefing.persistNextTasksForInstance
 import com.lifeops.briefing.postNtfySignal
@@ -47,6 +48,18 @@ data class TodayData(
     companion object {
         val EMPTY = TodayData(BriefingState.empty(), NextTasksState(tasks = emptyList()), noWidgetPlaced = true)
     }
+}
+
+/**
+ * [next] plus the outstanding tasks kept on this phone, highest priority first.
+ * An imported task already on the board is not listed twice.
+ */
+fun withLocalTasks(next: NextTasksState, owned: List<OwnedTaskEntity>): NextTasksState {
+    val shown = next.tasks.map { it.id }.toSet()
+    val local = owned.filter { it.remainingDurationMillis > 0 && it.id !in shown && it.sourceId !in shown }
+        .sortedByDescending { it.priority }
+        .map { NextTask(id = it.id, title = it.title, start = null) }
+    return next.copy(tasks = next.tasks + local)
 }
 
 object TodayRepository {

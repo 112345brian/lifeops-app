@@ -3,11 +3,13 @@ package com.lifeops.briefing.data
 import com.lifeops.briefing.Anchor
 import com.lifeops.briefing.Routine
 import com.lifeops.briefing.RoutineStatus
+import com.lifeops.briefing.skippedOn
 import com.lifeops.briefing.status
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -27,6 +29,8 @@ data class SnapshotRoutine(
 
 data class SnapshotEvent(val domain: String, val timestampEpochMillis: Long)
 
+data class RoutineDay(val status: RoutineStatus, val skippedOn: LocalDate?, val doneDays: Set<LocalDate>)
+
 /**
  * Read-only copy of what only the phone knows, for the desktop app. The phone is
  * the single writer; desktop never writes this file back. It carries no tokens
@@ -39,10 +43,30 @@ data class PhoneSnapshot(
     val routines: List<SnapshotRoutine>,
     val history: List<SnapshotEvent>,
 ) {
+    private fun times(domain: String) = history.filter { it.domain == domain }.map { isoLocalDateTime(it.timestampEpochMillis) }
+
     fun routineStatus(routine: SnapshotRoutine, now: LocalDateTime): RoutineStatus {
         val anchor = if (routine.anchor == "since_last") Anchor.SINCE_LAST else Anchor.WINDOW
-        val timestamps = history.filter { it.domain == routine.id }.map { isoLocalDateTime(it.timestampEpochMillis) }
-        return status(Routine(routine.id, routine.timesPerWindow, routine.perDays, anchor), timestamps, now)
+        return status(Routine(routine.id, routine.timesPerWindow, routine.perDays, anchor), times(routine.id), now)
+    }
+
+    /** What the history says about [routine] at [now], by the same rules as the phone. */
+    fun routineDay(routine: SnapshotRoutine, now: LocalDateTime): RoutineDay {
+        val done = times(routine.id)
+        val skippedOn = skippedOn(routine.timesPerWindow, routine.perDays, times("${routine.id}_skip"), done, now)
+        return RoutineDay(
+            status = routineStatus(routine, now),
+            skippedOn = skippedOn,
+            doneDays = done.map { LocalDate.parse(it.take(10)) }.toSet(),
+        )
+    }
+
+    /** The briefing without reasons for routines already skipped or done today. */
+    fun quietBriefing(now: LocalDateTime): BriefingState {
+        val quiet = routines.filter { routine ->
+            routineDay(routine, now).let { it.skippedOn != null || now.toLocalDate() in it.doneDays }
+        }.map { it.id }.toSet()
+        return briefing.copy(reasons = briefing.reasons.filterNot { it.domain in quiet })
     }
 
     fun toJson(): String = JSONObject().apply {

@@ -96,9 +96,11 @@ fun SettingsScreen(context: Context, onClose: () -> Unit, onOpenAttention: (() -
     var expanded by remember { mutableStateOf<Section?>(null) }
     val scope = rememberCoroutineScope()
     var showCategories by remember { mutableStateOf(false) }
-    var routines by remember { mutableStateOf(emptyList<com.lifeops.briefing.data.RoutineEntity>()) }
+    var routines by remember { mutableStateOf(emptyList<RoutineView>()) }
     LaunchedEffect(Unit) {
-        routines = withContext(Dispatchers.IO) { com.lifeops.briefing.data.LifeOpsDatabase.getInstance(context).routineDao().getAll() }
+        routines = withContext(Dispatchers.IO) {
+            RoutineLog.load(com.lifeops.briefing.data.LifeOpsDatabase.getInstance(context)).sortedBy { it.routine.id }
+        }
     }
     // Save only appears once something differs from what is stored.
     fun values() = listOf(baseUrl, token, ynabToken, ynabBudget, formatCategoryNames(categories), anthropicKey, flowSavvyUrl, flowSavvyToken)
@@ -181,8 +183,9 @@ fun SettingsScreen(context: Context, onClose: () -> Unit, onOpenAttention: (() -
                 "Spending categories",
                 if (categories.isEmpty()) "Default categories" else "${categories.size} ticked: ${categories.joinToString(", ")}",
             ) { showCategories = true }
-            routines.forEach { routine ->
-                ValueRow(routine.title, routine.cadenceLabel(), onOpenRoutine?.let { open -> { open(routine.id) } })
+            routines.forEach { view ->
+                val routine = view.routine
+                ValueRow(routine.title, view.summary().line, onOpenRoutine?.let { open -> { open(routine.id) } })
             }
 
             SectionLabel("Appearance")

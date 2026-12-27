@@ -8,7 +8,9 @@ import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.data.RoutineEntity
 import com.lifeops.briefing.data.toIsoLocalDateTime
 import com.lifeops.briefing.data.toRoutine
-import com.lifeops.briefing.isSkipped
+import com.lifeops.briefing.RoutineSummary
+import com.lifeops.briefing.routineSummary
+import com.lifeops.briefing.skippedOn
 import com.lifeops.briefing.refreshGymStateForAllWidgets
 import com.lifeops.briefing.refreshSocialStateForAllWidgets
 import com.lifeops.briefing.status
@@ -16,7 +18,19 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 /** A routine with what its history says about it today. */
-data class RoutineView(val routine: RoutineEntity, val status: RoutineStatus, val skipped: Boolean, val doneDays: Set<LocalDate>)
+data class RoutineView(val routine: RoutineEntity, val status: RoutineStatus, val skipped: Boolean, val doneDays: Set<LocalDate>, val skippedOn: LocalDate? = null) {
+    fun summary(today: LocalDate = LocalDate.now()): RoutineSummary =
+        routineSummary(routine.timesPerWindow, routine.perDays, status, skipped, doneDays, today, skippedOn)
+}
+
+/**
+ * [fresh] in the order already on screen, new routines last, so a row never moves
+ * out from under the next swipe. Leaving the screen sorts again.
+ */
+fun keepOrder(shown: List<RoutineView>, fresh: List<RoutineView>): List<RoutineView> {
+    val place = shown.withIndex().associate { it.value.routine.id to it.index }
+    return fresh.sortedBy { place[it.routine.id] ?: place.size }
+}
 
 /** Reads and records routine history on this phone. Nothing here writes to an account. */
 object RoutineLog {
@@ -27,13 +41,24 @@ object RoutineLog {
         return db.routineDao().getAll().map { routine ->
             val done = db.historyEventDao().getTimestampsIsoForDomain(routine.id)
             val skips = db.historyEventDao().getForDomain(skipDomain(routine.id)).map { it.toIsoLocalDateTime() }
+            val skippedOn = skippedOn(routine.timesPerWindow, routine.perDays, skips, done, now)
             RoutineView(
                 routine = routine,
                 status = status(routine.toRoutine(), done, now),
-                skipped = isSkipped(routine.timesPerWindow, routine.perDays, skips, done, now),
+                skipped = skippedOn != null,
+                skippedOn = skippedOn,
                 doneDays = done.mapNotNull { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }.toSet(),
             )
-        }.sortedWith(compareBy({ it.skipped || !it.status.due }, { it.routine.title }))
+        }.sortedWith(compareBy({ it.skipped || !it.status.due || now.toLocalDate() in it.doneDays }, { it.routine.title }))
+    }
+
+    /** The built-ins are read by name (widget, nudges, gym plan) and seeded again on load. */
+    fun canDelete(routineId: String): Boolean = RoutineDefaults.ALL.none { it.id == routineId }
+
+    /** Removes the routine and keeps its history. Throws for a built-in. */
+    suspend fun delete(db: LifeOpsDatabase, routineId: String) {
+        require(canDelete(routineId)) { "$routineId cannot be deleted" }
+        db.routineDao().deleteById(routineId)
     }
 
     /** Returns the new event's id, for undo. */

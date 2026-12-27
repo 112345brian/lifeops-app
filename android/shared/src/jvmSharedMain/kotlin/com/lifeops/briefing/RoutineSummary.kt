@@ -6,7 +6,7 @@ import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
-enum class RoutineFlag { LATE, DUE, SKIPPED, OK }
+enum class RoutineFlag { LATE, DUE, SKIPPED, DONE, OK }
 
 /** The words a routine is shown with, on its card and in Today's list. */
 data class RoutineSummary(val flag: RoutineFlag, val label: String, val aside: String, val line: String)
@@ -24,41 +24,63 @@ fun isSkipped(timesPerWindow: Int, perDays: Int, skips: List<String>, done: List
     return last >= from
 }
 
+/** The day of the skip that is still in force, or null. */
+fun skippedOn(timesPerWindow: Int, perDays: Int, skips: List<String>, done: List<String>, now: LocalDateTime): LocalDate? =
+    if (!isSkipped(timesPerWindow, perDays, skips, done, now)) null
+    else skips.mapNotNull { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }.maxOrNull()
+
+/** Today's list has one column for what a card shows as label and aside. */
+val RoutineSummary.laneState: String
+    get() = when (flag) {
+        RoutineFlag.LATE -> "$aside late"
+        RoutineFlag.DONE -> if (aside.isEmpty()) label else "$label, $aside"
+        RoutineFlag.OK -> aside.ifEmpty { label }
+        else -> label
+    }
+
 /**
  * [line] is only how often: "Daily", "Weekly", "4× a week". An unusual interval
- * says when it is next instead, or how long it is when that cannot be known.
+ * says when it is next instead (nothing while still loading).
  */
 fun routineSummary(
     timesPerWindow: Int,
     perDays: Int,
     status: RoutineStatus?,
     skipped: Boolean,
-    lastDone: LocalDate? = null,
+    doneDays: Set<LocalDate> = emptySet(),
     today: LocalDate = LocalDate.now(),
+    skippedOn: LocalDate? = null,
 ): RoutineSummary {
     fun days(n: Int) = if (n == 1) "1 day" else "$n days"
     val since = (status as? RoutineStatus.SinceLast)?.daysSinceLast
     val aside = if (status is RoutineStatus.Window) "${status.timesThisWindow} of $timesPerWindow" else ""
-    val line = when {
-        timesPerWindow > 1 -> "$timesPerWindow× " + when (perDays) {
-            1 -> "a day"
-            7 -> "a week"
-            else -> "in ${days(perDays)}"
+    val lastDone = doneDays.maxOrNull()
+    // When an unusual interval comes round again; a skip puts it off a full interval.
+    fun next(): String {
+        if (status == null) return ""
+        val from = if (timesPerWindow > 1) {
+            // Due again once the oldest of the last [timesPerWindow] sessions leaves the period.
+            doneDays.sortedDescending().getOrNull(timesPerWindow - 1).takeUnless { status.due }
+        } else {
+            lastDone ?: since?.let { today.minusDays(it.toLong()) }
         }
-        perDays == 1 -> "Daily"
-        perDays == 7 -> "Weekly"
-        else -> {
-            val last = since?.let { today.minusDays(it.toLong()) } ?: lastDone
-            val neverDone = status is RoutineStatus.SinceLast && since == null
-            when {
-                skipped || (last == null && !neverDone) -> "Every ${days(perDays)}"
-                else -> "Next " + dayName(maxOf(today, last?.plusDays(perDays.toLong()) ?: today), today)
-            }
-        }
+        var day = from?.plusDays(perDays.toLong()) ?: today
+        if (skipped && timesPerWindow == 1) day = maxOf(day, (skippedOn ?: today).plusDays(perDays.toLong()))
+        return "Next " + dayName(maxOf(today, day), today)
     }
+    val line = when {
+        timesPerWindow > 1 && perDays == 7 -> "$timesPerWindow× a week"
+        timesPerWindow > 1 && perDays == 1 -> "$timesPerWindow× a day"
+        timesPerWindow == 1 && perDays == 1 -> "Daily"
+        timesPerWindow == 1 && perDays == 7 -> "Weekly"
+        else -> next()
+    }
+    // A several-times-a-day routine can still be due after one session.
+    val doneToday = lastDone == today && !(perDays == 1 && timesPerWindow > 1 && status?.due == true)
     val overdue = since?.minus(perDays) ?: 0
     return when {
         skipped -> RoutineSummary(RoutineFlag.SKIPPED, "Skipped", aside, line)
+        doneToday -> RoutineSummary(RoutineFlag.DONE, "Done today", aside, line)
         status?.due == true && overdue > 0 -> RoutineSummary(RoutineFlag.LATE, "Late", days(overdue), line)
         status?.due == true -> RoutineSummary(RoutineFlag.DUE, "Due", aside, line)
         else -> RoutineSummary(RoutineFlag.OK, "On track", aside, line)
