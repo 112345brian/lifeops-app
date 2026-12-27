@@ -403,8 +403,8 @@ class TaskStoreTest {
             details = TaskDetails(location = "Town hall", bufferBeforeMinutes = 15),
         )).id
         val made = desk.list().tasks.single()
-        assertEquals("mon-fri 09:00-17:00", made.hoursSpec)
-        assertEquals("""{"every":1,"unit":"month","day":31}""", made.recurrenceJson)
+        assertEquals("mon,tue,wed,thu,fri 09:00-17:00", made.hoursSpec)
+        assertTrue(JSONObject("""{"every":1,"unit":"month","day":31}""").similar(JSONObject(made.recurrenceJson!!)))
         assertEquals("Town hall", made.location)
         val edited = desk.edit(id, extras = TaskExtras(hours = "", wholeBlock = true, dropIfMissed = true, repeat = ""))
         assertEquals(null, edited.hoursSpec)
@@ -424,6 +424,8 @@ class TaskStoreTest {
 
     @Test
     fun `ASAP is listed before work short of time`() {
+        // Made before the server's fixed "now", so neither is still upcoming.
+        clock -= 60_000
         val shared = store("mcp")
         shared.add("Short", 1200, "2027-01-04 10:00")
         shared.add("Now", 30, priority = 2)

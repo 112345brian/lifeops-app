@@ -65,7 +65,7 @@ class TimeLogTest : PlatformTest() {
         val file = File.createTempFile("state", ".jsonl")
         TaskSyncState("me").received("r", Fetched(emptyList(), emptySet(), "c1")).save(file)
         assertEquals("c1", TaskSyncState.load(file).since("r"))
-        file.writeText(file.readText().replace("\"fmt\":2,", "").replace(",\"fmt\":2", ""))
+        file.writeText(file.readText().replace(Regex("\"fmt\":\\d+,|,\"fmt\":\\d+"), ""))
         assertNull(TaskSyncState.load(file).since("r"))
         file.delete()
     }

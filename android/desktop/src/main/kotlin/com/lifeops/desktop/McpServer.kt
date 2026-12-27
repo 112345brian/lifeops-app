@@ -661,7 +661,7 @@ fun main(args: Array<String>) {
     val cloud = DesktopCloud(stateDir)
     val server = McpServer(
         store,
-        hours = { settings.load().workHours },
+        localHours = { settings.load().workHours },
         sync = { cloud.sync(store) },
         phone = cloud::snapshot,
     )
