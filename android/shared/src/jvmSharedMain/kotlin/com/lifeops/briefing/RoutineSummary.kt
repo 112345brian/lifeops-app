@@ -2,6 +2,9 @@ package com.lifeops.briefing
 
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 enum class RoutineFlag { LATE, DUE, SKIPPED, OK }
 
@@ -21,28 +24,50 @@ fun isSkipped(timesPerWindow: Int, perDays: Int, skips: List<String>, done: List
     return last >= from
 }
 
-fun routineSummary(timesPerWindow: Int, perDays: Int, status: RoutineStatus?, skipped: Boolean): RoutineSummary {
+/**
+ * [line] is only how often: "Daily", "Weekly", "4× a week". An unusual interval
+ * says when it is next instead, or how long it is when that cannot be known.
+ */
+fun routineSummary(
+    timesPerWindow: Int,
+    perDays: Int,
+    status: RoutineStatus?,
+    skipped: Boolean,
+    lastDone: LocalDate? = null,
+    today: LocalDate = LocalDate.now(),
+): RoutineSummary {
     fun days(n: Int) = if (n == 1) "1 day" else "$n days"
-    val cadence = when {
-        timesPerWindow > 1 -> "$timesPerWindow times in ${days(perDays)}"
-        perDays == 1 -> "Every day"
-        perDays == 7 -> "Every week"
-        else -> "Every ${days(perDays)}"
-    }
-    val (aside, line) = when (status) {
-        is RoutineStatus.Window -> "${status.timesThisWindow} of $timesPerWindow" to "$cadence."
-        is RoutineStatus.SinceLast -> when (val since = status.daysSinceLast) {
-            null -> "" to "$cadence, not logged yet."
-            0 -> "" to "$cadence, done today."
-            else -> "" to "$cadence, last done ${days(since)} ago."
+    val since = (status as? RoutineStatus.SinceLast)?.daysSinceLast
+    val aside = if (status is RoutineStatus.Window) "${status.timesThisWindow} of $timesPerWindow" else ""
+    val line = when {
+        timesPerWindow > 1 -> "$timesPerWindow× " + when (perDays) {
+            1 -> "a day"
+            7 -> "a week"
+            else -> "in ${days(perDays)}"
         }
-        null -> "" to "$cadence."
+        perDays == 1 -> "Daily"
+        perDays == 7 -> "Weekly"
+        else -> {
+            val last = since?.let { today.minusDays(it.toLong()) } ?: lastDone
+            val neverDone = status is RoutineStatus.SinceLast && since == null
+            when {
+                skipped || (last == null && !neverDone) -> "Every ${days(perDays)}"
+                else -> "Next " + dayName(maxOf(today, last?.plusDays(perDays.toLong()) ?: today), today)
+            }
+        }
     }
-    val overdue = (status as? RoutineStatus.SinceLast)?.daysSinceLast?.minus(perDays) ?: 0
+    val overdue = since?.minus(perDays) ?: 0
     return when {
-        skipped -> RoutineSummary(RoutineFlag.SKIPPED, "Skipped", aside, "Skipped, nothing counts against you.")
+        skipped -> RoutineSummary(RoutineFlag.SKIPPED, "Skipped", aside, line)
         status?.due == true && overdue > 0 -> RoutineSummary(RoutineFlag.LATE, "Late", days(overdue), line)
         status?.due == true -> RoutineSummary(RoutineFlag.DUE, "Due", aside, line)
         else -> RoutineSummary(RoutineFlag.OK, "On track", aside, line)
     }
+}
+
+private fun dayName(day: LocalDate, today: LocalDate): String = when (ChronoUnit.DAYS.between(today, day)) {
+    0L -> "today"
+    1L -> "tomorrow"
+    in 2L..6L -> day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)
+    else -> "${day.dayOfMonth} ${day.month.getDisplayName(TextStyle.SHORT, Locale.US)}"
 }

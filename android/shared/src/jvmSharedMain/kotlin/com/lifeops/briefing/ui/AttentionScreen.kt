@@ -42,17 +42,12 @@ fun AttentionScreen(briefing: BriefingState, modifier: Modifier = Modifier) {
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = briefing.attentionHeadline ?: "You are clear. Follow the next scheduled move.",
+            text = briefing.attentionHeadline ?: "Nothing needs you.",
             style = MaterialTheme.typography.bodyLarge,
         )
         Spacer(Modifier.height(20.dp))
 
         if (briefing.reasons.isEmpty()) {
-            Text(
-                text = "No open reasons. Nothing is pulling attention right now.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         } else {
             Text(text = "Why", style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(8.dp))

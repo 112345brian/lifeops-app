@@ -138,7 +138,7 @@ fun LocalTasksScreen() {
                 Text("Calendar events aren't counted yet.", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (tasks.isEmpty()) Text("Add your first task to build a local plan.")
+            if (tasks.isEmpty()) Text("No tasks yet.")
             val ordered = tasks.sortedWith(compareBy<OwnedTaskEntity> { it.completed }.thenByDescending { it.priority }
                 .thenBy { it.deadlineEpochMillis ?: Long.MAX_VALUE })
             Row(
@@ -198,8 +198,6 @@ fun LocalTasksScreen() {
                     }
                 }
             }
-            Text("Saved on this phone, separate from your FlowSavvy schedule for now.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(16.dp))
         }
     }

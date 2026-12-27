@@ -29,9 +29,23 @@ class RoutineSummaryTest {
     fun `names late, due and skipped`() {
         val late = routineSummary(1, 7, RoutineStatus.SinceLast(daysSinceLast = 9, due = true), false)
         assertEquals(RoutineFlag.LATE to "2 days", late.flag to late.aside)
-        assertEquals("Every week, last done 9 days ago.", late.line)
+        assertEquals("Weekly", late.line)
         assertEquals(RoutineFlag.SKIPPED, routineSummary(1, 7, null, true).flag)
-        assertEquals("Every week, not logged yet.",
-            routineSummary(1, 7, RoutineStatus.SinceLast(daysSinceLast = null, due = true), false).line)
+    }
+
+    @Test
+    fun `says only how often, or when an unusual interval is next`() {
+        val today = now.toLocalDate() // a Saturday
+        fun line(times: Int, per: Int, since: Int?, skipped: Boolean = false) =
+            routineSummary(times, per, RoutineStatus.SinceLast(daysSinceLast = since, due = false), skipped, today = today).line
+        assertEquals("Daily", line(1, 1, null))
+        assertEquals("4\u00d7 a week", line(4, 7, null))
+        assertEquals("Next today", line(1, 6, null))
+        assertEquals("Next today", line(1, 6, 30))
+        assertEquals("Next tomorrow", line(1, 6, 5))
+        assertEquals("Next Wed", line(1, 6, 2))
+        assertEquals("Next 7 Jan", line(1, 14, 2))
+        assertEquals("Every 6 days", line(1, 6, 30, skipped = true))
+        assertEquals("Every 6 days", routineSummary(1, 6, null, false, today = today).line)
     }
 }

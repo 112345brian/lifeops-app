@@ -21,7 +21,7 @@ class RoutineCadenceLabelTest {
     @Test
     fun window_onceAWeek() {
         assertEquals(
-            "Once a week",
+            "Weekly",
             routine(1, 7, RoutineEntity.ANCHOR_WINDOW).cadenceLabel(),
         )
     }
@@ -29,7 +29,7 @@ class RoutineCadenceLabelTest {
     @Test
     fun window_onceADay() {
         assertEquals(
-            "Once a day",
+            "Daily",
             routine(1, 1, RoutineEntity.ANCHOR_WINDOW).cadenceLabel(),
         )
     }
@@ -37,7 +37,7 @@ class RoutineCadenceLabelTest {
     @Test
     fun window_multipleTimesAWeek() {
         assertEquals(
-            "4x a week",
+            "4\u00d7 a week",
             routine(4, 7, RoutineEntity.ANCHOR_WINDOW).cadenceLabel(),
         )
     }
@@ -45,7 +45,7 @@ class RoutineCadenceLabelTest {
     @Test
     fun window_multipleTimesADay() {
         assertEquals(
-            "3x a day",
+            "3\u00d7 a day",
             routine(3, 1, RoutineEntity.ANCHOR_WINDOW).cadenceLabel(),
         )
     }
@@ -53,7 +53,7 @@ class RoutineCadenceLabelTest {
     @Test
     fun window_arbitraryPeriod() {
         assertEquals(
-            "2x every 10 days",
+            "2\u00d7 in 10 days",
             routine(2, 10, RoutineEntity.ANCHOR_WINDOW).cadenceLabel(),
         )
     }
@@ -61,7 +61,7 @@ class RoutineCadenceLabelTest {
     @Test
     fun sinceLast_everyDay() {
         assertEquals(
-            "Every day",
+            "Daily",
             routine(1, 1, RoutineEntity.ANCHOR_SINCE_LAST).cadenceLabel(),
         )
     }
@@ -69,7 +69,7 @@ class RoutineCadenceLabelTest {
     @Test
     fun sinceLast_everyWeek() {
         assertEquals(
-            "Every week",
+            "Weekly",
             routine(1, 7, RoutineEntity.ANCHOR_SINCE_LAST).cadenceLabel(),
         )
     }

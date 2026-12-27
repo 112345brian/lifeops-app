@@ -87,18 +87,16 @@ data class PhoneSnapshot(
 fun isoLocalDateTime(epochMillis: Long): String =
     Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).toLocalDateTime().toString()
 
-/** "4x a week", "Every 6 days": how a routine's cadence reads on screen. */
-fun cadenceLabel(anchor: String, timesPerWindow: Int, perDays: Int): String = when (anchor) {
-    "since_last" -> when (perDays) {
-        1 -> "Every day"
-        7 -> "Every week"
-        else -> "Every $perDays days"
-    }
-    else -> when {
-        timesPerWindow == 1 && perDays == 7 -> "Once a week"
-        timesPerWindow == 1 && perDays == 1 -> "Once a day"
-        perDays == 7 -> "${timesPerWindow}x a week"
-        perDays == 1 -> "${timesPerWindow}x a day"
-        else -> "${timesPerWindow}x every $perDays days"
+/** "Daily", "Weekly", "4\u00d7 a week": how a routine's cadence reads on screen. */
+fun cadenceLabel(anchor: String, timesPerWindow: Int, perDays: Int): String {
+    // Since-last routines count from the last time, so the number of times does not apply.
+    val times = if (anchor == "since_last") 1 else timesPerWindow
+    return when {
+        times == 1 && perDays == 1 -> "Daily"
+        times == 1 && perDays == 7 -> "Weekly"
+        times == 1 -> "Every $perDays days"
+        perDays == 7 -> "$times\u00d7 a week"
+        perDays == 1 -> "$times\u00d7 a day"
+        else -> "$times\u00d7 in $perDays days"
     }
 }

@@ -44,7 +44,7 @@ fun RoutineCard(
     onDone: (() -> Unit)? = null,
     onSkip: (() -> Unit)? = null,
 ) {
-    val summary = routineSummary(timesPerWindow, perDays, status, skipped)
+    val summary = routineSummary(timesPerWindow, perDays, status, skipped, lastDone = doneDays.maxOrNull())
     val colors = MaterialTheme.colorScheme
     val (strip, ink) = when (summary.flag) {
         RoutineFlag.LATE -> Signboard.Yellow to Signboard.Charcoal

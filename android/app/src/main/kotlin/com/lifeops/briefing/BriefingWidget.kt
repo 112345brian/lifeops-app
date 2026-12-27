@@ -29,7 +29,9 @@ import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.CheckboxDefaults
 import androidx.glance.appwidget.cornerRadius
+import com.lifeops.briefing.ui.Signboard
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.currentState
@@ -308,6 +310,8 @@ internal fun BriefingContent(
     // weather fields (server, once/day) are progressively staler fallbacks.
     phoneWeather: WeatherInfo? = null,
 ) {
+    @Suppress("NAME_SHADOWING")
+    val state = quietGym(state, nextTasks.gymRing)
     if (config.comboGrid) {
         ComboGridContent(state, nextTasks, config, phoneWeather)
         return
@@ -359,6 +363,7 @@ internal fun BriefingContent(
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
+            .then(if (solo) GlanceModifier else GlanceModifier.cornerRadius(22.dp).background(Sign.Screen))
             .padding(outerPadding)
             .clickable(actionRunCallback<OpenPanelAction>()),
     ) {
@@ -371,7 +376,8 @@ internal fun BriefingContent(
         // weather-only widget said "FUCKED" for no visible reason).
         if (showBadge) {
             AttentionHeader(state, compact = bucket == WidgetSizeBucket.SMALL,
-                showInlineDots = dotsInline, scale = scale)
+                showInlineDots = dotsInline, scale = scale,
+                reasonLines = bucket == WidgetSizeBucket.LARGE)
         }
 
         // SMALL used to hard-stop right here, showing ONLY the badge --
@@ -405,7 +411,7 @@ internal fun BriefingContent(
             // GYM_RING used to be unconditionally text-gated below).
             Text(
                 text = "No briefing yet — tap to configure",
-                style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant),
+                style = TextStyle(color = Sign.Muted),
             )
         }
 
@@ -438,7 +444,7 @@ internal fun BriefingContent(
             }
         }
         val dynamicListCounts = allocateDynamicListCounts(
-            heightDp, dynamicSpecs, reserveForStaleIndicator = state.text != null)
+            heightDp - signChromeDp(state, bucket, dynamicSpecs.size), dynamicSpecs, reserveForStaleIndicator = state.text != null)
 
         for (group in groupSectionsForRendering(renderableOrder)) {
             if (group.size > 1) {
@@ -642,7 +648,7 @@ internal fun allocateDynamicListCounts(
 private val COLOR_WARN = Color(0xFFA8641F)
 
 
-private const val BASE_BADGE_FONT_SP = 14f
+private const val BASE_BADGE_FONT_SP = 17f
 
 // Glance enforces a hard "no more than 10 direct children per
 // Column/Row container" limit when translating to RemoteViews on a real
@@ -657,35 +663,47 @@ private const val BASE_BADGE_FONT_SP = 14f
 // BriefingContent's outer Column under that limit regardless of how many
 // sections are enabled, hidden, or reordered.
 @Composable
-private fun AttentionHeader(state: BriefingState, compact: Boolean, showInlineDots: Boolean, scale: Float) {
+private fun AttentionHeader(
+    state: BriefingState, compact: Boolean, showInlineDots: Boolean, scale: Float, reasonLines: Boolean,
+) {
     if (state.attentionState == null) return
-    val statusColor = when (state.attentionState) {
-        "fucked" -> Color(0xFFB3261E)
-        "risk" -> Color(0xFFC25100)
-        "watch" -> Color(0xFF8A5A00)
-        else -> COLOR_OK
-    }
     Column {
-        // The recommended_action headline ("Do it now or deliberately
-        // reschedule it.") used to render here too, but it's implied by the
-        // severity badge itself (2026-07-12: user doesn't want it repeated
-        // below "FUCKED") -- state.attentionHeadline is still parsed/kept in
-        // BriefingState for whatever else might want it, just not shown here.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "${state.attentionSymbol ?: "●"} ${state.attentionLabel ?: state.attentionState!!.uppercase()}",
-                style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (BASE_BADGE_FONT_SP * scale).sp,
-                    color = ColorProvider(statusColor)),
-            )
-            if (showInlineDots && state.reasons.isNotEmpty()) {
-                Spacer(modifier = GlanceModifier.width(8.dp))
-                SeverityDots(state.reasons, scale)
+        Column(
+            modifier = GlanceModifier.fillMaxWidth().cornerRadius(10.dp).background(Sign.Header)
+                .padding(horizontal = 10.dp, vertical = if (compact) 2.dp else 6.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "${state.attentionSymbol ?: "●"} ${state.attentionLabel ?: state.attentionState!!.uppercase()}",
+                    style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (BASE_BADGE_FONT_SP * scale).sp,
+                        color = Sign.HeaderInk),
+                )
+                if (showInlineDots && state.reasons.isNotEmpty()) {
+                    Spacer(modifier = GlanceModifier.width(8.dp))
+                    SeverityDots(state.reasons, scale)
+                }
+            }
+            if (reasonLines) {
+                for (reason in state.reasons.take(HEADER_REASON_LINES)) {
+                    Text(
+                        text = reason.title.orEmpty(), maxLines = 1,
+                        style = TextStyle(fontSize = (13f * scale).sp, color = Sign.HeaderInk),
+                    )
+                }
             }
         }
         if (!compact) {
-            Spacer(modifier = GlanceModifier.height(6.dp))
+            Spacer(modifier = GlanceModifier.height(4.dp))
         }
     }
+}
+
+private const val HEADER_REASON_LINES = 2
+
+private fun signChromeDp(state: BriefingState, bucket: WidgetSizeBucket, lists: Int): Int {
+    if (bucket != WidgetSizeBucket.LARGE) return 0
+    val header = if (state.attentionState == null) 0 else 8 + 18 * minOf(state.reasons.size, HEADER_REASON_LINES)
+    return header + 12 * lists
 }
 
 /** Severity dots rendered as their own standalone row -- used when the user
@@ -786,7 +804,7 @@ private fun BriefingParagraph(text: String, scale: Float) {
                             style = TextStyle(
                                 fontWeight = if (isBold) FontWeight.Bold else FontWeight.Normal,
                                 fontSize = (BASE_PARAGRAPH_FONT_SP * scale).sp,
-                                color = GlanceTheme.colors.onSurface,
+                                color = Sign.Ink,
                             ),
                         )
                     }
@@ -830,7 +848,7 @@ private fun StatTile(
     severity: String? = null,
 ) {
     val bg = when (severity) {
-        null -> GlanceTheme.colors.surfaceVariant
+        null -> ColorProvider(MONEY_SOLO_BG)
         "risk", "fucked" -> ColorProvider(MONEY_TILE_RISK_BG)
         "watch" -> ColorProvider(MONEY_TILE_WATCH_BG)
         else -> ColorProvider(MONEY_TILE_OK_BG)
@@ -848,15 +866,15 @@ private fun StatTile(
         Text(
             text = value,
             style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (valueSp * scale).sp,
-                color = GlanceTheme.colors.onSurface),
+                color = ColorProvider(Sign.tileInk(severity))),
         )
     }
 }
 
-internal val MONEY_TILE_OK_BG = Color(0x4D276B5E)
-internal val MONEY_TILE_WATCH_BG = Color(0x4DA8641F)
-internal val MONEY_TILE_RISK_BG = Color(0x4DB3261E)
-internal val MONEY_SOLO_BG = Color(0xFF171A20)
+internal val MONEY_TILE_OK_BG = Signboard.Blue
+internal val MONEY_TILE_WATCH_BG = Signboard.Yellow
+internal val MONEY_TILE_RISK_BG = Color(0xFFAE281C)
+internal val MONEY_SOLO_BG = Signboard.Blue
 private const val BASE_MONEY_FONT_SP = 22f
 // Used only for the standalone "LifeOps Money" solo preset -- its widget-
 // info XML declares the literal 40dp sizing-formula floor for n=1 (the one
@@ -907,7 +925,7 @@ private fun SeverityValueTile(
         Text(
             text = value,
             style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (fontSp * scale).sp,
-                color = GlanceTheme.colors.onSurface),
+                color = ColorProvider(Sign.tileInk(severity))),
         )
     }
 }
@@ -1001,7 +1019,7 @@ private fun SoloStatCard(
                 style = TextStyle(
                     fontWeight = FontWeight.Bold,
                     fontSize = (labelSp * scale).sp,
-                    color = GlanceTheme.colors.onSurfaceVariant,
+                    color = Sign.PanelMuted,
                     textAlign = TextAlign.Center,
                 ),
                 modifier = GlanceModifier.fillMaxWidth(),
@@ -1012,7 +1030,7 @@ private fun SoloStatCard(
                 style = TextStyle(
                     fontWeight = FontWeight.Bold,
                     fontSize = (valueSp * scale).sp,
-                    color = GlanceTheme.colors.onSurface,
+                    color = Sign.PanelInk,
                     textAlign = TextAlign.Center,
                 ),
                 modifier = GlanceModifier.fillMaxWidth().padding(top = 2.dp),
@@ -1024,7 +1042,7 @@ private fun SoloStatCard(
                     style = TextStyle(
                         fontWeight = FontWeight.Bold,
                         fontSize = (8f * scale).sp,
-                        color = GlanceTheme.colors.onSurfaceVariant,
+                        color = Sign.PanelMuted,
                         textAlign = TextAlign.Center,
                     ),
                     modifier = GlanceModifier.fillMaxWidth().padding(top = 1.dp),
@@ -1380,7 +1398,7 @@ private fun ComboEventsTile(events: List<NotableEvent>, scale: Float, modifier: 
             text = "Coming up",
             maxLines = 1,
             style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (COMBO_EVENTS_HEADER_SP * scale).sp,
-                color = GlanceTheme.colors.onSurface),
+                color = Sign.PanelInk),
         )
         // Always renders the card (background/padding above), even when
         // empty -- a genuinely empty upcoming-events list is a normal,
@@ -1395,7 +1413,7 @@ private fun ComboEventsTile(events: List<NotableEvent>, scale: Float, modifier: 
                 maxLines = 1,
                 modifier = GlanceModifier.padding(top = 4.dp),
                 style = TextStyle(fontSize = (COMBO_TILE_VALUE_SP * scale).sp,
-                    color = GlanceTheme.colors.onSurfaceVariant),
+                    color = Sign.PanelMuted),
             )
         } else {
             val toShow = events.take(COMBO_EVENTS_SHOWN)
@@ -1412,7 +1430,7 @@ private fun ComboEventsTile(events: List<NotableEvent>, scale: Float, modifier: 
 // entire combo grid, not a new color, so this reads as the same visual
 // family rather than an arbitrary new dark.
 internal val COMBO_BG = MONEY_SOLO_BG
-internal val COMBO_OUTER_RADIUS = 16.dp
+internal val COMBO_OUTER_RADIUS = 22.dp
 
 /** Size-aware Combo renderer. COMPACT_2X2 uses one full-width top cell and
  * two half-width bottom cells, prioritizing weather over money + gym when
@@ -1722,7 +1740,7 @@ private fun NextEventRow(events: List<NotableEvent>, scale: Float, modifier: Gla
             Text(
                 text = "Nothing scheduled",
                 maxLines = 1,
-                style = TextStyle(fontSize = (COMBO_TILE_VALUE_SP * scale).sp, color = GlanceTheme.colors.onSurfaceVariant),
+                style = TextStyle(fontSize = (COMBO_TILE_VALUE_SP * scale).sp, color = Sign.PanelMuted),
             )
         } else {
             NotableEventLine(next, scale, COMBO_TILE_VALUE_SP)
@@ -1921,8 +1939,8 @@ internal data class SocialMetric(val daysSince: Int, val daysUntil: Int?) {
         }
     val bgColor: Color
         get() = when (severity) {
-            "watch" -> Color(0x4DA8641F)
-            else -> if (daysUntil != null) Color(0x4D276B5E) else Color(0x00000000)
+            "watch" -> MONEY_TILE_WATCH_BG
+            else -> if (daysUntil != null) MONEY_TILE_OK_BG else Color(0x00000000)
         }
 }
 
@@ -2030,7 +2048,7 @@ private fun SocialTile(
     compact: Boolean = false,
 ) {
     val tileBg = if (metric.bgColor == Color(0x00000000)) {
-        GlanceTheme.colors.surfaceVariant
+        ColorProvider(MONEY_SOLO_BG)
     } else {
         ColorProvider(metric.bgColor)
     }
@@ -2049,7 +2067,7 @@ private fun SocialTile(
             style = TextStyle(
                 fontWeight = FontWeight.Bold,
                 fontSize = ((if (compact) 17f else 15f) * scale).sp,
-                color = GlanceTheme.colors.onSurface,
+                color = ColorProvider(Sign.tileInk(metric.severity)),
             ),
         )
     }
@@ -2087,7 +2105,7 @@ internal fun socialStatPresentation(item: SocialItem): SoloStatPresentation {
 // straight from the original reference mockup image -- confirmed
 // 2026-07-13 that the old #3B4A78 didn't tie into anything else in the
 // app's palette, it just happened to be close in hue.
-private val WEATHER_BG = Color(0xFF2F4D80)
+private val WEATHER_BG = Signboard.Blue
 private const val BASE_WEATHER_TEMP_SP = 40f
 private const val BASE_WEATHER_UNIT_SP = 16f
 private const val BASE_WEATHER_HILO_SP = 14f
@@ -2297,8 +2315,16 @@ private fun OverflowIndicator(hiddenCount: Int) {
     if (hiddenCount <= 0) return
     Text(
         text = "+$hiddenCount more",
-        style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant),
+        style = TextStyle(color = Sign.PanelMuted),
     )
+}
+
+/** The black departure board that lists sit on, with a little space above it. */
+@Composable
+private fun BoardColumn(content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier = GlanceModifier.fillMaxWidth().padding(top = 4.dp)) {
+        Column(modifier = GlanceModifier.fillMaxWidth().cornerRadius(10.dp).background(Sign.Board).padding(horizontal = 10.dp, vertical = 6.dp), content = content)
+    }
 }
 
 /** Today's real calendar events -- shown above "Up next" and independent of
@@ -2317,13 +2343,13 @@ private fun OverflowIndicator(hiddenCount: Int) {
 @Composable
 private fun EventsSection(events: List<TodayEvent>, maxShown: Int) {
     val toShow = events.take(maxShown)
-    Column(modifier = GlanceModifier.padding(top = 8.dp)) {
+    BoardColumn {
         for (event in toShow) {
             Text(
                 text = formatEventLine(event),
                 style = TextStyle(
                     fontWeight = FontWeight.Bold,
-                    color = GlanceTheme.colors.onSurface,
+                    color = Sign.PanelInk,
                 ),
             )
         }
@@ -2334,12 +2360,12 @@ private fun EventsSection(events: List<TodayEvent>, maxShown: Int) {
 @Composable
 private fun UpNextSection(tasks: List<NextTask>, maxTasks: Int) {
     val tasksToShow = tasks.take(maxTasks)
-    Column(modifier = GlanceModifier.padding(top = 8.dp)) {
+    BoardColumn {
         Text(
             text = "Up next",
             style = TextStyle(
                 fontWeight = FontWeight.Bold,
-                color = GlanceTheme.colors.onSurface,
+                color = Sign.PanelInk,
             ),
         )
         for (task in tasksToShow) {
@@ -2379,14 +2405,14 @@ private fun NotableEventsSection(events: List<NotableEvent>, maxShown: Int, scal
             SoloStatCard(label = "EVENTS", value = "None", status = "CLEAR",
                 accent = MONEY_SOLO_OK_ACCENT, scale = scale, modifier = GlanceModifier.fillMaxSize())
         } else {
-            Column(modifier = GlanceModifier.padding(top = 8.dp)) {
+            BoardColumn {
                 Text(
                     text = "Coming up",
-                    style = TextStyle(fontWeight = FontWeight.Bold, color = GlanceTheme.colors.onSurface),
+                    style = TextStyle(fontWeight = FontWeight.Bold, color = Sign.PanelInk),
                 )
                 Text(
                     text = "Nothing scheduled",
-                    style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant),
+                    style = TextStyle(color = Sign.PanelMuted),
                 )
             }
         }
@@ -2404,10 +2430,10 @@ private fun NotableEventsSection(events: List<NotableEvent>, maxShown: Int, scal
         return
     }
     val toShow = events.take(maxShown)
-    Column(modifier = GlanceModifier.padding(top = 8.dp)) {
+    BoardColumn {
         Text(
             text = "Coming up",
-            style = TextStyle(fontWeight = FontWeight.Bold, color = GlanceTheme.colors.onSurface),
+            style = TextStyle(fontWeight = FontWeight.Bold, color = Sign.PanelInk),
         )
         for (event in toShow) {
             NotableEventChip(event, scale, modifier = GlanceModifier.fillMaxWidth().padding(top = 4.dp))
@@ -2440,7 +2466,7 @@ private fun NotableEventChip(event: NotableEvent, scale: Float, modifier: Glance
     Row(
         modifier = modifier
             .cornerRadius(10.dp)
-            .background(GlanceTheme.colors.surfaceVariant)
+            .background(Sign.Board)
             .padding(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2475,7 +2501,7 @@ private fun StaleIndicator(fetchedAtEpochMillis: Long?) {
             color = if (ageMinutes >= STALE_THRESHOLD_MINUTES) {
                 ColorProvider(COLOR_WARN)
             } else {
-                GlanceTheme.colors.onSurfaceVariant
+                Sign.Muted
             },
         ),
     )
@@ -2504,7 +2530,7 @@ private fun GymBar(completed: Int, target: Int, scale: Float) {
     Column {
         Text(
             text = "Gym ${completed}/${target} (7d)",
-            style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant),
+            style = TextStyle(color = Sign.PanelMuted),
         )
         Row(modifier = GlanceModifier.height(6.dp).padding(top = 2.dp)) {
             if (filledDp > 0) {
@@ -2513,7 +2539,7 @@ private fun GymBar(completed: Int, target: Int, scale: Float) {
             }
             if (filledDp < barWidthDp.toInt()) {
                 Box(modifier = GlanceModifier.width((barWidthDp.toInt() - filledDp).dp).height(6.dp)
-                    .background(GlanceTheme.colors.surfaceVariant)) {}
+                    .background(Sign.Board)) {}
             }
         }
     }
@@ -2532,7 +2558,6 @@ private const val BASE_GYM_RING_EMOJI_SP = 22f
 private const val GYM_PROGRESS_RING_BITMAP_PX = 96
 private const val GYM_PROGRESS_RING_STROKE_PX = 10f
 private const val GYM_PROGRESS_ICON = "🏋"
-private val GYM_RING_RED = Color(0xFFB3261E)
 
 @Composable
 private fun SoloGymTile(gymRing: GymRing, scale: Float, modifier: GlanceModifier, appPackage: String = "") {
@@ -2555,6 +2580,7 @@ internal fun gymStatPresentation(gymRing: GymRing): SoloStatPresentation {
 
 private fun gymStatus(gymRing: GymRing): String = when {
     gymRing.todayDone -> "DONE"
+    gymRing.color == GYM_SKIPPED -> "SKIPPED"
     gymRing.color == "yellow" -> "TODAY"
     gymRing.color == "red" -> "START"
     else -> "OK TODAY"
@@ -2656,7 +2682,7 @@ private fun GymProgressCard(
                 style = TextStyle(
                     fontWeight = FontWeight.Bold,
                     fontSize = (labelSp * scale).sp,
-                    color = GlanceTheme.colors.onSurfaceVariant,
+                    color = Sign.PanelMuted,
                     textAlign = TextAlign.Center,
                 ),
                 modifier = GlanceModifier.fillMaxWidth(),
@@ -2677,7 +2703,7 @@ private fun GymProgressCard(
                 style = TextStyle(
                     fontWeight = FontWeight.Bold,
                     fontSize = (iconSp * scale).sp,
-                    color = GlanceTheme.colors.onSurface,
+                    color = Sign.PanelInk,
                     textAlign = TextAlign.Center,
                 ),
             )
@@ -2688,15 +2714,14 @@ private fun GymProgressCard(
 
 
 private fun gymRingColor(color: String): Color = when (color) {
-    "green" -> COLOR_OK
-    "yellow" -> COLOR_WARN
-    "neutral" -> Color(0xFF9A9A9A)
-    else -> GYM_RING_RED
+    "neutral", GYM_SKIPPED -> Color(0xFF7D8AA8)
+    else -> gymAccent(color)
 }
 
 private fun gymNeedDescription(color: String): String = when (color) {
     "yellow" -> "needs gym today"
     "green" -> "no gym needed today"
+    GYM_SKIPPED -> "skipped today"
     else -> "gym drought"
 }
 
@@ -2806,11 +2831,7 @@ private fun GymRingIndicator(gymRing: GymRing, scale: Float, solo: Boolean = fal
     val actualRingScale = ringSizeDp / BASE_GYM_RING_SIZE_DP
     val sizePx = (ringSizeDp * density).roundToInt()
     val strokePx = BASE_GYM_RING_STROKE_DP * actualRingScale * density
-    val ringColor = when (gymRing.color) {
-        "green" -> COLOR_OK
-        "yellow" -> COLOR_WARN
-        else -> GYM_RING_RED
-    }
+    val ringColor = gymRingColor(gymRing.color)
     val bitmap = renderGymRingBitmap(
         sizePx = sizePx,
         strokeWidthPx = strokePx,
@@ -2840,7 +2861,8 @@ private fun NextTaskRow(task: NextTask) {
             actionParametersOf(CompleteTaskAction.TASK_ID_KEY to task.id),
         ),
         text = task.title,
-        style = TextStyle(color = GlanceTheme.colors.onSurface),
+        colors = CheckboxDefaults.colors(checkedColor = Signboard.Yellow, uncheckedColor = Color.White),
+        style = TextStyle(color = Sign.PanelInk),
         modifier = GlanceModifier.fillMaxWidth(),
     )
 }
@@ -2913,7 +2935,7 @@ private const val NOTABLE_EVENT_TIME_WIDTH_DP = 54
 @Composable
 private fun NotableEventLine(event: NotableEvent, scale: Float, fontSp: Float, modifier: GlanceModifier = GlanceModifier) {
     val monospaceStyle = TextStyle(fontWeight = FontWeight.Bold, fontSize = (fontSp * scale).sp,
-        fontFamily = FontFamily.Monospace, color = GlanceTheme.colors.onSurface)
+        fontFamily = FontFamily.Monospace, color = Sign.Time)
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         Text(text = notableEventDay(event), maxLines = 1, style = monospaceStyle,
             modifier = GlanceModifier.width((NOTABLE_EVENT_DAY_WIDTH_DP * scale).dp))
@@ -2925,7 +2947,7 @@ private fun NotableEventLine(event: NotableEvent, scale: Float, fontSp: Float, m
             text = event.title,
             maxLines = 1,
             style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (fontSp * scale).sp,
-                color = GlanceTheme.colors.onSurface),
+                color = Sign.PanelInk),
         )
     }
 }

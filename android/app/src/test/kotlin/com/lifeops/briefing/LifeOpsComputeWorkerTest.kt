@@ -187,6 +187,35 @@ class LifeOpsComputeWorkerTest {
         assertTrue(ring.todayDone)
     }
 
+    @Test
+    fun computeGymRing_skippedTodayStopsAsking_butCountsNothing() = runBlocking {
+        db.historyEventDao().insert(
+            HistoryEventEntity(
+                domain = "gym_skip",
+                timestampEpochMillis = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+                eventType = HistoryEventEntity.EVENT_SKIPPED,
+            ),
+        )
+
+        val ring = computeGymRing(db, now)
+
+        assertEquals(GYM_SKIPPED, ring.color)
+        assertEquals(0, ring.gymLast7d)
+    }
+
+    @Test
+    fun quietGym_dropsOnlyTheGymReasonAndRestatesTheHeader() {
+        val gym = com.lifeops.briefing.data.AttentionReason("gym", "watch", "Gym", "Go", null)
+        val state = com.lifeops.briefing.data.BriefingState.empty()
+            .copy(attentionState = "watch", attentionLabel = "WATCH", reasons = listOf(gym))
+        val skipped = com.lifeops.briefing.data.GymRing(0f, GYM_SKIPPED, 0, 4)
+
+        assertEquals("ok", quietGym(state, skipped).attentionState)
+        assertTrue(quietGym(state, skipped).reasons.isEmpty())
+        assertEquals(state, quietGym(state, skipped.copy(color = "red")))
+        assertEquals(state, quietGym(state, null))
+    }
+
     // ---- gym plan (respecting blocked days) ----
 
     @Test

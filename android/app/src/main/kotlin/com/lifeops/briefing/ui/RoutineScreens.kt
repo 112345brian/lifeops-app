@@ -93,6 +93,12 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
         scope.launch {
             val event = RoutineLog.mark(context, routine.id, skipped)
             reload()
+            snackbar.currentSnackbarData?.dismiss()
+            if (skipped && routines.none { it.routine.id == routine.id && it.skipped }) {
+                RoutineLog.undo(context, routine.id, event)
+                snackbar.showSnackbar("${routine.title} is already done")
+                return@launch
+            }
             val answer = snackbar.showSnackbar(
                 if (skipped) "Skipped ${routine.title}" else "Done: ${routine.title}",
                 actionLabel = "Undo", duration = SnackbarDuration.Long,
@@ -133,8 +139,7 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
                 )
             }
             item {
-                Text("Swipe right when done, left to skip. Tap to edit.", Modifier.padding(16.dp, 8.dp, 16.dp, 88.dp),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(88.dp)) // room for the add button
             }
         }
     }
@@ -200,7 +205,7 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                 OutlinedTextField(
                     value = id,
                     onValueChange = { id = it },
-                    label = { Text("Id (e.g. gym, meal, social)") },
+                    label = { Text("Id") },
                     enabled = routineId == null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -261,14 +266,6 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                     )
                 }
             } else {
-                Text(
-                    text = "Raw LifeScript / extras constraint string. No syntax help here by " +
-                        "design -- edit the same JSON/LifeScript text the basic view's fields " +
-                        "otherwise generate.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = constraintsJson,
                     onValueChange = { constraintsJson = it },
@@ -283,12 +280,17 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                 onClick = {
                     val times = timesPerWindow.toIntOrNull()
                     val days = perDays.toIntOrNull()
-                    if (id.isBlank() || times == null || days == null) {
+                    if (id.isBlank() || times == null || times < 1 || days == null || days < 1) {
                         scope.launch { snackbarHostState.showSnackbar("Id, times, and per-days must be valid") }
                         return@Button
                     }
                     scope.launch {
-                        LifeOpsDatabase.getInstance(context).routineDao().upsert(
+                        val dao = LifeOpsDatabase.getInstance(context).routineDao()
+                        if (routineId == null && dao.getById(id.trim()) != null) {
+                            snackbarHostState.showSnackbar("That id is already used")
+                            return@launch
+                        }
+                        dao.upsert(
                             RoutineEntity(
                                 id = id.trim(),
                                 title = title.ifBlank { id.trim() },

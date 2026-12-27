@@ -100,11 +100,11 @@ fun gymAccent(color: String): Color = when (color) {
     else -> MONEY_SOLO_RISK_ACCENT
 }
 
-val MONEY_SOLO_OK_ACCENT = Color(0xFF52B69A)
+val MONEY_SOLO_OK_ACCENT = Color(0xFFB9C0C8)
 
-val MONEY_SOLO_WATCH_ACCENT = Color(0xFFFFB74D)
+val MONEY_SOLO_WATCH_ACCENT = Color(0xFFFFCC00)
 
-val MONEY_SOLO_RISK_ACCENT = Color(0xFFFF6B6B)
+val MONEY_SOLO_RISK_ACCENT = Color(0xFFFF8A7A)
 
 val EVENT_TIME_FORMAT = DateTimeFormatter.ofPattern("h:mm a")
 

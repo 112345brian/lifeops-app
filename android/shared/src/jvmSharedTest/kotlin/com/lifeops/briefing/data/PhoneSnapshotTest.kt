@@ -48,7 +48,7 @@ class PhoneSnapshotTest : PlatformTest() {
 
     @Test
     fun `cadence labels`() {
-        assertEquals("4x a week", cadenceLabel("window", 4, 7))
+        assertEquals("4\u00d7 a week", cadenceLabel("window", 4, 7))
         assertEquals("Every 6 days", cadenceLabel("since_last", 1, 6))
     }
 }

@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.ui.Signboard
 import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.Context
@@ -828,10 +829,10 @@ private val SAMPLE_TASKS = NextTasksState(
     events = listOf(TodayEvent(title = "Sample event", start = null)),
 )
 
-private val PREVIEW_BG = Color(0xFF1C1C1E)
-private val PREVIEW_ON_BG = Color(0xFFECECEC)
-private val PREVIEW_ON_BG_DIM = Color(0xFF9A9A9A)
-private val PREVIEW_TILE_BG = Color(0xFF2C2C2E)
+private val PREVIEW_BG = Color(0xFF121417)
+private val PREVIEW_ON_BG = Color.White
+private val PREVIEW_ON_BG_DIM = Color(0xFFCFDAF2)
+private val PREVIEW_TILE_BG = MONEY_SOLO_BG
 
 @Composable
 private fun WidgetPreview(
@@ -882,10 +883,14 @@ private fun WidgetPreview(
                 color = PREVIEW_ON_BG_DIM, fontSize = 10.sp,
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Signboard.Yellow)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 text = "${previewState.attentionSymbol ?: "●"} ${previewState.attentionLabel ?: "OK"}",
-                color = PREVIEW_ON_BG, fontWeight = FontWeight.Bold, fontSize = (14 * scale).sp,
+                color = Signboard.Charcoal, fontWeight = FontWeight.Black, fontSize = (17 * scale).sp,
             )
             if (dotsInline && previewState.reasons.isNotEmpty()) {
                 Spacer(modifier = Modifier.width((8 * scale).dp))
@@ -1065,7 +1070,7 @@ private fun ComboGridPreview(
                             modifier = Modifier
                                 .fillMaxHeight()
                                 .weight(2f)
-                                .background(Color(0xFF2F4D80))
+                                .background(Signboard.Blue)
                                 .padding((4 * scale).dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
@@ -1133,7 +1138,7 @@ private fun ComboGridPreview(
                             // WEATHER_BG constant is file-private to
                             // BriefingWidget.kt and this preview is plain
                             // Compose, not Glance, anyway).
-                            .background(Color(0xFF2F4D80))
+                            .background(Signboard.Blue)
                             .padding((4 * scale).dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
@@ -1314,7 +1319,7 @@ private fun PreviewTile(
             Text(text = emoji, fontSize = (12 * scale).sp)
             Spacer(modifier = Modifier.width((3 * scale).dp))
         }
-        Text(text = value, color = PREVIEW_ON_BG, fontWeight = FontWeight.Bold, fontSize = (12 * scale).sp)
+        Text(text = value, color = Sign.tileInk(previewTileSeverity(section, state)), fontWeight = FontWeight.Bold, fontSize = (12 * scale).sp)
     }
 }
 
@@ -1334,7 +1339,7 @@ private fun PreviewWeatherCard(state: BriefingState, scale: Float) {
             // Glance), not something that can import a GlanceModifier-side
             // color, but it's the same #2F4D80 app-accent blue, not a
             // separately-drifting value.
-            .background(Color(0xFF2F4D80))
+            .background(Signboard.Blue)
             .padding((10 * scale).dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Top,
@@ -1417,7 +1422,7 @@ private fun PreviewSocialChip(emoji: String, metric: SocialMetric, scale: Float)
     ) {
         Text(text = emoji, fontSize = (17 * scale).sp)
         Spacer(modifier = Modifier.width((4 * scale).dp))
-        Text(text = metric.fullLabel, color = PREVIEW_ON_BG, fontWeight = FontWeight.Bold, fontSize = (15 * scale).sp)
+        Text(text = metric.fullLabel, color = Sign.tileInk(metric.severity), fontWeight = FontWeight.Bold, fontSize = (15 * scale).sp)
     }
 }
 

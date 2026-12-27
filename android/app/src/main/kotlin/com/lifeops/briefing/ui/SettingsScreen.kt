@@ -201,12 +201,12 @@ fun SettingsScreen(context: Context, onClose: () -> Unit, onOpenAttention: (() -
             Rule()
             DesktopSyncRow(context)
             Rule()
-            onOpenAttention?.let { ValueRow("Attention", "Every reason and what to do", it) }
-            onOpenHistory?.let { ValueRow("History", "What has been logged", it) }
-            onOpenSystem?.let { ValueRow("Diagnostics", "Sync times and connection status", it) }
+            onOpenAttention?.let { ValueRow("Attention", "", it) }
+            onOpenHistory?.let { ValueRow("History", "", it) }
+            onOpenSystem?.let { ValueRow("Diagnostics", "", it) }
 
             Connection("Advanced", null, expanded == Section.ADVANCED, { toggle(Section.ADVANCED) }) {
-                Field("YNAB budget ID", ynabBudget, { ynabBudget = it }, help = "last-used picks your latest budget.")
+                Field("YNAB budget ID", ynabBudget, { ynabBudget = it })
                 Field("Web panel address", baseUrl, { baseUrl = it }, keyboard = KeyboardType.Uri)
                 Field("Web panel token", token, { token = it }, secret = true)
             }
@@ -230,7 +230,7 @@ private fun ValueRow(title: String, value: String, onClick: (() -> Unit)?) {
 private fun RowText(title: String, detail: String, modifier: Modifier = Modifier) {
     Column(modifier) {
         Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
-        Text(
+        if (detail.isNotEmpty()) Text(
             detail,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -346,8 +346,6 @@ private fun CategoryPicker(
         }
     }
     Column(Modifier.padding(16.dp)) {
-        Text("Ticked categories add up everywhere, widgets included.", style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
         // Saved names YNAB did not return stay listed so they can be unticked.
         val names = fromYnab + selected.filter { name -> fromYnab.none { it.equals(name, ignoreCase = true) } }
         Column(Modifier.padding(top = 8.dp)) {
@@ -390,7 +388,7 @@ private fun LocationRow(context: Context) {
             if (granted) {
                 "Allowed. For background reports, choose \"All the time\" in system settings."
             } else {
-                "Lets weather follow your phone instead of a fixed spot."
+                "Off"
             },
         )
         TextButton(onClick = {
@@ -427,8 +425,7 @@ private fun DesktopSyncRow(context: Context) {
         RowText(
             "Desktop sync",
             folder?.let { "Writing to ${it.lastPathSegment?.substringAfter(':')}" }
-                ?: "Off. Choose a folder your computer syncs, such as one in MEGA. " +
-                "The file holds task titles and money figures, no passwords or tokens.",
+                ?: "Off. The file holds task titles and money figures, no passwords.",
         )
         Row {
             TextButton(onClick = { picker.launch(null) }) {

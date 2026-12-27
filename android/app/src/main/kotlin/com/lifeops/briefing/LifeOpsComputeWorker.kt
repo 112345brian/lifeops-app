@@ -16,6 +16,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.lifeops.briefing.data.toIsoLocalDateTime
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.GymRing
 import com.lifeops.briefing.data.LifeOpsDatabase
@@ -236,8 +237,10 @@ internal suspend fun computeGymRing(db: LifeOpsDatabase, now: LocalDateTime): Gy
     val gymStatus = status(routine, timestamps, now) as RoutineStatus.Window
     val todayDone = timestamps.any { runCatching { LocalDateTime.parse(it).toLocalDate() }.getOrNull() == now.toLocalDate() }
     val gymLast7d = gymStatus.timesThisWindow
+    val skips = db.historyEventDao().getForDomain("gym_skip").map { it.toIsoLocalDateTime() }
     val color = when {
         todayDone || gymLast7d >= target -> "green"
+        isSkipped(target, 7, skips, timestamps, now) -> GYM_SKIPPED
         gymLast7d >= maxOf(0, target - 2) -> "yellow"
         else -> "red"
     }
@@ -459,7 +462,7 @@ internal suspend fun runComputeTick(
         courseworkAtRisk = courseworkAtRisk,
         dueToday = dueToday,
         discretionaryDollars = discretionaryDollars?.toDouble(),
-        gymLast7d = gymRing.gymLast7d,
+        gymLast7d = gymRing.gymLast7d.takeUnless { gymRing.color == GYM_SKIPPED },
         gymTarget = gymRing.gymTarget,
     )
     // See this file's top-level kdoc + OnDeviceSystemHealth.kt for the

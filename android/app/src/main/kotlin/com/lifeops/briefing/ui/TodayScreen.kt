@@ -112,6 +112,7 @@ fun TodayScreen(modifier: Modifier = Modifier) {
             } finally {
                 actionInFlight = false
                 reload()
+                reloadRoutines()
             }
         }
     }
@@ -122,6 +123,13 @@ fun TodayScreen(modifier: Modifier = Modifier) {
             val event = RoutineLog.mark(context, routineId, skipped)
             reloadRoutines()
             reload()
+            snackbarHostState.currentSnackbarData?.dismiss()
+            if (skipped && routines.none { it.routine.id == routineId && it.skipped }) {
+                // Done already beats a skip, so there is nothing to record.
+                RoutineLog.undo(context, routineId, event)
+                snackbarHostState.showSnackbar("$title is already done")
+                return@launch
+            }
             val answer = snackbarHostState.showSnackbar(
                 if (skipped) "Skipped $title" else "Done: $title", actionLabel = "Undo", duration = SnackbarDuration.Long,
             )
@@ -148,7 +156,7 @@ fun TodayScreen(modifier: Modifier = Modifier) {
                     }),
                     nextTasks = data.nextTasks,
                     loading = loading,
-                    notice = "Place the LifeOps widget on your home screen to start syncing."
+                    notice = "Add the LifeOps widget to start syncing."
                         .takeIf { data.noWidgetPlaced && !loading },
                     emptyTasksText = if (loading) "" else "Nothing outstanding.",
                     completingTaskId = completingTaskId,
@@ -187,7 +195,6 @@ fun TodayScreen(modifier: Modifier = Modifier) {
                         }
                     },
                     footer = listOfNotNull(
-                        "Swipe right when done, left to skip.",
                         data.briefing.fetchedAtEpochMillis?.takeIf { it > 0 }?.let {
                             "Updated ${((System.currentTimeMillis() - it) / 60_000).coerceAtLeast(0)} min ago."
                         },

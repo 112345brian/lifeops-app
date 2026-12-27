@@ -24,6 +24,7 @@ object Signboard {
 private val Dark = darkColorScheme(
     primary = Signboard.Yellow, onPrimary = Signboard.Charcoal,
     primaryContainer = Color(0xFF26292E), onPrimaryContainer = Signboard.Yellow,
+    inversePrimary = Signboard.Blue,
     secondary = Color(0xFFAAC7FF), onSecondary = Signboard.Charcoal,
     secondaryContainer = Color(0xFF14336E), onSecondaryContainer = Color.White,
     background = Color(0xFF121417), onBackground = Signboard.BoardInk,
@@ -38,6 +39,7 @@ private val Dark = darkColorScheme(
 private val Light = lightColorScheme(
     primary = Signboard.Charcoal, onPrimary = Signboard.Yellow,
     primaryContainer = Signboard.Yellow, onPrimaryContainer = Signboard.Charcoal,
+    inversePrimary = Signboard.Yellow,
     secondary = Signboard.Blue, onSecondary = Color.White,
     secondaryContainer = Signboard.Blue, onSecondaryContainer = Color.White,
     background = Color(0xFFECEEEA), onBackground = Signboard.Charcoal,

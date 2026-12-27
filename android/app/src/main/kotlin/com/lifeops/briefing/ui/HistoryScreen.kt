@@ -55,7 +55,7 @@ fun HistoryScreen(modifier: Modifier = Modifier) {
                 items(events, key = { it.id }) { event ->
                     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                         Row {
-                            Text(text = event.domain.uppercase(), style = MaterialTheme.typography.labelLarge)
+                            Text(text = event.domain.removeSuffix("_skip").replace('_', ' ').uppercase(), style = MaterialTheme.typography.labelLarge)
                             Text(
                                 text = "  ${event.eventType}",
                                 style = MaterialTheme.typography.labelLarge,
