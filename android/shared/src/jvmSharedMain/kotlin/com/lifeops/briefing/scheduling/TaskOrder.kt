@@ -1,7 +1,10 @@
 package com.lifeops.briefing.scheduling
 
-/** The order tasks are listed in: done last, overdue first, then short of time,
- * then by priority; the nearest deadline breaks ties. */
+/** Task priority is 0 (normal), 1 (high) or this, which is FlowSavvy's "asap". */
+const val PRIORITY_ASAP = 2
+
+/** The order tasks are listed in: done last, overdue first, then ASAP, then short
+ * of time, then by priority; the nearest deadline breaks ties. */
 fun <T> taskOrder(
     fits: Map<String, Fit>,
     id: (T) -> String,
@@ -9,7 +12,15 @@ fun <T> taskOrder(
     priority: (T) -> Int,
     deadline: (T) -> Long?,
 ): Comparator<T> = compareBy<T> { done(it) }
-    .thenBy { val fit = fits[id(it)]; if (fit?.overdue == true) 0 else if (fit?.short == true) 1 else 2 }
+    .thenBy {
+        val fit = fits[id(it)]
+        when {
+            fit?.overdue == true -> 0
+            priority(it) >= PRIORITY_ASAP -> 1
+            fit?.short == true -> 2
+            else -> 3
+        }
+    }
     .thenByDescending { priority(it) }
     .thenBy { deadline(it) ?: Long.MAX_VALUE }
 

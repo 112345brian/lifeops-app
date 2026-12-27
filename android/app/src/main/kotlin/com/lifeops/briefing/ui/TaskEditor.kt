@@ -23,6 +23,9 @@ import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.data.TaskOptions
 import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.Month
+import kotlin.math.abs
 import java.time.format.TextStyle
 import java.util.Locale
 import com.lifeops.briefing.tasks.QuickAdd
@@ -165,7 +168,7 @@ fun TaskEditor(
                 if (pickedDeadline != null) TextButton(onClick = { pickedDeadline = null }) { Text("Clear") }
             }
         }
-        Choices(listOf(0 to "Normal", 1 to "High", 2 to "Highest"), priority) { pickedPriority = it }
+        Choices(listOf(0 to "Normal", 1 to "High", 2 to "ASAP"), priority) { pickedPriority = it }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val opens = from
             DateButton(opens?.toLocalDate(), "Available from") { from = it.atTime(opens?.toLocalTime() ?: LocalTime.MIDNIGHT) }
@@ -201,7 +204,22 @@ fun TaskEditor(
                 repeatPicked = true
                 pickedRepeat = rule.copy(every = it)
             }
+            var typed by remember(task?.id, rule.every) { mutableStateOf("${rule.every}") }
+            OutlinedTextField(typed, { text ->
+                typed = text
+                text.toIntOrNull()?.takeIf { it in 1..1000 }?.let {
+                    repeatPicked = true
+                    pickedRepeat = rule.copy(every = it)
+                }
+            }, label = { Text("Every") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
         }
+        repeat?.takeIf { it.unit == Recurrence.Unit.MONTH }?.let { rule -> deadline?.toLocalDate()?.let { date ->
+            Choices(monthPatterns(date), Triple(rule.days, rule.positions, rule.monthDays)) { (days, positions, monthDays) ->
+                repeatPicked = true
+                pickedRepeat = rule.copy(days = days, positions = positions, monthDays = monthDays)
+            }
+        } }
         repeat?.takeIf { it.unit == Recurrence.Unit.WEEK }?.let { rule ->
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DayOfWeek.values().forEach { day ->
@@ -211,6 +229,25 @@ fun TaskEditor(
                     })
                 }
             }
+        }
+        repeat?.let { rule ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DateButton(rule.until, "Ends") {
+                    repeatPicked = true
+                    pickedRepeat = rule.copy(until = it)
+                }
+                if (rule.until != null) {
+                    TextButton(onClick = {
+                        repeatPicked = true
+                        pickedRepeat = rule.copy(until = null)
+                    }) { Text("Clear") }
+                }
+            }
+            OutlinedTextField(rule.count?.toString().orEmpty(), { text ->
+                repeatPicked = true
+                pickedRepeat = rule.copy(count = text.toIntOrNull()?.takeIf { it in 1..100_000 })
+            }, label = { Text("Times left") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
         }
         if (repeat != null) {
             FilterChip(selected = dropIfMissed, onClick = { dropIfMissed = !dropIfMissed }, label = { Text("Drop if missed") })
@@ -244,6 +281,35 @@ private fun shortDay(day: DayOfWeek) = day.getDisplayName(TextStyle.SHORT, Local
 fun repeatLabel(recurrenceJson: String?): String? = Recurrence.parse(recurrenceJson)?.let {
     val unit = if (it.weekdays) "weekday" else it.unit.name.lowercase()
     val days = it.days.sorted().joinToString(", ", transform = ::shortDay)
+    val which = it.positions.sorted().joinToString(", ", transform = ::ordinal)
+    val dates = it.monthDays.sorted().joinToString(", ") { day -> if (day < 0) "${ordinal(day)} day" else "$day" }
+    val months = it.months.sorted().joinToString(", ") { month -> Month.of(month).getDisplayName(TextStyle.SHORT, Locale.US) }
+    val on = listOf(which, days, dates).filter(String::isNotEmpty).joinToString(" ")
     (if (it.every == 1) "Every $unit" else "Every ${it.every} ${unit}s") +
-        (if (days.isEmpty()) "" else " on $days") + if (it.afterDone) " after done" else ""
+        (if (on.isEmpty()) "" else " on $on") + (if (months.isEmpty()) "" else " in $months") +
+        (if (it.afterDone) " after done" else "") + (it.until?.let { date -> " until $date" } ?: "") +
+        (it.count?.let { left -> ", $left left" } ?: "")
+}
+
+/** "2nd"; negative numbers count from the end, so -1 is "last". */
+private fun ordinal(n: Int): String {
+    if (n == -1) return "last"
+    val size = abs(n)
+    val suffix = if (size % 100 in 11..13) "th" else when (size % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
+    return "$size$suffix" + if (n < 0) " last" else ""
+}
+
+/** The ways a monthly repeat can follow [date]: its number, its weekday, or the month's end. */
+private fun monthPatterns(date: LocalDate): List<Pair<Triple<Set<DayOfWeek>, Set<Int>, Set<Int>>, String>> {
+    val day = setOf(date.dayOfWeek)
+    val nth = (date.dayOfMonth - 1) / 7 + 1
+    val none = emptySet<Int>()
+    return listOfNotNull(
+        Triple(emptySet<DayOfWeek>(), none, none) to "Day ${date.dayOfMonth}",
+        Triple(day, setOf(nth), none) to "${ordinal(nth)} ${shortDay(date.dayOfWeek)}",
+        (Triple(day, setOf(-1), none) to "Last ${shortDay(date.dayOfWeek)}")
+            .takeIf { date.dayOfMonth + 7 > date.lengthOfMonth() },
+        (Triple(emptySet<DayOfWeek>(), none, setOf(-1)) to "Last day")
+            .takeIf { date.dayOfMonth == date.lengthOfMonth() },
+    )
 }

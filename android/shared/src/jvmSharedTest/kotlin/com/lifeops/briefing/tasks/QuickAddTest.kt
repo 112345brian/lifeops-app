@@ -54,6 +54,8 @@ class QuickAddTest : PlatformTest() {
     }
 
     @Test fun `priority and repeats`() {
+        assertEquals(2, parse("x !asap").priority)
+        assertEquals("ASAP", parse("x !asap").summary())
         assertEquals(2, parse("x !highest").priority)
         assertEquals(2, parse("x !URGENT").priority)
         assertEquals(0, parse("x !normal").priority)

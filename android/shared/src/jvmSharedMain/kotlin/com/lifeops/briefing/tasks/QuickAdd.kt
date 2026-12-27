@@ -32,7 +32,7 @@ data class QuickAdd(
     fun summary(): String = listOfNotNull(
         minutes?.let(::durationLabel),
         deadline?.let { "Due ${DUE.format(it)}" },
-        priority?.let { listOf("Normal", "High", "Highest").getOrNull(it) },
+        priority?.let { listOf("Normal", "High", "ASAP").getOrNull(it) },
         repeat?.let { if (it.every == 1) "Every ${it.unit}" else "Every ${it.every} ${it.unit}s" },
     ).joinToString(" · ")
 }
@@ -132,7 +132,7 @@ private class Found(private val now: LocalDateTime) {
         priority = when (words[0]) {
             "!normal" -> 0
             "!high" -> 1
-            "!highest", "!urgent" -> 2
+            "!asap", "!highest", "!urgent" -> 2
             else -> return false
         }
         return true

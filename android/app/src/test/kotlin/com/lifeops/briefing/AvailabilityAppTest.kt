@@ -12,6 +12,7 @@ import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.data.RoutineEntity
 import com.lifeops.briefing.data.TaskOptions
 import com.lifeops.briefing.data.flowSavvyHours
+import com.lifeops.briefing.data.hourSets
 import com.lifeops.briefing.data.flowSavvyListHours
 import com.lifeops.briefing.data.flowSavvyListNames
 import com.lifeops.briefing.data.importFromFlowSavvy
@@ -163,7 +164,7 @@ class AvailabilityAppTest {
         assertEquals(2, task.priority)
         assertEquals("School", task.listName)
         assertTrue(task.wholeBlock)
-        assertEquals("mon 18:00-00:00", task.hoursSpec)
+        assertEquals("mon 18:00-00:00", db.hourSets().label(task.hoursSpec))
         assertTrue(flowSavvyListNames(JSONObject("""{"unexpected":true}""")).isEmpty())
     }
 }
