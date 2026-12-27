@@ -31,6 +31,9 @@ data class SnapshotEvent(val domain: String, val timestampEpochMillis: Long)
 
 data class RoutineDay(val status: RoutineStatus, val skippedOn: LocalDate?, val doneDays: Set<LocalDate>)
 
+/** A routine whose state the phone's rule script changed, as of the export. */
+data class SnapshotRule(val due: Boolean, val skipped: Boolean, val label: String? = null, val next: String? = null)
+
 /**
  * Read-only copy of what only the phone knows, for the desktop app. The phone is
  * the single writer; desktop never writes this file back. It carries no tokens
@@ -42,6 +45,7 @@ data class PhoneSnapshot(
     val nextTasks: NextTasksState,
     val routines: List<SnapshotRoutine>,
     val history: List<SnapshotEvent>,
+    val rules: Map<String, SnapshotRule> = emptyMap(),
 ) {
     private fun times(domain: String) = history.filter { it.domain == domain }.map { isoLocalDateTime(it.timestampEpochMillis) }
 
@@ -81,6 +85,11 @@ data class PhoneSnapshot(
         put("history", JSONArray(history.map {
             JSONObject().put("domain", it.domain).put("at", it.timestampEpochMillis)
         }))
+        put("rules", JSONObject().also { all ->
+            rules.forEach { (id, r) ->
+                all.put(id, JSONObject().put("due", r.due).put("skipped", r.skipped).put("label", r.label).put("next", r.next))
+            }
+        })
     }.toString()
 
     companion object {
@@ -102,6 +111,13 @@ data class PhoneSnapshot(
                 history = (0 until history.length()).map { history.getJSONObject(it) }.map {
                     SnapshotEvent(it.getString("domain"), it.getLong("at"))
                 },
+                rules = o.optJSONObject("rules")?.let { all ->
+                    all.keys().asSequence().associateWith { id ->
+                        val r = all.getJSONObject(id)
+                        SnapshotRule(r.getBoolean("due"), r.getBoolean("skipped"),
+                            r.optString("label").takeIf { it.isNotEmpty() }, r.optString("next").takeIf { it.isNotEmpty() })
+                    }
+                }.orEmpty(),
             )
         }
     }

@@ -25,6 +25,9 @@ import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.data.TaskCacheEntity
 import com.lifeops.briefing.data.TodayEvent
 import com.lifeops.briefing.data.toRoutine
+import com.lifeops.briefing.rules.RoutineRules
+import com.lifeops.briefing.rules.RuleStore
+import com.lifeops.briefing.rules.RuledRoutines
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -295,7 +298,7 @@ internal suspend fun refreshSocialStateForAllWidgets(context: Context, db: LifeO
  * between ticks (e.g. weather/temperature).
  */
 internal suspend fun refreshGymStateForAllWidgets(context: Context, db: LifeOpsDatabase, now: LocalDateTime) {
-    val gymRing = computeGymRing(db, now)
+    val gymRing = RoutineRules.current(context, db, now).apply(computeGymRing(db, now))
     val manager = GlanceAppWidgetManager(context)
     for (glanceId in manager.getGlanceIds(BriefingWidget::class.java)) {
         val currentNextTasks = try {
@@ -391,13 +394,19 @@ private fun daysSince(lastEpochMillis: Long?, now: LocalDateTime): Int? =
  * persisted [RoutineDao] rows for cadence when present, falling back to
  * `routine_store.py`'s own defaults (`times=1, per_days=7,
  * anchor=since_last` for both) otherwise. */
-internal suspend fun computeSocialNudges(db: LifeOpsDatabase, now: LocalDateTime): List<String> {
+internal suspend fun computeSocialNudges(
+    db: LifeOpsDatabase,
+    now: LocalDateTime,
+    silenced: Set<String> = emptySet(),
+): List<String> {
     val partnerRoutine = db.routineDao().getById("partner")?.toRoutine()
         ?: Routine(id = "partner", times = 1, perDays = 7, anchor = Anchor.SINCE_LAST)
     val friendsRoutine = db.routineDao().getById("friends")?.toRoutine()
         ?: Routine(id = "friends", times = 1, perDays = 7, anchor = Anchor.SINCE_LAST)
     val partnerDays = daysSince(db.historyEventDao().getLastTimestampForDomain("partner"), now)
+        .takeUnless { "partner" in silenced }
     val friendsDays = daysSince(db.historyEventDao().getLastTimestampForDomain("friends"), now)
+        .takeUnless { "friends" in silenced }
     return plan(partnerDays, friendsDays, partnerRoutine, friendsRoutine).nudges
 }
 
@@ -448,6 +457,8 @@ internal suspend fun runComputeTick(
     // computeOnDeviceSystemHealth BEFORE this tick's own FlowSavvy fetch runs
     // -- see that file's top-level kdoc point 6 for why.
     systemHealth: SystemHealth? = null,
+    // The rule script's answer for this tick (rules/RoutineRules.kt); null is the built-in rules.
+    rules: RuledRoutines? = null,
 ): ComputeTickResult {
     val fetched = fetch.fetch(now)
 
@@ -469,11 +480,13 @@ internal suspend fun runComputeTick(
     val courseworkAtRisk = courseworkAtRiskTitles(assignments)
     val hoursNext7d = courseworkHoursNext7d(assignments)
 
-    val gymRing = computeGymRing(db, now)
+    val gymRing = computeGymRing(db, now).let { rules?.apply(it) ?: it }
+    val silenced = rules?.silenced.orEmpty()
 
     val nudges = buildList {
-        addAll(computeSocialNudges(db, now))
-        computeMealNudge(db, now)?.let { add(it) }
+        addAll(computeSocialNudges(db, now, silenced))
+        computeMealNudge(db, now)?.takeUnless { "meal" in silenced }?.let { add(it) }
+        addAll(rules?.nudges.orEmpty())
     }
 
     val facts = AttentionFacts(
@@ -481,7 +494,7 @@ internal suspend fun runComputeTick(
         courseworkAtRisk = courseworkAtRisk,
         dueToday = dueToday,
         discretionaryDollars = discretionaryDollars?.toDouble(),
-        gymLast7d = gymRing.gymLast7d.takeUnless { gymRing.color == GYM_SKIPPED },
+        gymLast7d = gymRing.gymLast7d.takeUnless { gymRing.color == GYM_SKIPPED || "gym" in silenced },
         gymTarget = gymRing.gymTarget,
     )
     // See this file's top-level kdoc + OnDeviceSystemHealth.kt for the
@@ -724,7 +737,8 @@ class LifeOpsComputeWorker(
             // regenerated forever because this branch used to bail before
             // ever writing fresh state).
             Log.i(TAG, "FlowSavvy is not configured: running a partial compute tick (no coursework/gym-plan/chore facts)")
-            val result = runComputeTick(db, EmptyFlowSavvyFetch, discretionaryDollars, now, systemHealth = systemHealth)
+            val rules = RoutineRules.tick(applicationContext, db, now)
+            val result = runComputeTick(db, EmptyFlowSavvyFetch, discretionaryDollars, now, systemHealth = systemHealth, rules = rules)
             applyComputeTickResult(applicationContext, result)
             return Result.success()
         }
@@ -771,11 +785,13 @@ class LifeOpsComputeWorker(
             RealFlowSavvyFetch(client).fetch(now)
         } catch (e: FlowSavvyConnectionException) {
             Log.e(TAG, "FlowSavvy unreachable during on-device compute tick", e)
+            RoutineRules.tick(applicationContext, db, now)
             return Result.retry()
         } catch (e: FlowSavvyHttpException) {
             // Mirrors the old worker's "malformed body shouldn't crash the
             // worker or hammer a response shape that won't change" posture.
             Log.e(TAG, "FlowSavvy returned an error during on-device compute tick", e)
+            RoutineRules.tick(applicationContext, db, now)
             return Result.success()
         }
         // Only reached when the fetch above actually succeeded (both catch
@@ -808,7 +824,9 @@ class LifeOpsComputeWorker(
             Log.e(TAG, "gym plan cycle failed, isolated from the rest of this tick", e)
         }
 
-        val result = runComputeTick(db, FlowSavvyFetch { fetchResult }, discretionaryDollars, now, systemHealth = systemHealth)
+        RuleStore(applicationContext).saveFetched(fetchResult, now)
+        val rules = RoutineRules.tick(applicationContext, db, now)
+        val result = runComputeTick(db, FlowSavvyFetch { fetchResult }, discretionaryDollars, now, systemHealth = systemHealth, rules = rules)
 
         applyComputeTickResult(applicationContext, result)
         return Result.success()

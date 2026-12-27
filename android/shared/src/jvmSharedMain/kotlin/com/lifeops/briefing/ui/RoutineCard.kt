@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import com.lifeops.briefing.RoutineFlag
 import com.lifeops.briefing.RoutineStatus
 import com.lifeops.briefing.routineSummary
+import com.lifeops.briefing.withRule
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
@@ -45,8 +46,12 @@ fun RoutineCard(
     onSkip: (() -> Unit)? = null,
     skippedOn: LocalDate? = null,
     today: LocalDate = LocalDate.now(),
+    /** From the rule script, when it says something of its own. */
+    label: String? = null,
+    next: LocalDate? = null,
 ) {
     val summary = routineSummary(timesPerWindow, perDays, status, skipped, doneDays, today, skippedOn)
+        .withRule(label, next, today)
     val colors = MaterialTheme.colorScheme
     val (strip, ink) = when (summary.flag) {
         RoutineFlag.LATE -> Signboard.Yellow to Signboard.Charcoal

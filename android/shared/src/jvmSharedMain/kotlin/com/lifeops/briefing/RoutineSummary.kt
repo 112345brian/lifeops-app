@@ -87,6 +87,19 @@ fun routineSummary(
     }
 }
 
+/** A rule script's own word for the state, and its own date for the next time. */
+fun RoutineSummary.withRule(label: String?, next: LocalDate?, today: LocalDate = LocalDate.now()): RoutineSummary {
+    val dated = if (next == null) this else copy(line = "Next " + dayName(maxOf(today, next), today))
+    if (label == null) return dated
+    return dated.copy(flag = if (flag == RoutineFlag.LATE) RoutineFlag.DUE else flag, label = label, aside = "")
+}
+
+/** The same status with a rule script's answer to "is it due". */
+fun RoutineStatus.withDue(due: Boolean): RoutineStatus = when (this) {
+    is RoutineStatus.Window -> copy(due = due)
+    is RoutineStatus.SinceLast -> copy(due = due)
+}
+
 private fun dayName(day: LocalDate, today: LocalDate): String = when (ChronoUnit.DAYS.between(today, day)) {
     0L -> "today"
     1L -> "tomorrow"

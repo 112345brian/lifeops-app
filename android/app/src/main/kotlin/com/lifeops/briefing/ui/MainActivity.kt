@@ -151,8 +151,10 @@ private fun LifeOpsApp() {
                     onOpenRoutine = { id -> navController.navigate("routines/edit/$id") },
                     onOpenAttention = { navController.navigate("attention") },
                     onOpenHistory = { navController.navigate("history") },
-                    onOpenSystem = { navController.navigate("diagnostics") })
+                    onOpenSystem = { navController.navigate("diagnostics") },
+                    onOpenRules = { navController.navigate("rules") })
             }
+            composable("rules") { RulesScreen() }
         }
     }
 }

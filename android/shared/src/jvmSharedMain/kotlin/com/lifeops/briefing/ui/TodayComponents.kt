@@ -57,6 +57,8 @@ fun TodaySummary(
     routines: List<RoutineLane> = emptyList(),
     reasonSwipe: (AttentionReason) -> ReasonSwipe = { ReasonSwipe() },
     footer: String? = null,
+    /** Sentences from the rule script. */
+    nudges: List<String> = emptyList(),
 ) {
     BoxWithConstraints {
         val columns = wide && maxWidth >= 760.dp
@@ -68,13 +70,13 @@ fun TodaySummary(
                     Column(Modifier.weight(1.35f)) { Board(nextTasks, completingTaskId, onComplete, emptyTasksText) }
                     Column(Modifier.weight(1f)) {
                         Gates(briefing)
-                        Lanes(routines, briefing)
+                        Lanes(routines, briefing, nudges)
                     }
                 }
             } else {
                 Board(nextTasks, completingTaskId, onComplete, emptyTasksText)
                 Gates(briefing)
-                Lanes(routines, briefing)
+                Lanes(routines, briefing, nudges)
             }
             footer?.let {
                 Text(it, Modifier.padding(16.dp, 12.dp, 16.dp, 6.dp), style = MaterialTheme.typography.bodySmall,
@@ -240,7 +242,11 @@ private fun Gate(label: String, value: String, note: String, modifier: Modifier)
 
 /** Routines and the week's one-off events as ruled lines. */
 @Composable
-private fun Lanes(routines: List<RoutineLane>, briefing: BriefingState) {
+private fun Lanes(routines: List<RoutineLane>, briefing: BriefingState, nudges: List<String>) {
+    if (nudges.isNotEmpty()) {
+        SectionLabel("Nudges")
+        nudges.forEach { Lane(it, "") }
+    }
     if (routines.isNotEmpty()) {
         SectionLabel("Routines")
         routines.forEach { lane ->

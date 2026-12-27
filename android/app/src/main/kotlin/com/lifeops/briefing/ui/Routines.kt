@@ -16,11 +16,24 @@ import com.lifeops.briefing.refreshSocialStateForAllWidgets
 import com.lifeops.briefing.status
 import java.time.LocalDate
 import java.time.LocalDateTime
+import com.lifeops.briefing.withRule
 
 /** A routine with what its history says about it today. */
-data class RoutineView(val routine: RoutineEntity, val status: RoutineStatus, val skipped: Boolean, val doneDays: Set<LocalDate>, val skippedOn: LocalDate? = null) {
+data class RoutineView(
+    val routine: RoutineEntity,
+    val status: RoutineStatus,
+    val skipped: Boolean,
+    val doneDays: Set<LocalDate>,
+    val skippedOn: LocalDate? = null,
+    /** The rule script's own word and date, when it has them. */
+    val label: String? = null,
+    val next: LocalDate? = null,
+    /** Whether history holds a skip that counts, whatever a script shows. */
+    val loggedSkip: Boolean = skipped,
+) {
     fun summary(today: LocalDate = LocalDate.now()): RoutineSummary =
         routineSummary(routine.timesPerWindow, routine.perDays, status, skipped, doneDays, today, skippedOn)
+            .withRule(label, next, today)
 }
 
 /**
@@ -49,7 +62,7 @@ object RoutineLog {
                 skippedOn = skippedOn,
                 doneDays = done.mapNotNull { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }.toSet(),
             )
-        }.sortedWith(compareBy({ it.skipped || !it.status.due || now.toLocalDate() in it.doneDays }, { it.routine.title }))
+        }.sortedWith(order(now.toLocalDate()))
     }
 
     /** The built-ins are read by name (widget, nudges, gym plan) and seeded again on load. */
@@ -60,6 +73,9 @@ object RoutineLog {
         require(canDelete(routineId)) { "$routineId cannot be deleted" }
         db.routineDao().deleteById(routineId)
     }
+
+    fun order(today: LocalDate): Comparator<RoutineView> =
+        compareBy({ it.skipped || !it.status.due || today in it.doneDays }, { it.routine.title })
 
     /** Returns the new event's id, for undo. */
     suspend fun record(db: LifeOpsDatabase, routineId: String, skipped: Boolean, atEpochMillis: Long = System.currentTimeMillis()): Long =
