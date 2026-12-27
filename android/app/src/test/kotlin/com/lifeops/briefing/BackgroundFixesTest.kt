@@ -69,15 +69,6 @@ class BackgroundFixesTest {
     private fun posted(): List<String> =
         shadowOf(manager).allNotifications.map { it.extras.getCharSequence("android.title").toString() }
 
-    private class FakeTasks(var failures: Int = 0, var open: Boolean = false) : RoutineTaskCreator {
-        val created = mutableListOf<Map<String, Any?>>()
-        override fun hasOpenTask(title: String, marker: String) = open
-        override fun create(body: Map<String, Any?>) {
-            if (failures-- > 0) throw FlowSavvyConnectionException("down")
-            created.add(body)
-        }
-    }
-
     // ---- nudges survive the tick ----
 
     @Test
@@ -135,12 +126,12 @@ class BackgroundFixesTest {
     @Test
     fun notifiesOnceForTheSameDueInstance() = runBlocking {
         only("meal", routine("meal", perDays = 6))
-        runRoutineOnDue(context, db, now, null)
+        runRoutineOnDue(context, db, now, false)
         assertEquals(listOf("Meal"), posted())
 
         manager.cancelAll()
-        runRoutineOnDue(context, db, now.plusMinutes(15), null)
-        runRoutineOnDue(context, db, now.plusDays(2), null)
+        runRoutineOnDue(context, db, now.plusMinutes(15), false)
+        runRoutineOnDue(context, db, now.plusDays(2), false)
         assertTrue(posted().isEmpty())
     }
 
@@ -148,11 +139,11 @@ class BackgroundFixesTest {
     fun blockedNotificationsArePostedOnceAllowed() = runBlocking {
         only("meal", routine("meal"))
         shadowOf(manager).setNotificationsEnabled(false)
-        runRoutineOnDue(context, db, now, null)
+        runRoutineOnDue(context, db, now, false)
         assertTrue(posted().isEmpty())
 
         shadowOf(manager).setNotificationsEnabled(true)
-        runRoutineOnDue(context, db, now, null)
+        runRoutineOnDue(context, db, now, false)
         assertEquals(listOf("Meal"), posted())
     }
 
@@ -160,22 +151,22 @@ class BackgroundFixesTest {
     fun skipSilencesAndItsExpiryIsANewInstance() = runBlocking {
         only("meal", routine("meal", perDays = 3))
         log("meal", now.minusDays(5))
-        runRoutineOnDue(context, db, now, null)
+        runRoutineOnDue(context, db, now, false)
         log("meal_skip", now)
-        runRoutineOnDue(context, db, now, null)
+        runRoutineOnDue(context, db, now, false)
         assertTrue(posted().isEmpty()) // the earlier one was withdrawn
 
-        runRoutineOnDue(context, db, now.plusDays(3), null)
+        runRoutineOnDue(context, db, now.plusDays(3), false)
         assertEquals(listOf("Meal"), posted())
     }
 
     @Test
     fun neverLoggedSocialAndWindowRoutineDoneTodayStayQuiet() = runBlocking {
         only("partner", routine("partner"))
-        runRoutineOnDue(context, db, now, null)
+        runRoutineOnDue(context, db, now, false)
         db.routineDao().upsert(routine("partner", times = 4, anchor = RoutineEntity.ANCHOR_WINDOW))
         log("partner", now.minusHours(1))
-        runRoutineOnDue(context, db, now, null)
+        runRoutineOnDue(context, db, now, false)
 
         assertTrue(posted().isEmpty())
     }
@@ -186,48 +177,82 @@ class BackgroundFixesTest {
         db.routineDao().upsert(routine("aaa", anchor = "sometimes"))
         db.routineDao().upsert(routine("bbb", onDue = "email"))
 
-        runRoutineOnDue(context, db, now, null)
+        runRoutineOnDue(context, db, now, false)
 
         assertEquals(listOf("Meal"), posted())
     }
 
     // ---- on-due tasks ----
 
+    private fun scheduled(id: String) = routine(id, onDue = RoutineEntity.ON_DUE_SCHEDULE_TASK)
+
+    private fun millis(at: LocalDateTime) = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
     @Test
-    fun scheduleTaskCreatesOnceAndRetriesAfterAFailure() = runBlocking {
-        only("plants", routine("plants", onDue = RoutineEntity.ON_DUE_SCHEDULE_TASK))
+    fun scheduleTaskCreatesOneLocalTaskPerDueInstance() = runBlocking {
+        only("plants", scheduled("plants"))
         db.routineDao().upsert(routine("meal", onDue = "none"))
-        val tasks = FakeTasks(failures = 1)
 
-        runRoutineOnDue(context, db, now, tasks)
-        assertTrue(tasks.created.isEmpty())
-        assertEquals(listOf("Plants"), posted()) // the failure is visible
+        runRoutineOnDue(context, db, now, true)
+        runRoutineOnDue(context, db, now.plusMinutes(15), true)
 
-        runRoutineOnDue(context, db, now, tasks)
-        runRoutineOnDue(context, db, now.plusMinutes(15), tasks)
-        assertEquals(1, tasks.created.size)
-        assertEquals("Plants", tasks.created[0]["title"])
-        assertEquals("[routine:plants]", tasks.created[0]["notes"])
-        assertEquals("2026-08-02T20:00:00", tasks.created[0]["dueDateTime"])
-    }
-
-    @Test
-    fun scheduleTaskRespectsAnOpenTaskAndLeavesGymToItsPlanner() = runBlocking {
-        only("gym", routine("gym", times = 4, anchor = RoutineEntity.ANCHOR_WINDOW, onDue = RoutineEntity.ON_DUE_SCHEDULE_TASK))
-        db.routineDao().upsert(routine("meal", onDue = RoutineEntity.ON_DUE_SCHEDULE_TASK))
-        val tasks = FakeTasks(open = true)
-
-        runRoutineOnDue(context, db, now, tasks)
-
-        assertTrue(tasks.created.isEmpty())
+        val task = db.ownedTaskDao().getAll().single()
+        assertEquals("Plants", task.title)
+        assertEquals("plants", task.sourceId)
+        assertEquals(millis(now.withHour(20)), task.deadlineEpochMillis)
         assertTrue(posted().isEmpty())
+
+        // Deleting it does not bring it back for the same instance.
+        db.ownedTaskDao().deleteById(task.id)
+        runRoutineOnDue(context, db, now.plusMinutes(30), true)
+        assertTrue(db.ownedTaskDao().getAll().isEmpty())
     }
 
     @Test
-    fun scheduleTaskWithoutATaskAccountNotifies() = runBlocking {
-        only("meal", routine("meal", onDue = RoutineEntity.ON_DUE_SCHEDULE_TASK))
-        runRoutineOnDue(context, db, now, null)
-        assertEquals(listOf("Meal"), posted())
+    fun scheduleTaskSkipsAnOpenOneAndReplacesAFinishedOneNextTime() = runBlocking {
+        only("plants", scheduled("plants"))
+        db.routineDao().upsert(routine("meal", onDue = "none"))
+        runRoutineOnDue(context, db, now, true)
+        val first = db.ownedTaskDao().getAll().single()
+
+        log("plants", now) // a new instance, while the first task is still open
+        runRoutineOnDue(context, db, now.plusDays(7), true)
+        assertEquals(1, db.ownedTaskDao().getAll().size)
+
+        db.ownedTaskDao().update(first.copy(completed = true))
+        runRoutineOnDue(context, db, now.plusDays(7), true)
+        assertEquals(1, db.ownedTaskDao().getAll().size) // that instance was already covered
+
+        log("plants", now.plusDays(7))
+        runRoutineOnDue(context, db, now.plusDays(14), true)
+        assertEquals(2, db.ownedTaskDao().getAll().size)
+    }
+
+    @Test
+    fun gymTaskIsLeftToThePlannerOnlyWhenItRuns() = runBlocking {
+        only("gym", routine("gym", times = 4, anchor = RoutineEntity.ANCHOR_WINDOW, onDue = RoutineEntity.ON_DUE_SCHEDULE_TASK))
+        db.routineDao().upsert(routine("meal", onDue = "none"))
+
+        runRoutineOnDue(context, db, now, true)
+        assertTrue(db.ownedTaskDao().getAll().isEmpty())
+
+        runRoutineOnDue(context, db, now, false)
+        assertEquals("Gym", db.ownedTaskDao().getAll().single().title)
+    }
+
+    /** The user must be asked before anything writes to their FlowSavvy. */
+    @Test
+    fun onDueNeverWritesToFlowSavvy() {
+        val sources = mainSources()
+        val onDue = sources.single { it.name == "RoutineOnDue.kt" }.readText()
+        val hook = sources.single { it.name == "LifeOpsComputeWorker.kt" }.readText()
+            .substringAfter("private suspend fun runRoutineOnDueFromConfig")
+            .substringBefore("private suspend fun doComputeTick")
+        val writes = Regex("""FlowSavvyClient|TaskCreator|\b(createTask|createEvent|updateTask|completeTask|deleteItem)\b""")
+
+        assertTrue("runRoutineOnDue(" in hook)
+        assertNull(writes.find(onDue)?.value)
+        assertNull(writes.find(hook)?.value)
     }
 
     // ---- skips and saved settings in nudges ----
