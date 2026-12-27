@@ -1,0 +1,14 @@
+{
+  "_copy_to": "%LOCALAPPDATA%\\LifeOps\\assistant\\config.json",
+
+  "_lifeopsMcpServer": "THE ONE VALUE TO SET: how to start the LifeOps tasks MCP server (stdio). null = no task tools. Example: { \"command\": \"C:/path/to/lifeops-mcp.cmd\", \"args\": [] }",
+  "lifeopsMcpServer": null,
+
+  "contextPath": "",
+  "claudeAiConnectors": false,
+  "useUserSettings": false,
+  "closePreviousDays": true,
+  "handoffMaxChars": 4000,
+  "handoffMaxEntries": 3,
+  "promptMaxChars": 24000
+}
