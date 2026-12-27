@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.lifeops.briefing.CalendarWatch
 import com.lifeops.briefing.LifeOpsComputeWorker
 import com.lifeops.briefing.data.DeviceCalendar
 import com.lifeops.briefing.data.PhoneCalendar
@@ -47,6 +48,7 @@ fun CalendarRow(context: Context) {
     fun set(value: Boolean) {
         on = value
         PhoneCalendar.setOn(context, value)
+        CalendarWatch.sync(context)
         LifeOpsComputeWorker.enqueueOnce(context)
     }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->

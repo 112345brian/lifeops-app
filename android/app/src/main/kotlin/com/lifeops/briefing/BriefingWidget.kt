@@ -220,7 +220,8 @@ class BriefingWidget : GlanceAppWidget() {
             }
             // Phone events are added at draw time and never persisted, so a
             // moved or unticked one cannot linger.
-            val nextTasks = remember(nextTasksJson, prefs[WidgetKeys.LAST_FETCHED_AT]) {
+            val calendarRevision by PhoneCalendar.revision.collectAsState()
+            val nextTasks = remember(nextTasksJson, prefs[WidgetKeys.LAST_FETCHED_AT], calendarRevision) {
                 PhoneCalendar.addToday(context, synced)
             }
             val configJson = prefs[WidgetKeys.DISPLAY_CONFIG_JSON]
@@ -1738,7 +1739,9 @@ private fun StripFamilyContent(
     val eventsCell = cells.firstOrNull { it.section == WidgetSection.NOTABLE_EVENTS }
     val topRowCells = cells.filter { it.section != WidgetSection.NOTABLE_EVENTS }
     val hasSecondRow = eventsCell != null || state.nudges.isNotEmpty()
-    val showEventsRow = hasSecondRow && stripHasRoomForEventsRow(placedSize.height.value)
+    // With no cells to squeeze, the line takes the whole strip at any height.
+    val showEventsRow = hasSecondRow &&
+        (topRowCells.isEmpty() || stripHasRoomForEventsRow(placedSize.height.value))
 
     if (showEventsRow) {
         Column(
@@ -1747,12 +1750,15 @@ private fun StripFamilyContent(
                 .cornerRadius(COMBO_OUTER_RADIUS)
                 .background(ColorProvider(COMBO_BG)),
         ) {
-            Row(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
-                ComboStrip(topRowCells, state, temperatureF, highF, lowF, condition, scale)
+            if (topRowCells.isNotEmpty()) {
+                Row(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
+                    ComboStrip(topRowCells, state, temperatureF, highF, lowF, condition, scale)
+                }
+                ComboTileDividerHorizontal()
             }
-            ComboTileDividerHorizontal()
             NextEventRow(state.notableEvents, state.nudges.firstOrNull(), scale,
-                GlanceModifier.fillMaxWidth().defaultWeight())
+                if (topRowCells.isEmpty()) GlanceModifier.fillMaxSize()
+                else GlanceModifier.fillMaxWidth().height(STRIP_EVENTS_ROW_HEIGHT))
         }
     } else {
         Row(
@@ -1766,12 +1772,13 @@ private fun StripFamilyContent(
     }
 }
 
-// n=2 tier formula floor (70*2-30=110dp, see android/CLAUDE.md) minus a
-// margin -- matches this project's existing "10dp margin under the next
-// threshold" convention. STRIP_4X1's own default placed height is 56dp, so
-// 100dp comfortably distinguishes "tall enough for a real second row" from
-// a 1-row strip only slightly resized.
-private const val STRIP_TALL_MIN_HEIGHT = 100
+// A single launcher row is often about 100-120dp on a phone, well over the
+// 56dp the provider asks for, and too short to share with a second row. Two
+// rows come out far taller than this.
+private const val STRIP_TALL_MIN_HEIGHT = 130
+
+// The second row is one line; the cells above (the gym ring) keep the rest.
+private val STRIP_EVENTS_ROW_HEIGHT = 40.dp
 
 /** Pulled out as a plain function (not inlined into [StripFamilyContent])
  * specifically so it's unit-testable without a Compose/Glance test
@@ -1785,7 +1792,7 @@ private fun NextEventRow(events: List<NotableEvent>, nudge: String?, scale: Floa
     Row(
         modifier = modifier
             .background(ColorProvider(MONEY_SOLO_BG))
-            .padding(8.dp),
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val next = events.firstOrNull()
@@ -2124,15 +2131,18 @@ private fun SocialTile(
     ) {
         Text(text = emoji, style = TextStyle(fontSize = ((if (compact) 17f else 17f) * scale).sp))
         Spacer(modifier = GlanceModifier.width(if (compact) 2.dp else 4.dp))
-        Text(
-            text = word?.let { "${metric.daysSince}d · $it" } ?: if (compact) metric.compactLabel else metric.fullLabel,
-            maxLines = 1,
-            style = TextStyle(
-                fontWeight = FontWeight.Bold,
-                fontSize = ((if (compact) 17f else 15f) * scale).sp,
-                color = ColorProvider(Sign.tileInk(metric.severity)),
-            ),
-        )
+        val ink = ColorProvider(Sign.tileInk(metric.severity))
+        val value = TextStyle(
+            fontWeight = FontWeight.Bold, fontSize = ((if (compact) 17f else 15f) * scale).sp, color = ink)
+        if (word == null) {
+            Text(text = if (compact) metric.compactLabel else metric.fullLabel, maxLines = 1, style = value)
+        } else {
+            // Two lines: beside the count a script's word has no room in half a row.
+            Column {
+                Text(text = "${metric.daysSince}d", maxLines = 1, style = value)
+                Text(text = word, maxLines = 1, style = TextStyle(fontSize = (10f * scale).sp, color = ink))
+            }
+        }
     }
 }
 

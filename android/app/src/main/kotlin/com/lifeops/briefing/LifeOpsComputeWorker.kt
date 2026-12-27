@@ -638,6 +638,8 @@ class LifeOpsComputeWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        // Covers widgets placed before the watch existed and a permission taken back since.
+        CalendarWatch.sync(applicationContext)
         // A periodic tick (UNIQUE_PERIODIC_WORK_NAME) and any manually
         // enqueued one (UNIQUE_ONE_TIME_WORK_NAME, via enqueueOnce) are two
         // INDEPENDENT unique-work chains -- WorkManager's uniqueness

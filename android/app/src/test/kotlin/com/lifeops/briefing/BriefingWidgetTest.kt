@@ -950,7 +950,7 @@ class BriefingWidgetTest {
     fun stripHasRoomForEventsRow_trueAtAndAboveStripTallsDefaultHeight() {
         // strip_tall_widget_info.xml's own minHeight (the n=2 formula
         // floor) -- must clear the threshold, not just approach it.
-        assertTrue(stripHasRoomForEventsRow(110f))
+        assertTrue(stripHasRoomForEventsRow(150f))
     }
 
     @Test
@@ -962,8 +962,10 @@ class BriefingWidgetTest {
 
     @Test
     fun stripHasRoomForEventsRow_falseJustBelowThreshold_trueAtThreshold() {
-        assertFalse(stripHasRoomForEventsRow(99.9f))
-        assertTrue(stripHasRoomForEventsRow(100f))
+        assertFalse(stripHasRoomForEventsRow(129.9f))
+        assertTrue(stripHasRoomForEventsRow(130f))
+        // One launcher row on the emulator that split the gym ring.
+        assertFalse(stripHasRoomForEventsRow(104f))
     }
 
     @Test

@@ -75,7 +75,7 @@ fun LocalTasksScreen() {
         }
     }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Tasks") }) }) { padding ->
+    Scaffold(modifier = Modifier.imePadding(), topBar = { TopAppBar(title = { Text("Tasks") }) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(onClick = { adding = !adding }, modifier = Modifier.fillMaxWidth()) {

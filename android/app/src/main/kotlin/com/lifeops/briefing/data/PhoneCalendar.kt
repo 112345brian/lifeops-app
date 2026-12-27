@@ -18,6 +18,7 @@ import com.lifeops.briefing.scheduling.todayEvents
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 
 data class DeviceCalendar(val id: Long, val name: String, val account: String)
@@ -28,6 +29,9 @@ data class DeviceCalendar(val id: Long, val name: String, val account: String)
  */
 object PhoneCalendar {
     private const val TAG = "PhoneCalendar"
+
+    /** Bumped when the calendar changes, so an open widget reads it again. */
+    val revision = MutableStateFlow(0)
 
     private fun prefs(context: Context) = context.getSharedPreferences("phone_calendar", Context.MODE_PRIVATE)
 

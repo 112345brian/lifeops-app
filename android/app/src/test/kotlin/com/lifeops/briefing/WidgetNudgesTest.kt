@@ -53,12 +53,16 @@ class WidgetNudgesTest {
 
     @Test
     fun `a script label replaces the social tile's words`() {
-        render(DpSize(300.dp, 500.dp), labels = mapOf("partner" to "Away"), shows = listOf("9d · AWAY"))
+        render(DpSize(300.dp, 500.dp), labels = mapOf("partner" to "Away"), shows = listOf("9d", "AWAY"))
     }
 
     @Test
     fun `tile words are short and blank ones ignored`() {
-        assertEquals("REST DAY AND", tileWord("rest day and more"))
+        assertEquals("REST DAY\u2026", tileWord("rest day and more"))
+        assertEquals("HEAVY LEGS\u2026", tileWord("Heavy legs day"))
+        assertEquals("PLAN THE\u2026", tileWord("Plan the Saturday"))
+        assertEquals("EXACTLY 12ch".uppercase(), tileWord("exactly 12ch"))
+        assertEquals("SUPERCALIFR\u2026", tileWord("supercalifragilistic"))
         assertNull(tileWord("  "))
         assertNull(tileWord(null))
     }

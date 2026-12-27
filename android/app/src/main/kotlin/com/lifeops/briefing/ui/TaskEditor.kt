@@ -63,6 +63,8 @@ fun TaskEditor(
         OutlinedTextField(title, { title = it }, label = { Text("Task") }, singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { save() }), modifier = Modifier.fillMaxWidth())
+        // Under the title, the only required field, so the keyboard never covers it.
+        Button(enabled = !busy && title.isNotBlank(), onClick = ::save) { Text(if (task == null) "Add" else "Save") }
         Choices(listOf(15, 30, 60, 120).map { "$it" to if (it < 60) "$it min" else "${it / 60} h" }, minutes) { minutes = it }
         OutlinedTextField(minutes, { minutes = it }, label = { Text("Minutes") }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
@@ -78,7 +80,6 @@ fun TaskEditor(
         val units = listOf(null to "Once", Recurrence.Unit.DAY to "Daily", Recurrence.Unit.WEEK to "Weekly",
             Recurrence.Unit.MONTH to "Monthly")
         Choices(units, repeat?.unit) { unit -> repeat = unit?.let { Recurrence(1, it) } }
-        Button(enabled = !busy && title.isNotBlank(), onClick = ::save) { Text(if (task == null) "Add" else "Save") }
     }
 }
 

@@ -6,8 +6,18 @@ import com.lifeops.briefing.data.WidgetSection
 /** The rule script's words for routine state, by routine id, for tiles deep in the widget. */
 internal val LocalRuleLabels = compositionLocalOf { emptyMap<String, String>() }
 
-/** A script label cut to what a tile's one-line status can hold. */
-internal fun tileWord(label: String?): String? = label?.trim()?.takeIf { it.isNotEmpty() }?.take(12)?.uppercase()
+private const val TILE_WORD_MAX = 12
+
+/** A script label cut, between words where it can, to what a tile's one-line status can hold. */
+internal fun tileWord(label: String?): String? {
+    val text = label?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    if (text.length <= TILE_WORD_MAX) return text.uppercase()
+    // One place goes to the ellipsis; the space after the last kept word may sit just past it.
+    val head = text.take(TILE_WORD_MAX)
+    val space = head.indexOfLast { it.isWhitespace() }
+    val cut = if (space > 0) head.take(space) else head.dropLast(1)
+    return cut.trimEnd().uppercase() + "\u2026"
+}
 
 internal const val NUDGE_LINE_DP = 20
 internal const val MAX_NUDGE_LINES = 2
