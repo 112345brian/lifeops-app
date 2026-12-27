@@ -76,7 +76,7 @@ class TaskStore(
         name.startsWith("tasks-ops-") && ".jsonl" in name && !name.endsWith(".tmp")
 
     /** [due] is "2027-01-04" (end of that day) or "2027-01-04 17:00"; blank for none. */
-    fun add(title: String, minutes: Long, due: String? = null, priority: Int = 0): SyncTask {
+    fun add(title: String, minutes: Long, due: String? = null, priority: Int = 0, recurrenceJson: String? = null): SyncTask {
         val task = SyncTask(
             id = "local:${UUID.randomUUID()}",
             title = cleanTitle(title),
@@ -84,6 +84,7 @@ class TaskStore(
             earliestStartEpochMillis = now(),
             deadlineEpochMillis = parseDue(due, zone),
             priority = checkedPriority(priority),
+            recurrenceJson = recurrenceJson,
         )
         change { it + task }
         return task
@@ -178,3 +179,6 @@ fun parseDue(due: String?, zone: ZoneId = ZoneId.systemDefault()): Long? {
 /** A deadline back in the form [parseDue] reads. */
 fun dueText(epochMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
     Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDateTime().toString().take(16).replace('T', ' ')
+
+/** A local date and time in the form [parseDue] reads. */
+fun dueInput(at: LocalDateTime): String = at.toString().take(16).replace('T', ' ')

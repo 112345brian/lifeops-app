@@ -57,6 +57,21 @@
             </intent-filter>
         </activity>
 
+        <!-- Text shared from another app: opens a filled add sheet and saves
+             only when Add is pressed. -->
+        <activity
+            android:name=".ui.ShareActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter android:label="Add task">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <!-- No longer the launcher (see .ui.MainActivity above): still
              exported=true because it's reachable via an explicit Intent from
              .ui.SystemScreen, same "launched from outside this app's own

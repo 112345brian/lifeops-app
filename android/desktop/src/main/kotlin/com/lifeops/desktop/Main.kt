@@ -61,8 +61,8 @@ fun main() = application {
                 private fun run(change: TaskStore.() -> Unit) {
                     scope.launch { tasksAfter(change); syncNow() }
                 }
-                override fun add(title: String, minutes: Long, due: String, priority: Int) =
-                    run { add(title, minutes, due, priority) }
+                override fun add(title: String, minutes: Long, due: String, priority: Int, recurrenceJson: String?) =
+                    run { add(title, minutes, due, priority, recurrenceJson) }
                 override fun edit(id: String, title: String, minutes: Long, due: String, priority: Int) =
                     run { edit(id, title, minutes, due, priority) }
                 override fun setCompleted(id: String, completed: Boolean) = run { setCompleted(id, completed) }
