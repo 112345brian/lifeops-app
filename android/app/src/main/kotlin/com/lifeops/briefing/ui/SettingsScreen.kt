@@ -462,6 +462,7 @@ private fun DesktopSyncRow(context: Context) {
     var status by remember { mutableStateOf(PhoneCloud.status(context)) }
     var key by remember { mutableStateOf("") }
     var syncing by remember { mutableStateOf(false) }
+    var revoking by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     fun sync() {
         syncing = true
@@ -482,6 +483,20 @@ private fun DesktopSyncRow(context: Context) {
                     on = false
                     status = PhoneCloud.status(context)
                 }) { Text("Stop") }
+                TextButton(onClick = {
+                    if (!revoking) {
+                        revoking = true
+                    } else {
+                        revoking = false
+                        syncing = true
+                        scope.launch {
+                            val problem = withContext(Dispatchers.IO) { PhoneCloud.revoke(context) }
+                            on = PhoneCloud.isOn(context)
+                            status = problem ?: PhoneCloud.status(context)
+                            syncing = false
+                        }
+                    }
+                }, enabled = !syncing) { Text(if (revoking) "Revoke for all?" else "Revoke key") }
             }
         } else {
             OutlinedTextField(

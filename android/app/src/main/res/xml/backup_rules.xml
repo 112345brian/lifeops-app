@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Legacy (pre-Android-12) counterpart to data_extraction_rules.xml: same
-     exclusions, for the old Auto Backup API that some OEM/older-OS backup
-     paths still use. -->
+<!-- Legacy (pre-Android-12) counterpart to data_extraction_rules.xml, with the
+     same exclusions. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="lifeops_widget_config.xml" />
-    <exclude domain="database" path="lifeops.db" />
-    <exclude domain="database" path="lifeops.db-wal" />
+    <exclude domain="file" path="flowsavvy_local_import.properties" />
+    <exclude domain="file" path="ynab_local_import.properties" />
+    <exclude domain="root" path="app_webview" />
     <exclude domain="database" path="lifeops.db-shm" />
 </full-backup-content>

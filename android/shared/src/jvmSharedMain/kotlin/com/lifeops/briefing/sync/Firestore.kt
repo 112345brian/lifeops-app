@@ -102,7 +102,41 @@ class Firestore(
     fun getSuggestion(): String? = get("$space/snapshot/desktop")?.takeIf { it.optJSONObject("fields")?.has("gz") == true }
         ?.let(::unpacked)
 
+    /**
+     * Ends this key for every device that has it: nothing can be written under it
+     * again, and what was there is deleted. Safe to repeat after a failure.
+     */
+    fun revoke() {
+        val mark = commit(listOf(
+            write("$space/revoked/mark", JSONObject()).put("currentDocument", JSONObject().put("exists", false)),
+        ))
+        if (mark.code != 200 && !revoked()) throw failure(mark)
+        val query = JSONObject()
+            .put("from", JSONArray().put(JSONObject().put("collectionId", "ops")))
+            .put("orderBy", JSONArray().put(order("__name__")))
+            .put("limit", pageSize)
+        do {
+            val reply = request("POST", "$space:runQuery", JSONObject().put("structuredQuery", query))
+            if (reply.code != 200) throw failure(reply)
+            val names = parsing {
+                val rows = JSONArray(reply.body)
+                (0 until rows.length()).mapNotNull { rows.getJSONObject(it).optJSONObject("document")?.getString("name") }
+            }
+            if (names.isNotEmpty()) delete(names)
+        } while (names.size == pageSize)
+        delete(listOf("$space/snapshot/latest", "$space/snapshot/desktop"))
+    }
+
+    /** False too under rules that do not know about revoking. */
+    private fun revoked(): Boolean = request("GET", "$space/revoked/mark", null).code == 200
+
+    private fun delete(names: List<String>) {
+        val reply = commit(names.map { JSONObject().put("delete", it) })
+        if (reply.code != 200) throw failure(reply)
+    }
+
     override fun fetch(since: String?): Fetched {
+        if (revoked()) throw SyncException(REVOKED)
         val ops = mutableListOf<TaskOp>()
         val ids = mutableSetOf<String>()
         val asks = mutableListOf<Ask>()
@@ -196,10 +230,9 @@ class Firestore(
     }
 
     override fun create(ops: List<TaskOp>) {
-        val (fit, tooBig) = ops.map { it to it.toLine() }.partition { it.second.toByteArray().size <= MAX_FIELD }
         var batch = mutableListOf<Pair<TaskOp, String>>()
         var bytes = 0
-        for (item in fit) {
+        for (item in ops.flatMap(::pieces).map { it to it.toLine() }) {
             val size = item.second.toByteArray().size
             if (batch.size == BATCH || (batch.isNotEmpty() && bytes + size > BATCH_BYTES)) {
                 createBatch(batch)
@@ -210,7 +243,39 @@ class Firestore(
             bytes += size
         }
         if (batch.isNotEmpty()) createBatch(batch)
-        if (tooBig.isNotEmpty()) throw SyncException("A task is too large to sync")
+    }
+
+    /**
+     * [op] as documents that each fit. Split by field they merge back into the same
+     * thing. A single value too big for one is left out, except a title, which is
+     * sent cut and stamped just before, so the whole one still wins where it is.
+     */
+    private fun pieces(op: TaskOp): List<TaskOp> {
+        fun size(value: TaskOp) = value.toLine().toByteArray().size
+        val set = op.set
+        if (set == null || size(op) <= MAX_FIELD) return listOf(op)
+        val empty = size(op.copy(set = emptyMap()))
+        val out = mutableListOf<TaskOp>()
+        var chunk = linkedMapOf<String, Any?>()
+        var bytes = empty
+        for ((key, value) in set) {
+            val entry = size(op.copy(set = mapOf(key to value))) - empty + 1
+            if (empty + entry > MAX_FIELD) {
+                if (key == "title" && value is String) {
+                    out += op.copy(at = maxOf(1, op.at - 1), set = mapOf(key to value.take(CUT_TITLE)))
+                }
+                continue
+            }
+            if (bytes + entry > MAX_FIELD) {
+                out += op.copy(set = chunk)
+                chunk = linkedMapOf()
+                bytes = empty
+            }
+            chunk[key] = value
+            bytes += entry
+        }
+        if (chunk.isNotEmpty()) out += op.copy(set = chunk)
+        return out
     }
 
     /** One commit is all or nothing, so one duplicate means going one by one. */
@@ -319,6 +384,7 @@ class Firestore(
         val body = reply.body
         return SyncException(
             when {
+                reply.code == 403 && revoked() -> REVOKED
                 "API key not valid" in body -> "Firebase rejected the API key"
                 "API_KEY_" in body -> "The Firebase API key does not allow Firestore"
                 "SERVICE_DISABLED" in body -> "Firestore is not turned on"
@@ -331,6 +397,8 @@ class Firestore(
     }
 
     private companion object {
+        const val REVOKED = "Sync key revoked"
+        const val CUT_TITLE = 10_000
         const val BATCH = 100
         const val BATCH_BYTES = 4_000_000
         /** Under Firestore's 1 MiB a document. */

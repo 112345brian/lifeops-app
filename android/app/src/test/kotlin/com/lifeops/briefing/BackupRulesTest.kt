@@ -1,0 +1,31 @@
+package com.lifeops.briefing
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
+import org.w3c.dom.Element
+
+/** Tasks are backed up; secrets never are. */
+class BackupRulesTest {
+    private fun excluded(file: String, section: String): Set<String> {
+        val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File("src/main/res/xml/$file"))
+        val nodes = (document.getElementsByTagName(section).item(0) as Element).getElementsByTagName("exclude")
+        return (0 until nodes.length).map { nodes.item(it) as Element }
+            .map { "${it.getAttribute("domain")}/${it.getAttribute("path")}" }.toSet()
+    }
+
+    @Test
+    fun `the database is kept and every secret is left out, in all three lists`() {
+        val expected = setOf(
+            "sharedpref/${WidgetKeys.CONFIG_PREFS_NAME}.xml",
+            "file/flowsavvy_local_import.properties",
+            "file/ynab_local_import.properties",
+            "root/app_webview",
+            "database/lifeops.db-shm",
+        )
+        assertEquals(expected, excluded("data_extraction_rules.xml", "cloud-backup"))
+        assertEquals(expected, excluded("data_extraction_rules.xml", "device-transfer"))
+        assertEquals(expected, excluded("backup_rules.xml", "full-backup-content"))
+    }
+}

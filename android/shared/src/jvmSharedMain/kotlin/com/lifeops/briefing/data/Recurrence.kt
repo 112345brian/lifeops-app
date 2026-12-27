@@ -66,6 +66,16 @@ data class Recurrence(
     }
 }
 
+/** A monthly repeat follows a due date moved to another day. Its anchor is only
+ * there so that short months do not move it. */
+fun reanchored(recurrenceJson: String?, from: Long?, to: Long?, zone: ZoneId = ZoneId.systemDefault()): String? {
+    val rule = Recurrence.parse(recurrenceJson)
+    if (rule == null || rule.unit != Recurrence.Unit.MONTH || to == null) return recurrenceJson
+    fun day(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+    if (from != null && day(from) == day(to)) return recurrenceJson
+    return rule.copy(dayOfMonth = day(to).dayOfMonth).toJson()
+}
+
 /** The instance that follows [task] once it is finished at [now], or null if it does
  * not repeat. Missed periods are skipped, not piled up. */
 fun nextInstance(task: SyncTask, now: Long, zone: ZoneId = ZoneId.systemDefault()): SyncTask? {

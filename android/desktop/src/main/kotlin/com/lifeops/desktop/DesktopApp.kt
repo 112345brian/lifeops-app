@@ -92,6 +92,7 @@ fun DesktopApp(
     /** How sync with the phone is going, and the key to paste there. */
     syncStatus: String = "Not synced yet",
     syncKey: String = "",
+    onNewKey: () -> Unit = {},
     /** The watcher's latest suggestion, shown on Today. Plain text, nothing acts on it. */
     suggestion: String? = null,
     /** The last request per task, null for the whole plan, as a line to show. */
@@ -134,7 +135,7 @@ fun DesktopApp(
                             busySpans(state.snapshot?.calendar.orEmpty()), shared.timers, asks = asks)
                         Page.ATTENTION -> state.snapshot?.let { AttentionScreen(it.quietBriefing(now)) } ?: NothingYet()
                         Page.ROUTINES -> state.snapshot?.let { RoutinesPage(it, now) } ?: NothingYet()
-                        Page.SETTINGS -> SettingsPage(config, syncKey, onSaveConfig)
+                        Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig)
                     }
                 }
             }
@@ -245,7 +246,7 @@ private fun DayOffField(onPick: (LocalDate) -> Unit) {
 }
 
 @Composable
-private fun SettingsPage(config: DesktopConfig, syncKey: String, onSave: (DesktopConfig) -> Unit) {
+private fun SettingsPage(config: DesktopConfig, syncKey: String, onNewKey: () -> Unit, onSave: (DesktopConfig) -> Unit) {
     var url by remember(config) { mutableStateOf(config.flowSavvyUrl) }
     var token by remember(config) { mutableStateOf(config.flowSavvyToken) }
     var saved by remember { mutableStateOf(false) }
@@ -257,6 +258,11 @@ private fun SettingsPage(config: DesktopConfig, syncKey: String, onSave: (Deskto
                 Text("Phone sync key", Modifier.weight(1f), fontWeight = FontWeight.Bold)
                 TextButton(onClick = { shown = !shown }) { Text(if (shown) "Hide" else "Show") }
                 TextButton(onClick = { clipboard.setText(AnnotatedString(syncKey)) }) { Text("Copy") }
+                var replacing by remember(syncKey) { mutableStateOf(false) }
+                TextButton(onClick = {
+                    if (replacing) onNewKey()
+                    replacing = !replacing
+                }) { Text(if (replacing) "Revoke old key?" else "New key") }
             }
             if (shown) SelectionContainer { Text(syncKey, style = MaterialTheme.typography.bodyLarge) }
             Spacer(Modifier.height(12.dp))

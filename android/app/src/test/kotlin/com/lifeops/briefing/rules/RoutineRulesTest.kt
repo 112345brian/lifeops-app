@@ -95,6 +95,16 @@ class RoutineRulesTest {
         assertNull(db.ownedTaskDao().getById("rule:t"))
     }
 
+    @Test fun `moving a monthly task's due date moves its day of the month`() = runBlocking {
+        db.ownedTaskDao().insert(
+            OwnedTaskEntity("rent", "Rent", 60_000, earliestStartEpochMillis = 0,
+                deadlineEpochMillis = millis(LocalDateTime.of(2027, 1, 31, 17, 0)),
+                recurrenceJson = "{\"every\":1,\"unit\":\"month\",\"day\":31}"),
+        )
+        tick(actions("""{"key":"m","type":"update_task","args":{"id":"rent","due":"2027-01-15","done":true}}"""))
+        assertEquals(millis(LocalDateTime.of(2027, 2, 15, 23, 59)), db.ownedTaskDao().getById("rent~1")!!.deadlineEpochMillis)
+    }
+
     @Test fun `FlowSavvy copies are never changed, and bad arguments are reported`() = runBlocking {
         val copy = OwnedTaskEntity("flowsavvy:1", "Essay", 60_000, earliestStartEpochMillis = 0,
             sourceProvider = "flowsavvy", sourceId = "1")

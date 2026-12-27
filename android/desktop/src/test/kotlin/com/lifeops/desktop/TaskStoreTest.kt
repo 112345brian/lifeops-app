@@ -251,6 +251,40 @@ class TaskStoreTest {
     }
 
     @Test
+    fun `a monthly repeat follows a due date moved to another day`() {
+        val desk = store("month")
+        val id = desk.add("Rent", 5, "2027-01-31 17:00", recurrenceJson = "{\"every\":1,\"unit\":\"month\",\"day\":31}").id
+        desk.edit(id, due = "2027-02-28 17:00")
+        desk.edit(id, title = "Rent due", due = "2027-02-28 18:00")
+        desk.setCompleted(id, true)
+        fun next(of: String) = dueText(desk.list().tasks.single { it.id == of }.deadlineEpochMillis!!, ZoneId.of("UTC"))
+        assertEquals("2027-03-28 18:00", next("$id~1"))
+        desk.edit("$id~1", due = "2027-03-15 17:00")
+        desk.setCompleted("$id~1", true)
+        assertEquals("2027-04-15 17:00", next("$id~2"))
+    }
+
+    @Test
+    fun `reading does not rewrite the file, and a cut-off one is survived`() {
+        val desk = store("cut")
+        desk.add("A", 5)
+        desk.add("B", 5)
+        val state = File(root, "cut/tasks-state.jsonl")
+        assertTrue(state.setLastModified(1_000_000))
+        desk.list()
+        desk.timers()
+        assertEquals(1_000_000, state.lastModified())
+        // Half a line at the end is dropped, not the rest.
+        state.appendText("{\"v\":1,\"d\":\"x\",\"t\":9")
+        assertEquals(2, desk.list().tasks.size)
+        // Nothing left: set aside, never overwritten.
+        state.writeText("")
+        assertTrue(desk.list().tasks.isEmpty())
+        assertEquals(1, File(root, "cut").listFiles()!!.count { ".corrupt-" in it.name })
+        assertTrue(state.isFile)
+    }
+
+    @Test
     fun `finishing a repeating task here makes the next one once`() {
         val desk = store("repeat")
         val id = desk.add("Water", 5, "2027-01-04 17:00").id
