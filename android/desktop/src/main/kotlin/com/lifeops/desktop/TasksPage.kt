@@ -23,6 +23,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.lifeops.briefing.leftLabel
+import com.lifeops.briefing.Learning
+import com.lifeops.briefing.PastTask
+import com.lifeops.briefing.toPastTask
+import com.lifeops.briefing.ui.TaskBreakdown
+import com.lifeops.briefing.lastSession
+import com.lifeops.briefing.learnedEstimate
+import com.lifeops.briefing.partsLabel
+import com.lifeops.briefing.suggestKind
 import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.scheduling.TimeSpan
@@ -39,10 +48,17 @@ import java.time.format.DateTimeFormatter
 
 /** What the window can do to the shared tasks. */
 interface TaskCommands {
-    fun add(title: String, minutes: Long, due: String, priority: Int, recurrenceJson: String?)
-    fun edit(id: String, title: String, minutes: Long, due: String, priority: Int)
+    /** Null [minutes]: not given, so learned. Blank [kind]: none. */
+    fun add(title: String, minutes: Long?, due: String, priority: Int, kind: String, recurrenceJson: String?)
+    fun edit(id: String, title: String, minutes: Long?, due: String, priority: Int, kind: String)
     fun setCompleted(id: String, completed: Boolean)
     fun delete(id: String)
+    fun logTime(id: String, minutes: Long)
+    fun startTimer(id: String)
+    fun stopTimer(id: String, part: String?, minutes: Long?)
+    fun fixLast(id: String, minutes: Long)
+    fun change(id: String, edit: (SyncTask) -> SyncTask)
+    fun finishItem(id: String, item: String)
 }
 
 /** Today's board with the shared tasks on it, as the phone shows them. */
@@ -64,15 +80,20 @@ fun TasksPage(
     onHoursPerDay: (Int) -> Unit,
     now: Instant,
     busy: List<TimeSpan> = emptyList(),
+    /** Running timers, task id to start. */
+    timers: Map<String, Long> = emptyMap(),
 ) {
     var editing by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<SyncTask?>(null) }
     val zone = ZoneId.systemDefault()
     val stamp = DateTimeFormatter.ofPattern("EEE MMM d, h:mm a")
     val verdicts = syncFits(tasks, hours, now, zone, busy)
+    val past = tasks.map { it.toPastTask() }
+    val learning = remember(tasks) { Learning(tasks) }
+    var session by remember { mutableStateOf<Pair<SyncTask, Boolean>?>(null) }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TaskForm(null, "Add task") { title, minutes, due, priority, repeat ->
-            commands?.add(title, minutes, due, priority, repeat)
+        TaskForm(null, "Add task", past) { title, minutes, due, priority, kind, repeat ->
+            commands?.add(title, minutes, due, priority, kind, repeat)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Hours a day", style = MaterialTheme.typography.bodySmall)
@@ -94,29 +115,50 @@ fun TasksPage(
             Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
                 Column(Modifier.fillMaxWidth().padding(14.dp)) {
                     if (editing == task.id) {
-                        TaskForm(task, "Save") { title, minutes, due, priority, _ ->
-                            commands?.edit(task.id, title, minutes, due, priority)
+                        TaskForm(task, "Save", past) { title, minutes, due, priority, kind, _ ->
+                            commands?.edit(task.id, title, minutes, due, priority, kind)
                             editing = null
                         }
                         TextButton(onClick = { editing = null }) { Text("Cancel") }
                     } else {
                         val done = task.remainingDurationMillis == 0L
                         Text(task.title, style = MaterialTheme.typography.titleMedium)
-                        Text(if (done) "Done" else "${task.remainingDurationMillis / 60_000} min left",
+                        task.kind?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        Text(if (done) "Done" else leftLabel(task.estimatedDurationMillis, task.spentDurationMillis, task.remainingDurationMillis),
                             style = MaterialTheme.typography.bodySmall)
                         if (isLingering(task.deadlineEpochMillis, task.earliestStartEpochMillis, done, now.toEpochMilli())) {
                             Text("Lingering", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (task.spentDurationMillis > 0) {
+                            Text("${task.spentDurationMillis / 60_000} min spent", style = MaterialTheme.typography.bodySmall)
+                        }
+                        val started = timers[task.id]
+                        started?.let {
+                            Text("Timing since ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall)
                         }
                         verdicts[task.id]?.let { fit ->
                             Text(fit.label(task.id) { id -> tasks.find { it.id == id }?.title }, style = MaterialTheme.typography.titleSmall,
                                 color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                         }
+                        TaskBreakdown(task, learning.plan(task),
+                            change = { commands?.change(task.id, it) },
+                            finish = { commands?.finishItem(task.id, it) })
                         task.deadlineEpochMillis?.let {
                             Text("Due ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall)
                         }
                         Row {
                             TextButton(onClick = { commands?.setCompleted(task.id, !done) }) {
                                 Text(if (done) "Undo done" else "Mark done")
+                            }
+                            if (started != null) {
+                                TextButton(onClick = { commands?.stopTimer(task.id, null, null) }) { Text("Stop") }
+                                TextButton(onClick = { session = task to true }) { Text("Part done") }
+                            } else if (!done) {
+                                TextButton(onClick = { commands?.startTimer(task.id) }) { Text("Start") }
+                            }
+                            if (!done) TextButton(onClick = { commands?.logTime(task.id, 15) }) { Text("Log 15 min") }
+                            if (started == null && lastSession(task.spentJson) != null) {
+                                TextButton(onClick = { session = task to false }) { Text("Fix time") }
                             }
                             TextButton(onClick = { editing = task.id }) { Text("Edit") }
                             TextButton(onClick = { deleting = task }) { Text("Delete") }
@@ -125,6 +167,37 @@ fun TasksPage(
                 }
             }
         }
+    }
+    session?.let { (task, running) ->
+        val initial = if (running) {
+            (now.toEpochMilli() - (timers[task.id] ?: now.toEpochMilli())).coerceAtLeast(0) / 60_000
+        } else {
+            (lastSession(task.spentJson)?.second ?: 0) / 60_000
+        }
+        var name by remember(task.id, running) { mutableStateOf("") }
+        var minutes by remember(task.id, running) { mutableStateOf("$initial") }
+        val value = minutes.trim().toLongOrNull()?.takeIf { it in 0..1440 }
+        AlertDialog(
+            onDismissRequest = { session = null },
+            title = { Text(if (running) "Part done" else "Last session") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (running) OutlinedTextField(name, { name = it }, label = { Text("Part") }, singleLine = true)
+                    OutlinedTextField(minutes, { minutes = it }, label = { Text("Minutes") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = value != null, onClick = {
+                    if (running) {
+                        commands?.stopTimer(task.id, name, value?.takeIf { minutes != "$initial" && it > 0 })
+                    } else {
+                        commands?.fixLast(task.id, value!!)
+                    }
+                    session = null
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { session = null }) { Text("Cancel") } },
+        )
     }
     deleting?.let { task ->
         AlertDialog(
@@ -138,9 +211,15 @@ fun TasksPage(
 }
 
 @Composable
-private fun TaskForm(task: SyncTask?, button: String, onSave: (String, Long, String, Int, String?) -> Unit) {
+private fun TaskForm(
+    task: SyncTask?, button: String, past: List<PastTask>, onSave: (String, Long?, String, Int, String, String?) -> Unit,
+) {
     var title by remember { mutableStateOf(task?.title.orEmpty()) }
-    var minutes by remember { mutableStateOf(task?.let { "${it.estimatedDurationMillis / 60_000}" }.orEmpty()) }
+    // Blank and null mean not given.
+    var minutes by remember {
+        mutableStateOf(task?.takeIf { !it.estimateGuessed }?.let { "${it.estimatedDurationMillis / 60_000}" }.orEmpty())
+    }
+    var typedKind by remember { mutableStateOf(task?.let { it.kind.orEmpty() }) }
     var due by remember { mutableStateOf(task?.deadlineEpochMillis?.let { dueText(it) }.orEmpty()) }
     var pickedPriority by remember { mutableStateOf(task?.priority?.coerceIn(0, 2)) }
     var asTyped by remember { mutableStateOf(false) }
@@ -149,10 +228,15 @@ private fun TaskForm(task: SyncTask?, button: String, onSave: (String, Long, Str
     val found = if (task == null) parseQuickAdd(title, LocalDateTime.now()).takeIf { it.understoodSomething } else null
     val read = found.takeUnless { asTyped }
     val priority = pickedPriority ?: read?.priority ?: 0
+    val guess = if (typedKind == null) suggestKind(read?.title ?: title, past) else null
+    val kind = typedKind ?: guess?.kind.orEmpty()
+    val learned = learnedEstimate(kind, past)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(title, { title = it }, label = { Text("Task") }, singleLine = true, modifier = Modifier.weight(2f))
-            OutlinedTextField(minutes, { minutes = it }, label = { Text("Minutes") }, singleLine = true, modifier = Modifier.weight(0.6f))
+            OutlinedTextField(kind, { typedKind = it }, label = { Text("Kind") }, singleLine = true, modifier = Modifier.weight(0.8f))
+            OutlinedTextField(minutes, { minutes = it }, label = { Text("Minutes") }, singleLine = true,
+                placeholder = { Text("${learned.millis / 60_000}") }, modifier = Modifier.weight(0.6f))
             OutlinedTextField(due, { due = it }, label = { Text("Due (2027-01-04 17:00)") }, singleLine = true, modifier = Modifier.weight(1.2f))
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -164,17 +248,20 @@ private fun TaskForm(task: SyncTask?, button: String, onSave: (String, Long, Str
                     ?.takeIf { it in 1..525_600 }
                 val date = due.ifBlank { read?.deadline?.let(::dueInput).orEmpty() }
                 problem = when {
-                    count == null -> "Enter minutes."
+                    count == null && (minutes.isNotBlank() || read?.minutes != null) -> "Check the minutes."
                     runCatching { parseDue(date) }.isFailure -> "Check the due date."
                     else -> null
                 }
                 if (problem == null) {
-                    onSave(read?.title ?: title, count!!, date, priority, read?.repeat?.toJson(read.deadline))
+                    onSave(read?.title ?: title, count, date, priority, kind, read?.repeat?.toJson(read.deadline))
                     if (task == null) {
-                        title = ""; minutes = ""; due = ""; pickedPriority = null; asTyped = false
+                        title = ""; minutes = ""; typedKind = null; due = ""; pickedPriority = null; asTyped = false
                     }
                 }
             }) { Text(button) }
+        }
+        listOfNotNull(guess?.why, learned.why, partsLabel(kind, past)).forEach {
+            Text(it, style = MaterialTheme.typography.bodySmall)
         }
         if (found != null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

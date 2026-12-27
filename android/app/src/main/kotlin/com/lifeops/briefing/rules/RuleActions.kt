@@ -77,7 +77,6 @@ internal class RuleActions(
                     task.copy(
                         title = args.text("title") ?: task.title,
                         estimatedDurationMillis = estimate,
-                        completedDurationMillis = minOf(task.completedDurationMillis, estimate),
                         deadlineEpochMillis = when {
                             !args.has("due") -> task.deadlineEpochMillis
                             args.isNull("due") -> null

@@ -116,7 +116,7 @@ fun DesktopApp(
                         Page.TASKS -> TasksPage(shared.tasks, commands, config.workHours,
                             { onSaveConfig(config.copy(hoursPerDay = it)) },
                             Instant.ofEpochMilli(nowEpochMillis),
-                            busySpans(state.snapshot?.calendar.orEmpty()))
+                            busySpans(state.snapshot?.calendar.orEmpty()), shared.timers)
                         Page.ATTENTION -> state.snapshot?.let { AttentionScreen(it.quietBriefing(now)) } ?: NothingYet()
                         Page.ROUTINES -> state.snapshot?.let { RoutinesPage(it, now) } ?: NothingYet()
                         Page.SETTINGS -> SettingsPage(config, syncKey, onSaveConfig)

@@ -1,5 +1,19 @@
 package com.lifeops.briefing.sync
 
+import com.lifeops.briefing.MAX_LOG_MILLIS
+import com.lifeops.briefing.logEntries
+import com.lifeops.briefing.logJson
+import com.lifeops.briefing.STEPS
+import com.lifeops.briefing.UNITS
+import com.lifeops.briefing.itemMap
+import com.lifeops.briefing.itemsJson
+import com.lifeops.briefing.partMarks
+import com.lifeops.briefing.partsJson
+import com.lifeops.briefing.data.isRepeat
+import com.lifeops.briefing.data.isUntouchedSuccessor
+import com.lifeops.briefing.data.previousInstanceId
+import com.lifeops.briefing.remainingMillis
+import com.lifeops.briefing.spentMillis
 import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -31,9 +45,28 @@ data class SyncTask(
     val sourceProvider: String? = null,
     val sourceId: String? = null,
     val sourceJson: String? = null,
+    /** Timed sessions, see [logEntries]. On the wire each is its own field, so devices add up. */
+    val spentJson: String = "{}",
+    /** Which sessions finished a portion, and its name; see [partMarks]. */
+    val partsJson: String = "{}",
+    val kind: String? = null,
+    /** The app filled the estimate in; the user gave none. */
+    val estimateGuessed: Boolean = false,
+    /** null (plain), "steps" or "units". */
+    val shape: String? = null,
+    /** Steps or items; on the wire each property of each is its own field. */
+    val itemsJson: String = "{}",
+    /** Claude's revision of the whole estimate, 0 for none; never the user's number. */
+    val claudeMillis: Long = 0,
+    val claudeWhy: String? = null,
+    /** Path or link to the worksheet. */
+    val sheet: String? = null,
 ) {
+    val spentDurationMillis: Long
+        get() = spentMillis(completedDurationMillis, spentJson)
+
     val remainingDurationMillis: Long
-        get() = if (completed) 0 else estimatedDurationMillis - completedDurationMillis
+        get() = remainingMillis(estimatedDurationMillis, spentDurationMillis, minimumBlockMillis, completed)
 
     internal fun fields(): Map<String, Any?> = linkedMapOf(
         "title" to title,
@@ -51,8 +84,23 @@ data class SyncTask(
         "sourceProvider" to sourceProvider,
         "sourceId" to sourceId,
         "sourceJson" to sourceJson,
-    )
+        "kind" to kind,
+        "estimateGuessed" to estimateGuessed,
+        "shape" to shape,
+        "claudeMillis" to claudeMillis,
+        "claudeWhy" to claudeWhy,
+        "sheet" to sheet,
+    ) + logEntries(spentJson).mapKeys { SPENT + it.key } + partMarks(partsJson).mapKeys { PART + it.key } +
+        itemMap(itemsJson).flatMap { (id, props) -> props.map { "$ITEM$id:${it.key}" to it.value.wire() } }
+
+    private fun Any.wire(): Any = if (this is Int) toLong() else this
 }
+
+private const val SPENT = "spent:"
+private const val PART = "part:"
+private const val ITEM = "item:"
+/** Lets a repeat that was undone be made again, past its delete. */
+private const val REVIVE = "revive"
 
 /** One device's change to one task. [set] is null for a delete. */
 data class TaskOp(val device: String, val at: Long, val id: String, val set: Map<String, Any?>?) {
@@ -116,10 +164,22 @@ data class TaskOp(val device: String, val at: Long, val id: String, val set: Map
                 "earliestStartEpochMillis" -> number(Long.MIN_VALUE..Long.MAX_VALUE)
                 "deadlineEpochMillis" -> if (raw == null) Checked(null) else number(Long.MIN_VALUE..Long.MAX_VALUE)
                 "priority" -> number(Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong())
-                "completed", "splittable" -> flag()
+                "completed", "splittable", "estimateGuessed", REVIVE -> flag()
                 "dependenciesJson", "pinnedBlocksJson" -> text()
-                "recurrenceJson", "sourceProvider", "sourceId", "sourceJson" -> optionalText()
-                else -> null
+                "recurrenceJson", "sourceProvider", "sourceId", "sourceJson", "kind", "shape", "claudeWhy", "sheet" -> optionalText()
+                "claudeMillis" -> number(0..Long.MAX_VALUE / 1000)
+                else -> when {
+                    key.startsWith(SPENT) && key.length > SPENT.length -> number(0..MAX_LOG_MILLIS)
+                    key.startsWith(PART) && key.length > PART.length -> text()
+                    key.startsWith(ITEM) -> when (key.substringAfterLast(':')) {
+                        "name", "why" -> text()
+                        "done", "gone" -> flag()
+                        "order", "effort" -> number(0..100_000L)
+                        "user", "claude" -> number(0..Long.MAX_VALUE / 1000)
+                        else -> null
+                    }
+                    else -> null
+                }
             }
         }
     }
@@ -130,9 +190,12 @@ fun parseOps(content: String): List<TaskOp> = content.lineSequence().mapNotNull(
 /** The tasks that exist after [ops]. Ordered by ID. */
 fun materialize(ops: Collection<TaskOp>): List<SyncTask> =
     ops.groupBy { it.id }.toSortedMap().mapNotNull { (id, forTask) ->
-        if (forTask.any { it.set == null }) return@mapNotNull null
+        val deletedAt = forTask.filter { it.set == null }.maxOfOrNull { it.at }
+        if (deletedAt != null && forTask.none { it.at > deletedAt && it.set?.get(REVIVE) == true }) {
+            return@mapNotNull null
+        }
         val fields = mutableMapOf<String, Any?>()
-        forTask.sortedWith(compareBy<TaskOp> { it.at }.thenBy { it.device }.thenBy { it.set.toSortedString() })
+        forTask.filter { it.set != null }.sortedWith(compareBy<TaskOp> { it.at }.thenBy { it.device }.thenBy { it.set.toSortedString() })
             .forEach { fields.putAll(it.set!!) }
         val title = fields["title"] as? String ?: return@mapNotNull null
         val estimate = fields["estimatedDurationMillis"] as? Long ?: return@mapNotNull null
@@ -144,7 +207,7 @@ fun materialize(ops: Collection<TaskOp>): List<SyncTask> =
             id = id,
             title = title,
             estimatedDurationMillis = estimate,
-            completedDurationMillis = minOf(fields["completedDurationMillis"] as? Long ?: 0, estimate),
+            completedDurationMillis = fields["completedDurationMillis"] as? Long ?: 0,
             earliestStartEpochMillis = earliest,
             deadlineEpochMillis = fields["deadlineEpochMillis"] as? Long,
             priority = (fields["priority"] as? Long ?: 0).toInt(),
@@ -157,6 +220,25 @@ fun materialize(ops: Collection<TaskOp>): List<SyncTask> =
             sourceProvider = provider.takeIf { paired },
             sourceId = sourceId.takeIf { paired },
             sourceJson = fields["sourceJson"] as? String,
+            spentJson = logJson(
+                fields.filterKeys { it.startsWith(SPENT) }.entries
+                    .associate { it.key.removePrefix(SPENT) to it.value as Long },
+            ),
+            partsJson = partsJson(
+                fields.filterKeys { it.startsWith(PART) }.entries
+                    .associate { it.key.removePrefix(PART) to it.value as String },
+            ),
+            kind = fields["kind"] as? String,
+            estimateGuessed = fields["estimateGuessed"] as? Boolean ?: false,
+            shape = (fields["shape"] as? String)?.takeIf { it == STEPS || it == UNITS },
+            claudeMillis = fields["claudeMillis"] as? Long ?: 0,
+            claudeWhy = fields["claudeWhy"] as? String,
+            sheet = fields["sheet"] as? String,
+            itemsJson = itemsJson(
+                fields.entries.filter { it.key.startsWith(ITEM) && it.value != null }
+                    .groupBy { it.key.removePrefix(ITEM).substringBeforeLast(':') }
+                    .mapValues { (_, props) -> props.associate { it.key.substringAfterLast(':') to it.value!! } },
+            ),
         )
     }
 
@@ -179,17 +261,33 @@ fun changes(
 ): List<TaskOp> {
     var clock = maxOf(now - 1, log.maxOfOrNull { it.at } ?: 0)
     val old = before.associateBy { it.id }
-    val known = materialize(log).mapTo(mutableSetOf()) { it.id }
-    log.forEach { if (it.set == null) known.add(it.id) }
+    val said = materialize(log).associateBy { it.id }
+    val deleted = log.filter { it.set == null }.mapTo(mutableSetOf()) { it.id }
+    val now2 = after.associateBy { it.id }
     val puts = after.mapNotNull { task ->
         val previous = old[task.id]?.fields()
-        val set = if (previous == null) {
-            if (task.id in known) return@mapNotNull null
-            task.fields()
-        } else {
-            task.fields().filter { (k, v) -> previous[k] != v }
+        var seed: Long? = null
+        val set = when {
+            previous != null -> task.fields().filter { (k, v) -> previous[k] != v }
+            // A repeat undone and then finished again.
+            task.id in deleted && task.id !in said && isRepeat(task) -> task.fields() + (REVIVE to true)
+            task.id in deleted -> return@mapNotNull null
+            task.id in said -> {
+                // What the log says stands, but time logged here is added, never dropped.
+                val there = said.getValue(task.id).fields()
+                task.fields().filter { (k, _) -> (k.startsWith(SPENT) || k.startsWith(PART)) && k !in there }
+            }
+            else -> {
+                if (isRepeat(task)) {
+                    // Each device that finishes the same instance makes this one. It is
+                    // stamped oldest, so no later change anywhere is overwritten by it.
+                    val from = previousInstanceId(task.id)?.let(now2::get)
+                    seed = if (from == null || isUntouchedSuccessor(from, task)) 1 else 2
+                }
+                task.fields()
+            }
         }
-        if (set.isEmpty()) null else TaskOp(device, ++clock, task.id, set)
+        if (set.isEmpty()) null else TaskOp(device, seed ?: ++clock, task.id, set)
     }
     val kept = after.mapTo(mutableSetOf()) { it.id }
     val deletes = before.filter { it.id !in kept }.map { TaskOp(device, ++clock, it.id, null) }

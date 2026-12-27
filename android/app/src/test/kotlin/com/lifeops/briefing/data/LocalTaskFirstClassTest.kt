@@ -128,7 +128,7 @@ class LocalTaskFirstClassTest {
         repository.setCompleted(task.id, false)
         assertEquals(listOf(task.id), all().map { it.id })
 
-        repository.recordProgress(task.id, 600_000)
+        repository.setCompleted(task.id, true)
         assertEquals(2, all().size)
         repository.edit(next.id, "Water plants", 600_000, next.deadlineEpochMillis, 1, Recurrence(1, Recurrence.Unit.WEEK))
         repository.setCompleted(task.id, false)
@@ -158,14 +158,13 @@ class LocalTaskFirstClassTest {
         assertEquals("A", task.title)
         repository.recordProgress(task.id, 1_800_000)
         for (bad in listOf<suspend () -> Unit>(
-            { repository.edit(task.id, "A", 1_800_000, null, 0, null) },
             { repository.edit(task.id, " \u0000", 3_600_000, null, 0, null) },
         )) {
             try { bad(); fail() } catch (_: IllegalArgumentException) { }
         }
         db.ownedTaskDao().update(byId(task.id)!!.copy(recurrenceJson = "{\"weekly\":true}"))
         val edited = repository.edit(task.id, "B", 7_200_000, 9, 2, null)
-        assertEquals(1_800_000L, edited.completedDurationMillis)
+        assertEquals(1_800_000L, edited.spentDurationMillis)
         assertEquals("{\"weekly\":true}", edited.recurrenceJson)
     }
 

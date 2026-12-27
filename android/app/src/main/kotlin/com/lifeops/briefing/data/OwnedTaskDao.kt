@@ -28,7 +28,7 @@ interface OwnedTaskDao {
     @Query("SELECT * FROM owned_tasks ORDER BY deadlineEpochMillis IS NULL, deadlineEpochMillis, id")
     fun observeAll(): Flow<List<OwnedTaskEntity>>
 
-    @Query("SELECT * FROM owned_tasks WHERE completed = 0 AND completedDurationMillis < estimatedDurationMillis ORDER BY priority DESC, deadlineEpochMillis IS NULL, deadlineEpochMillis, id")
+    @Query("SELECT * FROM owned_tasks WHERE completed = 0 ORDER BY priority DESC, deadlineEpochMillis IS NULL, deadlineEpochMillis, id")
     suspend fun getOutstanding(): List<OwnedTaskEntity>
 
     @Query("DELETE FROM owned_tasks WHERE id = :id")

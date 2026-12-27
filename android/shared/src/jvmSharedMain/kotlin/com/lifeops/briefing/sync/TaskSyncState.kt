@@ -48,7 +48,7 @@ data class TaskSyncState(
     fun merge(ops: Collection<TaskOp>): TaskSyncState = copy(log = log + ops)
 
     fun save(file: File) {
-        val header = JSONObject().put("device", device).putOpt("remote", remote).putOpt("cursor", cursor)
+        val header = JSONObject().put("device", device).put("fmt", FORMAT).putOpt("remote", remote).putOpt("cursor", cursor)
         // The base is stored as operations too, so there is one format to read.
         val content = buildString {
             appendLine(header.toString())
@@ -60,6 +60,8 @@ data class TaskSyncState(
     }
 
     companion object {
+        private const val FORMAT = 2
+
         fun fresh() = TaskSyncState(UUID.randomUUID().toString().take(12))
 
         /** A damaged state file is set aside, never overwritten, and the tasks
@@ -84,7 +86,7 @@ data class TaskSyncState(
             return TaskSyncState(
                 device, log, materialize(base),
                 header.optString("remote").takeIf { it.isNotEmpty() },
-                header.optString("cursor").takeIf { it.isNotEmpty() },
+                header.optString("cursor").takeIf { it.isNotEmpty() && header.optInt("fmt") >= FORMAT },
                 sent,
             )
         }

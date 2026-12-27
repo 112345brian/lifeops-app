@@ -1,5 +1,23 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.DEFAULT_ESTIMATE_MILLIS
+import com.lifeops.briefing.MAX_LOG_MILLIS
+import com.lifeops.briefing.addLogEntry
+import com.lifeops.briefing.cleanKind
+import com.lifeops.briefing.cleanPart
+import com.lifeops.briefing.lastSession
+import com.lifeops.briefing.items
+import com.lifeops.briefing.replan
+import com.lifeops.briefing.toPastTask
+import com.lifeops.briefing.withItem
+import com.lifeops.briefing.logEntries
+import com.lifeops.briefing.logJson
+import com.lifeops.briefing.partMarks
+import com.lifeops.briefing.partsJson
+import com.lifeops.briefing.suggestKind
+import com.lifeops.briefing.data.isUntouchedSuccessor
+import com.lifeops.briefing.data.nextInstance
+import com.lifeops.briefing.data.nextInstanceId
 import com.lifeops.briefing.data.SNAPSHOT_FILE_NAME
 import com.lifeops.briefing.sync.OpsRemote
 import com.lifeops.briefing.sync.SyncTask
@@ -7,6 +25,9 @@ import com.lifeops.briefing.sync.TaskSyncState
 import com.lifeops.briefing.sync.changes
 import com.lifeops.briefing.sync.materialize
 import com.lifeops.briefing.sync.parseOps
+import com.lifeops.briefing.sync.writeAtomically
+import org.json.JSONException
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -18,7 +39,12 @@ import java.time.format.DateTimeParseException
 import java.util.UUID
 
 /** The tasks shared with the phone. [problem] says why the last change may be missing. */
-data class TaskList(val tasks: List<SyncTask> = emptyList(), val problem: String? = null)
+data class TaskList(
+    val tasks: List<SyncTask> = emptyList(),
+    val problem: String? = null,
+    /** Running timers, task id to start. */
+    val timers: Map<String, Long> = emptyMap(),
+)
 
 /**
  * The computer's side of task sync, used by the window and by the MCP server.
@@ -33,7 +59,7 @@ class TaskStore(
 ) {
     private val stateFile = File(stateDir, "tasks-state.jsonl")
 
-    fun list(): TaskList = change { it }
+    fun list(): TaskList = change { it }.copy(timers = timers())
 
     /** Takes what is new from [remote] and sends what it lacks. Not locked while on the network. */
     fun sync(remote: OpsRemote) {
@@ -75,44 +101,63 @@ class TaskStore(
     private fun isOpsFile(name: String): Boolean =
         name.startsWith("tasks-ops-") && ".jsonl" in name && !name.endsWith(".tmp")
 
-    /** [due] is "2027-01-04" (end of that day) or "2027-01-04 17:00"; blank for none. */
-    fun add(title: String, minutes: Long, due: String? = null, priority: Int = 0, recurrenceJson: String? = null): SyncTask {
+    /** [due] is "2027-01-04" (end of that day) or "2027-01-04 17:00"; blank for none.
+     * With no [minutes] the estimate is learned; with no [kind] one is suggested. */
+    fun add(
+        title: String, minutes: Long?, due: String? = null, priority: Int = 0, kind: String? = null,
+        recurrenceJson: String? = null,
+    ): SyncTask {
+        val name = cleanTitle(title)
+        val id = "local:${UUID.randomUUID()}"
         val task = SyncTask(
-            id = "local:${UUID.randomUUID()}",
-            title = cleanTitle(title),
-            estimatedDurationMillis = millisFor(minutes),
+            id = id,
+            title = name,
+            estimatedDurationMillis = minutes?.let(::millisFor) ?: DEFAULT_ESTIMATE_MILLIS,
             earliestStartEpochMillis = now(),
             deadlineEpochMillis = parseDue(due, zone),
             priority = checkedPriority(priority),
             recurrenceJson = recurrenceJson,
+            estimateGuessed = minutes == null,
         )
-        change { it + task }
-        return task
+        val saved = change { tasks ->
+            tasks + task.copy(kind = if (kind == null) suggestKind(name, tasks.map { it.toPastTask() })?.kind else cleanKind(kind))
+        }
+        return saved.tasks.first { it.id == id }
     }
 
-    /** Null leaves a field as it is; a blank [due] removes the deadline. */
-    fun edit(id: String, title: String? = null, minutes: Long? = null, due: String? = null, priority: Int? = null): SyncTask =
-        editOne(id) { task ->
-            val estimate = minutes?.let(::millisFor) ?: task.estimatedDurationMillis
-            task.copy(
-                title = title?.let(::cleanTitle) ?: task.title,
-                estimatedDurationMillis = estimate,
-                completedDurationMillis = minOf(task.completedDurationMillis, estimate),
-                deadlineEpochMillis = if (due == null) task.deadlineEpochMillis else parseDue(due, zone),
-                priority = priority?.let(::checkedPriority) ?: task.priority,
-            )
-        }
-
-    /** Same effect as the phone: reopening a fully worked task clears its progress. */
-    fun setCompleted(id: String, completed: Boolean): SyncTask = editOne(id) { task ->
+    /** Null leaves a field as it is; a blank [due] or [kind] removes it. */
+    fun edit(
+        id: String, title: String? = null, minutes: Long? = null, due: String? = null, priority: Int? = null,
+        kind: String? = null,
+    ): SyncTask = editOne(id) { task ->
         task.copy(
-            completed = completed,
-            completedDurationMillis = if (!completed && task.completedDurationMillis == task.estimatedDurationMillis) {
-                0
-            } else {
-                task.completedDurationMillis
-            },
+            title = title?.let(::cleanTitle) ?: task.title,
+            estimatedDurationMillis = minutes?.let(::millisFor) ?: task.estimatedDurationMillis,
+            estimateGuessed = task.estimateGuessed && minutes == null,
+            deadlineEpochMillis = if (due == null) task.deadlineEpochMillis else parseDue(due, zone),
+            priority = priority?.let(::checkedPriority) ?: task.priority,
+            kind = if (kind == null) task.kind else cleanKind(kind),
         )
+    }
+
+    /** Same effect as the phone: time spent is kept either way, finishing a repeating
+     * task makes the next one, and reopening takes back a next one nobody touched. */
+    fun setCompleted(id: String, completed: Boolean): SyncTask {
+        if (completed) stopTimer(id)
+        var result: SyncTask? = null
+        change { tasks ->
+            val task = requireNotNull(tasks.find { it.id == id }) { "No such task" }
+            val changed = task.copy(completed = completed).also { result = it }
+            val all = tasks.map { if (it.id == id) changed else it }
+            val next = all.find { it.id == nextInstanceId(id) }
+            when {
+                completed && !task.completed && next == null -> all + listOfNotNull(nextInstance(changed, now(), zone))
+                !completed && task.completed && next != null && isUntouchedSuccessor(changed, next) ->
+                    all.filter { it.id != next.id }
+                else -> all
+            }
+        }
+        return result!!
     }
 
     fun delete(id: String) {
@@ -120,7 +165,63 @@ class TaskStore(
             require(tasks.any { it.id == id }) { "No such task" }
             tasks.filter { it.id != id }
         }
+        locked { saveTimers(timersUnlocked() - id) }
     }
+
+    fun logTime(id: String, minutes: Long): SyncTask = editOne(id) {
+        it.copy(spentJson = addLogEntry(it.spentJson, "log:${now()}:${UUID.randomUUID().toString().take(8)}", millisFor(minutes)))
+    }
+
+    /** Running timers, task id to start; kept on disk so closing the window loses nothing. */
+    fun timers(): Map<String, Long> = locked { timersUnlocked() }
+
+    fun startTimer(id: String) {
+        require(list().tasks.any { it.id == id }) { "No such task" }
+        locked { timersUnlocked().let { if (id !in it) saveTimers(it + (id to now())) } }
+    }
+
+    /** Adds the session to the task. The same session counts once however often this
+     * runs. A [part], named or "", marks a portion done; [minutes] replaces what the
+     * clock says, for a timer left running. */
+    fun stopTimer(id: String, part: String? = null, minutes: Long? = null) {
+        val started = timers()[id] ?: return
+        val elapsed = minutes?.let(::millisFor) ?: (now() - started)
+        if (elapsed > 0) {
+            val entry = "timer:$started"
+            change { tasks ->
+                tasks.map {
+                    if (it.id != id) {
+                        it
+                    } else {
+                        val marks = partMarks(it.partsJson)
+                        it.copy(
+                            spentJson = addLogEntry(it.spentJson, entry, elapsed),
+                            partsJson = if (part == null) it.partsJson else partsJson(marks + (entry to cleanPart(part))),
+                        )
+                    }
+                }
+            }
+        }
+        locked { saveTimers(timersUnlocked() - id) }
+    }
+
+    /** Corrects the session recorded last; 0 takes it back. */
+    fun fixLast(id: String, minutes: Long): SyncTask = editOne(id) {
+        val last = requireNotNull(lastSession(it.spentJson)) { "No session to fix" }
+        require(minutes in 0..MAX_LOG_MILLIS / 60_000) { "Minutes must be 0 to ${MAX_LOG_MILLIS / 60_000}" }
+        it.copy(spentJson = logJson(logEntries(it.spentJson) + (last.first to minutes * 60_000)))
+    }
+
+    private val timerFile get() = File(stateDir, "timers.json")
+
+    private fun timersUnlocked(): Map<String, Long> = try {
+        val json = JSONObject(if (timerFile.isFile) timerFile.readText() else "{}")
+        json.keys().asSequence().associateWith { json.getLong(it) }
+    } catch (e: JSONException) {
+        emptyMap()
+    }
+
+    private fun saveTimers(timers: Map<String, Long>) = writeAtomically(timerFile, JSONObject(timers).toString())
 
     private fun editOne(id: String, edit: (SyncTask) -> SyncTask): SyncTask {
         var result: SyncTask? = null
@@ -135,9 +236,39 @@ class TaskStore(
     private fun change(edit: (List<SyncTask>) -> List<SyncTask>): TaskList = locked {
         var state = TaskSyncState.load(stateFile)
         val before = materialize(state.log)
-        state = state.merge(changes(state.log, before, edit(before), state.device, now()))
+        state = state.merge(changes(state.log, before, replan(edit(before)), state.device, now()))
         state.save(stateFile)
         TaskList(materialize(state.log))
+    }
+
+    /** A change to the steps, items or whose estimate counts. */
+    fun update(id: String, edit: (SyncTask) -> SyncTask): SyncTask {
+        editOne(id, edit)
+        return requireNotNull(list().tasks.find { it.id == id }) { "No such task" }
+    }
+
+    /** An item is finished: with a timer running its session ends on the item and the
+     * next starts; [minutes] says what it took; otherwise it is only ticked. */
+    fun finishItem(id: String, item: String, minutes: Long? = null): SyncTask {
+        val task = requireNotNull(list().tasks.find { it.id == id }) { "No such task" }
+        require(items(task).any { it.id == item }) { "No such item" }
+        val running = id in timers()
+        if (running) {
+            stopTimer(id, "#$item", minutes)
+            startTimer(id)
+        }
+        return update(id) {
+            val timed = if (running || minutes == null) {
+                it
+            } else {
+                val entry = "log:${now()}:${UUID.randomUUID().toString().take(8)}"
+                it.copy(
+                    spentJson = addLogEntry(it.spentJson, entry, millisFor(minutes)),
+                    partsJson = partsJson(partMarks(it.partsJson) + (entry to "#$item")),
+                )
+            }
+            timed.withItem(item, "done" to true)
+        }
     }
 
     private fun <T> locked(block: () -> T): T = synchronized(LOCK) {

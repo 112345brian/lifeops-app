@@ -116,11 +116,11 @@ object TaskSync {
 internal fun OwnedTaskEntity.toSync() = SyncTask(
     id, title, estimatedDurationMillis, completedDurationMillis, earliestStartEpochMillis, deadlineEpochMillis,
     priority, completed, splittable, minimumBlockMillis, dependenciesJson, pinnedBlocksJson, recurrenceJson,
-    sourceProvider, sourceId, sourceJson,
+    sourceProvider, sourceId, sourceJson, spentJson, partsJson, kind, estimateGuessed, shape, itemsJson, claudeMillis, claudeWhy, sheet,
 )
 
 internal fun SyncTask.toEntity() = OwnedTaskEntity(
     id, title, estimatedDurationMillis, completedDurationMillis, earliestStartEpochMillis, deadlineEpochMillis,
     priority, completed, splittable, minimumBlockMillis, dependenciesJson, pinnedBlocksJson, recurrenceJson,
-    sourceProvider, sourceId, sourceJson,
+    sourceProvider, sourceId, sourceJson, spentJson, partsJson, kind, estimateGuessed, shape, itemsJson, claudeMillis, claudeWhy, sheet,
 )

@@ -12,6 +12,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.lifeops.briefing.PastTask
+import com.lifeops.briefing.learnedEstimate
+import com.lifeops.briefing.partsLabel
+import com.lifeops.briefing.suggestKind
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.tasks.QuickAdd
@@ -28,9 +32,13 @@ data class TaskDraft(
     val deadlineEpochMillis: Long?,
     val priority: Int,
     val recurrence: Recurrence?,
+    /** Blank for none. */
+    val kind: String,
+    /** The user did not give [minutes]. */
+    val estimateGuessed: Boolean,
 )
 
-/** Add a task, or change [task]. Only the title is needed; it takes 30 minutes unless told.
+/** Add a task, or change [task]. Only the title is needed; the rest is learned or defaulted.
  * A new task's line is read ("essay 2h friday"); what is picked below wins over it.
  * [initialText] came from another app, so it is read only once edited. */
 @Composable
@@ -38,13 +46,19 @@ fun TaskEditor(
     task: OwnedTaskEntity?,
     busy: Boolean,
     initialText: String? = null,
+    /** Earlier tasks, to suggest a kind and fill in an estimate the user has not typed. */
+    past: List<PastTask> = emptyList(),
     onBadInput: (String) -> Unit,
     onSave: (TaskDraft) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
     var title by remember(task?.id) { mutableStateOf(task?.title ?: initialText.orEmpty()) }
     var asTyped by remember(task?.id) { mutableStateOf(false) }
-    var pickedMinutes by remember(task?.id) { mutableStateOf(task?.estimatedDurationMillis?.div(60_000)?.toString()) }
+    // Null until the user gives one; what is shown meanwhile is learned.
+    var pickedMinutes by remember(task?.id) {
+        mutableStateOf(task?.takeIf { !it.estimateGuessed }?.let { "${it.estimatedDurationMillis / 60_000}" })
+    }
+    var typedKind by remember(task?.id) { mutableStateOf(task?.let { it.kind.orEmpty() }) }
     var pickedDeadline by remember(task?.id) {
         mutableStateOf(task?.deadlineEpochMillis?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it), zone) })
     }
@@ -58,7 +72,10 @@ fun TaskEditor(
         null
     }
     val read = found.takeUnless { asTyped }
-    val minutes = pickedMinutes ?: read?.minutes?.toString() ?: "30"
+    val guess = if (typedKind == null) suggestKind(read?.title ?: title, past) else null
+    val kind = typedKind ?: guess?.kind.orEmpty()
+    val learned = learnedEstimate(kind, past)
+    val minutes = pickedMinutes ?: read?.minutes?.toString() ?: "${learned.millis / 60_000}"
     val deadline = pickedDeadline ?: read?.deadline
     val priority = pickedPriority ?: read?.priority ?: 0
     val repeat = if (repeatPicked) pickedRepeat else {
@@ -73,10 +90,11 @@ fun TaskEditor(
         val rule = repeat?.let {
             if (it.unit != Recurrence.Unit.MONTH) it else it.copy(dayOfMonth = deadline?.dayOfMonth ?: it.dayOfMonth)
         }
-        onSave(TaskDraft(read?.title ?: title, estimate, due, priority, rule))
+        val guessed = pickedMinutes == null && read?.minutes == null
+        onSave(TaskDraft(read?.title ?: title, estimate, due, priority, rule, kind, guessed))
         if (task == null) {
-            title = ""; asTyped = false; pickedMinutes = null; pickedDeadline = null; pickedPriority = null
-            pickedRepeat = null; repeatPicked = false
+            title = ""; asTyped = false; pickedMinutes = null; typedKind = null; pickedDeadline = null
+            pickedPriority = null; pickedRepeat = null; repeatPicked = false
         }
     }
 
@@ -96,9 +114,12 @@ fun TaskEditor(
             }
             FilterChip(selected = asTyped, onClick = { asTyped = !asTyped }, label = { Text("As typed") })
         }
+        OutlinedTextField(kind, { typedKind = it }, label = { Text("Kind") }, singleLine = true,
+            supportingText = guess?.let { { Text(it.why) } }, modifier = Modifier.fillMaxWidth())
         Choices(listOf(15, 30, 60, 120).map { "$it" to if (it < 60) "$it min" else "${it / 60} h" }, minutes) { pickedMinutes = it }
         OutlinedTextField(minutes, { pickedMinutes = it }, label = { Text("Minutes") }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+        listOfNotNull(learned.why, partsLabel(kind, past)).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val due = deadline
             DateButton(due?.toLocalDate(), "Deadline") { pickedDeadline = it.atTime(due?.toLocalTime() ?: LocalTime.of(17, 0)) }
@@ -108,9 +129,22 @@ fun TaskEditor(
             }
         }
         Choices(listOf(0 to "Normal", 1 to "High", 2 to "Highest"), priority) { pickedPriority = it }
-        val units = listOf(null to "Once", Recurrence.Unit.DAY to "Daily", Recurrence.Unit.WEEK to "Weekly",
-            Recurrence.Unit.MONTH to "Monthly")
-        Choices(units, repeat?.unit) { unit -> repeatPicked = true; pickedRepeat = unit?.let { Recurrence(1, it) } }
+        val units = listOf(
+            null to "Once", (Recurrence.Unit.DAY to false) to "Daily", (Recurrence.Unit.DAY to true) to "Weekdays",
+            (Recurrence.Unit.WEEK to false) to "Weekly", (Recurrence.Unit.MONTH to false) to "Monthly",
+        )
+        Choices(units, repeat?.let { it.unit to it.weekdays }) { picked ->
+            val after = repeat?.afterDone == true
+            repeatPicked = true
+            pickedRepeat = picked?.let { (unit, weekdays) -> Recurrence(1, unit, afterDone = after, weekdays = weekdays) }
+        }
+        // Without a deadline there is no schedule to keep; it always counts from done.
+        repeat?.takeIf { deadline != null }?.let { rule ->
+            Choices(listOf(false to "On schedule", true to "After done"), rule.afterDone) {
+                repeatPicked = true
+                pickedRepeat = rule.copy(afterDone = it)
+            }
+        }
     }
 }
 
@@ -124,6 +158,6 @@ private fun <T> Choices(options: List<Pair<T, String>>, selected: T, onPick: (T)
 }
 
 fun repeatLabel(recurrenceJson: String?): String? = Recurrence.parse(recurrenceJson)?.let {
-    val unit = it.unit.name.lowercase()
-    if (it.every == 1) "Every $unit" else "Every ${it.every} ${unit}s"
+    val unit = if (it.weekdays) "weekday" else it.unit.name.lowercase()
+    (if (it.every == 1) "Every $unit" else "Every ${it.every} ${unit}s") + if (it.afterDone) " after done" else ""
 }

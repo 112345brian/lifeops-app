@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskRepository
+import com.lifeops.briefing.data.toPast
 import com.lifeops.briefing.localTasksChanged
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -52,10 +54,12 @@ class ShareActivity : ComponentActivity() {
         }.orEmpty()
         if (shared.isEmpty()) return finish()
         ThemePref.load(this)
-        val repository = OwnedTaskRepository(LifeOpsDatabase.getInstance(this))
+        val db = LifeOpsDatabase.getInstance(this)
+        val repository = OwnedTaskRepository(db)
         setContent {
             LifeOpsTheme(darkTheme = ThemePref.isDark()) {
                 val scope = rememberCoroutineScope()
+                val tasks by db.ownedTaskDao().observeAll().collectAsState(initial = emptyList())
                 var busy by remember { mutableStateOf(false) }
                 var message by remember { mutableStateOf<String?>(null) }
                 ModalBottomSheet(
@@ -64,14 +68,15 @@ class ShareActivity : ComponentActivity() {
                 ) {
                     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        TaskEditor(null, busy, initialText = shared, onBadInput = { message = it }) { draft ->
+                        TaskEditor(null, busy, initialText = shared, past = tasks.map { it.toPast() }, onBadInput = { message = it }) { draft ->
                             busy = true
                             scope.launch {
                                 try {
                                     // Closing the sheet must not drop a save that has started.
                                     withContext(NonCancellable) {
                                         repository.create(draft.title, draft.minutes * 60_000, System.currentTimeMillis(),
-                                            draft.deadlineEpochMillis, draft.priority, draft.recurrence)
+                                            draft.deadlineEpochMillis, draft.priority, draft.recurrence, draft.kind,
+                                            draft.estimateGuessed)
                                         localTasksChanged(applicationContext)
                                     }
                                     finish()

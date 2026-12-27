@@ -32,6 +32,14 @@ import com.lifeops.briefing.FlowSavvyClient
 import com.lifeops.briefing.WidgetConfigStore
 import com.lifeops.briefing.localTasksChanged
 import com.lifeops.briefing.planningHours
+import com.lifeops.briefing.TaskTimers
+import com.lifeops.briefing.Pomodoro
+import com.lifeops.briefing.leftLabel
+import com.lifeops.briefing.MAX_LOG_MILLIS
+import com.lifeops.briefing.lastSession
+import com.lifeops.briefing.Learning
+import com.lifeops.briefing.toSync
+import com.lifeops.briefing.withItem
 import androidx.compose.foundation.horizontalScroll
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +69,11 @@ fun LocalTasksScreen() {
     var adding by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var timers by remember { mutableStateOf(TaskTimers.all(context)) }
+    val past = remember(tasks) { tasks.map { it.toPast() } }
+    var portion by remember { mutableStateOf<OwnedTaskEntity?>(null) }
+    var fixing by remember { mutableStateOf<OwnedTaskEntity?>(null) }
+    val learning = remember(tasks) { Learning(tasks.map { it.toSync() }) }
     val zone = ZoneId.systemDefault()
     val stamp = DateTimeFormatter.ofPattern("EEE MMM d, h:mm a")
 
@@ -71,7 +84,7 @@ fun LocalTasksScreen() {
             try { block(); message = null; localTasksChanged(context) }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { message = e.message ?: "Couldn't save the task." }
-            finally { busy = false }
+            finally { busy = false; timers = TaskTimers.all(context) }
         }
     }
 
@@ -82,10 +95,10 @@ fun LocalTasksScreen() {
                 Text(if (adding) "Close" else "Add a task")
             }
             if (adding) {
-                TaskEditor(null, busy, onBadInput = { message = it }) { draft ->
+                TaskEditor(null, busy, past = past, onBadInput = { message = it }) { draft ->
                     command {
                         repository.create(draft.title, draft.minutes * 60_000, System.currentTimeMillis(),
-                            draft.deadlineEpochMillis, draft.priority, draft.recurrence)
+                            draft.deadlineEpochMillis, draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed)
                         adding = false
                     }
                 }
@@ -116,6 +129,7 @@ fun LocalTasksScreen() {
                     })
                 }
             }
+            PomodoroRow()
             val now = Instant.now()
             val lastDeadline = tasks.filter { !it.completed }.mapNotNull { it.deadlineEpochMillis }.maxOrNull()
             val busyTime = remember(lastDeadline, showSchedule) {
@@ -179,22 +193,76 @@ fun LocalTasksScreen() {
             }
             ordered.forEach { task ->
                 key(task.id) {
-                SwipeRow(onDone = if (task.completed) null else ({ command { repository.setCompleted(task.id, true) } })) {
+                SwipeRow(onDone = if (task.completed) null else ({ command {
+                    TaskTimers.stop(context, repository, task.id)
+                    Pomodoro.stopped(context, task.id)
+                    repository.setCompleted(task.id, true)
+                } })) {
                 Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
                     Column(Modifier.fillMaxWidth().padding(14.dp)) {
                         Text(task.title, style = MaterialTheme.typography.titleMedium)
-                        Text(if (task.completed) "Done" else "${Duration.ofMillis(task.remainingDurationMillis).toMinutes()} min left",
+                        Text(if (task.completed) "Done" else leftLabel(task.estimatedDurationMillis, task.spentDurationMillis, task.remainingDurationMillis),
                             style = MaterialTheme.typography.bodySmall)
                         if (lingering(task)) Text("Lingering", style = MaterialTheme.typography.bodySmall)
+                        if (task.spentDurationMillis > 0) {
+                            Text("${task.spentDurationMillis / 60_000} min spent", style = MaterialTheme.typography.bodySmall)
+                        }
+                        val started = timers[task.id]
+                        Pomodoro.current(context)?.takeIf { it.task == task.id }?.let {
+                            val until = DateTimeFormatter.ofPattern("h:mm a").format(Instant.ofEpochMilli(it.endsAt).atZone(zone))
+                            Text("${if (it.working) "Break at" else "Break until"} $until", style = MaterialTheme.typography.bodySmall)
+                            if (!it.working) {
+                                TextButton(enabled = !busy, onClick = { command { Pomodoro.next(context, repository) } }) { Text("Start now") }
+                            }
+                        }
+                        started?.let {
+                            Text("Timing since ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall)
+                        }
+                        task.kind?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         repeatLabel(task.recurrenceJson)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         verdicts[task.id]?.let { fit ->
                             Text(fit.label(task.id) { id -> tasks.find { it.id == id }?.title }, style = MaterialTheme.typography.titleSmall,
                                 color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                         }
+                        val synced = task.toSync()
+                        TaskBreakdown(synced, learning.plan(synced),
+                            change = { edit -> command { repository.change(task.id, edit) } },
+                            finish = { item ->
+                                command {
+                                    // A running timer closes on this item and carries on with the next.
+                                    if (task.id in TaskTimers.all(context)) {
+                                        TaskTimers.stop(context, repository, task.id, part = "#$item")
+                                        TaskTimers.start(context, task.id)
+                                    } else {
+                                        repository.change(task.id) { it.withItem(item, "done" to true) }
+                                    }
+                                }
+                            })
                         task.deadlineEpochMillis?.let { Text("Due ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall) }
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(enabled = !busy, onClick = { command { repository.setCompleted(task.id, !task.completed) } }) {
+                            TextButton(enabled = !busy, onClick = { command {
+                                if (!task.completed) {
+                                    TaskTimers.stop(context, repository, task.id)
+                                    Pomodoro.stopped(context, task.id)
+                                }
+                                repository.setCompleted(task.id, !task.completed)
+                            } }) {
                                 Text(if (task.completed) "Undo done" else "Mark done")
+                            }
+                            if (started != null) {
+                                TextButton(enabled = !busy, onClick = { command {
+                                    TaskTimers.stop(context, repository, task.id)
+                                    Pomodoro.stopped(context, task.id)
+                                } }) { Text("Stop") }
+                                TextButton(enabled = !busy, onClick = { portion = task }) { Text("Part done") }
+                            } else if (!task.completed) {
+                                TextButton(enabled = !busy, onClick = { command {
+                                    TaskTimers.start(context, task.id)
+                                    Pomodoro.started(context, repository, task.id)
+                                } }) { Text("Start") }
+                            }
+                            if (started == null && lastSession(task.spentJson) != null) {
+                                TextButton(enabled = !busy, onClick = { fixing = task }) { Text("Fix time") }
                             }
                             TextButton(enabled = !busy, onClick = { editing = task }) { Text("Edit") }
                             TextButton(enabled = !busy, onClick = { deleting = task }) { Text("Delete") }
@@ -208,16 +276,35 @@ fun LocalTasksScreen() {
             Spacer(Modifier.height(16.dp))
         }
     }
+    portion?.let { task ->
+        val started = timers[task.id]
+        SessionDialog("Part done", started?.let { (System.currentTimeMillis() - it) / 60_000 } ?: 0, askName = true,
+            onDismiss = { portion = null }) { name, minutes ->
+            portion = null
+            command {
+                TaskTimers.stop(context, repository, task.id, part = name, millis = minutes?.let { it * 60_000 })
+                Pomodoro.stopped(context, task.id)
+            }
+        }
+    }
+    fixing?.let { task ->
+        lastSession(task.spentJson)?.let { (entry, millis) ->
+            SessionDialog("Last session", millis / 60_000, askName = false, onDismiss = { fixing = null }) { _, minutes ->
+                fixing = null
+                if (minutes != null) command { repository.fixSession(task.id, entry, minutes * 60_000) }
+            }
+        }
+    }
     editing?.let { task ->
         AlertDialog(
             onDismissRequest = { editing = null },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    TaskEditor(task, busy, onBadInput = { message = it; editing = null }) { draft ->
+                    TaskEditor(task, busy, past = past, onBadInput = { message = it; editing = null }) { draft ->
                         editing = null
                         command {
                             repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
-                                draft.priority, draft.recurrence)
+                                draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed)
                         }
                     }
                 }
@@ -232,11 +319,38 @@ fun LocalTasksScreen() {
             title = { Text("Delete this task?") },
             text = { Text("\"${task.title}\" and its logged progress will be removed from this phone.") },
             confirmButton = {
-                TextButton(onClick = { deleting = null; command { db.ownedTaskDao().deleteById(task.id) } }) { Text("Delete") }
+                TextButton(onClick = { deleting = null; command {
+                    TaskTimers.discard(context, task.id)
+                    Pomodoro.stopped(context, task.id)
+                    db.ownedTaskDao().deleteById(task.id)
+                } }) { Text("Delete") }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } },
         )
     }
+}
+
+/** Minutes start as what the clock says; change them if the timer was left running.
+ * [onSave] gets null minutes when they were not changed. */
+@Composable
+private fun SessionDialog(title: String, initial: Long, askName: Boolean, onDismiss: () -> Unit, onSave: (String, Long?) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var minutes by remember { mutableStateOf("$initial") }
+    val value = minutes.trim().toLongOrNull()?.takeIf { it in 0..MAX_LOG_MILLIS / 60_000 }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (askName) OutlinedTextField(name, { name = it }, label = { Text("Part") }, singleLine = true)
+                OutlinedTextField(minutes, { minutes = it }, label = { Text("Minutes") }, singleLine = true)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = value != null, onClick = { onSave(name, value.takeIf { minutes != "$initial" }) }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
