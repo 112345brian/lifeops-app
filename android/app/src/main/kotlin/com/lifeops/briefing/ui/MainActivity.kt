@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
         )
         ThemePref.load(this)
+        com.lifeops.briefing.Reminders.requestPermissionOnce(this)
         setContent {
             val dark = ThemePref.isDark()
             // The system bar icons follow the chosen theme, not only the system's.

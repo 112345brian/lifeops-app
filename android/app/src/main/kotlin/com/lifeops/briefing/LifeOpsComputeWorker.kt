@@ -330,7 +330,7 @@ internal suspend fun refreshGymStateForAllWidgets(context: Context, db: LifeOpsD
  */
 internal suspend fun computeGymPlanRespectingBlocks(db: LifeOpsDatabase, now: LocalDateTime): GymPlan {
     val persistedGym = db.routineDao().getById("gym")
-    val rules = GymRules(target = persistedGym?.timesPerWindow ?: GymRules().target)
+    val rules = gymRulesFrom(persistedGym)
     val today = now.toLocalDate()
     val completedDates = gymCompletedInTrailingWindow(db, today)
     val days = gymDaysRespectingBlocks(db.blockedDayDao(), today, days = 14)
@@ -359,57 +359,48 @@ internal suspend fun gymCompletedInTrailingWindow(db: LifeOpsDatabase, today: ja
         .toSet()
 }
 
-/** Surfaces one sentence (e.g. [GymPlan.alert]'s text from
- * [computeGymPlanRespectingBlocks]) via [BriefingState.nudges] on every
- * placed widget instance -- the same "a sentence the widget should show"
- * surface `WeeklyDigest.kt`'s own tick already appends to, since there's no
- * dedicated notification-delivery mechanism for this (see that file's own
- * kdoc for why). */
+/** Shows [alertText] on every widget for the rest of today (the "block day" action);
+ * the next tick recomputes it with its fuller context. */
 internal suspend fun applyGymPlanAlertToNudges(context: Context, alertText: String) {
-    val manager = GlanceAppWidgetManager(context)
-    for (glanceId in manager.getGlanceIds(BriefingWidget::class.java)) {
-        val current = try {
-            getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId)[WidgetKeys.BRIEFING_JSON]
-                ?.let { BriefingState.fromJson(it) }
-        } catch (e: JSONException) {
-            null
-        } ?: BriefingState.empty()
-        val updated = current.copy(nudges = current.nudges + alertText)
-        updateAppWidgetState(context, glanceId) { prefs -> prefs[WidgetKeys.BRIEFING_JSON] = updated.toJson() }
-        BriefingWidget().update(context, glanceId)
-    }
+    val today = java.time.LocalDate.now()
+    StickyNudges.publish(context, StickyNudges.GYM, alertText, today)
+    // A refused post is not recorded, so the next tick tries again.
+    Reminders.postOnce(context, StickyNudges.GYM, "$today|$alertText", "Gym", alertText)
 }
-
-private fun epochMillisToIsoLocalDateTime(epochMillis: Long): String =
-    Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).toLocalDateTime().toString()
 
 private fun daysSince(lastEpochMillis: Long?, now: LocalDateTime): Int? =
     lastEpochMillis?.let { Duration.between(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDateTime(), now).toDays().toInt() }
+
+/** The saved routine for [id], or [default] when none is saved or it is unreadable. */
+private suspend fun persistedRoutine(db: LifeOpsDatabase, id: String, default: Routine): Routine =
+    db.routineDao().getById(id)?.let { runCatching { it.toRoutine() }.getOrNull() } ?: default
+
+private suspend fun isRoutineSkipped(db: LifeOpsDatabase, routine: Routine, done: List<String>, now: LocalDateTime): Boolean =
+    isSkipped(routine.times, routine.perDays, db.historyEventDao().getTimestampsIsoForDomain("${routine.id}_skip"), done, now)
 
 /** Social nudges: real days-since-last for "partner"/"friends" from
  * [HistoryEventDao], fed through `SocialSchedule.kt`'s `plan`. Uses
  * persisted [RoutineDao] rows for cadence when present, falling back to
  * `routine_store.py`'s own defaults (`times=1, per_days=7,
- * anchor=since_last` for both) otherwise. */
+ * anchor=since_last` for both) otherwise. A skipped one stays quiet. */
 internal suspend fun computeSocialNudges(db: LifeOpsDatabase, now: LocalDateTime): List<String> {
-    val partnerRoutine = db.routineDao().getById("partner")?.toRoutine()
-        ?: Routine(id = "partner", times = 1, perDays = 7, anchor = Anchor.SINCE_LAST)
-    val friendsRoutine = db.routineDao().getById("friends")?.toRoutine()
-        ?: Routine(id = "friends", times = 1, perDays = 7, anchor = Anchor.SINCE_LAST)
-    val partnerDays = daysSince(db.historyEventDao().getLastTimestampForDomain("partner"), now)
-    val friendsDays = daysSince(db.historyEventDao().getLastTimestampForDomain("friends"), now)
-    return plan(partnerDays, friendsDays, partnerRoutine, friendsRoutine).nudges
+    val partnerRoutine = persistedRoutine(db, "partner", Routine(id = "partner", times = 1, perDays = 7, anchor = Anchor.SINCE_LAST))
+    val friendsRoutine = persistedRoutine(db, "friends", Routine(id = "friends", times = 1, perDays = 7, anchor = Anchor.SINCE_LAST))
+    suspend fun days(routine: Routine): Int? {
+        val done = db.historyEventDao().getTimestampsIsoForDomain(routine.id)
+        if (isRoutineSkipped(db, routine, done, now)) return null
+        return daysSince(db.historyEventDao().getLastTimestampForDomain(routine.id), now)
+    }
+    return plan(days(partnerRoutine), days(friendsRoutine), partnerRoutine, friendsRoutine).nudges
 }
 
-/** Meal-due nudge: the real last-"meal"-event timestamp from
- * [HistoryEventDao], fed through `MealSchedule.kt`'s `planMeal`. */
+/** Meal-due nudge: the "meal" history against the saved meal routine
+ * (`MealSchedule.kt`'s default otherwise). A skip silences it. */
 internal suspend fun computeMealNudge(db: LifeOpsDatabase, now: LocalDateTime): String? {
-    val lastEpoch = db.historyEventDao().getLastTimestampForDomain("meal")
-    val lastIso = lastEpoch?.let { epochMillisToIsoLocalDateTime(it) }
-    return when (planMeal(lastIso, now)) {
-        is MealSchedule.NotDue -> null
-        is MealSchedule.Due -> "Meal prep is due -- plan groceries and cook."
-    }
+    val routine = persistedRoutine(db, "meal", mealRoutine())
+    val done = db.historyEventDao().getTimestampsIsoForDomain("meal")
+    if (isRoutineSkipped(db, routine, done, now)) return null
+    return if (status(routine, done, now).due) "Meal prep is due -- plan groceries and cook." else null
 }
 
 /** Full output of one [runComputeTick] run -- everything
@@ -592,7 +583,7 @@ internal suspend fun applyComputeTickResult(context: Context, result: ComputeTic
                     due = it.due,
                 )
             },
-            nudges = result.nudges,
+            nudges = result.nudges + StickyNudges.active(context, java.time.LocalDate.now()),
             partnerDaysSince = result.partnerDaysSince ?: current.partnerDaysSince,
             friendDaysSince = result.friendDaysSince ?: current.friendDaysSince,
             fetchedAtEpochMillis = System.currentTimeMillis(),
@@ -643,8 +634,16 @@ class LifeOpsComputeWorker(
         // runs its workers within this app's own single process, so a
         // static Mutex genuinely covers every possible concurrent caller.
         tickMutex.withLock {
-            doComputeTick().also { SnapshotExport.exportIfConfigured(applicationContext) }
+            doComputeTick().also { runRoutineOnDueFromConfig() }.also { SnapshotExport.exportIfConfigured(applicationContext) }
         }
+    }
+
+    /** Routine notifications and tasks; after the tick, whatever its outcome. */
+    private suspend fun runRoutineOnDueFromConfig() {
+        val url = WidgetConfigStore.getFlowSavvyBaseUrl(applicationContext)
+        val token = WidgetConfigStore.getFlowSavvyToken(applicationContext)
+        val tasks = if (url != null && token != null) RealRoutineTaskCreator(FlowSavvyClient(url, token)) else null
+        runRoutineOnDue(applicationContext, LifeOpsDatabase.getInstance(applicationContext), LocalDateTime.now(), tasks)
     }
 
     private suspend fun doComputeTick(): Result {
@@ -726,6 +725,7 @@ class LifeOpsComputeWorker(
             Log.i(TAG, "FlowSavvy is not configured: running a partial compute tick (no coursework/gym-plan/chore facts)")
             val result = runComputeTick(db, EmptyFlowSavvyFetch, discretionaryDollars, now, systemHealth = systemHealth)
             applyComputeTickResult(applicationContext, result)
+            publishGymPlanAlert(applicationContext, computeGymPlanRespectingBlocks(db, now).alert, now.toLocalDate())
             return Result.success()
         }
 
@@ -796,7 +796,7 @@ class LifeOpsComputeWorker(
         // every tick regardless of whether a PRIOR tick's gym cycle failed --
         // there is no persisted "gym cycle succeeded" state to get stuck on.
         try {
-            runGymPlanCycle(
+            val gymPlan = runGymPlanCycle(
                 db,
                 RealGymPlanFetch(client),
                 fetchResult.incompleteTasks,
@@ -804,6 +804,7 @@ class LifeOpsComputeWorker(
                 RealGymTaskDeleter(client),
                 now,
             )
+            publishGymPlanAlert(applicationContext, gymPlan.alert, now.toLocalDate())
         } catch (e: Exception) {
             Log.e(TAG, "gym plan cycle failed, isolated from the rest of this tick", e)
         }

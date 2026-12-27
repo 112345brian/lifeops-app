@@ -13,6 +13,9 @@
          once delivered, needs no permission: Firebase handles that). -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Routine, gym and weekly-digest notifications (Reminders.kt). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <!-- LocationReporter's one-shot GPS fix (see that file for the
          reporting cadence), POSTed to /api/location so weather.py can use
          the phone's actual position instead of a fixed WEATHER_LAT/LON.

@@ -1,0 +1,81 @@
+package com.lifeops.briefing
+
+import android.Manifest
+import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.lifeops.briefing.ui.MainActivity
+
+/**
+ * The one place this app posts notifications. Each [postOnce] key remembers the
+ * due instance it last announced, so the 15-minute tick does not repeat itself.
+ */
+internal object Reminders {
+    const val CHANNEL_ID = "lifeops_reminders"
+    private const val PREFS = "lifeops_reminders"
+    private const val ASKED = "asked_notification_permission"
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun ensureChannel(context: Context) {
+        context.getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "Reminders", NotificationManager.IMPORTANCE_DEFAULT),
+        )
+    }
+
+    /**
+     * True when [instance] has been announced, now or earlier. False when the
+     * phone would not show it (no permission, or blocked): nothing is recorded
+     * then, so it is posted once notifications are allowed.
+     */
+    fun postOnce(context: Context, key: String, instance: String, title: String, text: String): Boolean {
+        if (prefs(context).getString(key, null) == instance) return true
+        ensureChannel(context)
+        val manager = NotificationManagerCompat.from(context)
+        if (!manager.areNotificationsEnabled()) return false
+        val channel = context.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL_ID)
+        if (channel?.importance == NotificationManager.IMPORTANCE_NONE) return false
+        val open = PendingIntent.getActivity(
+            context, 0, Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        try {
+            manager.notify(key, 0, notification)
+        } catch (e: SecurityException) {
+            return false
+        }
+        prefs(context).edit().putString(key, instance).apply()
+        return true
+    }
+
+    /** Takes a notification off the shade without forgetting it was sent. */
+    fun cancel(context: Context, key: String) {
+        NotificationManagerCompat.from(context).cancel(key, 0)
+    }
+
+    /** Asks for POST_NOTIFICATIONS (Android 13+) the first time the app is opened. */
+    fun requestPermissionOnce(activity: Activity) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val prefs = prefs(activity)
+        if (prefs.getBoolean(ASKED, false)) return
+        prefs.edit().putBoolean(ASKED, true).apply()
+        ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+    }
+}

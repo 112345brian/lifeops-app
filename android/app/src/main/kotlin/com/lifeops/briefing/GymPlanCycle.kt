@@ -331,7 +331,7 @@ internal suspend fun runGymPlanCycle(
     val horizon = (0 until 7).map { today.plusDays(it.toLong()) }.toSet() // matches gym_input's own 7-day scheduling horizon for `scheduled`
 
     val persistedGym = db.routineDao().getById("gym")
-    val rules = GymRules(target = persistedGym?.timesPerWindow ?: GymRules().target)
+    val rules = gymRulesFrom(persistedGym)
 
     val fetched = fetch.fetch()
     val scheduled = fetched.scheduledGymTasks.mapNotNull { toScheduledGym(it, today, now.hour) }
