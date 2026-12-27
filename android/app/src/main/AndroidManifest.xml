@@ -17,7 +17,9 @@
     <!-- Routine, gym, weekly-digest and rule-script notifications. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Pomodoro block ends; without the user's grant the alarm is only approximate. -->
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <!-- Granted at install on Android 13+, so deadline and timer alarms are on time. Sideloaded app. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 
     <!-- Sets the wake alarm again after a restart. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
