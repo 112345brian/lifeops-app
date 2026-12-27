@@ -35,6 +35,8 @@ data class WatcherConfig(
     val model: String = "",
     /** Calls a day for the user's own requests, apart from [maxCallsPerDay]. */
     val maxManualPerDay: Int = 10,
+    /** The only folders an unattended run may take a worksheet from; none unless listed. */
+    val worksheetFolders: List<String> = emptyList(),
 ) {
     companion object {
         /** Anything unreadable is off. */
@@ -51,6 +53,8 @@ data class WatcherConfig(
                     maxCallsPerDay = o.optInt("maxCallsPerDay", d.maxCallsPerDay).coerceIn(0, 48),
                     model = o.optString("model"),
                     maxManualPerDay = o.optInt("maxManualPerDay", d.maxManualPerDay).coerceIn(0, 48),
+                    worksheetFolders = o.optJSONArray("worksheetFolders")?.let { a -> (0 until a.length()).map(a::optString) }
+                        .orEmpty(),
                 )
             } catch (e: JSONException) {
                 WatcherConfig()
@@ -165,7 +169,7 @@ class Watcher(
     private val judge: Judge,
     /** Sends a new suggestion towards the phone. */
     private val publish: () -> String? = { null },
-    private val hooks: (List<SyncTask>) -> JudgmentHooks = ::TaskHooks,
+    private val hooks: (List<SyncTask>) -> JudgmentHooks = { TaskHooks(it, config().worksheetFolders) },
     private val now: () -> Instant = Instant::now,
     private val zone: ZoneId = ZoneId.systemDefault(),
 ) {
@@ -267,7 +271,7 @@ class Watcher(
         val grant = when {
             sheet != null -> Grant(rate = listOf(task.id), sheet = sheet)
             else -> Grant(estimate = (task?.let(::listOf) ?: open.filter { it.id in others })
-                .filter { it.shape == null && it.estimateGuessed }.map { it.id })
+                .filter { it.shape == null && it.estimateGuessed }.map { it.id }.filter(::safeId))
         }
         val trigger = Trigger(TriggerKind.ASKED, "ask:${ask.id}", task?.id.orEmpty(), ask.at, others)
         val message = judgmentMessage(listOf(trigger), tasks, calendar, evaluation.fits, hours, at, zone, hooks, grant = grant)
@@ -309,11 +313,13 @@ private fun log(dir: File, text: String) {
 }
 
 /** Shows what one poll would do with the data already on disk. No network, no call, nothing kept. */
-fun dryRun(stateDir: File, hours: WorkHours, snapshot: PhoneSnapshot?, store: TaskStore, now: Instant, zone: ZoneId): String {
+fun dryRun(stateDir: File, hours: WorkHours, snapshot: PhoneSnapshot?, store: TaskStore, now: Instant, zone: ZoneId,
+    worksheetFolders: List<String> = emptyList(),
+): String {
     val tasks = store.list().tasks
     val calendar = snapshot?.calendar.orEmpty()
     // As if the last look had seen nothing, so that everything waiting is listed.
-    val hooks = TaskHooks(tasks)
+    val hooks = TaskHooks(tasks, worksheetFolders)
     val evaluation = evaluate(WatchState(initialized = true), tasks, calendar, Long.MAX_VALUE, hours, now, zone, hooks)
     val message = nextBatch(evaluation.state.pending).takeIf { it.isNotEmpty() }
         ?.let { judgmentMessage(it, tasks, calendar, evaluation.fits, hours, now, zone, hooks) }
@@ -333,7 +339,8 @@ fun main(args: Array<String>) {
     val store = TaskStore(stateDir)
     val cloud = DesktopCloud(stateDir)
     if ("--dry-run" in args) {
-        println(dryRun(stateDir, settings.load().workHours, cloud.snapshot(), store, Instant.now(), ZoneId.systemDefault()))
+        val folders = WatcherConfig.load(configFile).worksheetFolders
+        println(dryRun(stateDir, settings.load().workHours, cloud.snapshot(), store, Instant.now(), ZoneId.systemDefault(), folders))
         return
     }
     if (!WatcherConfig.load(configFile).enabled) {
@@ -346,6 +353,8 @@ fun main(args: Array<String>) {
         println("The watcher is already running.")
         exitProcess(0)
     }
+    // Before the first run of Claude, whose working folder the key must not be in.
+    Push.moveOldKey()
     val script = File(option("--script") ?: "assistant/Invoke-Judgment.ps1").absoluteFile
     val watcher = Watcher(
         stateDir, store,

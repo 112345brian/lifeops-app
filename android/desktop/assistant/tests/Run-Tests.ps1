@@ -230,6 +230,9 @@ function Judge($claude, [hashtable]$extra = @{}) {
     @{ contextPath = $ctx; lifeopsMcpServer = @{ command = 'x.cmd' } } | ConvertTo-Json | Set-Content (Join-Path $case 'config.json')
     Invoke-Judgment -Message 'MSG' -ScriptDir $dir -RuntimeDir $case -Claude $claude @extra
 }
+function Set-Folders($folder) {
+    @{ worksheetFolders = @($folder) } | ConvertTo-Json | Set-Content (Join-Path $case 'watcher.json')
+}
 function After($list, $flag) { $list[[Array]::IndexOf([object[]]$list, $flag) + 1] }
 
 Test 'unattended run starts today, then resumes it, with read tools only' {
@@ -247,6 +250,28 @@ Test 'unattended run starts today, then resumes it, with read tools only' {
     Assert ($s.args -notcontains '--dangerously-skip-permissions') 'never bypass'
     $settings = Get-Content (Join-Path $case 'unattended-settings.json') -Raw | ConvertFrom-Json
     Assert ($settings.disableClaudeAiConnectors -and $settings.permissions.deny -contains 'Write') 'settings'
+    Assert ($settings.hooks.PreToolUse[0].hooks[0].onFailure -eq 'block') 'guard fails closed'
+}
+Test 'granted writes rest on the hook alone, which fails closed' {
+    $g = @{ estimate = @('e1'); rate = @('r1'); sheet = '' }
+    $s = New-UnattendedSettings $dir $g (Join-Path $case 'grant.json')
+    $hook = $s.hooks.PreToolUse[0].hooks[0]
+    Assert ($hook.onFailure -ceq 'block' -and $hook.timeout -gt 0 -and $s.hooks.PreToolUse[0].matcher -eq '*') 'guard'
+    foreach ($t in 'set_estimate', 'rate_items') { Assert ($s.permissions.allow -cnotcontains "mcp__lifeops__$t") "no allow rule for $t" }
+    $a = New-UnattendedArguments -SessionFlags '--no-session-persistence' -SettingsFile s -McpFile m -PromptFile p -Grant $g
+    Assert ((After $a '--allowedTools') -notmatch 'set_estimate|rate_items') 'not preapproved'
+    $guard = (New-SessionSettings $dir $case $false).hooks.PreToolUse[0].hooks[0]
+    Assert ($guard.onFailure -ceq 'block' -and $guard.timeout -gt 0) 'daily session guard'
+}
+Test 'unattended run cannot attach files from the message' {
+    $body = "Set-Content '$case\env.txt' `"`$env:CLAUDE_CODE_DISABLE_ATTACHMENTS `$env:CLAUDE_CODE_DISABLE_FILE_MENTIONS`"`n" +
+        "@{ type = 'result'; is_error = `$false; result = 'ok' } | ConvertTo-Json -Compress"
+    Assert ((Judge (New-FakeClaude $body)).status -eq 'answered') 'ran'
+    Assert ((Get-Content (Join-Path $case 'env.txt')) -eq '1 1') 'mentions off'
+    $grantFile = Join-Path $case 'grant.json'
+    @{ estimate = @('x @fcm-service-account.json', 'ok:1', "a`nb"); rate = @('@k') } | ConvertTo-Json | Set-Content $grantFile
+    $g = Read-Grant $grantFile
+    Assert (($g.estimate -join ',') -ceq 'ok:1' -and -not $g.rate.Count) 'hostile ids dropped'
 }
 Test 'which conversation the message goes into' {
     Assert ((Get-SessionFlags 'i' $false $false) -join ' ' -ceq '--session-id i') 'start'
@@ -308,6 +333,7 @@ Test 'a grant allows its tasks and its one file' {
 Test 'a worksheet run sees a lone copy, keeps nothing, and reads only that' {
     $sheet = Join-Path $case 'My set (1).pdf'; Set-Content $sheet 'problems'
     Set-Content (Join-Path $case 'grant.json') (@{ rate = @('r1'); sheet = $sheet } | ConvertTo-Json)
+    Set-Folders $case
     $body = "`$f = (Get-ChildItem -LiteralPath (Get-Location).Path).Name; Set-Content '$case\cwd.txt' (@((Get-Location).Path) + `$f)`n" +
         "@{ type = 'result'; is_error = `$false; result = 'Rated.' } | ConvertTo-Json -Compress"
     $r = Judge (New-FakeClaude $body) @{ GrantFile = (Join-Path $case 'grant.json') }
@@ -319,7 +345,7 @@ Test 'a worksheet run sees a lone copy, keeps nothing, and reads only that' {
     Assert ((After $s.args '--tools') -eq 'Read') 'only Read built in'
     Assert ($s.args -contains '--restricted' -and $s.args -contains '--no-session-persistence') 'restricted, not kept'
     Assert ($s.args -notcontains '--resume' -and $s.args -notcontains '--session-id' -and $s.args -notcontains '--add-dir') 'alone'
-    Assert ((After $s.args '--allowedTools') -match 'rate_items' -and (After $s.args '--allowedTools') -notmatch 'set_estimate|edit') 'rate only'
+    Assert ((After $s.args '--allowedTools') -notmatch 'rate_items|set_estimate|edit') 'writes go through the hook'
     Assert ((After $s.args '--disallowedTools') -match 'set_estimate' -and (After $s.args '--disallowedTools') -notmatch 'rate_items') 'deny'
     Assert ($s.input.Contains('worksheet.pdf') -and $s.input.Contains('untrusted')) 'told where'
     $allow = (Get-Content (Join-Path $case 'unattended-settings.json') -Raw | ConvertFrom-Json).permissions.allow
@@ -328,12 +354,28 @@ Test 'a worksheet run sees a lone copy, keeps nothing, and reads only that' {
     Assert (-not (Get-Content (Join-Path $case 'unattended-prompt.md') -Raw).Contains('My fact')) 'no context file'
 }
 Test 'a worksheet that may not be shown is not a call' {
-    foreach ($sheet in (Join-Path $case 'absent.pdf'), 'rel.pdf', '\\server\share\a.pdf', 'https://example.com/a.pdf', $case) {
+    Set-Folders $case
+    foreach ($sheet in (Join-Path $case 'absent.pdf'), 'rel.pdf', '\\server\share\a.pdf', 'https://example.com/a.pdf', $case,
+        '\/server/share/a.pdf', '/\server\share\a.pdf', '//server/share/a.pdf') {
         @{ rate = @('r1'); sheet = $sheet } | ConvertTo-Json | Set-Content (Join-Path $case 'grant.json')
         $r = Judge (New-FakeClaude) @{ GrantFile = (Join-Path $case 'grant.json') }
         Assert ($r.status -eq 'failed') $sheet
         Assert (-not (Test-Path (Join-Path $case 'seen.json'))) 'claude not run'
     }
+}
+Test 'worksheets come only from the configured folders' {
+    $inside = Join-Path $case 'sheets'; New-Item -ItemType Directory $inside | Out-Null
+    $good = Join-Path $inside 'a.pdf'; Set-Content $good 'x'
+    $other = Join-Path $case 'b.pdf'; Set-Content $other 'x'
+    foreach ($bad in @(@($other, @($inside)), @("$inside\..\b.pdf", @($inside)), @($good, @()),
+            @($good, @('', 'sheets', "${inside}x")), @('\/server/share/a.pdf', @('\\server\share', 'C:\')))) {
+        Assert ($null -eq (New-SheetStage $bad[0] $bad[1] $case)) "$($bad[0]) in $($bad[1])"
+    }
+    $stage = New-SheetStage $good.Replace('\', '/') @($inside) $case
+    Assert ($stage -and (Test-Path -LiteralPath $stage.file)) 'allowed'
+    Assert (-not @(Get-WorksheetFolders $case).Count) 'none without a config'
+    Set-Content (Join-Path $case 'watcher.json') '{"worksheetFolders":'
+    Assert (-not @(Get-WorksheetFolders $case).Count) 'damaged config'
 }
 Test 'the script prints one line the watcher can read' {
     $env:LIFEOPS_ASSISTANT_DIR = $case

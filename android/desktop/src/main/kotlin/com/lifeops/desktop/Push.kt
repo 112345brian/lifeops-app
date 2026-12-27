@@ -6,6 +6,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.nio.file.Files
 import java.security.KeyFactory
 import java.security.PrivateKey
 import java.security.Signature
@@ -25,13 +26,16 @@ fun interface Pusher {
 }
 
 class Push(
-    private val keyFile: File = defaultKeyFile(),
+    private val fixedKey: File? = null,
     private val tokenEndpoint: String = "https://oauth2.googleapis.com/token",
     private val sendEndpoint: String = "https://fcm.googleapis.com",
     private val now: () -> Long = System::currentTimeMillis,
 ) : Pusher {
     private var access: String? = null
     private var accessUntil = 0L
+
+    /** Looked up each time: the watcher may move an old key while this runs. */
+    private val keyFile: File get() = fixedKey ?: defaultKeyFile()
 
     /** Whether there is a key at all; its content is not checked. */
     val configured: Boolean get() = keyFile.isFile
@@ -119,7 +123,31 @@ class Push(
     }
 
     companion object {
-        /** Beside watcher.json, outside the repository and any synced folder. */
-        fun defaultKeyFile(): File = WatcherConfig.defaultFile().resolveSibling("fcm-service-account.json")
+        private const val KEY_NAME = "fcm-service-account.json"
+        private fun assistantDir(): File = WatcherConfig.defaultFile().absoluteFile.parentFile
+
+        /**
+         * In `assistant-keys`, beside the assistant's folder: unattended Claude runs
+         * in that folder and may not attach files from outside it. A key still in
+         * the old place is used until [moveOldKey] moves it.
+         */
+        fun defaultKeyFile(assistant: File = assistantDir()): File {
+            val new = File(assistant.path + "-keys", KEY_NAME)
+            val old = File(assistant, KEY_NAME)
+            return if (!new.isFile && old.isFile) old else new
+        }
+
+        /** Never replaces a key already in the new place. A failed move leaves the old one working. */
+        fun moveOldKey(assistant: File = assistantDir()) {
+            val new = File(assistant.path + "-keys", KEY_NAME)
+            val old = File(assistant, KEY_NAME)
+            if (new.exists() || !old.isFile) return
+            try {
+                new.parentFile.mkdirs()
+                Files.move(old.toPath(), new.toPath())
+            } catch (e: IOException) {
+                // Tried again at the next start.
+            }
+        }
     }
 }

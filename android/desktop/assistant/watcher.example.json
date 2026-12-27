@@ -4,5 +4,6 @@
   "pollSeconds": 30,
   "batchMinutes": 10,
   "maxCallsPerDay": 4,
-  "model": ""
+  "model": "",
+  "worksheetFolders": []
 }

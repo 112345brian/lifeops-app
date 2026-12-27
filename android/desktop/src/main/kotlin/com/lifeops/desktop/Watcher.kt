@@ -43,25 +43,12 @@ interface JudgmentHooks {
     object None : JudgmentHooks
 }
 
-private val SHEET_TYPES = setOf("pdf", "txt", "md", "tex", "png", "jpg", "jpeg")
-private const val MAX_SHEET_BYTES = 20L * 1024 * 1024
-
-/**
- * [sheet] as a worksheet an unattended run may be shown: a file on this computer,
- * of a kind Claude reads. A link or a network path is null, since reading it
- * would take a network tool.
- */
-fun localSheet(sheet: String?): File? {
-    val path = sheet?.trim().orEmpty()
-    if (path.isEmpty() || "://" in path || path.startsWith("\\\\") || path.startsWith("//")) return null
-    val file = File(path)
-    return file.takeIf {
-        it.isAbsolute && it.extension.lowercase() in SHEET_TYPES && it.isFile && it.length() in 1..MAX_SHEET_BYTES
-    }
-}
-
 /** The hooks over the real tasks. */
-class TaskHooks(tasks: List<SyncTask>, private val sheetFile: (String?) -> File? = ::localSheet) : JudgmentHooks {
+class TaskHooks(
+    tasks: List<SyncTask>,
+    worksheetFolders: List<String> = emptyList(),
+    private val sheetFile: (String?) -> File? = { localSheet(it, worksheetFolders) },
+) : JudgmentHooks {
     private val past = tasks.map { it.toPastTask() }
 
     // A task of steps or items is planned from those, not from one estimate.
@@ -74,7 +61,7 @@ class TaskHooks(tasks: List<SyncTask>, private val sheetFile: (String?) -> File?
         return items(task).count { !isDone(it, task) && it.effort == 0 && it.claudeMillis == 0L && it.userMillis == 0L }
     }
 
-    override fun worksheet(task: SyncTask): File? = task.sheet?.let(sheetFile)
+    override fun worksheet(task: SyncTask): File? = task.sheet?.takeIf { safeId(task.id) }?.let(sheetFile)
 }
 
 /**
@@ -90,9 +77,9 @@ data class Grant(val estimate: List<String> = emptyList(), val rate: List<String
 
 fun grantFor(sent: List<Trigger>, tasks: List<SyncTask>, hooks: JudgmentHooks): Grant {
     val byId = tasks.associateBy { it.id }
-    val rate = sent.filter { it.kind == TriggerKind.UNRATED_ITEMS }.map { it.taskId }
+    val rate = sent.filter { it.kind == TriggerKind.UNRATED_ITEMS }.map { it.taskId }.filter(::safeId)
     return Grant(
-        estimate = sent.filter { it.kind == TriggerKind.NO_ESTIMATE }.map { it.taskId },
+        estimate = sent.filter { it.kind == TriggerKind.NO_ESTIMATE }.map { it.taskId }.filter(::safeId),
         rate = rate,
         sheet = rate.firstOrNull()?.let(byId::get)?.let(hooks::worksheet),
     )
@@ -399,7 +386,7 @@ fun judgmentMessage(
         .put("tasks", JSONArray(wanted.mapNotNull { id ->
             val task = byId[id] ?: return@mapNotNull null
             JSONObject().put("ref", handle[id]).put("title", cleanText(task.title))
-                .putOpt("id", id.takeIf { it in grant.estimate || it in grant.rate })
+                .putOpt("id", id.takeIf { (it in grant.estimate || it in grant.rate) && safeId(it) })
                 .put("minutes_left", task.remainingDurationMillis / 60_000)
                 .putOpt("due", task.deadlineEpochMillis?.let { dueText(it, zone) })
                 .put("priority", task.priority).put("minutes_guessed", task.estimateGuessed)
