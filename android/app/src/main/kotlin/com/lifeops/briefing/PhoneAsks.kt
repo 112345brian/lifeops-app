@@ -5,6 +5,7 @@ import com.lifeops.briefing.sync.Ask
 import com.lifeops.briefing.sync.AskState
 import com.lifeops.briefing.sync.AskStatus
 import com.lifeops.briefing.sync.askStatuses
+import com.lifeops.briefing.ui.SignUpdate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +28,16 @@ object PhoneAsks {
     private val state = MutableStateFlow<List<Asked>?>(null)
 
     private fun prefs(context: Context) = context.getSharedPreferences("phone_asks", Context.MODE_PRIVATE)
+
+    private val latest = MutableStateFlow<SignUpdate?>(null)
+
+    /** The computer's last suggestion, for Today's sign. */
+    fun update(context: Context): StateFlow<SignUpdate?> {
+        if (latest.value == null) {
+            latest.value = runCatching { SignUpdate.parse(JSONObject(prefs(context).getString("update", null)!!)) }.getOrNull()
+        }
+        return latest
+    }
 
     fun all(context: Context): StateFlow<List<Asked>?> {
         if (state.value == null) state.value = load(context)
@@ -86,6 +97,10 @@ object PhoneAsks {
     /** Takes in the computer's document. */
     fun received(context: Context, outbox: JSONObject) {
         PhoneBreakdowns.received(context, outbox)
+        SignUpdate.parse(outbox)?.let {
+            prefs(context).edit().putString("update", it.toJson()).apply()
+            latest.value = it
+        }
         record(context, askStatuses(outbox.optJSONArray("asks")))
     }
 

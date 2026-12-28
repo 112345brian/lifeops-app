@@ -73,7 +73,7 @@ import kotlinx.coroutines.launch
 /** Local task commands are deliberately separate from the connected calendar until migration is reviewed. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun LocalTasksScreen() {
+fun LocalTasksScreen(open: String? = null) {
     val context = LocalContext.current
     val db = remember(context) { LifeOpsDatabase.getInstance(context) }
     val repository = remember(db) { OwnedTaskRepository(db) }
@@ -90,7 +90,7 @@ fun LocalTasksScreen() {
     var until by remember { mutableStateOf(LocalTime.ofSecondOfDay(prefs.getInt("dayUntil", 17 * 3600).toLong())) }
     var adding by rememberSaveable { mutableStateOf(false) }
     var options by remember { mutableStateOf(false) }
-    var openId by remember { mutableStateOf<String?>(null) }
+    var openId by remember { mutableStateOf(open) }
     var showDone by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var shownList by remember { mutableStateOf<String?>(null) }

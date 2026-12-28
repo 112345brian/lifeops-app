@@ -5,6 +5,9 @@ import com.lifeops.briefing.data.TodayEvent
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDateTime
+import java.time.ZoneId
+import com.lifeops.briefing.scheduling.CalendarEvent
+import com.lifeops.briefing.scheduling.TimeSpan
 
 /** One `scheduleItems[]` entry from FlowSavvy's `get_schedule` response --
  * matches the fields `gather.py`'s `next_tasks_input`/`today_events_input`
@@ -17,6 +20,7 @@ data class RawScheduleItem(
     val allDay: Boolean = false,
     val completed: Boolean = false,
     val thisPartCompleted: Boolean = false,
+    val endTime: String? = null,
 )
 
 /** One `items[]` entry from FlowSavvy's `list_items(itemType="task", ...)`
@@ -107,6 +111,7 @@ fun parseScheduleItem(o: JSONObject): RawScheduleItem = RawScheduleItem(
     allDay = o.optBoolean("allDay", false),
     completed = o.optBoolean("completed", false),
     thisPartCompleted = o.optBoolean("thisPartCompleted", false),
+    endTime = o.optStringOrNull("endTime"),
 )
 
 fun parseTaskItem(o: JSONObject): RawTaskItem = RawTaskItem(
@@ -171,6 +176,8 @@ fun nextTasksFromSchedule(items: List<RawScheduleItem>, now: LocalDateTime, n: I
         .filter { it.itemType == "task" && !it.allDay && !it.completed && !it.thisPartCompleted }
         .mapNotNull { i -> i.startTime?.takeIf { it >= nowIso }?.let { st -> Triple(i.itemId, i.title, st) } }
         .sortedBy { it.third }
+        // A task split into parts is one task.
+        .distinctBy { it.first ?: it.second }
         .take(n)
         .map { NextTask(id = it.first ?: "", title = it.second ?: "", start = it.third) }
         .toList()
@@ -186,4 +193,20 @@ fun todayEventsFromSchedule(items: List<RawScheduleItem>, now: LocalDateTime, n:
         .take(n)
         .map { TodayEvent(title = it.title ?: "", start = it.startTime) }
         .toList()
+}
+
+/**
+ * The schedule's events from today on, as calendar events. One with no usable end
+ * lasts an hour; an all-day one, its day.
+ */
+fun upcomingEventsFromSchedule(items: List<RawScheduleItem>, now: LocalDateTime, zone: ZoneId): List<CalendarEvent> {
+    fun parse(text: String?) = text?.let { runCatching { LocalDateTime.parse(it.take(19)) }.getOrNull() }
+    val today = now.toLocalDate()
+    return items.filter { it.itemType == "event" }.mapNotNull { item ->
+        val start = parse(item.startTime) ?: return@mapNotNull null
+        if (start.toLocalDate() < today) return@mapNotNull null
+        val from = if (item.allDay) start.toLocalDate().atStartOfDay() else start
+        val to = if (item.allDay) from.plusDays(1) else parse(item.endTime)?.takeIf { it > from } ?: from.plusHours(1)
+        CalendarEvent(item.title ?: "", TimeSpan(from.atZone(zone).toInstant(), to.atZone(zone).toInstant()), item.allDay, !item.allDay)
+    }.sortedBy { it.span.start }
 }

@@ -2,6 +2,9 @@ package com.lifeops.briefing.data
 
 import org.json.JSONArray
 import org.json.JSONObject
+import com.lifeops.briefing.scheduling.CalendarEvent
+import com.lifeops.briefing.scheduling.TimeSpan
+import java.time.Instant
 
 data class NextTask(val id: String, val title: String, val start: String?)
 
@@ -47,6 +50,8 @@ data class NextTasksState(
     val gymRing: GymRing? = null,
     val weather: WeatherInfo? = null,
     val fetchedAtEpochMillis: Long? = null,
+    /** FlowSavvy's events from today on, for what is coming and for the computer. */
+    val upcoming: List<CalendarEvent> = emptyList(),
 ) {
     fun toJson(): String = JSONObject().apply {
         put("tasks", JSONArray().apply {
@@ -64,6 +69,12 @@ data class NextTasksState(
                     put("title", e.title)
                     put("start", e.start)
                 })
+            }
+        })
+        put("upcoming", JSONArray().apply {
+            upcoming.forEach {
+                put(JSONObject().put("title", it.title).put("start", it.span.start.toEpochMilli())
+                    .put("end", it.span.end.toEpochMilli()).put("allDay", it.allDay).put("busy", it.busy))
             }
         })
         gymRing?.let { r ->
@@ -123,6 +134,18 @@ data class NextTasksState(
             }
         }
 
+        private fun parseUpcoming(o: JSONObject): List<CalendarEvent> {
+            val arr = o.optJSONArray("upcoming") ?: JSONArray()
+            return (0 until arr.length()).mapNotNull { i ->
+                val e = arr.getJSONObject(i)
+                val start = e.optLong("start")
+                val end = e.optLong("end")
+                if (end <= start) return@mapNotNull null
+                CalendarEvent(e.optString("title"), TimeSpan(Instant.ofEpochMilli(start), Instant.ofEpochMilli(end)),
+                    e.optBoolean("allDay"), e.optBoolean("busy", true))
+            }
+        }
+
         private fun parseGymRing(o: JSONObject): GymRing? {
             val r = o.optJSONObject("gym_ring") ?: return null
             return GymRing(
@@ -153,6 +176,7 @@ data class NextTasksState(
             return NextTasksState(
                 tasks = parseTasks(o),
                 events = parseEvents(o),
+                upcoming = parseUpcoming(o),
                 gymRing = parseGymRing(o),
                 weather = parseWeather(o),
                 fetchedAtEpochMillis = o.optLong("fetchedAtEpochMillis", -1L).takeIf { it >= 0 },

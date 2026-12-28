@@ -5,6 +5,8 @@ import android.util.Log
 import kotlin.coroutines.cancellation.CancellationException
 import com.lifeops.briefing.availability.RoutineGate
 import com.lifeops.briefing.data.LifeOpsDatabase
+import com.lifeops.briefing.data.NextTasksState
+import com.lifeops.briefing.scheduling.mergeCalendar
 import com.lifeops.briefing.data.PhoneCalendar
 import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.data.SnapshotEvent
@@ -33,12 +35,21 @@ object SnapshotExport {
         )
     }
 
+    private fun upcoming(next: NextTasksState, day: LocalDate = LocalDate.now()): List<CalendarEvent> {
+        val zone = ZoneId.systemDefault()
+        val from = day.atStartOfDay(zone).toInstant()
+        val until = day.plusDays(14).atStartOfDay(zone).toInstant()
+        return next.upcoming.filter { it.span.start >= from && it.span.start < until }
+    }
+
     /** Never throws: a failed export must not fail or retry the compute tick. */
     suspend fun exportIfConfigured(context: Context) {
         val remote = PhoneCloud.remote(context) ?: return
         try {
             val today = TodayRepository.load(context)
-            val events = events(context)
+            val on = PhoneCalendar.isOn(context) && PhoneCalendar.hasPermission(context)
+            // FlowSavvy's events travel with the phone's, so the computer and Claude see both.
+            val events = mergeCalendar(events(context), upcoming(today.nextTasks))
             // Before the first computation an empty summary would read as
             // "nothing is due" on the computer.
             if (!today.computed) {
@@ -59,6 +70,7 @@ object SnapshotExport {
                 history = db.historyEventDao().getAll().map { SnapshotEvent(it.domain, it.timestampEpochMillis) },
                 rules = ruled.forSnapshot(),
                 calendar = events,
+                calendarOn = on,
             )
             send(context, remote, snapshot)
         } catch (e: CancellationException) {

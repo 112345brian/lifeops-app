@@ -1,7 +1,5 @@
 package com.lifeops.desktop
 
-import androidx.compose.foundation.layout.Arrangement
-import com.lifeops.briefing.ui.markdownText
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Refresh
@@ -62,6 +60,15 @@ import java.time.LocalDate
 import com.lifeops.briefing.ui.RoutineCard
 import com.lifeops.briefing.sync.RoutineEdit
 import com.lifeops.briefing.ui.TodaySummary
+import com.lifeops.briefing.ui.MissingSource
+import com.lifeops.briefing.ui.RowActions
+import com.lifeops.briefing.ui.reasonTaskId
+import com.lifeops.briefing.scheduling.comingUp
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 
 enum class Page(val label: String, val icon: ImageVector) {
@@ -93,7 +100,7 @@ fun DesktopApp(
     onNewKey: () -> Unit = {},
     /** A change to the named scheduling hours or days off. */
     onHours: (Map<String, String>) -> Unit = {},
-    /** The watcher's latest suggestion, shown on Today. Plain text, nothing acts on it. */
+    /** The watcher's latest suggestion, the sign's first page on Today. Nothing acts on it. */
     suggestion: String? = null,
     /** The last request per task, null for the whole plan, as a line to show. */
     asks: Map<String?, String> = emptyMap(),
@@ -102,6 +109,10 @@ fun DesktopApp(
     onRoutineEdit: ((String, String, String) -> Unit)? = null,
     breakdowns: DesktopBreakdownHost? = null,
 ) {
+    val scope = rememberCoroutineScope()
+    val ticks = remember { Ticks(scope) }
+    // The task tapped on Today, shown when the Tasks page opens.
+    var opened by remember { mutableStateOf<String?>(null) }
     Surface(modifier = Modifier.fillMaxSize()) {
         Row {
             Column(Modifier.width(150.dp).fillMaxHeight().background(Signboard.Charcoal).padding(top = 24.dp)) {
@@ -110,7 +121,7 @@ fun DesktopApp(
                 Page.entries.forEach { destination ->
                     Text(destination.label, color = if (page == destination) Signboard.Yellow else Signboard.BoardMuted,
                         fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth()
-                            .clickable { onPage(destination) }.padding(horizontal = 18.dp, vertical = 16.dp))
+                            .clickable { opened = null; onPage(destination) }.padding(horizontal = 18.dp, vertical = 16.dp))
                 }
             }
             Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
@@ -121,27 +132,14 @@ fun DesktopApp(
                     }
                     Spacer(Modifier.height(12.dp))
                     when (page) {
-                        Page.TODAY -> Column {
-                            if (commands != null) {
-                                TextButton(onClick = { commands.ask(null) }) { Text("Ask Claude") }
-                                asks[null]?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                            }
-                            suggestion?.let {
-                                Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer,
-                                    shape = MaterialTheme.shapes.medium) {
-                                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text("Suggestion", style = MaterialTheme.typography.titleSmall)
-                                        SelectionContainer { Text(markdownText(it), style = MaterialTheme.typography.bodyMedium) }
-                                    }
-                                }
-                                Spacer(Modifier.height(12.dp))
-                            }
-                            TodayPage(state, shared.tasks, config.workHours.including(shared.hourSets), completingTaskId, commands, onComplete, now)
-                        }
+                        Page.TODAY -> TodayPage(state, shared.tasks, config.workHours.including(shared.hourSets), completingTaskId,
+                            ticks, commands, onComplete, now, suggestion, asks[null],
+                            onOpenTask = { opened = it; onPage(Page.TASKS) },
+                            onOpenSettings = { onPage(Page.SETTINGS) }.takeUnless { config.canReachFlowSavvy })
                         Page.TASKS -> TasksPage(shared.tasks, commands, config.workHours.including(shared.hourSets),
                             { onSaveConfig(config.copy(hoursPerDay = it)) },
                             Instant.ofEpochMilli(nowEpochMillis),
-                            busySpans(state.snapshot?.calendar.orEmpty()), shared.timers, asks = asks, breakdowns = breakdowns)
+                            busySpans(state.snapshot?.calendar.orEmpty()), shared.timers, asks = asks, breakdowns = breakdowns, open = opened)
                         Page.ROUTINES -> state.snapshot?.let { RoutinesPage(it, now, routineEdits, onRoutineEdit) } ?: NothingYet()
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours)
                     }
@@ -176,25 +174,132 @@ private fun NothingYet() {
 }
 
 @Composable
-private fun TodayPage(state: DesktopState, shared: List<SyncTask>, hours: WorkHours, completingTaskId: String?, commands: TaskCommands?, onComplete: ((String) -> Unit)?, now: LocalDateTime) {
+private fun TodayPage(
+    state: DesktopState, shared: List<SyncTask>, hours: WorkHours, completingTaskId: String?, ticks: Ticks,
+    commands: TaskCommands?, onComplete: ((String) -> Unit)?, now: LocalDateTime, update: String?, asking: String?,
+    onOpenTask: (String) -> Unit,
+    /** Null once FlowSavvy is set up. */
+    onOpenSettings: (() -> Unit)?,
+) {
     var note by remember { mutableStateOf<String?>(null) }
     // With shared tasks on the board every row has a live tick, so say why one did nothing.
     val remote = onComplete ?: if (shared.isEmpty()) null else { _: String -> note = "Connect FlowSavvy to tick that off." }
+    val zone = ZoneId.systemDefault()
+    val next = withPhoneEvents(
+        withSharedTasks(state.tasks, shared, hours, now.atZone(zone).toInstant(), busySpans(state.snapshot?.calendar.orEmpty())),
+        state.snapshot, now)
+    val shown = next.copy(tasks = next.tasks.filterNot { it.id in ticks.sending })
+    val open = shared.filterNot { it.completed }.map { it.id to it.title } + shown.tasks.map { it.id to it.title }
+    val complete = completer(shared, commands, remote)
+    fun tick(id: String) {
+        val title = open.firstOrNull { it.first == id }?.second ?: return
+        val finish = complete ?: return
+        if (shared.any { it.id == id } && commands != null) {
+            ticks.done(title, undo = { commands.setCompleted(id, false) }) { finish(id) }
+        } else if (onComplete == null) {
+            finish(id)
+        } else {
+            ticks.later(id, title) { finish(id) }
+        }
+    }
+    fun openTask(id: String) {
+        if (shared.any { it.id == id }) onOpenTask(id) else note = open.firstOrNull { it.first == id }?.let { "${it.second} \u00b7 FlowSavvy" }
+    }
+    val briefing = state.snapshot?.quietBriefing(now) ?: BriefingState.empty()
     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        ticks.title?.let { title ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Done: $title", Modifier.weight(1f))
+                TextButton(onClick = ticks::undo) { Text("Undo") }
+            }
+        }
         TodaySummary(
-            briefing = state.snapshot?.quietBriefing(now) ?: BriefingState.empty(),
-            nextTasks = withPhoneEvents(
-                withSharedTasks(state.tasks, shared, hours, now.atZone(ZoneId.systemDefault()).toInstant(),
-                    busySpans(state.snapshot?.calendar.orEmpty())),
-                state.snapshot, now),
+            briefing = briefing.copy(notableEvents = state.snapshot?.let {
+                comingUp(it.calendar, now.atZone(zone).toInstant(), zone)
+            }.orEmpty()),
+            nextTasks = shown,
             notice = "Waiting for the phone's first sync.".takeIf { state.snapshot == null },
             completingTaskId = completingTaskId,
-            onComplete = completer(shared, commands, remote),
+            onComplete = complete?.let { ::tick },
             wide = true,
+            reasonActions = { reason ->
+                val id = reason.title?.takeIf { reason.domain == "coursework" }?.let { reasonTaskId(it, open) }
+                if (id == null) RowActions()
+                else RowActions(onDone = complete?.let { { tick(id) } }, onOpen = { openTask(id) })
+            },
+            onOpenTask = ::openTask,
+            update = update,
+            asking = asking,
+            onAsk = commands?.let { { it.ask(null) } },
+            missing = listOfNotNull(
+                MissingSource("Allow calendar on your phone", null).takeIf { state.snapshot?.calendarOn == false },
+                onOpenSettings?.let { MissingSource("Connect FlowSavvy", it) },
+            ),
         )
     }
 }
+
+/**
+ * The last tick and how to take it back. It outlives the Today page, so turning
+ * the page does not drop a tick still waiting to be sent.
+ */
+internal class Ticks(private val scope: CoroutineScope, private val wait: Long = UNDO_MS) {
+    var title by mutableStateOf<String?>(null)
+        private set
+    /** FlowSavvy tasks ticked and not yet sent; nothing can reopen one, so they wait. */
+    var sending by mutableStateOf(emptySet<String>())
+        private set
+    private var send: (() -> Unit)? = null
+    private var revert: (() -> Unit)? = null
+    private var timer: Job? = null
+
+    /** A change already made, which [undo] reverses. */
+    fun done(title: String, undo: () -> Unit, change: () -> Unit) {
+        settle()
+        change()
+        show(title, undo, null)
+    }
+
+    /** A change that cannot be reversed: made once the chance to undo has passed. */
+    fun later(id: String, title: String, change: () -> Unit) {
+        if (id in sending) return
+        settle()
+        sending = sending + id
+        show(title, { sending = sending - id }) {
+            change()
+            sending = sending - id
+        }
+    }
+
+    fun undo() {
+        val back = revert
+        clear()
+        back?.invoke()
+    }
+
+    private fun show(of: String, back: () -> Unit, after: (() -> Unit)?) {
+        title = of
+        revert = back
+        send = after
+        timer = scope.launch { delay(wait); settle() }
+    }
+
+    private fun settle() {
+        val due = send
+        clear()
+        due?.invoke()
+    }
+
+    private fun clear() {
+        timer?.cancel()
+        title = null
+        send = null
+        revert = null
+    }
+}
+
+private const val UNDO_MS = 8_000L
 
 /** [next] with today's events from the phone's calendar added. */
 internal fun withPhoneEvents(next: NextTasksState, snapshot: PhoneSnapshot?, now: LocalDateTime): NextTasksState {

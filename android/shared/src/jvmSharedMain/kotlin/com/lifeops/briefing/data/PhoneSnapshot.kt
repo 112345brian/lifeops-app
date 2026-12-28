@@ -63,6 +63,8 @@ data class PhoneSnapshot(
     val rules: Map<String, SnapshotRule> = emptyMap(),
     /** The phone calendar's next two weeks; empty while it is off on the phone. */
     val calendar: List<CalendarEvent> = emptyList(),
+    /** False when the phone may not read its calendar, so [calendar] says nothing. */
+    val calendarOn: Boolean = true,
 ) {
     private fun times(domain: String) = history.filter { it.domain == domain }.map { isoLocalDateTime(it.timestampEpochMillis) }
 
@@ -120,6 +122,7 @@ data class PhoneSnapshot(
             JSONObject().put("title", it.title).put("start", it.span.start.toEpochMilli())
                 .put("end", it.span.end.toEpochMilli()).put("allDay", it.allDay).put("busy", it.busy)
         }))
+        put("calendarOn", calendarOn)
         put("rules", JSONObject().also { all ->
             rules.forEach { (id, r) ->
                 all.put(id, JSONObject().put("due", r.due).put("skipped", r.skipped).put("label", r.label).put("next", r.next)
@@ -166,6 +169,7 @@ data class PhoneSnapshot(
                         )
                     }
                 }.orEmpty(),
+                calendarOn = o.optBoolean("calendarOn", true),
             )
         }
     }

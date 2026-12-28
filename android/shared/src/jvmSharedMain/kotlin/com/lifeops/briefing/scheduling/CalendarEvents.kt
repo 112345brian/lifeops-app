@@ -1,5 +1,6 @@
 package com.lifeops.briefing.scheduling
 
+import com.lifeops.briefing.data.NotableEvent
 import com.lifeops.briefing.data.TodayEvent
 import java.time.Instant
 import java.time.LocalDate
@@ -78,6 +79,31 @@ fun mergeTodayEvents(shown: List<TodayEvent>, phone: List<TodayEvent>, limit: In
     val extra = phone.filter { seen.add(key(it)) }
     if (extra.isEmpty()) return shown
     return (shown + extra).sortedWith(compareBy(nullsLast()) { it.start }).take(limit)
+}
+
+/** [events] plus those of [more] that are not already there, by title and start. */
+fun mergeCalendar(events: List<CalendarEvent>, more: List<CalendarEvent>): List<CalendarEvent> =
+    (events + more).distinctBy { it.title.trim().lowercase() to it.span.start }
+
+/**
+ * What is coming after today, soonest first, for the next [days] days. A
+ * repeating event is named once, at its next time.
+ */
+fun comingUp(events: List<CalendarEvent>, now: Instant, zone: ZoneId, days: Long = 14, limit: Int = 8): List<NotableEvent> {
+    val tomorrow = now.atZone(zone).toLocalDate().plusDays(1)
+    val from = tomorrow.atStartOfDay(zone).toInstant()
+    val until = tomorrow.plusDays(days - 1).atStartOfDay(zone).toInstant()
+    return events.filter { it.span.start >= from && it.span.start < until }
+        .sortedBy { it.span.start }
+        .distinctBy { it.title.trim().lowercase() to it.span.start.atZone(zone).toLocalTime() }
+        .take(limit)
+        .map {
+            val day = it.span.start.atZone(zone).toLocalDate()
+            NotableEvent(
+                it.title, day.toString(), day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.US),
+                if (it.allDay) null else it.localStart(zone),
+            )
+        }
 }
 
 /** An event as rule scripts see it: one entry for each date it covers. */

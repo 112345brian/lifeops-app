@@ -9,6 +9,8 @@ import android.provider.CalendarContract.Instances
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.lifeops.briefing.LifeOpsCalendar
+import com.lifeops.briefing.data.NotableEvent
+import com.lifeops.briefing.scheduling.mergeCalendar
 import com.lifeops.briefing.scheduling.CalendarEvent
 import com.lifeops.briefing.scheduling.busyEvenings
 import com.lifeops.briefing.scheduling.busySpans
@@ -121,6 +123,13 @@ object PhoneCalendar {
         val zone = ZoneId.systemDefault()
         val phone = todayEvents(days(context, now.atZone(zone).toLocalDate(), 1, zone), now, zone)
         return next.copy(events = mergeTodayEvents(next.events, phone))
+    }
+
+    /** What comes after today: this phone's calendar and FlowSavvy's events in [next]. */
+    fun comingUp(context: Context, next: NextTasksState, now: Instant = Instant.now()): List<NotableEvent> {
+        val zone = ZoneId.systemDefault()
+        val phone = days(context, now.atZone(zone).toLocalDate(), 14, zone)
+        return com.lifeops.briefing.scheduling.comingUp(mergeCalendar(phone, next.upcoming), now, zone)
     }
 
     /**
