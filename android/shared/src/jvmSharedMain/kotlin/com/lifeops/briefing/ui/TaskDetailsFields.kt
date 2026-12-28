@@ -63,11 +63,3 @@ private fun BufferChoice(label: String, selected: Int, onPick: (Int) -> Unit) {
 private fun ColourMark(colour: String) {
     colourArgb(colour)?.let { Box(Modifier.width(12.dp).height(12.dp).background(Color(it))) }
 }
-
-/** A task's colour, location and notes on its card. */
-@Composable
-fun TaskDetailsSummary(colour: String?, location: String?, notes: String?) {
-    colourArgb(colour)?.let { Box(Modifier.width(48.dp).height(4.dp).background(Color(it))) }
-    location?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-    notes?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 3) }
-}

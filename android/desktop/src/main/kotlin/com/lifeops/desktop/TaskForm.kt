@@ -100,6 +100,8 @@ internal fun TaskForm(
     /** Lists already in use, to pick from. */
     lists: List<String>,
     onClose: () -> Unit,
+    /** An existing task's state and actions, above its fields. */
+    panel: (@Composable () -> Unit)? = null,
     onSave: (TaskFormResult) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
@@ -208,6 +210,7 @@ internal fun TaskForm(
                 }
                 FilterChip(selected = asTyped, onClick = { asTyped = !asTyped }, label = { Text("As typed") })
             }
+            panel?.invoke()
 
             FormCard {
                 FieldRow("List") {
