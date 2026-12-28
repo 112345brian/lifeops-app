@@ -229,11 +229,13 @@ internal fun moneyStat(
     dollars: Int, state: BriefingState, displayMode: MoneyDisplayMode, categoryName: String, compact: Boolean,
 ): SoloStatPresentation {
     val category = state.ynabCategoryBalances.firstOrNull { it.name.equals(categoryName, ignoreCase = true) }
-    return moneyStatPresentation(
+    val stat = moneyStatPresentation(
         dollars, tileSeverity(WidgetSection.MONEY_TILE, state), state.discretionaryTodayDollars,
         currentDollars = category?.dollars ?: state.discretionaryCurrentDollars,
         compact = compact, displayMode = displayMode, currentLabel = category?.name ?: "YNAB",
     )
+    val asOf = state.moneyAsOfEpochMillis ?: return stat
+    return stat.copy(label = "${stat.label} · ${moneyAge(asOf, System.currentTimeMillis()).uppercase()}")
 }
 
 /** Weather from the freshest source: the phone's own reading, then the last

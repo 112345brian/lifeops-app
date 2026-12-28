@@ -51,6 +51,12 @@ Stop: `"enabled": false` (it exits at its next poll). Undo the logon start with 
 
 A request that could not be answered says what to do in one line; details are in `watcher.log` and `%LOCALAPPDATA%\LifeOps\assistant\judgment.log`.
 
+### Money on the phone
+
+For a phone with no YNAB token. With `"judge": true` the watcher asks Claude, on this computer, to call the YNAB connector's `list_current_month`, every `"moneyHours"` (4; 0 is never). The phone gets the category balances, picks your spending categories and does the sums itself, and shows their age. With a token the phone ignores all this.
+
+The run may call that one tool: no built-in tools, no user settings, every YNAB write denied by name and by a hook ([`Money.psm1`](Money.psm1)). It reads your default YNAB plan. Without a signed-in connector nothing is sent, and a phone with neither shows no money anywhere.
+
 ### Push to the phone (optional)
 
 Without this the phone catches up when opened, every 30 seconds while on screen, and at its background tick. With it, the computer wakes the closed app after it changes a task or has an answer.

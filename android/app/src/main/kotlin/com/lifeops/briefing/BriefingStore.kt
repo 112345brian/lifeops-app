@@ -71,7 +71,9 @@ internal object BriefingStore {
 
     /** A server push. It replaces the briefing but keeps the phone's own YNAB figures. */
     suspend fun persistBriefing(context: Context, state: BriefingState) = change(context) { prefs ->
-        putBriefing(prefs, state.withLocalYnabFallback(briefingIn(prefs)))
+        // A push cannot bring money back to a phone that has no source of its own.
+        val pushed = if (ComputerMoney.available(context)) state else state.withoutMoney()
+        putBriefing(prefs, pushed.withLocalYnabFallback(briefingIn(prefs)))
     }
 
     suspend fun updateBriefing(context: Context, transform: (BriefingState) -> BriefingState) = change(context) { prefs ->

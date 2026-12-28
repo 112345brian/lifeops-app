@@ -277,7 +277,7 @@ function ConvertFrom-ClaudeOutput([string]$Output, [int]$ExitCode, [int]$MaxChar
 }
 
 # Runs the command with the message on stdin. $null when it could not be started.
-function Invoke-WithInput([string]$Command, [string[]]$Arguments, [string]$InputText, [string]$WorkingDirectory, [int]$TimeoutSeconds) {
+function Invoke-WithInput([string]$Command, [string[]]$Arguments, [string]$InputText, [string]$WorkingDirectory, [int]$TimeoutSeconds, [hashtable]$Environment = @{}) {
     $info = [Diagnostics.ProcessStartInfo]::new()
     if ($Command -like '*.ps1') {
         $info.FileName = (Get-Command pwsh).Source
@@ -296,6 +296,7 @@ function Invoke-WithInput([string]$Command, [string[]]$Arguments, [string]$Input
     foreach ($name in 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN') { [void]$info.Environment.Remove($name) }
     # The message carries synced text: an "@path" in it must not attach a file.
     foreach ($name in 'CLAUDE_CODE_DISABLE_ATTACHMENTS', 'CLAUDE_CODE_DISABLE_FILE_MENTIONS') { $info.Environment[$name] = '1' }
+    foreach ($name in $Environment.Keys) { $info.Environment[$name] = $Environment[$name] }
     try { $process = [Diagnostics.Process]::Start($info) }
     catch { return $null }
     $out = $process.StandardOutput.ReadToEndAsync()

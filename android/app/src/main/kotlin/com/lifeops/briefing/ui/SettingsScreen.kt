@@ -5,6 +5,8 @@ import kotlinx.coroutines.CoroutineScope
 import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.RoutineSwitch
 import com.lifeops.briefing.formatMoney
+import com.lifeops.briefing.data.YnabCategoryBalance
+import com.lifeops.briefing.ComputerMoney
 import androidx.activity.compose.BackHandler
 import android.Manifest
 import android.content.Context
@@ -175,7 +177,8 @@ fun SettingsScreen(context: Context, onClose: () -> Unit,
             if (showCategories) {
                 TextButton(onClick = { showCategories = false }, modifier = Modifier.padding(start = 4.dp)) { Text("‹ Settings") }
                 ScreenTitle("Spending categories")
-                CategoryPicker(ynabToken.trim(), ynabBudget.trim(), categories) { categories = it }
+                val computer = if (ynabToken.isBlank()) ComputerMoney.report(context)?.reading?.categories.orEmpty() else emptyList()
+                CategoryPicker(ynabToken.trim(), ynabBudget.trim(), categories, computer) { categories = it }
                 return@Column
             }
             ScreenTitle("Settings")
@@ -212,10 +215,13 @@ fun SettingsScreen(context: Context, onClose: () -> Unit,
             Rule()
 
             SectionLabel("Planning")
-            ValueRow(
-                "Spending categories",
-                if (categories.isEmpty()) "Default categories" else "${categories.size} ticked: ${categories.joinToString(", ")}",
-            ) { showCategories = true }
+            // With no way to YNAB there is nothing to choose from.
+            if (ynabToken.isNotBlank() || ComputerMoney.report(context)?.reading != null) {
+                ValueRow(
+                    "Spending categories",
+                    if (categories.isEmpty()) "Default categories" else "${categories.size} ticked: ${categories.joinToString(", ")}",
+                ) { showCategories = true }
+            }
             onOpenRules?.let { ValueRow("Rules", "", it) }
             HoursSetting(context)
             if (flowSavvyUrl.isNotBlank() && flowSavvyToken.isNotBlank()) {
@@ -390,10 +396,12 @@ private fun CategoryPicker(
     token: String,
     budget: String,
     selected: List<String>,
+    /** The categories the computer read, listed when there is no token here. */
+    computer: List<YnabCategoryBalance>,
     onChange: (List<String>) -> Unit,
 ) {
-    var fromYnab by remember { mutableStateOf<List<String>>(emptyList()) }
-    var left by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var fromYnab by remember { mutableStateOf(computer.map { it.name }) }
+    var left by remember { mutableStateOf(computer.associate { it.name to it.dollars }) }
     var message by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableStateOf(0) }
 
@@ -440,7 +448,7 @@ private fun CategoryPicker(
             }
         }
         val note = message
-            ?: if (token.isBlank()) "Add your YNAB token to list every category."
+            ?: if (token.isBlank() && computer.isEmpty()) "Add your YNAB token to list every category."
             else if (selected.isEmpty()) "With none ticked, the default categories are used."
             else null
         note?.let {
