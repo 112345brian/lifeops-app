@@ -19,6 +19,8 @@ class Fetched(
     val routineEdits: List<RoutineEdit> = emptyList(),
     /** Attachments and what became of proposals, that came in the same way. */
     val notes: List<Attachment> = emptyList(),
+    /** Completions moved to another day on the computer; only the phone acts on them. */
+    val completionMoves: List<CompletionMove> = emptyList(),
 )
 
 /** Where operations are shared. Every call throws [IOException] on failure. */

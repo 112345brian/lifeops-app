@@ -1,6 +1,8 @@
 package com.lifeops.desktop
 
 import com.lifeops.briefing.calendar.locked as lockedTo
+import com.lifeops.briefing.sync.moveOf
+import com.lifeops.briefing.sync.withMoves
 import com.lifeops.briefing.scheduling.TimeSpan
 import androidx.compose.runtime.collectAsState
 import com.lifeops.briefing.ai.Refresher
@@ -75,6 +77,7 @@ fun main() = application {
         val refreshState by refresher.state.collectAsState()
 
         var routineEdits by remember { mutableStateOf(cloud.routineEdits()) }
+        var completionMoves by remember { mutableStateOf(cloud.completionMoves()) }
 
         var breakdowns by remember { mutableStateOf(DesktopBreakdowns()) }
         var attachProblem by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -249,6 +252,19 @@ fun main() = application {
                 breakdowns = DesktopBreakdownHost(breakdowns, ::actions, ::addFiles, attachProblem),
                 completingTaskId = completing,
                 routineEdits = routineEdits,
+                completionMoves = completionMoves,
+                onMoveDone = { routine, from, to ->
+                    scope.launch {
+                        completionMoves = withContext(Dispatchers.IO) {
+                            runCatching {
+                                cloud.snapshot()?.withMoves(cloud.completionMoves())?.moveOf(routine, from, to)
+                                    ?.let(cloud::moveCompletion)
+                            }
+                            cloud.completionMoves()
+                        }
+                        syncNow()
+                    }
+                },
                 onRoutineEdit = { routine, window, notBefore ->
                     scope.launch {
                         routineEdits = withContext(Dispatchers.IO) {

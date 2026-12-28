@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.runtime.mutableStateOf
+import com.lifeops.briefing.doneText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,6 +62,10 @@ data class RoutineLane(
     val state: String,
     val actions: RowActions = RowActions(),
     val due: Boolean = false,
+    /** The last completion, shown for a week so it can be moved. */
+    val lastDone: LocalDate? = null,
+    /** Moves that completion to another day; null where it cannot be. */
+    val onMove: ((from: LocalDate, to: LocalDate) -> Unit)? = null,
 )
 
 /** Something Today cannot see, and what a tap does about it; null when it is fixed elsewhere. */
@@ -441,7 +447,9 @@ private fun Lanes(routines: List<RoutineLane>, briefing: BriefingState, nudges: 
         SectionLabel("Routines")
         routines.forEach { lane ->
             key(lane.id) {
-                SwipeRow(onDone = lane.actions.onDone, onSkip = lane.actions.onSkip) { Lane(lane.title, lane.state, lane.actions) }
+                SwipeRow(onDone = lane.actions.onDone, onSkip = lane.actions.onSkip) {
+                    Lane(lane.title, lane.state, lane.actions, lane.lastDone, lane.onMove)
+                }
             }
         }
     }
@@ -459,7 +467,22 @@ private fun comingDay(event: NotableEvent): String =
         .getOrDefault(notableEventDay(event))
 
 @Composable
-private fun Lane(title: String, state: String, actions: RowActions = RowActions()) {
+private fun Lane(
+    title: String,
+    state: String,
+    actions: RowActions = RowActions(),
+    lastDone: LocalDate? = null,
+    onMove: ((LocalDate, LocalDate) -> Unit)? = null,
+) {
+    val today = LocalDate.now()
+    val done = lastDone?.takeIf { onMove != null && it > today.minusDays(7) }
+    val words = done?.let { doneText(it, today) }
+    // "Done today, 2 of 4" is itself the thing to tap.
+    val inState = words != null && state.startsWith(words)
+    var moving by remember { mutableStateOf<LocalDate?>(null) }
+    moving?.let { from -> MoveDayDialog(from, today, { onMove?.invoke(from, it) }) { moving = null } }
+    val move = Modifier.clickable(onClickLabel = "Move to another day") { moving = done }
+        .padding(horizontal = 8.dp, vertical = 9.dp)
     Column(Modifier.background(MaterialTheme.colorScheme.background)) {
         Row(
             Modifier.fillMaxWidth().opens(title, actions.onOpen).heightIn(min = 48.dp)
@@ -467,7 +490,11 @@ private fun Lane(title: String, state: String, actions: RowActions = RowActions(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(title, Modifier.weight(1f).padding(vertical = 9.dp), fontWeight = FontWeight.Bold)
-            Text(state, Modifier.padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
+            if (words != null && !inState) {
+                Text(words, move, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)
+            }
+            Text(state, if (inState) move else Modifier.padding(start = 8.dp), fontWeight = FontWeight.SemiBold,
+                textDecoration = TextDecoration.Underline.takeIf { inState })
             actions.onDone?.let { RoundCheck(actions.done, MaterialTheme.colorScheme.onBackground, "Done: $title", it) }
         }
         HorizontalDivider(thickness = 2.dp, color = MaterialTheme.colorScheme.outlineVariant)

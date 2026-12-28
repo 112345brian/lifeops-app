@@ -166,6 +166,7 @@ class Firestore(
         val ids = mutableSetOf<String>()
         val asks = mutableListOf<Ask>()
         val routineEdits = mutableListOf<RoutineEdit>()
+        val moves = mutableListOf<CompletionMove>()
         var pushToken: String? = null
         val notes = mutableListOf<Attachment>()
         var newest: Instant? = null
@@ -215,13 +216,14 @@ class Firestore(
                         // Rows come oldest first, so the last address wins.
                         Ask.parse(line)?.let(asks::add)
                             ?: RoutineEdit.parse(line)?.let(routineEdits::add)
+                            ?: CompletionMove.parse(line)?.let(moves::add)
                             ?: Attachment.parse(line)?.let(notes::add)
                             ?: parsePushToken(line)?.let { pushToken = it }
                     }
                 }
             }
         } while (count == pageSize)
-        return Fetched(ops, ids, cursor(since, newest, readTime), asks, pushToken, routineEdits, notes)
+        return Fetched(ops, ids, cursor(since, newest, readTime), asks, pushToken, routineEdits, notes, moves)
     }
 
     /** Sends a request to the computer. */
@@ -232,6 +234,17 @@ class Firestore(
         val name = "routine-${edit.id}"
         try {
             post(name, edit.toLine())
+        } catch (e: SyncException) {
+            // Already there from a try whose answer was lost.
+            if (get("$space/ops/$name") == null) throw e
+        }
+    }
+
+    /** Sends a moved completion to the phone. */
+    fun completionMove(move: CompletionMove) {
+        val name = "moved-${move.id}"
+        try {
+            post(name, move.toLine())
         } catch (e: SyncException) {
             // Already there from a try whose answer was lost.
             if (get("$space/ops/$name") == null) throw e

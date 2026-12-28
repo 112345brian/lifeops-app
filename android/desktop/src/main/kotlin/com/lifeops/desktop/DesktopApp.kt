@@ -52,6 +52,8 @@ import com.lifeops.briefing.scheduling.mergeTodayEvents
 import com.lifeops.briefing.scheduling.todayEvents
 import java.time.ZoneId
 import com.lifeops.briefing.data.PhoneSnapshot
+import com.lifeops.briefing.sync.CompletionMove
+import com.lifeops.briefing.sync.withMoves
 import com.lifeops.briefing.data.cadenceLabel
 import com.lifeops.briefing.data.isoLocalDateTime
 import com.lifeops.briefing.sync.SyncTask
@@ -108,11 +110,15 @@ fun DesktopApp(
     /** Routine windows changed here, by routine; shown until the phone's data is newer. */
     routineEdits: Map<String, RoutineEdit> = emptyMap(),
     onRoutineEdit: ((String, String, String) -> Unit)? = null,
+    /** Completions moved to another day here; shown until the phone's data is newer. */
+    completionMoves: List<CompletionMove> = emptyList(),
+    onMoveDone: ((routine: String, from: LocalDate, to: LocalDate) -> Unit)? = null,
     breakdowns: DesktopBreakdownHost? = null,
     refreshState: RefreshState = RefreshState.Idle,
 ) {
     val scope = rememberCoroutineScope()
     val ticks = remember { Ticks(scope) }
+    val phone = state.snapshot?.withMoves(completionMoves)
     // The task tapped on Today, shown when the Tasks page opens.
     var opened by remember { mutableStateOf<String?>(null) }
     // The set being edited in Settings, and the limit a "short" verdict sent there.
@@ -138,7 +144,7 @@ fun DesktopApp(
                     }
                     Spacer(Modifier.height(12.dp))
                     when (page) {
-                        Page.TODAY -> TodayPage(state, shared.tasks, config.workHours.including(shared.hourSets), completingTaskId,
+                        Page.TODAY -> TodayPage(state.copy(snapshot = phone), shared.tasks, config.workHours.including(shared.hourSets), completingTaskId,
                             ticks, commands, onComplete, now, suggestion,
                             onOpenTask = { opened = it; onPage(Page.TASKS) },
                             onOpenSettings = { onPage(Page.SETTINGS) }.takeUnless { config.canReachFlowSavvy })
@@ -154,7 +160,7 @@ fun DesktopApp(
                             })
                         Page.CALENDAR -> CalendarPage(shared.tasks, state.snapshot, config.workHours.including(shared.hourSets),
                             commands, onOpenTask = { opened = it; onPage(Page.TASKS) })
-                        Page.ROUTINES -> state.snapshot?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit) } ?: NothingYet()
+                        Page.ROUTINES -> phone?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit, onMoveDone) } ?: NothingYet()
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours,
                             routines = state.snapshot?.routines.orEmpty().map { it.title to it.window },
                             openHours = openHours, onOpenHours = { openHours = it }, show = showLimit)
@@ -340,6 +346,7 @@ internal fun completer(
 private fun RoutinesPage(
     snapshot: PhoneSnapshot, now: LocalDateTime, hours: HourSets,
     edits: Map<String, RoutineEdit>, onEdit: ((String, String, String) -> Unit)?,
+    onMove: ((String, LocalDate, LocalDate) -> Unit)?,
 ) {
     // The rule script runs on the phone; its answer only holds for the day it was given.
     val rules = snapshot.rules.takeIf {
@@ -361,6 +368,7 @@ private fun RoutinesPage(
                 today = now.toLocalDate(),
                 label = rule?.label,
                 next = rule?.next?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+                onMove = onMove?.let { move -> { from, to -> move(routine.id, from, to) } },
             )
         }
         if (onEdit != null && snapshot.routines.isNotEmpty()) {

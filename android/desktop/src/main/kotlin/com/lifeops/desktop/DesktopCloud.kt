@@ -1,6 +1,7 @@
 package com.lifeops.desktop
 
 import com.lifeops.briefing.data.PhoneSnapshot
+import com.lifeops.briefing.sync.CompletionMove
 import com.lifeops.briefing.data.SNAPSHOT_FILE_NAME
 import com.lifeops.briefing.sync.FirebaseProject
 import com.lifeops.briefing.sync.Firestore
@@ -84,6 +85,30 @@ class DesktopCloud(
         writeAtomically(editsFile, all.values.joinToString("") { it.toLine() + "\n" })
     }
 
+    private val movesFile = File(dir, "completion-moves.jsonl")
+    private val movesSentFile = File(dir, "completion-moves-sent")
+
+    /** Completions moved here, oldest first. */
+    fun completionMoves(): List<CompletionMove> = if (!movesFile.isFile) emptyList() else
+        movesFile.readLines().mapNotNull(CompletionMove::parse)
+
+    @Synchronized
+    fun moveCompletion(move: CompletionMove) {
+        writeAtomically(movesFile, (completionMoves() + move).joinToString("") { it.toLine() + "\n" })
+    }
+
+    private fun sendMoves(remote: Firestore): Int {
+        val sent = if (movesSentFile.isFile) movesSentFile.readLines().toSet() else emptySet()
+        val waiting = completionMoves().filter { "${remote.id} ${it.id}" !in sent }
+        var done = sent
+        waiting.forEach {
+            remote.completionMove(it)
+            done = done + "${remote.id} ${it.id}"
+            writeAtomically(movesSentFile, done.joinToString("\n"))
+        }
+        return waiting.size
+    }
+
     private fun sendRoutineEdits(remote: Firestore): Int {
         val sent = if (editsSentFile.isFile) editsSentFile.readLines().toSet() else emptySet()
         val waiting = routineEdits().values.filter { "${remote.id} ${it.id}" !in sent }
@@ -131,7 +156,7 @@ class DesktopCloud(
                 announced = true
             }
             // Changes made here reach a closed app; quietly, as they need no answer.
-            if (store.sync(remote) + sendRoutineEdits(remote) > 0) push(urgent = false)
+            if (store.sync(remote) + sendRoutineEdits(remote) + sendMoves(remote) > 0) push(urgent = false)
             // Files from the phone; then tell it what is here now.
             AttachmentStore(dir).pull(remote)
             val current = told()
