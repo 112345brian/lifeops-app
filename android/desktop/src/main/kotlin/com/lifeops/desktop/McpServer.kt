@@ -27,6 +27,10 @@ import com.lifeops.briefing.availability.isAvailable
 import com.lifeops.briefing.availability.dependencyIds
 import com.lifeops.briefing.availability.waitingOn
 import com.lifeops.briefing.availability.waitingWords
+import com.lifeops.briefing.scheduling.HourSet
+import com.lifeops.briefing.scheduling.hourSets
+import com.lifeops.briefing.scheduling.hoursPreview
+import com.lifeops.briefing.scheduling.scriptChange
 import com.lifeops.briefing.scheduling.toDue
 import com.lifeops.briefing.scheduling.fits
 import com.lifeops.briefing.scheduling.Fit
@@ -371,6 +375,9 @@ class McpServer(
         return JSONObject()
             .put("sets", JSONArray(all.sets.map { set ->
                 JSONObject().put("name", set.name)
+                    .putOpt("script", set.script)
+                    // With a script, "days" is only what it starts from.
+                    .putOpt("script_error", set.script?.let { hoursPreview(set, emptySet(), LocalDate.now()).error })
                     .put("days", JSONObject().also { json ->
                         set.week.toSortedMap().forEach { (day, ranges) -> json.put(day.name.lowercase(), rangesText(ranges)) }
                     })
@@ -410,6 +417,14 @@ class McpServer(
             args.text("weekly")?.let { changes += weekChange(id, it) }
             args.text("date_hours")?.let {
                 changes += dateChange(id, requireNotNull(date) { "A date is needed for date_hours" }, it)
+            }
+            args.text("script")?.let {
+                val change = scriptChange(id, it)
+                val week = hourSets(args.text("weekly")?.let { typed -> weekChange(id, typed) + nameChange(id, name) }
+                    .orEmpty()).byId(id)?.week ?: old?.week.orEmpty()
+                hoursPreview(HourSet(id, name, week, script = change.values.single()), emptySet(), LocalDate.now())
+                    .error?.let { error -> throw IllegalArgumentException("Script: $error") }
+                changes += change
             }
             args.flag("default")?.let {
                 if (it) changes += defaultChange(id) else if (all.defaultId == id) changes += defaultChange(null)
@@ -616,6 +631,9 @@ class McpServer(
                     "name" to field("string", "The set; made if there is none"),
                     "rename" to field("string", "New name"),
                     "weekly" to field("string", "The whole week, such as mon-fri 09:00-12:00; sat 10:00-14:00"),
+                    "script" to field("string", "JavaScript function hours(day) that works out each date from " +
+                        "day.weekday, day.nth, day.last, day.date and day.normal; returns [\"07:00-10:00\"], [] for none, " +
+                        "or nothing for the normal hours. Empty removes it"),
                     "date" to field("string", "2027-01-04, for a one-off change"),
                     "date_hours" to field("string", "That date's hours such as 13:00-17:00, off, or empty to remove the change"),
                     "day_off" to field("boolean", "No time at all on the date; false takes it back"),

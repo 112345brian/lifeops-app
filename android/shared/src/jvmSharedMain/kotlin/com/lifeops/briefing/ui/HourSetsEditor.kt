@@ -44,7 +44,7 @@ fun HourSetsEditor(
         Text("Scheduling hours", style = MaterialTheme.typography.titleSmall)
         sets.pools.forEach { set ->
             TextButton(onClick = { open = if (open == set.id) null else set.id }) { Text(set.name) }
-            if (open == set.id) SetFields(set, today, onChange, pickDate)
+            if (open == set.id) SetFields(set, sets.daysOff, today, onChange, pickDate)
         }
         TextButton(onClick = {
             val id = UUID.randomUUID().toString().take(8)
@@ -85,12 +85,13 @@ private fun Choice(title: String, value: String, options: List<Pair<String?, Str
 @Composable
 private fun SetFields(
     set: HourSet,
+    daysOff: Set<LocalDate>,
     today: LocalDate,
     onChange: (Map<String, String>) -> Unit,
     pickDate: @Composable ((LocalDate) -> Unit) -> Unit,
 ) {
     SavedField("Name", set.name, set.id, { require(it.isNotBlank()) }) { onChange(nameChange(set.id, it)) }
-    HoursFields(set, today, onChange, pickDate)
+    HoursFields(set, daysOff, today, onChange, pickDate)
     TextButton(onClick = { onChange(deleteChange(set.id)) }) { Text("Delete") }
 }
 

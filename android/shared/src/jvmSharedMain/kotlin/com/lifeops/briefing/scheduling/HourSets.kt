@@ -20,6 +20,7 @@ import java.time.ZoneOffset
  *   set:<id>:name           blank once the set is deleted
  *   set:<id>:day:<1..7>     "09:00-12:00,13:00-17:00"
  *   set:<id>:date:<date>    a change on one date: ranges, or "off"
+ *   set:<id>:script         works out each date's ranges; see HoursScript.kt
  *
  * A blank value removes what the key says. A task's hoursSpec is "@<id>",
  * several as "@<id>,@<id>", "@any", weekly text such as "mon 09:00-17:00", or
@@ -42,6 +43,8 @@ data class HourSet(
     val name: String,
     val week: Map<DayOfWeek, List<DailyHours>> = emptyMap(),
     val dates: Map<LocalDate, List<DailyHours>> = emptyMap(),
+    /** `function hours(day)`; null uses [week] as it is. */
+    val script: String? = null,
 )
 
 /** One set's hours, or one task's own weekly text. */
@@ -49,7 +52,11 @@ data class PoolHours(
     val key: String,
     val week: Map<DayOfWeek, List<DailyHours>>,
     val dates: Map<LocalDate, List<DailyHours>> = emptyMap(),
+    val script: String? = null,
 )
+
+private fun HourSet.pool(off: Map<LocalDate, List<DailyHours>> = emptyMap()) =
+    PoolHours("@$id", week, dates + off, script)
 
 /** When one task may be worked on: any time in any of its [pools]. */
 data class TaskWindows(val pools: List<PoolHours>) {
@@ -64,7 +71,10 @@ data class TaskWindows(val pools: List<PoolHours>) {
     /** Merged: an hour two pools share is there once. */
     fun spans(zone: ZoneId, from: Instant, to: Instant): List<TimeSpan> {
         if (from >= to) return emptyList()
-        val found = pools.flatMap { schedulingWindows(SchedulingHours(zone, it.week, it.dates), from, to) }
+        val found = pools.flatMap { pool ->
+            val rule = pool.script?.let { HoursScript(it, pool.week) }
+            schedulingWindows(SchedulingHours(zone, pool.week, pool.dates, rule?.let { it::on }), from, to)
+        }
         if (pools.size < 2) return found
         val merged = mutableListOf<TimeSpan>()
         for (span in found.sortedBy { it.start }) {
@@ -148,14 +158,14 @@ data class HourSets(
         text == ANY_TIME || text.equals(ANY, true) || text.equals("any time", true)
 
     private fun windows(picked: List<HourSet>): TaskWindows? =
-        picked.takeIf { it.isNotEmpty() }?.let { all -> TaskWindows(all.map { PoolHours("@${it.id}", it.week, it.dates) }) }
+        picked.takeIf { it.isNotEmpty() }?.let { all -> TaskWindows(all.map { it.pool() }) }
 }
 
 /** The merged stretches of [pools] on the wall clock, from a week before [at] to [days] after it. */
 fun HourSets.stretches(pools: List<HourSet>, at: LocalDateTime, days: Long): List<Span> {
     // A day off has no time, the same as a set's own "off".
     val off = daysOff.associateWith { emptyList<DailyHours>() }
-    val windows = TaskWindows(pools.map { PoolHours("@${it.id}", it.week, it.dates + off) })
+    val windows = TaskWindows(pools.map { it.pool(off) })
     // Starts at a midnight well back, so that a stretch keeps its real start.
     val from = at.toLocalDate().minusDays(8).atStartOfDay()
     return windows.spans(ZoneOffset.UTC, from.toInstant(ZoneOffset.UTC), at.plusDays(days).toInstant(ZoneOffset.UTC))
@@ -196,6 +206,7 @@ fun hourSets(values: Map<String, String>): HourSets {
     val week = mutableMapOf<String, MutableMap<DayOfWeek, List<DailyHours>>>()
     val dates = mutableMapOf<String, MutableMap<LocalDate, List<DailyHours>>>()
     val lists = mutableMapOf<String, String>()
+    val scripts = mutableMapOf<String, String>()
     val daysOff = mutableSetOf<LocalDate>()
     var default: String? = null
     fun date(text: String) = runCatching { LocalDate.parse(text) }.getOrNull()
@@ -212,6 +223,7 @@ fun hourSets(values: Map<String, String>): HourSets {
                 val id = parts[1]
                 when {
                     parts[2] == "name" -> names[id] = value
+                    parts[2] == "script" && parts.size == 3 -> scripts[id] = value
                     parts[2] == "day" && parts.size == 4 -> {
                         val day = parts[3].toIntOrNull()?.takeIf { it in 1..7 } ?: continue
                         ranges(value)?.let { week.getOrPut(id) { mutableMapOf() }[DayOfWeek.of(day)] = it }
@@ -225,7 +237,7 @@ fun hourSets(values: Map<String, String>): HourSets {
             }
         }
     }
-    val sets = names.map { (id, name) -> HourSet(id, name, week[id].orEmpty(), dates[id].orEmpty()) }
+    val sets = names.map { (id, name) -> HourSet(id, name, week[id].orEmpty(), dates[id].orEmpty(), scripts[id]) }
         .sortedWith(compareBy<HourSet> { it.name.lowercase() }.thenBy { it.id })
     return HourSets(sets, default, lists, daysOff)
 }
@@ -254,6 +266,13 @@ fun dateChange(id: String, date: LocalDate, text: String?): Map<String, String> 
     return mapOf("set:$id:date:$date" to value)
 }
 
+/** Blank removes the script. Throws for one too long to keep; a script that does not work is kept. */
+fun scriptChange(id: String, text: String): Map<String, String> {
+    val source = text.replace("\r\n", "\n").trim()
+    require(source.length <= MAX_SCRIPT_LENGTH) { "Script is too long" }
+    return mapOf("set:$id:script" to source)
+}
+
 fun defaultChange(id: String?) = mapOf("default" to id.orEmpty())
 
 /** [id] is a set id or several ("@a,@b"); null or blank follows the default, [ANY_TIME] is any time. */
@@ -266,7 +285,9 @@ fun daysOffChanges(before: Set<LocalDate>, after: Set<LocalDate>): Map<String, S
 
 /** Starts the default hours off, to be changed from there. */
 fun availableStart(): Map<String, String> =
-    nameChange(AVAILABLE, "Hours") + weekChange(AVAILABLE, "weekdays 09:00-17:00") + defaultChange(AVAILABLE)
+    nameChange(AVAILABLE, "Hours") + weekChange(AVAILABLE, "weekdays 09:00-17:00") +
+        // One left from before would change the week just set.
+        scriptChange(AVAILABLE, "") + defaultChange(AVAILABLE)
 
 /** Back to any time. A set the user named stays; [AVAILABLE] goes. */
 fun availableClear(id: String): Map<String, String> =

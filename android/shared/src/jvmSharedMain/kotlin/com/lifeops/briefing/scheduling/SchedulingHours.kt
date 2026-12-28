@@ -16,6 +16,8 @@ data class SchedulingHours(
     val weekly: Map<DayOfWeek, List<DailyHours>>,
     /** An empty override blocks the date; an absent override uses the weekly rule. */
     val overrides: Map<LocalDate, List<DailyHours>> = emptyMap(),
+    /** Ranges for a date with no override; null, or a null answer, uses the weekly rule. */
+    val rule: ((LocalDate) -> List<DailyHours>?)? = null,
 )
 
 /** Resolve wall-clock hours once, clipping to the planning horizon and merging overlaps.
@@ -29,7 +31,7 @@ fun schedulingWindows(hours: SchedulingHours, start: Instant, end: Instant): Lis
     val last = end.atZone(hours.zone).toLocalDate()
     val spans = mutableListOf<TimeSpan>()
     while (!date.isAfter(last)) {
-        val rules = hours.overrides[date] ?: hours.weekly[date.dayOfWeek].orEmpty()
+        val rules = hours.overrides[date] ?: hours.rule?.invoke(date) ?: hours.weekly[date.dayOfWeek].orEmpty()
         for (rule in rules) {
             val endDate = if (rule.end < rule.start) date.plusDays(1) else date
             val from = maxOf(start, date.atTime(rule.start).atZone(hours.zone).toInstant())
