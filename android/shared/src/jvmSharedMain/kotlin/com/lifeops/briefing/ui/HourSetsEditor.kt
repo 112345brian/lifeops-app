@@ -71,14 +71,6 @@ fun HourSetsEditor(
     }
 }
 
-/** One task's own hours; [spec] is as the task stores it. */
-@Composable
-fun HoursChoice(spec: String?, sets: HourSets, onPick: (String?) -> Unit) {
-    if (sets.sets.isEmpty()) return
-    Choice("Hours", spec?.let(sets::label) ?: "Default",
-        listOf(null to "Default", ANY_TIME to "Any time") + sets.sets.map { "@${it.id}" to it.name }, onPick)
-}
-
 @Composable
 private fun Choice(title: String, value: String, options: List<Pair<String?, String>>, onPick: (String?) -> Unit) {
     var open by remember { mutableStateOf(false) }

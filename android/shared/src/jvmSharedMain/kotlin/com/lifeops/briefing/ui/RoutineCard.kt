@@ -111,10 +111,9 @@ fun RoutineCard(
                             Box(Modifier.fillMaxWidth(used).fillMaxHeight().background(colors.onSurface, RoundedCornerShape(4.dp)))
                         }
                     }
-                    if (onEdit != null || onDelete != null) {
+                    onDelete?.let {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            onEdit?.let { TextButton(onClick = it) { Text("Edit") } }
-                            onDelete?.let { TextButton(onClick = it) { Text("Delete", color = colors.error) } }
+                            TextButton(onClick = it) { Text("Delete", color = colors.error) }
                         }
                     }
                 }

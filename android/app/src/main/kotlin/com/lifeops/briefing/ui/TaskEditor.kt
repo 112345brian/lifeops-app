@@ -77,6 +77,8 @@ fun TaskEditor(
     lists: List<String> = emptyList(),
     /** Set when the form is a screen of its own: it gets a close button and scrolls under its header. */
     onClose: (() -> Unit)? = null,
+    /** An existing task's state and actions, above its fields. */
+    panel: (@Composable () -> Unit)? = null,
     onSave: (TaskDraft) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
@@ -199,6 +201,7 @@ fun TaskEditor(
             }
             FilterChip(selected = asTyped, onClick = { asTyped = !asTyped }, label = { Text("As typed") })
         }
+        panel?.invoke()
 
         FormCard {
             FieldRow("List") {

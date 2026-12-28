@@ -1,0 +1,141 @@
+package com.lifeops.briefing.ui
+
+import android.app.Application
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.material3.Text
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
+import com.lifeops.briefing.Pomodoro
+import com.lifeops.briefing.data.OwnedTaskEntity
+import com.lifeops.briefing.sync.SyncTask
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.File
+import java.time.Duration
+import java.time.Instant
+
+/** Everything that can be done with a task is on its edit screen. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class TaskPanelTest {
+    private val now = Instant.parse("2027-01-04T12:00:00Z")
+    private val millis = now.toEpochMilli()
+    private val task = OwnedTaskEntity("local:1", "Laundry", 30 * 60_000L, earliestStartEpochMillis = 0)
+    private val other = OwnedTaskEntity("local:2", "Buy soap", 15 * 60_000L, earliestStartEpochMillis = 0)
+
+    private val calls = mutableListOf<String>()
+    private val actions = object : TaskPanelActions {
+        override fun setCompleted(completed: Boolean) { calls += "completed $completed" }
+        override fun start() { calls += "start" }
+        override fun stop() { calls += "stop" }
+        override fun partDone() { calls += "part" }
+        override fun fixTime() { calls += "fix" }
+        override fun log15() { calls += "log" }
+        override fun delete() { calls += "delete" }
+        override fun nextBlock() { calls += "next" }
+        override fun setDependencies(ids: List<String>) { calls += "waits $ids" }
+        override fun change(edit: (SyncTask) -> SyncTask) { calls += "change" }
+        override fun finishItem(item: String) { calls += "item $item" }
+    }
+
+    private fun idle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+
+    private fun root(view: View): RootForTest? = view as? RootForTest
+        ?: (view as? ViewGroup)?.let { group -> (0 until group.childCount).firstNotNullOfOrNull { root(group.getChildAt(it)) } }
+
+    private fun show(shown: OwnedTaskEntity, started: Long? = null, block: Pomodoro.Block? = null): FormHost {
+        FormHost.content = {
+            TaskPanel(shown, listOf(shown, other), now, null, started, block, busy = false, actions = actions) {
+                Text("Attachments")
+            }
+        }
+        val host = Robolectric.buildActivity(FormHost::class.java).setup()
+        idle()
+        return host.get()
+    }
+
+    private fun FormHost.nodes(): List<SemanticsNode> =
+        root(window.decorView)!!.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
+
+    private fun SemanticsNode.says(label: String) =
+        config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true
+
+    private fun FormHost.has(label: String) = nodes().any { it.says(label) }
+
+    private fun FormHost.press(label: String) {
+        nodes().first { it.says(label) && it.config.getOrNull(SemanticsActions.OnClick) != null }
+            .config[SemanticsActions.OnClick].action!!.invoke()
+        idle()
+    }
+
+    @Test
+    fun `an open task can be worked on`() {
+        val screen = show(task)
+        for (label in listOf("Mark done", "Start", "Log 15 min", "Delete")) screen.press(label)
+        assertEquals(listOf("completed true", "start", "log", "delete"), calls)
+        for (label in listOf("Waits for", "Steps", "Attachments")) assertTrue(label, screen.has(label))
+        assertFalse(screen.has("Edit"))
+    }
+
+    @Test
+    fun `a running timer can be stopped or counted as a part`() {
+        val screen = show(task, started = millis - 60_000)
+        screen.press("Stop")
+        screen.press("Part done")
+        assertEquals(listOf("stop", "part"), calls)
+    }
+
+    @Test
+    fun `a session's time can be fixed and a break cut short`() {
+        val screen = show(
+            task.copy(spentJson = """{"log:1:a":60000}"""),
+            block = Pomodoro.Block(task.id, working = false, endsAt = millis + 60_000),
+        )
+        screen.press("Fix time")
+        screen.press("Start now")
+        assertEquals(listOf("fix", "next"), calls)
+    }
+
+    @Test
+    fun `a finished task can be reopened or deleted`() {
+        val screen = show(task.copy(completed = true))
+        screen.press("Undo done")
+        screen.press("Delete")
+        assertEquals(listOf("completed false", "delete"), calls)
+        assertFalse(screen.has("Start"))
+        assertFalse(screen.has("Attachments"))
+    }
+
+    @Test
+    fun `a task not yet available is not worked on`() {
+        val screen = show(task.copy(earliestStartEpochMillis = millis + 86_400_000))
+        assertFalse(screen.has("Mark done"))
+        assertFalse(screen.has("Start"))
+        assertTrue(screen.has("Delete"))
+    }
+
+    /** What only a device would show. */
+    @Test
+    fun `tapping a task opens the editor, which has what the phone adds`() {
+        val screen = listOf(File("src/main/kotlin"), File("app/src/main/kotlin")).first { it.exists() }
+            .resolve("com/lifeops/briefing/ui/LocalTasksScreen.kt").readText()
+        for (part in listOf("onOpen = { editing = task }", "clickable { editing = task }", "AskClaude(current.id)",
+            "PhoneBreakdown(current.id, repository)", "SwipeRow(onDone")) {
+            assertTrue(part, part in screen)
+        }
+        assertFalse("Text(\"Edit\")" in screen)
+    }
+}

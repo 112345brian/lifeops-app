@@ -1,0 +1,128 @@
+package com.lifeops.briefing.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.lifeops.briefing.Learning
+import com.lifeops.briefing.Pomodoro
+import com.lifeops.briefing.availability.waitingWords
+import com.lifeops.briefing.data.OwnedTaskEntity
+import com.lifeops.briefing.data.isAvailable
+import com.lifeops.briefing.data.ownedWaiting
+import com.lifeops.briefing.durationWords
+import com.lifeops.briefing.lastSession
+import com.lifeops.briefing.leftLabel
+import com.lifeops.briefing.scheduling.Fit
+import com.lifeops.briefing.scheduling.isLingering
+import com.lifeops.briefing.scheduling.label
+import com.lifeops.briefing.shownMinutes
+import com.lifeops.briefing.sync.SyncTask
+import com.lifeops.briefing.toSync
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/** What can be done with a task from its edit screen. */
+internal interface TaskPanelActions {
+    fun setCompleted(completed: Boolean)
+    fun start()
+    fun stop()
+    fun partDone()
+    fun fixTime()
+    fun log15()
+    fun delete()
+    /** The next Pomodoro block, after a break. */
+    fun nextBlock()
+    fun setDependencies(ids: List<String>)
+    fun change(edit: (SyncTask) -> SyncTask)
+    fun finishItem(item: String)
+}
+
+/** Where a task stands and what can be done with it, above its form.
+ * [extras] is what needs the phone: asking Claude and attachments. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TaskPanel(
+    task: OwnedTaskEntity,
+    tasks: List<OwnedTaskEntity>,
+    now: Instant,
+    fit: Fit?,
+    /** When its running timer started. */
+    started: Long?,
+    block: Pomodoro.Block?,
+    busy: Boolean,
+    actions: TaskPanelActions,
+    extras: @Composable () -> Unit = {},
+) {
+    val zone = ZoneId.systemDefault()
+    val stamp = DateTimeFormatter.ofPattern("EEE MMM d, h:mm a")
+    fun at(millis: Long) = stamp.format(Instant.ofEpochMilli(millis).atZone(zone))
+    val synced = remember(tasks) { tasks.map { it.toSync() } }
+    val learning = remember(synced) { Learning(synced) }
+    val shared = task.toSync()
+    val waiting = ownedWaiting(tasks)
+    val done = task.completed
+    // Not yet available, or waiting for another task: it can be changed but not worked on.
+    val later = !done && !task.isAvailable(now.toEpochMilli(), waiting)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(if (done) "Done" else leftLabel(task.estimatedDurationMillis, task.spentDurationMillis, task.remainingDurationMillis),
+            style = MaterialTheme.typography.bodySmall)
+        if (isLingering(task.deadlineEpochMillis, task.earliestStartEpochMillis, done, now.toEpochMilli())) {
+            Text("Lingering", style = MaterialTheme.typography.bodySmall)
+        }
+        if (shownMinutes(task.spentDurationMillis) > 0) {
+            Text("${durationWords(task.spentDurationMillis)} spent", style = MaterialTheme.typography.bodySmall)
+        }
+        block?.takeIf { it.task == task.id }?.let {
+            val until = DateTimeFormatter.ofPattern("h:mm a").format(Instant.ofEpochMilli(it.endsAt).atZone(zone))
+            val over = !it.working && now.toEpochMilli() >= it.endsAt
+            Text(if (over) "Break over" else "${if (it.working) "Break at" else "Break until"} $until",
+                style = MaterialTheme.typography.bodySmall)
+            if (!it.working) {
+                TextButton(enabled = !busy, onClick = actions::nextBlock) { Text(if (over) "Start" else "Start now") }
+            }
+        }
+        started?.let { Text("Timing since ${at(it)}", style = MaterialTheme.typography.bodySmall) }
+        if (later) {
+            if (task.earliestStartEpochMillis > now.toEpochMilli()) {
+                Text("Opens ${at(task.earliestStartEpochMillis)}", style = MaterialTheme.typography.bodySmall)
+            }
+            waiting[task.id]?.let { ids ->
+                Text(waitingWords(ids) { id -> tasks.find { it.id == id }?.title }, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        fit?.let {
+            Text(it.label(task.id) { id -> tasks.find { t -> t.id == id }?.title }, style = MaterialTheme.typography.titleSmall,
+                color = if (it.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (!later) {
+                TextButton(enabled = !busy, onClick = { actions.setCompleted(!done) }) {
+                    Text(if (done) "Undo done" else "Mark done")
+                }
+                if (started != null) {
+                    TextButton(enabled = !busy, onClick = actions::stop) { Text("Stop") }
+                    TextButton(enabled = !busy, onClick = actions::partDone) { Text("Part done") }
+                } else if (!done) {
+                    TextButton(enabled = !busy, onClick = actions::start) { Text("Start") }
+                }
+                if (started == null && lastSession(task.spentJson) != null) {
+                    TextButton(enabled = !busy, onClick = actions::fixTime) { Text("Fix time") }
+                }
+                if (!done) TextButton(enabled = !busy, onClick = actions::log15) { Text("Log 15 min") }
+            }
+            if (!done) WaitsFor(shared, synced, actions::setDependencies)
+            TextButton(enabled = !busy, onClick = actions::delete) { Text("Delete") }
+        }
+        TaskBreakdown(shared, learning.plan(shared), change = actions::change, finish = actions::finishItem)
+        if (!done && !later) extras()
+    }
+}

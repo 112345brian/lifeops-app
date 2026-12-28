@@ -81,7 +81,7 @@ class TasksPageTest {
     private fun Page() = TasksPage(tasks, commands, WorkHours(java.time.Duration.ofHours(3)), {}, java.time.Instant.ofEpochMilli(millis))
 
     @Test
-    fun `the list, the add form and a task's actions render`() {
+    fun `the list and the add form render`() {
         Screen(900, 760) { Page() }.use {
             it.save("tasks-list")
             // The add button, bottom right.
@@ -129,8 +129,8 @@ class TasksPageTest {
     @Test
     fun `a task's actions render`() {
         Screen(560, 760) {
-            TaskPanel(tasks[1], tasks, commands, WorkHours(java.time.Duration.ofHours(3)), java.time.Instant.ofEpochMilli(millis), null, null, null, null,
-                onClose = {}, onSession = {}, onEdit = {}, onDelete = {})
+            TaskPanel(tasks[1], tasks, commands, java.time.Instant.ofEpochMilli(millis), null, null, null, null,
+                onSession = {}, onDelete = {})
         }.use { it.save("tasks-panel") }
     }
 

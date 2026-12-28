@@ -3,6 +3,7 @@ package com.lifeops.briefing.ui
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.lifeops.briefing.rememberPlanningHours
+import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.decodeTask
 import com.lifeops.briefing.sync.encode
 import com.lifeops.briefing.toEntity
@@ -51,13 +52,10 @@ import com.lifeops.briefing.localTasksChanged
 import com.lifeops.briefing.TaskCompletion
 import com.lifeops.briefing.TaskTimers
 import com.lifeops.briefing.Pomodoro
-import com.lifeops.briefing.leftLabel
 import com.lifeops.briefing.durationWords
-import com.lifeops.briefing.shownMinutes
 import com.lifeops.briefing.TimerNotice
 import com.lifeops.briefing.MAX_LOG_MILLIS
 import com.lifeops.briefing.lastSession
-import com.lifeops.briefing.Learning
 import com.lifeops.briefing.toSync
 import com.lifeops.briefing.availability.isAvailable
 import com.lifeops.briefing.availability.waitingWords
@@ -90,7 +88,6 @@ fun LocalTasksScreen() {
     var until by remember { mutableStateOf(LocalTime.ofSecondOfDay(prefs.getInt("dayUntil", 17 * 3600).toLong())) }
     var adding by rememberSaveable { mutableStateOf(false) }
     var options by remember { mutableStateOf(false) }
-    var openId by remember { mutableStateOf<String?>(null) }
     var showDone by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var shownList by remember { mutableStateOf<String?>(null) }
@@ -103,7 +100,6 @@ fun LocalTasksScreen() {
     val past = remember(tasks) { tasks.map { it.toPast() } }
     var portion by remember { mutableStateOf<OwnedTaskEntity?>(null) }
     var fixing by remember { mutableStateOf<OwnedTaskEntity?>(null) }
-    val learning = remember(tasks) { Learning(tasks.map { it.toSync() }) }
     val zone = ZoneId.systemDefault()
     val stamp = DateTimeFormatter.ofPattern("EEE MMM d, h:mm a")
 
@@ -118,7 +114,7 @@ fun LocalTasksScreen() {
         }
     }
 
-    // One set of verdicts, so the list and a task's sheet cannot disagree.
+    // One set of verdicts, so the list and a task's screen cannot disagree.
     val now = Instant.now()
     val lastDeadline = tasks.filter { !it.completed }.mapNotNull { it.deadlineEpochMillis }.maxOrNull()
     // Up to a year of calendar: read off the main thread.
@@ -227,7 +223,7 @@ fun LocalTasksScreen() {
                             ?.label(task.id) { id -> tasks.find { it.id == id }?.title },
                         enabled = !busy,
                         onToggle = { command { TaskCompletion.set(context, db, task.id, !task.completed) } },
-                        onOpen = { openId = task.id },
+                        onOpen = { editing = task },
                     )
                 }
             }
@@ -246,13 +242,13 @@ fun LocalTasksScreen() {
                         val opens = stamp.format(Instant.ofEpochMilli(task.earliestStartEpochMillis).atZone(zone))
                             .takeIf { task.earliestStartEpochMillis > now.toEpochMilli() }
                         val waits = waiting[task.id]?.let { ids -> waitingWords(ids) { id -> tasks.find { it.id == id }?.title } }
-                        Text(listOfNotNull(task.title, opens, waits).joinToString(" · "))
+                        Text(listOfNotNull(task.title, opens, waits).joinToString(" · "),
+                            Modifier.fillMaxWidth().clickable { editing = task })
                         verdicts[task.id]?.takeIf { it.short || it.tight }?.let { fit ->
                             Text(fit.label(task.id) { id -> tasks.find { it.id == id }?.title },
                                 color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                         }
                         Row {
-                            TextButton(enabled = !busy, onClick = { editing = task }) { Text("Edit") }
                             WaitsFor(task.toSync(), synced) { ids -> command { repository.setDependencies(task.id, ids) } }
                             TextButton(enabled = !busy, onClick = { deleting = task }) { Text("Delete") }
                         }
@@ -318,87 +314,71 @@ fun LocalTasksScreen() {
             }
             }
         }
-        tasks.find { it.id == openId }?.let { task ->
-            val synced = tasks.map { it.toSync() }
-            fun lingering(task: OwnedTaskEntity) = isLingering(task.deadlineEpochMillis,
-                task.earliestStartEpochMillis, task.completed, now.toEpochMilli())
-            ModalBottomSheet(onDismissRequest = { openId = null }) {
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(task.title, style = MaterialTheme.typography.titleMedium)
-                        Text(if (task.completed) "Done" else leftLabel(task.estimatedDurationMillis, task.spentDurationMillis, task.remainingDurationMillis),
-                            style = MaterialTheme.typography.bodySmall)
-                        if (lingering(task)) Text("Lingering", style = MaterialTheme.typography.bodySmall)
-                        if (shownMinutes(task.spentDurationMillis) > 0) {
-                            Text("${durationWords(task.spentDurationMillis)} spent", style = MaterialTheme.typography.bodySmall)
-                        }
-                        val started = timers[task.id]
-                        block?.takeIf { it.task == task.id }?.let {
-                            val until = DateTimeFormatter.ofPattern("h:mm a").format(Instant.ofEpochMilli(it.endsAt).atZone(zone))
-                            val over = !it.working && now.toEpochMilli() >= it.endsAt
-                            Text(if (over) "Break over" else "${if (it.working) "Break at" else "Break until"} $until",
-                                style = MaterialTheme.typography.bodySmall)
-                            if (!it.working) {
-                                TextButton(enabled = !busy, onClick = { command { Pomodoro.next(context, repository) } }) {
-                                    Text(if (over) "Start" else "Start now")
+    }
+    if (adding || editing != null) {
+        val task = editing
+        val close = { adding = false; editing = null }
+        // The panel shows the task as it is now; the form keeps it as opened.
+        val live = tasks.find { it.id == task?.id }
+        Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(Modifier.fillMaxSize()) {
+                TaskEditor(task, busy, past = past, onBadInput = {}, onClose = close,
+                    lists = tasks.mapNotNull { it.listName }.distinct().sorted(),
+                    panel = live?.let { current -> @Composable {
+                        TaskPanel(current, tasks, now, verdicts[current.id], timers[current.id], block, busy,
+                            actions = object : TaskPanelActions {
+                                override fun setCompleted(completed: Boolean) = command {
+                                    TaskCompletion.set(context, db, current.id, completed)
                                 }
-                            }
-                        }
-                        started?.let {
-                            Text("Timing since ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall)
-                        }
-                        listOfNotNull(task.listName, task.kind).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        TaskDetailsSummary(task.colour, task.location, task.notes)
-                        repeatLabel(task.recurrenceJson)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        verdicts[task.id]?.let { fit ->
-                            Text(fit.label(task.id) { id -> tasks.find { it.id == id }?.title }, style = MaterialTheme.typography.titleSmall,
-                                color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-                        }
-                        val shared = task.toSync()
-                        TaskBreakdown(shared, learning.plan(shared),
-                            change = { edit -> command { repository.change(task.id, edit) } },
-                            finish = { item ->
-                                command {
+                                override fun start() = command {
+                                    TaskTimers.start(context, current.id)
+                                    Pomodoro.started(context, repository, current.id)
+                                }
+                                override fun stop() = command {
+                                    TaskTimers.stop(context, repository, current.id)
+                                    Pomodoro.stopped(context, current.id)
+                                }
+                                override fun partDone() { portion = current }
+                                override fun fixTime() { fixing = current }
+                                override fun log15() = command {
+                                    repository.recordProgress(current.id, Duration.ofMinutes(15).toMillis())
+                                }
+                                override fun delete() { deleting = current }
+                                override fun nextBlock() = command { Pomodoro.next(context, repository) }
+                                override fun setDependencies(ids: List<String>) = command {
+                                    repository.setDependencies(current.id, ids)
+                                }
+                                override fun change(edit: (SyncTask) -> SyncTask) = command {
+                                    repository.change(current.id, edit)
+                                }
+                                override fun finishItem(item: String) = command {
                                     // A running timer closes on this item and carries on with the next.
-                                    if (task.id in TaskTimers.all(context)) {
-                                        TaskTimers.stop(context, repository, task.id, part = "#$item")
-                                        TaskTimers.start(context, task.id)
+                                    if (current.id in TaskTimers.all(context)) {
+                                        TaskTimers.stop(context, repository, current.id, part = "#$item")
+                                        TaskTimers.start(context, current.id)
                                     } else {
-                                        repository.change(task.id) { it.withItem(item, "done" to true) }
+                                        repository.change(current.id) { it.withItem(item, "done" to true) }
                                     }
                                 }
+                            },
+                            extras = {
+                                AskClaude(current.id)
+                                PhoneBreakdown(current.id, repository)
                             })
-                        task.deadlineEpochMillis?.let { Text("Due ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall) }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(enabled = !busy, onClick = { command {
-                                TaskCompletion.set(context, db, task.id, !task.completed)
-                            } }) {
-                                Text(if (task.completed) "Undo done" else "Mark done")
-                            }
-                            if (started != null) {
-                                TextButton(enabled = !busy, onClick = { command {
-                                    TaskTimers.stop(context, repository, task.id)
-                                    Pomodoro.stopped(context, task.id)
-                                } }) { Text("Stop") }
-                                TextButton(enabled = !busy, onClick = { portion = task }) { Text("Part done") }
-                            } else if (!task.completed) {
-                                TextButton(enabled = !busy, onClick = { command {
-                                    TaskTimers.start(context, task.id)
-                                    Pomodoro.started(context, repository, task.id)
-                                } }) { Text("Start") }
-                            }
-                            if (started == null && lastSession(task.spentJson) != null) {
-                                TextButton(enabled = !busy, onClick = { fixing = task }) { Text("Fix time") }
-                            }
-                            TextButton(enabled = !busy, onClick = { editing = task; openId = null }) { Text("Edit") }
-                            if (!task.completed) WaitsFor(shared, synced) { ids ->
-                                command { repository.setDependencies(task.id, ids) }
-                            }
-                            TextButton(enabled = !busy, onClick = { deleting = task; openId = null }) { Text("Delete") }
-                            if (!task.completed) TextButton(enabled = !busy, onClick = { command { repository.recordProgress(task.id, Duration.ofMinutes(15).toMillis()) } }) { Text("Log 15 min") }
+                    } }) { draft ->
+                    // The form stays, with what was typed, until the save has worked.
+                    command {
+                        if (task == null) {
+                            repository.create(draft.title, draft.minutes * 60_000, System.currentTimeMillis(),
+                                draft.deadlineEpochMillis, draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed,
+                                draft.options)
+                        } else {
+                            repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
+                                draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, draft.options,
+                                opened = openedForm(task, hours.sets, zone))
                         }
-                        if (!task.completed) AskClaude(task.id)
-                        if (!task.completed) PhoneBreakdown(task.id, repository)
+                        close()
+                    }
                 }
             }
         }
@@ -422,30 +402,6 @@ fun LocalTasksScreen() {
             }
         }
     }
-    if (adding || editing != null) {
-        val task = editing
-        val close = { adding = false; editing = null }
-        Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Surface(Modifier.fillMaxSize()) {
-                TaskEditor(task, busy, past = past, onBadInput = {}, onClose = close,
-                    lists = tasks.mapNotNull { it.listName }.distinct().sorted()) { draft ->
-                    // The form stays, with what was typed, until the save has worked.
-                    command {
-                        if (task == null) {
-                            repository.create(draft.title, draft.minutes * 60_000, System.currentTimeMillis(),
-                                draft.deadlineEpochMillis, draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed,
-                                draft.options)
-                        } else {
-                            repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
-                                draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, draft.options,
-                                opened = openedForm(task, hours.sets, zone))
-                        }
-                        close()
-                    }
-                }
-            }
-        }
-    }
     deleting?.let { task ->
         AlertDialog(
             onDismissRequest = { deleting = null },
@@ -456,6 +412,7 @@ fun LocalTasksScreen() {
                     TaskTimers.discard(context, task.id)
                     Pomodoro.stopped(context, task.id)
                     db.ownedTaskDao().deleteById(task.id)
+                    if (editing?.id == task.id) editing = null
                 } }) { Text("Delete") }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } },

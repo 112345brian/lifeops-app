@@ -29,6 +29,7 @@ dependencies {
     // Windows DPAPI, to keep the FlowSavvy token encrypted at rest.
     implementation("net.java.dev.jna:jna-platform:5.17.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation(compose.desktop.uiTestJUnit4)
 }
 
 // The Firebase project id and API key from the phone app's gitignored config, so
