@@ -120,7 +120,9 @@ class ShareActivity : ComponentActivity() {
                             }
                             return@Column
                         }
-                        TaskEditor(null, busy, initialText = shared, past = tasks.map { it.toPast() }, onBadInput = { message = it }) { draft ->
+                        TaskEditor(null, busy, initialText = shared, past = tasks.map { it.toPast() }, onBadInput = { message = it },
+                            lists = tasks.mapNotNull { it.listName }.distinct().sorted()) { draft ->
+                            message = null
                             busy = true
                             scope.launch {
                                 try {

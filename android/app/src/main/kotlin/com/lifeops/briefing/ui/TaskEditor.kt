@@ -84,7 +84,7 @@ fun TaskEditor(
     var asTyped by remember(task?.id) { mutableStateOf(false) }
     // Null until the user gives one; what is shown meanwhile is learned.
     var pickedMinutes by remember(task?.id) {
-        mutableStateOf(task?.takeIf { !it.estimateGuessed }?.let { "${it.estimatedDurationMillis / 60_000}" })
+        mutableStateOf(task?.takeIf { !it.estimateGuessed }?.let { "${startingMinutes(it, it.kind.orEmpty(), 0)}" })
     }
     var typedKind by remember(task?.id) { mutableStateOf(task?.let { it.kind.orEmpty() }) }
     var pickedDeadline by remember(task?.id) {
@@ -103,9 +103,7 @@ fun TaskEditor(
     val context = LocalContext.current
     val sets = remember(task?.id) { planningHours(context).sets }
     var hours by remember(task?.id) { mutableStateOf(sets.label(task?.hoursSpec)) }
-    var block by remember(task?.id) {
-        mutableStateOf(if (task?.wholeBlock == true) 0L else (task?.minimumBlockMillis ?: (15 * 60_000L)) / 60_000)
-    }
+    var block by remember(task?.id) { mutableStateOf(if (task?.wholeBlock == true) 0L else blockMinutes(task)) }
     var dropIfMissed by remember(task?.id) { mutableStateOf(task?.dropIfMissed ?: false) }
     var details by remember(task?.id) {
         mutableStateOf(task?.let {
@@ -122,7 +120,7 @@ fun TaskEditor(
     val guess = if (typedKind == null) suggestKind(read?.title ?: title, past) else null
     val kind = typedKind ?: guess?.kind.orEmpty()
     val learned = learnedEstimate(kind, past)
-    val minutes = pickedMinutes ?: read?.minutes?.toString() ?: "${learned.millis / 60_000}"
+    val minutes = pickedMinutes ?: read?.minutes?.toString() ?: "${startingMinutes(task, kind, learned.millis)}"
     val deadline = pickedDeadline ?: read?.deadline
     val priority = pickedPriority ?: read?.priority ?: 0
     val repeat = if (repeatPicked) pickedRepeat else {
@@ -140,25 +138,19 @@ fun TaskEditor(
         val estimate = minutes.toLongOrNull()?.takeIf { it in 1..525600 }
             ?: return bad("Minutes must be 1 to 525600.")
         val due = deadline?.atZone(zone)?.toInstant()?.toEpochMilli()
-        val rule = repeat?.let {
-            if (it.unit != Recurrence.Unit.MONTH) it else it.copy(dayOfMonth = deadline?.dayOfMonth ?: it.dayOfMonth)
-        }
+        val rule = savedRule(repeat, deadline, task, zone)
         val guessed = pickedMinutes == null && read?.minutes == null
         if (runCatching { sets.spec(hours) }.isFailure) {
             return bad("Hours: a set name or mon-fri 09:00-17:00.")
         }
         val options = TaskOptions(
             availableFrom = from?.atZone(zone)?.toInstant()?.toEpochMilli(), listName = listName, hours = hours,
-            wholeBlock = block == 0L, dropIfMissed = dropIfMissed && rule != null,
-            minimumBlockMillis = (if (block == 0L) 15 else block) * 60_000,
+            wholeBlock = block == 0L, dropIfMissed = dropIfMissed && keepsRule(rule, task),
+            minimumBlockMillis = minimumBlockMillis(block, task),
             details = details,
         )
+        // Nothing is cleared here: the caller closes the form once the save has worked.
         onSave(TaskDraft(read?.title ?: title, estimate, due, priority, rule, kind, guessed, options))
-        if (task == null) {
-            title = ""; asTyped = false; pickedMinutes = null; typedKind = null; pickedDeadline = null
-            pickedPriority = null; pickedRepeat = null; repeatPicked = false
-            from = null; hours = ""; block = 15; dropIfMissed = false; details = TaskDetails()
-        }
     }
 
     // Once there are named sets they replace the presets.
@@ -217,7 +209,7 @@ fun TaskEditor(
                     Text(minutes.toLongOrNull()?.takeIf { it > 0 }?.let { durationWords(it * 60_000) } ?: "Set")
                 }
             }
-            learned.why?.takeIf { pickedMinutes == null }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            learned.why?.takeIf { pickedMinutes == null && (task == null || kind != task.kind.orEmpty()) }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             FieldRow("during") {
                 Pick(hourChoices.firstOrNull { it.first == hours }?.second ?: hours, hourChoices + (NEW to "Custom")) {
                     customHours = it == NEW
@@ -263,7 +255,11 @@ fun TaskEditor(
                 Pick(units.firstOrNull { it.first == repeat?.let { r -> r.unit to r.weekdays } }?.second ?: "Custom", units) { picked ->
                     val after = repeat?.afterDone == true
                     repeatPicked = true
-                    pickedRepeat = picked?.let { (unit, weekdays) -> Recurrence(1, unit, afterDone = after, weekdays = weekdays) }
+                    pickedRepeat = picked?.let { (unit, weekdays) ->
+                        // Picking what it already is keeps its days, end and count.
+                        repeat?.takeIf { it.unit == unit && it.weekdays == weekdays }
+                            ?: Recurrence(1, unit, afterDone = after, weekdays = weekdays)
+                    }
                 }
             }
         repeat?.takeIf { !it.weekdays }?.let { rule ->
@@ -329,7 +325,7 @@ fun TaskEditor(
         }
 
         FormCard {
-            Row(Modifier.fillMaxWidth().toggleable(value = block != 0L, role = Role.Switch) { block = if (it) 15L else 0L },
+            Row(Modifier.fillMaxWidth().toggleable(value = block != 0L, role = Role.Switch) { block = if (it) blockMinutes(task) else 0L },
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("Splittable", Modifier.weight(1f))
                 Switch(checked = block != 0L, onCheckedChange = null)
@@ -344,7 +340,10 @@ fun TaskEditor(
                 val value = if (before) details.bufferBeforeMinutes else details.bufferAfterMinutes
                 fun words(m: Int) = if (m == 0) "None" else durationWords(m * 60_000L)
                 FieldRow(label) {
-                    Pick(words(value), listOf(0, 5, 15, 30, 60).map { it to words(it) }) {
+                    // An imported length outside the usual ones can be picked again.
+                    val own = if (before) task?.bufferBeforeMinutes else task?.bufferAfterMinutes
+                    val choices = (listOf(0, 5, 15, 30, 60) + listOfNotNull(own, value)).distinct().sorted()
+                    Pick(words(value), choices.map { it to words(it) }) {
                         details = if (before) details.copy(bufferBeforeMinutes = it) else details.copy(bufferAfterMinutes = it)
                     }
                 }
@@ -377,6 +376,35 @@ fun TaskEditor(
 }
 
 private const val NEW = "\u0001new"
+
+/** Editing shows the task's own estimate until its kind changes; a new task shows what was learned. */
+internal fun startingMinutes(task: OwnedTaskEntity?, kind: String, learnedMillis: Long): Long =
+    if (task != null && kind == task.kind.orEmpty()) (task.estimatedDurationMillis / 60_000).coerceAtLeast(1)
+    else learnedMillis / 60_000
+
+internal fun blockMinutes(task: OwnedTaskEntity?): Long =
+    ((task?.minimumBlockMillis ?: (15 * 60_000L)) / 60_000).coerceAtLeast(1)
+
+/** [block] is 0 for work that cannot be split. A length the form did not change is kept to the millisecond. */
+internal fun minimumBlockMillis(block: Long, task: OwnedTaskEntity?): Long = when {
+    task != null && (block == 0L || block == blockMinutes(task)) -> task.minimumBlockMillis
+    block == 0L -> 15 * 60_000L
+    else -> block * 60_000
+}
+
+/** A monthly rule follows its due date to another day, and otherwise keeps its day:
+ * the 31st stays the 31st when edited in a short month. */
+internal fun savedRule(rule: Recurrence?, deadline: LocalDateTime?, task: OwnedTaskEntity?, zone: ZoneId): Recurrence? {
+    if (rule == null || rule.unit != Recurrence.Unit.MONTH) return rule
+    val before = task?.deadlineEpochMillis?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+    val kept = Recurrence.parse(task?.recurrenceJson)
+        ?.takeIf { it.unit == Recurrence.Unit.MONTH && before == deadline?.toLocalDate() }?.dayOfMonth
+    return rule.copy(dayOfMonth = kept ?: deadline?.dayOfMonth ?: rule.dayOfMonth)
+}
+
+/** True when the task will still repeat, counting a rule the form cannot show and so leaves alone. */
+internal fun keepsRule(rule: Recurrence?, task: OwnedTaskEntity?): Boolean =
+    rule != null || (task?.recurrenceJson != null && Recurrence.parse(task.recurrenceJson) == null)
 
 @Composable
 private fun FormCard(content: @Composable ColumnScope.() -> Unit) {

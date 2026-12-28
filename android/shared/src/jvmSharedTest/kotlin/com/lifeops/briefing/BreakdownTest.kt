@@ -80,6 +80,24 @@ class BreakdownTest {
     }
 
     @Test
+    fun `long names and reasons are cut between words, not mid-word`() {
+        assertEquals("short", clipWords("short", 40))
+        assertEquals("alpha beta…", clipWords("alpha beta gamma", 12))
+        // The word ends exactly where the cut falls.
+        assertEquals("alpha beta…", clipWords("alpha beta gamma", 11))
+        assertEquals("x".repeat(9) + "…", clipWords("x".repeat(30), 10))
+        val why = "Reading both chapters, then the worked examples, with some allowance for code that fails at first run"
+        val name = "Q2: When median beats mean, and when it does not at all"
+        val p = parseProposal("{\"steps\":[{\"name\":\"$name\",\"minutes\":30,\"why\":\"$why\"}]}", "t1", 9, "")!!
+        assertEquals("Q2: When median beats mean, and when it…", p.steps[0].name)
+        assertEquals(why, p.steps[0].why)
+        assertEquals(why, items(acceptProposal(task, p.shape, p.steps))[0].why)
+        assertEquals(why, items(acceptProposal(task, UNITS, p.steps))[0].why)
+        val long = parseProposal("{\"steps\":[{\"name\":\"a\",\"minutes\":1,\"why\":\"${"word ".repeat(100)}\"}]}", "t1", 9, "")!!
+        assertTrue(long.steps[0].why.length <= MAX_WHY && long.steps[0].why.endsWith("word…"))
+    }
+
+    @Test
     fun `problem items are units in order with their names`() {
         val p = parseProposal(
             "{\"shape\":\"units\",\"steps\":[{\"name\":\"Q1\",\"minutes\":10},{\"name\":\"Q2\",\"minutes\":15}]}", "t1", 9, "",
