@@ -463,13 +463,17 @@ private fun Ranges(ranges: List<DailyHours>, none: String, onChange: (List<Daily
         }
     }
     Column {
+        var removing by remember(ranges) { mutableStateOf<DailyHours?>(null) }
+        removing?.let { range ->
+            Confirm("Remove time?", timesText(listOf(range)), "Remove", { removing = null }) { onChange(sorted - range) }
+        }
         sorted.forEachIndexed { index, range ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ClockButton(range.start) { set(index, it, range.end) }
                 Text("–")
                 ClockButton(range.end) { set(index, range.start, it) }
                 if (range.end < range.start) Text("next day", style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = { onChange(sorted.filterIndexed { i, _ -> i != index }) }) { Text("×", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = { removing = range }) { Text("×", color = MaterialTheme.colorScheme.error) }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {

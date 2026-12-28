@@ -125,6 +125,8 @@ class HoursScreenTest {
     fun `weekdays picked together are set once`() = runComposeUiTest {
         setContent { Screen(first = "w") }
         press("×")
+        onAllNodesWithText("Remove").also { it[it.fetchSemanticsNodes().lastIndex].performClick() }
+        waitForIdle()
         assertEquals((1..5).associate { "set:w:day:$it" to "" }, written.single())
         press("Sa")
         onAllNodesWithText("+ Time")[0].performScrollTo().performClick()
@@ -148,6 +150,19 @@ class HoursScreenTest {
         onAllNodesWithText("Remove").also { it[it.fetchSemanticsNodes().lastIndex].performClick() }
         waitForIdle()
         assertEquals(listOf(scriptChange("w", "")), written)
+    }
+
+    @Test
+    fun `a time is only removed once confirmed`() = runComposeUiTest {
+        setContent { Screen(first = "w") }
+        press("×")
+        onNodeWithText("Remove time?").assertExists()
+        press("Cancel")
+        assertEquals(emptyList<Map<String, String>>(), written)
+        press("×")
+        onAllNodesWithText("Remove").also { it[it.fetchSemanticsNodes().lastIndex].performClick() }
+        waitForIdle()
+        assertEquals((1..5).associate { "set:w:day:$it" to "" }, written.last())
     }
 
     @Test
