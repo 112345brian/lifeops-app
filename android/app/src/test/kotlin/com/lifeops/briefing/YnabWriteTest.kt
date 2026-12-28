@@ -217,6 +217,7 @@ class YnabWriteTest {
             fetch = fakeFetch(history = history, unapproved = unapproved),
             write = YnabWriteClient { writtenUpdates = it },
             budgetWrite = YnabBudgetWriteClient { _, _ -> },
+            automation = BOTH,
             categorizeUnknownPayee = null,
         )
 
@@ -241,6 +242,7 @@ class YnabWriteTest {
             fetch = fakeFetch(unapproved = unapproved),
             write = YnabWriteClient { writtenUpdates = it },
             budgetWrite = YnabBudgetWriteClient { _, _ -> },
+            automation = BOTH,
             categorizeUnknownPayee = { payee, amount, _ ->
                 llmCalled = true
                 assertEquals("Some New Shop", payee)
@@ -280,6 +282,7 @@ class YnabWriteTest {
             fetch = fakeFetch(unapproved = unapproved, month = month),
             write = YnabWriteClient { writtenUpdates = it },
             budgetWrite = YnabBudgetWriteClient { categoryId, budgeted -> budgetWrites.add(categoryId to budgeted) },
+            automation = BOTH,
             categorizeUnknownPayee = null,
             coverOrder = listOf("Eating Out"),
         )
@@ -364,6 +367,7 @@ class YnabWriteTest {
             fetch = YnabFetch { fetchCalled = true; YnabFetchResult(emptyList(), emptyList(), emptyList(), YnabMonth(emptyList())) },
             write = YnabWriteClient { },
             budgetWrite = YnabBudgetWriteClient { _, _ -> },
+            automation = BOTH,
             categorizeUnknownPayee = null,
         )
 
@@ -382,6 +386,7 @@ class YnabWriteTest {
             fetch = YnabFetch { throw java.io.IOException("network down") },
             write = YnabWriteClient { org.junit.Assert.fail("write must not be attempted after a fetch failure") },
             budgetWrite = YnabBudgetWriteClient { _, _ -> },
+            automation = BOTH,
             categorizeUnknownPayee = null,
         )
 
@@ -402,6 +407,7 @@ class YnabWriteTest {
             fetch = fakeFetch(unapproved = unapproved),
             write = YnabWriteClient { throw java.io.IOException("HTTP 500") },
             budgetWrite = YnabBudgetWriteClient { _, _ -> },
+            automation = BOTH,
             categorizeUnknownPayee = null,
         )
 
@@ -428,6 +434,7 @@ class YnabWriteTest {
             fetch = fakeFetch(history = history, unapproved = unapproved),
             write = YnabWriteClient { writtenUpdates = it },
             budgetWrite = YnabBudgetWriteClient { _, _ -> },
+            automation = BOTH,
             categorizeUnknownPayee = null, // no Anthropic API key configured
         )
 
@@ -437,6 +444,93 @@ class YnabWriteTest {
     // ---- W1: a cover that fails part-way ----
 
     /** A budget that remembers writes and can refuse one category. */
+    // ---- the two switches ----
+
+    private fun tick(
+        automation: YnabAutomation,
+        fetched: () -> Unit = {},
+        updates: MutableList<YnabTxnUpdate> = mutableListOf(),
+        budget: MutableList<String> = mutableListOf(),
+        asked: MutableList<String> = mutableListOf(),
+    ) {
+        val context = RuntimeEnvironment.getApplication()
+        val month = YnabMonth(
+            listOf(
+                YnabMonthCategory("c-over", "Fun", balance = -2000, budgeted = 0),
+                YnabMonthCategory("c-eat", "Eating Out", balance = 5000, budgeted = 5000),
+            ),
+        )
+        val unapproved = listOf(YnabUnapprovedTxn("t1", -8_000, "Some New Shop", null, null))
+        runYnabWriteTickIfDue(
+            context = context,
+            now = now,
+            fetch = YnabFetch { fetched(); fakeFetch(unapproved = unapproved, month = month).fetch(it) },
+            write = YnabWriteClient { updates.addAll(it) },
+            budgetWrite = YnabBudgetWriteClient { id, _ -> budget.add(id) },
+            automation = automation,
+            categorizeUnknownPayee = { payee, _, _ -> asked.add(payee); "Eating Out" },
+            coverOrder = listOf("Eating Out"),
+        )
+    }
+
+    private fun lastRun() = RuntimeEnvironment.getApplication()
+        .getSharedPreferences(YNAB_WRITE_GATE_PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        .getString(KEY_LAST_YNAB_WRITE_DATE, null)
+
+    @Test
+    fun categorizeOff_changesNoTransactionAndSendsNoPayee() {
+        val updates = mutableListOf<YnabTxnUpdate>()
+        val budget = mutableListOf<String>()
+        val asked = mutableListOf<String>()
+        tick(YnabAutomation(categorize = false, cover = true), updates = updates, budget = budget, asked = asked)
+        assertTrue(updates.isEmpty())
+        assertTrue(asked.isEmpty())
+        assertFalse(budget.isEmpty())
+    }
+
+    @Test
+    fun coverOff_movesNoMoney() {
+        val updates = mutableListOf<YnabTxnUpdate>()
+        val budget = mutableListOf<String>()
+        tick(YnabAutomation(categorize = true, cover = false), updates = updates, budget = budget)
+        assertTrue(budget.isEmpty())
+        assertFalse(updates.isEmpty())
+    }
+
+    @Test
+    fun bothOff_readsNothingAndLeavesTodayOpen() {
+        var fetched = false
+        tick(YnabAutomation(categorize = false, cover = false), fetched = { fetched = true })
+        assertFalse(fetched)
+        assertNull(lastRun())
+    }
+
+    @Test
+    fun automation_isOffForANewConnection() {
+        val context = RuntimeEnvironment.getApplication()
+        YnabAutomation.seed(context, connected = false)
+        YnabAutomation.seed(context, connected = true)
+        assertEquals(YnabAutomation(categorize = false, cover = false), YnabAutomation.load(context))
+    }
+
+    @Test
+    fun automation_staysOnForAConnectionThatAlreadyRanIt() {
+        val context = RuntimeEnvironment.getApplication()
+        YnabAutomation.seed(context, connected = true)
+        assertEquals(BOTH, YnabAutomation.load(context))
+    }
+
+    @Test
+    fun automation_keepsWhatWasChosen() {
+        val context = RuntimeEnvironment.getApplication()
+        YnabAutomation.seed(context, connected = true)
+        YnabAutomation.save(context, YnabAutomation(categorize = true, cover = false))
+        YnabAutomation.seed(context, connected = true)
+        assertEquals(YnabAutomation(categorize = true, cover = false), YnabAutomation.load(context))
+    }
+
+    private val BOTH = YnabAutomation(categorize = true, cover = true)
+
     private class FakeBudget(var refuse: String? = null) : YnabBudgetWriteClient {
         // Dining is overspent by 40, Fun has 300 to give.
         val budgeted = mutableMapOf("fun" to 300_000, "din" to 0)
@@ -462,6 +556,7 @@ class YnabWriteTest {
         fetch = YnabFetch { fakeFetch(month = budget.month()).fetch(it) },
         write = YnabWriteClient { },
         budgetWrite = budget,
+        automation = BOTH,
         categorizeUnknownPayee = null,
         coverOrder = listOf("Fun"),
     )
