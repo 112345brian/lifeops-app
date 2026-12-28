@@ -2,6 +2,14 @@ package com.lifeops.briefing.ui
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import com.lifeops.briefing.TASK_COLOURS
+import com.lifeops.briefing.durationWords
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -60,9 +68,18 @@ fun TaskEditor(
     /** Earlier tasks, to suggest a kind and fill in an estimate the user has not typed. */
     past: List<PastTask> = emptyList(),
     onBadInput: (String) -> Unit,
+    /** Lists already in use, to pick from. */
+    lists: List<String> = emptyList(),
+    /** Set when the form is a screen of its own: it gets a close button and scrolls under its header. */
+    onClose: (() -> Unit)? = null,
     onSave: (TaskDraft) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
+    var problem by remember { mutableStateOf<String?>(null) }
+    var more by remember(task?.id) { mutableStateOf(false) }
+    var newList by remember(task?.id) { mutableStateOf(false) }
+    var customHours by remember(task?.id) { mutableStateOf(false) }
+    var pickingDuration by remember { mutableStateOf(false) }
     var title by remember(task?.id) { mutableStateOf(task?.title ?: initialText.orEmpty()) }
     var asTyped by remember(task?.id) { mutableStateOf(false) }
     // Null until the user gives one; what is shown meanwhile is learned.
@@ -112,17 +129,23 @@ fun TaskEditor(
         read?.repeat?.let { Recurrence.parse(it.toJson(read.deadline)) }
     }
 
+    fun bad(text: String) {
+        problem = text
+        onBadInput(text)
+    }
+
     fun save() {
         if (busy || title.isBlank()) return
+        problem = null
         val estimate = minutes.toLongOrNull()?.takeIf { it in 1..525600 }
-            ?: return onBadInput("Minutes must be 1 to 525600.")
+            ?: return bad("Minutes must be 1 to 525600.")
         val due = deadline?.atZone(zone)?.toInstant()?.toEpochMilli()
         val rule = repeat?.let {
             if (it.unit != Recurrence.Unit.MONTH) it else it.copy(dayOfMonth = deadline?.dayOfMonth ?: it.dayOfMonth)
         }
         val guessed = pickedMinutes == null && read?.minutes == null
         if (runCatching { sets.spec(hours) }.isFailure) {
-            return onBadInput("Hours: a set name or mon-fri 09:00-17:00.")
+            return bad("Hours: a set name or mon-fri 09:00-17:00.")
         }
         val options = TaskOptions(
             availableFrom = from?.atZone(zone)?.toInstant()?.toEpochMilli(), listName = listName, hours = hours,
@@ -138,12 +161,33 @@ fun TaskEditor(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(title, { title = it }, label = { Text("Task") }, singleLine = true,
+    // Once there are named sets they replace the presets.
+    val hourChoices = if (sets.sets.isEmpty()) HOUR_PRESETS else {
+        listOf("" to "Default", "Any time" to "Any time") + sets.sets.map { it.name to it.name }
+    }
+    val units = listOf(
+        null to "Does not repeat", (Recurrence.Unit.DAY to false) to "Daily", (Recurrence.Unit.DAY to true) to "Weekdays",
+        (Recurrence.Unit.WEEK to false) to "Weekly", (Recurrence.Unit.MONTH to false) to "Monthly",
+        (Recurrence.Unit.YEAR to false) to "Yearly",
+    )
+    val body = if (onClose == null) Modifier else Modifier.verticalScroll(rememberScrollState())
+
+    Column(if (onClose == null) Modifier else Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = if (onClose == null) 0.dp else 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (onClose != null) IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "Close") }
+            Spacer(Modifier.weight(1f))
+            Button(enabled = !busy && title.isNotBlank(), onClick = ::save) { Text(if (task == null) "Add" else "Save") }
+        }
+        Column(body, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TextField(title, { title = it }, placeholder = { Text("Add title", style = MaterialTheme.typography.headlineSmall) },
+            textStyle = MaterialTheme.typography.headlineSmall, singleLine = true,
+            colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { save() }), modifier = Modifier.fillMaxWidth())
-        // Under the title, the only required field, so the keyboard never covers it.
-        Button(enabled = !busy && title.isNotBlank(), onClick = ::save) { Text(if (task == null) "Add" else "Save") }
+        problem?.takeIf { onClose != null }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (found != null) {
             if (read != null) {
                 Text(read.title, style = MaterialTheme.typography.titleSmall)
@@ -154,51 +198,74 @@ fun TaskEditor(
             }
             FilterChip(selected = asTyped, onClick = { asTyped = !asTyped }, label = { Text("As typed") })
         }
-        OutlinedTextField(kind, { typedKind = it }, label = { Text("Kind") }, singleLine = true,
-            supportingText = guess?.let { { Text(it.why) } }, modifier = Modifier.fillMaxWidth())
-        Choices(listOf(15, 30, 60, 120).map { "$it" to if (it < 60) "$it min" else "${it / 60} h" }, minutes) { pickedMinutes = it }
-        OutlinedTextField(minutes, { pickedMinutes = it }, label = { Text("Minutes") }, singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-        listOfNotNull(learned.why, partsLabel(kind, past)).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val due = deadline
-            DateButton(due?.toLocalDate(), "Deadline") { pickedDeadline = it.atTime(due?.toLocalTime() ?: LocalTime.of(17, 0)) }
-            if (due != null) {
-                TimeButton(due.toLocalTime()) { pickedDeadline = due.toLocalDate().atTime(it) }
-                if (pickedDeadline != null) TextButton(onClick = { pickedDeadline = null }) { Text("Clear") }
+
+        FormCard {
+            FieldRow("List") {
+                Pick(listName.ifBlank { "None" },
+                    listOf("" to "None") + lists.map { it to it } + (NEW to "New list")) {
+                    newList = it == NEW
+                    listName = if (it == NEW) "" else it
+                }
+            }
+            if (newList) OutlinedTextField(listName, { listName = it }, label = { Text("New list") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+        }
+
+        FormCard {
+            FieldRow("I need") {
+                TextButton(onClick = { pickingDuration = true }) {
+                    Text(minutes.toLongOrNull()?.takeIf { it > 0 }?.let { durationWords(it * 60_000) } ?: "Set")
+                }
+            }
+            learned.why?.takeIf { pickedMinutes == null }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            FieldRow("during") {
+                Pick(hourChoices.firstOrNull { it.first == hours }?.second ?: hours, hourChoices + (NEW to "Custom")) {
+                    customHours = it == NEW
+                    if (it != NEW) hours = it
+                }
+            }
+            if (customHours) OutlinedTextField(hours, { hours = it }, label = { Text("mon-fri 09:00-17:00") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            FieldRow("Priority") {
+                val names = listOf(0 to "Normal", 1 to "High", 2 to "ASAP")
+                Pick(names.firstOrNull { it.first == priority }?.second ?: "Normal", names) { pickedPriority = it }
+            }
+            FieldRow("Due by") {
+                val due = deadline
+                DateButton(due?.toLocalDate(), "No deadline", plain = true) {
+                    pickedDeadline = it.atTime(due?.toLocalTime() ?: LocalTime.of(17, 0))
+                }
+                if (due != null) TimeButton(due.toLocalTime(), plain = true) { pickedDeadline = due.toLocalDate().atTime(it) }
+                if (pickedDeadline != null) IconButton(onClick = { pickedDeadline = null }) {
+                    Icon(Icons.Default.Close, contentDescription = "Clear deadline")
+                }
+            }
+            TextButton(onClick = { more = !more }) { Text(if (more) "Fewer options" else "More options") }
+            if (more) {
+                FieldRow("Can be started") {
+                    val opens = from
+                    DateButton(opens?.toLocalDate(), "now", plain = true) {
+                        from = it.atTime(opens?.toLocalTime() ?: LocalTime.MIDNIGHT)
+                    }
+                    if (opens != null) {
+                        TimeButton(opens.toLocalTime(), plain = true) { from = opens.toLocalDate().atTime(it) }
+                        IconButton(onClick = { from = null }) { Icon(Icons.Default.Close, contentDescription = "Start now") }
+                    }
+                }
+                OutlinedTextField(kind, { typedKind = it }, label = { Text("Kind") }, singleLine = true,
+                    supportingText = guess?.let { { Text(it.why) } }, modifier = Modifier.fillMaxWidth())
+                partsLabel(kind, past)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
         }
-        Choices(listOf(0 to "Normal", 1 to "High", 2 to "ASAP"), priority) { pickedPriority = it }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val opens = from
-            DateButton(opens?.toLocalDate(), "Available from") { from = it.atTime(opens?.toLocalTime() ?: LocalTime.MIDNIGHT) }
-            if (opens != null) {
-                TimeButton(opens.toLocalTime()) { from = opens.toLocalDate().atTime(it) }
-                TextButton(onClick = { from = null }) { Text("Clear") }
+
+        FormCard {
+            FieldRow("Repeat") {
+                Pick(units.firstOrNull { it.first == repeat?.let { r -> r.unit to r.weekdays } }?.second ?: "Custom", units) { picked ->
+                    val after = repeat?.afterDone == true
+                    repeatPicked = true
+                    pickedRepeat = picked?.let { (unit, weekdays) -> Recurrence(1, unit, afterDone = after, weekdays = weekdays) }
+                }
             }
-        }
-        OutlinedTextField(listName, { listName = it }, label = { Text("List") }, singleLine = true,
-            modifier = Modifier.fillMaxWidth())
-        // Once there are named sets they replace the presets.
-        val choices = if (sets.sets.isEmpty()) HOUR_PRESETS else {
-            listOf("" to "Default", "Any time" to "Any time") + sets.sets.map { it.name to it.name }
-        }
-        Choices(choices, hours) { hours = it }
-        OutlinedTextField(hours, { hours = it }, label = { Text("Hours") }, singleLine = true,
-            modifier = Modifier.fillMaxWidth())
-        TaskDetailsFields(details) { details = it }
-        Text("Shortest block", style = MaterialTheme.typography.labelLarge)
-        Choices(listOf(15L to "15 min", 30L to "30 min", 60L to "1 h", 0L to "All"), block) { block = it }
-        val units = listOf(
-            null to "Once", (Recurrence.Unit.DAY to false) to "Daily", (Recurrence.Unit.DAY to true) to "Weekdays",
-            (Recurrence.Unit.WEEK to false) to "Weekly", (Recurrence.Unit.MONTH to false) to "Monthly",
-            (Recurrence.Unit.YEAR to false) to "Yearly",
-        )
-        Choices(units, repeat?.let { it.unit to it.weekdays }) { picked ->
-            val after = repeat?.afterDone == true
-            repeatPicked = true
-            pickedRepeat = picked?.let { (unit, weekdays) -> Recurrence(1, unit, afterDone = after, weekdays = weekdays) }
-        }
         repeat?.takeIf { !it.weekdays }?.let { rule ->
             Choices(listOf(1, 2, 3, 4, 6).map { it to if (it == 1) "Every" else "Every $it" }, rule.every) {
                 repeatPicked = true
@@ -259,7 +326,113 @@ fun TaskEditor(
                 pickedRepeat = rule.copy(afterDone = it)
             }
         }
+        }
+
+        FormCard {
+            Row(Modifier.fillMaxWidth().toggleable(value = block != 0L, role = Role.Switch) { block = if (it) 15L else 0L },
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("Splittable", Modifier.weight(1f))
+                Switch(checked = block != 0L, onCheckedChange = null)
+            }
+            if (block != 0L) FieldRow("Min duration") {
+                Pick(durationWords(block * 60_000), listOf(15L, 30L, 60L).map { it to durationWords(it * 60_000) }) { block = it }
+            }
+        }
+
+        FormCard {
+            listOf("Buffer before" to true, "Buffer after" to false).forEach { (label, before) ->
+                val value = if (before) details.bufferBeforeMinutes else details.bufferAfterMinutes
+                fun words(m: Int) = if (m == 0) "None" else durationWords(m * 60_000L)
+                FieldRow(label) {
+                    Pick(words(value), listOf(0, 5, 15, 30, 60).map { it to words(it) }) {
+                        details = if (before) details.copy(bufferBeforeMinutes = it) else details.copy(bufferAfterMinutes = it)
+                    }
+                }
+            }
+        }
+
+        FormCard {
+            FieldRow("Colour") {
+                Pick(TASK_COLOURS.firstOrNull { it.second.equals(details.colour, ignoreCase = true) }?.first
+                    ?: details.colour ?: "None",
+                    listOf<Pair<String?, String>>(null to "None") + TASK_COLOURS.map { it.second to it.first }) {
+                    details = details.copy(colour = it)
+                }
+            }
+        }
+
+        FormCard {
+            OutlinedTextField(details.notes.orEmpty(), { details = details.copy(notes = it) },
+                label = { Text("Notes") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(details.location.orEmpty(), { details = details.copy(location = it) },
+                label = { Text("Location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        }
+        Spacer(Modifier.height(16.dp))
+        }
     }
+    if (pickingDuration) DurationDialog(minutes.toLongOrNull() ?: 30, { pickingDuration = false }) {
+        pickedMinutes = "$it"
+        pickingDuration = false
+    }
+}
+
+private const val NEW = "\u0001new"
+
+@Composable
+private fun FormCard(content: @Composable ColumnScope.() -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
+    }
+}
+
+@Composable
+private fun FieldRow(label: String, value: @Composable RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        value()
+    }
+}
+
+/** A value that opens its choices. */
+@Composable
+private fun <T> Pick(shown: String, options: List<Pair<T, String>>, onPick: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }) { Text(shown) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { (value, label) ->
+                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; onPick(value) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun DurationDialog(minutes: Long, onDismiss: () -> Unit, onPick: (Long) -> Unit) {
+    var h by remember { mutableStateOf("${minutes / 60}") }
+    var m by remember { mutableStateOf("${minutes % 60}") }
+    val total = (h.trim().ifEmpty { "0" }.toLongOrNull() ?: -1) * 60 + (m.trim().ifEmpty { "0" }.toLongOrNull() ?: -1)
+    val number = KeyboardOptions(keyboardType = KeyboardType.Number)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Duration") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(h, { h = it }, label = { Text("h") }, singleLine = true,
+                        keyboardOptions = number, modifier = Modifier.weight(1f))
+                    OutlinedTextField(m, { m = it }, label = { Text("m") }, singleLine = true,
+                        keyboardOptions = number, modifier = Modifier.weight(1f))
+                }
+                listOf(15L, 30L, 45L, 60L, 90L, 120L, 180L).forEach {
+                    TextButton(onClick = { onPick(it) }, modifier = Modifier.fillMaxWidth()) { Text(durationWords(it * 60_000)) }
+                }
+            }
+        },
+        confirmButton = { TextButton(enabled = total in 1..525600, onClick = { onPick(total) }) { Text("Done") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

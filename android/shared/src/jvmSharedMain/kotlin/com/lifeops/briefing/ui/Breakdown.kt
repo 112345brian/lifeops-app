@@ -83,7 +83,7 @@ fun TaskBreakdown(task: SyncTask, plan: Plan, change: ((SyncTask) -> SyncTask) -
                     })
                 }
             }
-            TextButton(onClick = { setting = true }) { Text("Break down") }
+            TextButton(onClick = { setting = true }) { Text("Steps") }
             if (task.shape == null && plan.estimate.source != Source.APP) {
                 TextButton(onClick = { change(::useSuggestion) }) { Text("Use suggestion") }
             }
@@ -104,7 +104,7 @@ private fun BreakdownDialog(task: SyncTask, plan: Plan, close: () -> Unit, chang
     val number = count.trim().toIntOrNull()?.takeIf { it in 1..com.lifeops.briefing.MAX_ITEMS }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Break down") },
+        title = { Text("Steps") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

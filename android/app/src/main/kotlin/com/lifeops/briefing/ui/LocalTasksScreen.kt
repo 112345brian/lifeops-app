@@ -19,6 +19,16 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -72,6 +82,9 @@ fun LocalTasksScreen() {
     var from by remember { mutableStateOf(LocalTime.ofSecondOfDay(prefs.getInt("dayFrom", 9 * 3600).toLong())) }
     var until by remember { mutableStateOf(LocalTime.ofSecondOfDay(prefs.getInt("dayUntil", 17 * 3600).toLong())) }
     var adding by remember { mutableStateOf(false) }
+    var options by remember { mutableStateOf(false) }
+    var openId by remember { mutableStateOf<String?>(null) }
+    var showDone by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var shownList by remember { mutableStateOf<String?>(null) }
     var showUpcoming by remember { mutableStateOf(false) }
@@ -98,60 +111,20 @@ fun LocalTasksScreen() {
         }
     }
 
-    Scaffold(modifier = Modifier.imePadding(), topBar = { TopAppBar(title = { Text("Tasks") }) }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = { adding = !adding }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (adding) "Close" else "Add a task")
-            }
-            if (adding) {
-                TaskEditor(null, busy, past = past, onBadInput = { message = it }) { draft ->
-                    command {
-                        repository.create(draft.title, draft.minutes * 60_000, System.currentTimeMillis(),
-                            draft.deadlineEpochMillis, draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed,
-                            draft.options)
-                        adding = false
-                    }
-                }
-            }
-            val url = WidgetConfigStore.getFlowSavvyBaseUrl(context)
-            val token = WidgetConfigStore.getFlowSavvyToken(context)
-            if (url != null && token != null) {
-                TextButton(enabled = !busy, onClick = {
-                    imported = null
-                    command {
-                        val result = withContext(Dispatchers.IO) {
-                            val client = FlowSavvyClient(url, token)
-                            // Without lists or hours the tasks still come over.
-                            val lists = runCatching { client.listLists() }.getOrDefault(org.json.JSONObject())
-                            val hoursAnswer = runCatching { client.listSchedulingHours() }.getOrDefault(org.json.JSONObject())
-                            val hourSets = runCatching { flowSavvyHours(hoursAnswer) }.getOrDefault(emptyMap())
-                            importFromFlowSavvy(db, flowSavvyList(client), listNames = flowSavvyListNames(lists),
-                                hoursById = hourSets, listHours = flowSavvyListHours(lists),
-                                hourNames = flowSavvyHourNames(hoursAnswer))
-                        }
-                        imported = "Imported ${result.added}" +
-                            (if (result.finished > 0) ", ${result.finished} done" else "") +
-                            (if (result.filled > 0) ", ${result.filled} updated" else "") +
-                            (if (result.unreadRepeats > 0) ", ${result.unreadRepeats} repeats not read" else "")
-                    }
-                }) { Text("Import from FlowSavvy") }
-                imported?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            }
+    Scaffold(
+        modifier = Modifier.imePadding(),
+        topBar = {
+            TopAppBar(title = { Text("Tasks") }, actions = {
+                IconButton(onClick = { options = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Options") }
+            })
+        },
+        floatingActionButton = {
+            FloatingActionButton(onClick = { adding = true }) { Icon(Icons.Default.Add, contentDescription = "Add a task") }
+        },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
             message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Text("By priority", style = MaterialTheme.typography.titleSmall)
-            Text("Hours a day you can give these", style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(1, 2, 3, 4, 6).forEach { hours ->
-                    FilterChip(selected = hoursPerDay == hours, label = { Text("$hours h") }, onClick = {
-                        hoursPerDay = hours
-                        prefs.edit().putInt("hoursPerDay", hours).apply()
-                        // Alarms, reminders and the calendar all count these hours.
-                        scope.launch { localTasksChanged(context) }
-                    })
-                }
-            }
-            PomodoroRow()
             val now = Instant.now()
             val lastDeadline = tasks.filter { !it.completed }.mapNotNull { it.deadlineEpochMillis }.maxOrNull()
             // Up to a year of calendar: read off the main thread.
@@ -185,16 +158,6 @@ fun LocalTasksScreen() {
             val inList = shownList?.takeIf { it in lists }
             fun lingering(task: OwnedTaskEntity) = isLingering(task.deadlineEpochMillis,
                 task.earliestStartEpochMillis, task.completed, now.toEpochMilli())
-            Row(
-                modifier = Modifier.fillMaxWidth().toggleable(value = showSchedule, role = Role.Switch) {
-                    showSchedule = it
-                    prefs.edit().putBoolean("daySchedule", it).apply()
-                },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Schedule for the day", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                Switch(checked = showSchedule, onCheckedChange = null)
-            }
             if (showSchedule) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TimeButton(from) { from = it; prefs.edit().putInt("dayFrom", it.toSecondOfDay()).apply() }
@@ -233,13 +196,129 @@ fun LocalTasksScreen() {
                     }
                 }
             }
-            ordered.filter { inList == null || it.listName == inList }.forEach { task ->
-                key(task.id) {
-                SwipeRow(onDone = if (task.completed) null else ({ command {
-                    TaskCompletion.set(context, db, task.id, true)
-                } })) {
-                Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+            val shown = ordered.filter { inList == null || it.listName == inList }
+            @Composable
+            fun row(task: OwnedTaskEntity) = key(task.id) {
+                val fit = verdicts[task.id]
+                val due = task.deadlineEpochMillis?.let(Instant::ofEpochMilli)
+                val late = !task.completed && (fit?.short == true || due?.isBefore(now) == true)
+                SwipeRow(onDone = if (task.completed) null else ({ command { TaskCompletion.set(context, db, task.id, true) } })) {
+                    TaskRow(
+                        title = task.title,
+                        done = task.completed,
+                        due = due?.let { "Due " + shortStamp(it, zone) },
+                        late = late,
+                        rest = listOfNotNull(
+                            durationWords(task.remainingDurationMillis).takeIf { !task.completed },
+                            task.listName.takeIf { inList == null },
+                            "Timing".takeIf { task.id in timers },
+                            "Lingering".takeIf { lingering(task) },
+                        ).joinToString(" · "),
+                        warning = fit?.takeIf { !task.completed && (it.short || it.tight) }
+                            ?.label(task.id) { id -> tasks.find { it.id == id }?.title },
+                        enabled = !busy,
+                        onToggle = { command { TaskCompletion.set(context, db, task.id, !task.completed) } },
+                        onOpen = { openId = task.id },
+                    )
+                }
+            }
+            listOf(2 to "Do ASAP", 1 to "High priority", 0 to "Normal").forEach { (priority, heading) ->
+                val group = shown.filter { !it.completed && it.priority.coerceIn(0, 2) == priority }
+                if (group.isNotEmpty()) {
+                    Text(heading, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+                    HorizontalDivider()
+                    group.forEach { row(it) }
+                }
+            }
+            if (upcoming.isNotEmpty()) {
+                TextButton(onClick = { showUpcoming = !showUpcoming }) { Text("Upcoming (${upcoming.size})") }
+                if (showUpcoming) {
+                    upcoming.sortedBy { it.earliestStartEpochMillis }.forEach { task ->
+                        val opens = stamp.format(Instant.ofEpochMilli(task.earliestStartEpochMillis).atZone(zone))
+                            .takeIf { task.earliestStartEpochMillis > now.toEpochMilli() }
+                        val waits = waiting[task.id]?.let { ids -> waitingWords(ids) { id -> tasks.find { it.id == id }?.title } }
+                        Text(listOfNotNull(task.title, opens, waits).joinToString(" · "))
+                        verdicts[task.id]?.takeIf { it.short || it.tight }?.let { fit ->
+                            Text(fit.label(task.id) { id -> tasks.find { it.id == id }?.title },
+                                color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                        }
+                        Row {
+                            TextButton(enabled = !busy, onClick = { editing = task }) { Text("Edit") }
+                            WaitsFor(task.toSync(), synced) { ids -> command { repository.setDependencies(task.id, ids) } }
+                            TextButton(enabled = !busy, onClick = { deleting = task }) { Text("Delete") }
+                        }
+                    }
+                }
+            }
+            val finished = shown.filter { it.completed }
+            if (finished.isNotEmpty()) {
+                TextButton(onClick = { showDone = !showDone }) { Text("Completed (${finished.size})") }
+                if (showDone) finished.forEach { row(it) }
+            }
+            // Room for the add button.
+            Spacer(Modifier.height(88.dp))
+        }
+        if (options) ModalBottomSheet(onDismissRequest = { options = false }) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Hours a day you can give these", style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(1, 2, 3, 4, 6).forEach { hours ->
+                    FilterChip(selected = hoursPerDay == hours, label = { Text("$hours h") }, onClick = {
+                        hoursPerDay = hours
+                        prefs.edit().putInt("hoursPerDay", hours).apply()
+                        // Alarms, reminders and the calendar all count these hours.
+                        scope.launch { localTasksChanged(context) }
+                    })
+                }
+            }
+            PomodoroRow()
+            Row(
+                modifier = Modifier.fillMaxWidth().toggleable(value = showSchedule, role = Role.Switch) {
+                    showSchedule = it
+                    prefs.edit().putBoolean("daySchedule", it).apply()
+                },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Schedule for the day", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Switch(checked = showSchedule, onCheckedChange = null)
+            }
+            val url = WidgetConfigStore.getFlowSavvyBaseUrl(context)
+            val token = WidgetConfigStore.getFlowSavvyToken(context)
+            if (url != null && token != null) {
+                TextButton(enabled = !busy, onClick = {
+                    imported = null
+                    command {
+                        val result = withContext(Dispatchers.IO) {
+                            val client = FlowSavvyClient(url, token)
+                            // Without lists or hours the tasks still come over.
+                            val lists = runCatching { client.listLists() }.getOrDefault(org.json.JSONObject())
+                            val hoursAnswer = runCatching { client.listSchedulingHours() }.getOrDefault(org.json.JSONObject())
+                            val hourSets = runCatching { flowSavvyHours(hoursAnswer) }.getOrDefault(emptyMap())
+                            importFromFlowSavvy(db, flowSavvyList(client), listNames = flowSavvyListNames(lists),
+                                hoursById = hourSets, listHours = flowSavvyListHours(lists),
+                                hourNames = flowSavvyHourNames(hoursAnswer))
+                        }
+                        imported = "Imported ${result.added}" +
+                            (if (result.finished > 0) ", ${result.finished} done" else "") +
+                            (if (result.filled > 0) ", ${result.filled} updated" else "") +
+                            (if (result.unreadRepeats > 0) ", ${result.unreadRepeats} repeats not read" else "")
+                    }
+                }) { Text("Import from FlowSavvy") }
+                imported?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+            }
+        }
+        tasks.find { it.id == openId }?.let { task ->
+            val now = Instant.now()
+            val verdicts = ownedFits(tasks, planningHours(context).copy(perDay = Duration.ofHours(hoursPerDay.toLong())), now, zone, emptyList())
+            val synced = tasks.map { it.toSync() }
+            fun lingering(task: OwnedTaskEntity) = isLingering(task.deadlineEpochMillis,
+                task.earliestStartEpochMillis, task.completed, now.toEpochMilli())
+            ModalBottomSheet(onDismissRequest = { openId = null }) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         Text(task.title, style = MaterialTheme.typography.titleMedium)
                         Text(if (task.completed) "Done" else leftLabel(task.estimatedDurationMillis, task.spentDurationMillis, task.remainingDurationMillis),
                             style = MaterialTheme.typography.bodySmall)
@@ -305,41 +384,17 @@ fun LocalTasksScreen() {
                             if (started == null && lastSession(task.spentJson) != null) {
                                 TextButton(enabled = !busy, onClick = { fixing = task }) { Text("Fix time") }
                             }
-                            TextButton(enabled = !busy, onClick = { editing = task }) { Text("Edit") }
+                            TextButton(enabled = !busy, onClick = { editing = task; openId = null }) { Text("Edit") }
                             if (!task.completed) WaitsFor(shared, synced) { ids ->
                                 command { repository.setDependencies(task.id, ids) }
                             }
-                            TextButton(enabled = !busy, onClick = { deleting = task }) { Text("Delete") }
+                            TextButton(enabled = !busy, onClick = { deleting = task; openId = null }) { Text("Delete") }
                             if (!task.completed) TextButton(enabled = !busy, onClick = { command { repository.recordProgress(task.id, Duration.ofMinutes(15).toMillis()) } }) { Text("Log 15 min") }
                         }
                         if (!task.completed) AskClaude(task.id)
                         if (!task.completed) PhoneBreakdown(task.id, repository)
-                    }
-                }
-                }
                 }
             }
-            if (upcoming.isNotEmpty()) {
-                TextButton(onClick = { showUpcoming = !showUpcoming }) { Text("Upcoming (${upcoming.size})") }
-                if (showUpcoming) {
-                    upcoming.sortedBy { it.earliestStartEpochMillis }.forEach { task ->
-                        val opens = stamp.format(Instant.ofEpochMilli(task.earliestStartEpochMillis).atZone(zone))
-                            .takeIf { task.earliestStartEpochMillis > now.toEpochMilli() }
-                        val waits = waiting[task.id]?.let { ids -> waitingWords(ids) { id -> tasks.find { it.id == id }?.title } }
-                        Text(listOfNotNull(task.title, opens, waits).joinToString(" · "))
-                        verdicts[task.id]?.takeIf { it.short || it.tight }?.let { fit ->
-                            Text(fit.label(task.id) { id -> tasks.find { it.id == id }?.title },
-                                color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-                        }
-                        Row {
-                            TextButton(enabled = !busy, onClick = { editing = task }) { Text("Edit") }
-                            WaitsFor(task.toSync(), synced) { ids -> command { repository.setDependencies(task.id, ids) } }
-                            TextButton(enabled = !busy, onClick = { deleting = task }) { Text("Delete") }
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
         }
     }
     portion?.let { task ->
@@ -361,23 +416,27 @@ fun LocalTasksScreen() {
             }
         }
     }
-    editing?.let { task ->
-        AlertDialog(
-            onDismissRequest = { editing = null },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    TaskEditor(task, busy, past = past, onBadInput = { message = it; editing = null }) { draft ->
-                        editing = null
-                        command {
+    if (adding || editing != null) {
+        val task = editing
+        val close = { adding = false; editing = null }
+        Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(Modifier.fillMaxSize()) {
+                TaskEditor(task, busy, past = past, onBadInput = {}, onClose = close,
+                    lists = tasks.mapNotNull { it.listName }.distinct().sorted()) { draft ->
+                    close()
+                    command {
+                        if (task == null) {
+                            repository.create(draft.title, draft.minutes * 60_000, System.currentTimeMillis(),
+                                draft.deadlineEpochMillis, draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed,
+                                draft.options)
+                        } else {
                             repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
                                 draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, draft.options)
                         }
                     }
                 }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },
-        )
+            }
+        }
     }
     deleting?.let { task ->
         AlertDialog(
@@ -393,6 +452,42 @@ fun LocalTasksScreen() {
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } },
         )
+    }
+}
+
+/** "Dec 17, 10 PM". */
+private fun shortStamp(at: Instant, zone: ZoneId): String {
+    val local = at.atZone(zone)
+    return DateTimeFormatter.ofPattern(if (local.minute == 0) "MMM d, h a" else "MMM d, h:mm a").format(local)
+}
+
+/** One line of the list: a circle to finish it, then the title, when it is due and how long it takes. */
+@Composable
+private fun TaskRow(
+    title: String, done: Boolean, due: String?, late: Boolean, rest: String, warning: String?,
+    enabled: Boolean, onToggle: () -> Unit, onOpen: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).clickable(onClick = onOpen)
+        .padding(vertical = 6.dp)) {
+        Box(Modifier.size(44.dp).toggleable(value = done, enabled = enabled, role = Role.Checkbox) { onToggle() },
+            contentAlignment = Alignment.Center) {
+            Box(Modifier.size(22.dp).border(2.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                contentAlignment = Alignment.Center) {
+                if (done) Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp))
+            }
+        }
+        Column(Modifier.weight(1f).padding(top = 8.dp, start = 4.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                due?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall,
+                        color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (rest.isNotEmpty()) Text(rest, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            warning?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        }
     }
 }
 
@@ -421,11 +516,10 @@ private fun SessionDialog(title: String, initial: Long, askName: Boolean, onDism
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun DateButton(value: LocalDate?, empty: String, onPick: (LocalDate) -> Unit) {
+internal fun DateButton(value: LocalDate?, empty: String, plain: Boolean = false, onPick: (LocalDate) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    OutlinedButton(onClick = { open = true }) {
-        Text(value?.format(DateTimeFormatter.ofPattern("EEE MMM d")) ?: empty)
-    }
+    val label = @Composable { Text(value?.format(DateTimeFormatter.ofPattern("EEE MMM d")) ?: empty) }
+    if (plain) TextButton(onClick = { open = true }) { label() } else OutlinedButton(onClick = { open = true }) { label() }
     if (open) {
         // The picker works in UTC midnights, so convert both ways in UTC.
         val state = rememberDatePickerState((value ?: LocalDate.now()).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
@@ -444,9 +538,10 @@ internal fun DateButton(value: LocalDate?, empty: String, onPick: (LocalDate) ->
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TimeButton(value: LocalTime, onPick: (LocalTime) -> Unit) {
+internal fun TimeButton(value: LocalTime, plain: Boolean = false, onPick: (LocalTime) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    OutlinedButton(onClick = { open = true }) { Text(value.format(DateTimeFormatter.ofPattern("h:mm a"))) }
+    val label = @Composable { Text(value.format(DateTimeFormatter.ofPattern("h:mm a"))) }
+    if (plain) TextButton(onClick = { open = true }) { label() } else OutlinedButton(onClick = { open = true }) { label() }
     if (open) {
         val state = rememberTimePickerState(value.hour, value.minute)
         AlertDialog(

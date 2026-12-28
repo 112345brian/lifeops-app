@@ -263,14 +263,14 @@ private fun HoursSetting(context: Context) {
                 hours = changed
                 savePlanningHours(context, changed)
                 scope.launch { localTasksChanged(context) }
-            }) { pick -> DateButton(null, "Add day off", pick) }
+            }) { pick -> DateButton(null, "Add day off", onPick = pick) }
             val tasks by remember { LifeOpsDatabase.getInstance(context).ownedTaskDao().observeAll() }
                 .collectAsState(emptyList())
             HourSetsEditor(hours.sets, tasks.mapNotNull { it.listName }.distinct().sorted(), LocalDate.now(), { changes ->
                 saveHourSettings(context, changes)
                 hours = planningHours(context)
                 scope.launch { localTasksChanged(context) }
-            }) { pick -> DateButton(null, "Change a date", pick) }
+            }) { pick -> DateButton(null, "Change a date", onPick = pick) }
         }
         Rule()
     }
