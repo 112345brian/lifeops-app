@@ -1,11 +1,9 @@
 package com.lifeops.desktop
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
@@ -41,13 +39,10 @@ internal fun repeatFor(picked: String, old: String?, deadline: Long?, zone: Zone
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun <T> ChipChoice(label: String?, options: List<Pair<T, String>>, selected: T, onPick: (T) -> Unit) {
-    Column {
-        label?.let { Text(it, style = MaterialTheme.typography.labelLarge) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            options.forEach { (value, text) ->
-                FilterChip(selected = selected == value, onClick = { onPick(value) }, label = { Text(text) })
-            }
+private fun <T> ChipChoice(options: List<Pair<T, String>>, selected: T, onPick: (T) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (value, text) ->
+            FilterChip(selected = selected == value, onClick = { onPick(value) }, label = { Text(text) })
         }
     }
 }
@@ -61,12 +56,14 @@ internal fun RepeatFields(repeat: Recurrence?, hasDeadline: Boolean, onPick: (Re
         (Recurrence.Unit.WEEK to false) to "Weekly", (Recurrence.Unit.MONTH to false) to "Monthly",
         (Recurrence.Unit.YEAR to false) to "Yearly",
     )
-    ChipChoice("Repeat", units, repeat?.let { it.unit to it.weekdays }) { picked ->
-        onPick(picked?.let { (unit, weekdays) -> Recurrence(1, unit, afterDone = repeat?.afterDone == true, weekdays = weekdays) })
+    FieldRow("Repeat") {
+        Pick(units.firstOrNull { it.first == repeat?.let { r -> r.unit to r.weekdays } }?.second ?: "Custom", units) { picked ->
+            onPick(picked?.let { (unit, weekdays) -> Recurrence(1, unit, afterDone = repeat?.afterDone == true, weekdays = weekdays) })
+        }
     }
     val rule = repeat ?: return
     if (!rule.weekdays) {
-        ChipChoice(null, listOf(1, 2, 3, 4, 6).map { it to if (it == 1) "Every" else "Every $it" }, rule.every) {
+        ChipChoice(listOf(1, 2, 3, 4, 6).map { it to if (it == 1) "Every" else "Every $it" }, rule.every) {
             onPick(rule.copy(every = it))
         }
     }
@@ -80,6 +77,6 @@ internal fun RepeatFields(repeat: Recurrence?, hasDeadline: Boolean, onPick: (Re
     }
     // Without a deadline there is no schedule to keep.
     if (hasDeadline) {
-        ChipChoice(null, listOf(false to "On schedule", true to "After done"), rule.afterDone) { onPick(rule.copy(afterDone = it)) }
+        ChipChoice(listOf(false to "On schedule", true to "After done"), rule.afterDone) { onPick(rule.copy(afterDone = it)) }
     }
 }
