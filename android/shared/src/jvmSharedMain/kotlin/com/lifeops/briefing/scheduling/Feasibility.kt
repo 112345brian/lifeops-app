@@ -115,7 +115,7 @@ fun fits(
             // Work already short in pools this task is not wholly part of cannot take more than they hold.
             val excess = unions.indices.filter { !unions[it].contains(window) && !demand[it].isZero }
                 .map { unions[it] to demand[it] - inside(unions[it], now) }.filter { it.second > Duration.ZERO }
-            var bound = window
+            var bound: TaskWindows = window
             var shared = Duration.ZERO
             var together: Duration? = null
             for ((i, union) in unions.withIndex()) {

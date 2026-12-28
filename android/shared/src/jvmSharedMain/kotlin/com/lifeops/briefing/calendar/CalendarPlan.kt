@@ -123,6 +123,7 @@ fun calendarPlan(
             .thenBy { it.id },
     )
 
+    val byId = planned.associateBy { it.id }
     val left = order.associate { it.id to it.unpinned() }.toMutableMap()
     val finished = mutableMapOf<String, Instant>()
     val blocks = mutableListOf<Pair<String, TimeSpan>>()
@@ -136,7 +137,10 @@ fun calendarPlan(
             val met = base.after.filter { left[it] == Duration.ZERO && it !in pinnedDone }
             base.copy(
                 remaining = left.getValue(task.id),
-                earliest = met.fold(base.earliest) { at, id -> maxOf(at, finished[id] ?: at) },
+                earliest = met.fold(base.earliest) { at, id ->
+                    // Whichever is later: where it was placed, or its own locked time.
+                    listOfNotNull(at, finished[id], byId[id]?.pinned?.lastOrNull()?.end).max()
+                },
                 after = base.after - met.toSet(),
             )
         }
@@ -152,12 +156,13 @@ fun calendarPlan(
         date = date.plusDays(1)
     }
 
-    val byId = planned.associateBy { it.id }
+    val horizon = end.plusDays(1).atStartOfDay(zone).toInstant()
     fun urgency(task: SyncTask, end: Instant): Urgency {
         val deadline = task.deadlineEpochMillis?.let(Instant::ofEpochMilli) ?: return Urgency.ON_TIME
         val last = maxOf(end, finished[task.id] ?: end)
         return when {
-            last > deadline || (left[task.id] ?: Duration.ZERO) > Duration.ZERO && deadline < end -> Urgency.LATE
+            // Or some of it found no time before it was due.
+            last > deadline || (left[task.id] ?: Duration.ZERO) > Duration.ZERO && deadline < horizon -> Urgency.LATE
             last > deadline - SOON -> Urgency.SOON
             else -> Urgency.ON_TIME
         }

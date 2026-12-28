@@ -47,7 +47,7 @@ class AvailabilityCallersTest {
     fun `setCompleted is only reached from these`() {
         assertEquals(
             listOf(
-                "DesktopApp.kt", "Main.kt", "McpServer.kt", "OwnedTaskRepository.kt", "TaskCompletion.kt",
+                "CalendarPage.kt", "DesktopApp.kt", "Main.kt", "McpServer.kt", "OwnedTaskRepository.kt", "TaskCompletion.kt",
                 "TaskStore.kt", "TasksPage.kt",
             ),
             using("""setCompleted\("""),
@@ -88,9 +88,12 @@ class AvailabilityCallersTest {
     @Test
     fun `every day schedule is given the daily maximum`() {
         val callers = using("""(?<!fun )\bdayPlan\(""")
-        assertEquals(listOf("LocalTasksScreen.kt", "Watcher.kt"), callers)
+        assertEquals(listOf("CalendarPlan.kt", "LocalTasksScreen.kt", "Watcher.kt"), callers)
         for (source in sources.filter { it.name in callers }) {
-            assertTrue(source.name, "limit = hours.on(" in source.readText())
+            // aroundPins also keeps the times locked on the calendar, and takes them off the maximum.
+            val text = source.readText()
+            assertTrue(source.name, "limit = around.limit" in text)
+            assertTrue(source.name, Regex("""aroundPins\([^\n]*hours\.on\(""").containsMatchIn(text))
         }
     }
 

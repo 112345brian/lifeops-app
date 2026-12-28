@@ -7,8 +7,6 @@ import java.time.Instant
 import com.lifeops.briefing.PlatformTest
 import com.lifeops.briefing.RoutineStatus
 import com.lifeops.briefing.scheduling.CalendarEvent
-import com.lifeops.briefing.scheduling.TimeSpan
-import java.time.Instant
 import org.json.JSONObject
 import org.json.JSONException
 import org.junit.Assert.assertEquals
