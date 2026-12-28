@@ -2,7 +2,6 @@ package com.lifeops.briefing
 
 import android.content.Context
 import android.util.Log
-import androidx.glance.appwidget.GlanceAppWidgetManager
 import com.lifeops.briefing.data.WeatherInfo
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -64,16 +63,8 @@ internal suspend fun reportWeatherIfDue(context: Context) {
         if (condition != null) editor.putString(WidgetKeys.KEY_WEATHER_CONDITION, condition) else editor.remove(WidgetKeys.KEY_WEATHER_CONDITION)
         editor.apply()
 
-        // Push the fresh reading to every placed instance now, rather than
-        // waiting for something else to trigger a recomposition -- this is
-        // the only writer of this cache, so nothing else would. GlanceAppWidget
-        // has no updateAll(); update() takes a specific GlanceId, so every
-        // placed instance of this widget class needs its own call, same
-        // pattern as LifeOpsComputeWorker's applyToAllInstances.
-        val widget = BriefingWidget()
-        for (glanceId in GlanceAppWidgetManager(context).getGlanceIds(BriefingWidget::class.java)) {
-            widget.update(context, glanceId)
-        }
+        // This is the only writer of this cache, so nothing else would redraw.
+        BriefingStore.redraw(context)
     } catch (e: Exception) {
         Log.w(TAG, "phone-side weather fetch failed", e)
     }

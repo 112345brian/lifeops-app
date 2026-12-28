@@ -5,11 +5,6 @@ import com.lifeops.briefing.data.PhoneCalendar
 import java.time.LocalDate
 import android.content.Context
 import android.util.Log
-import androidx.glance.GlanceId
-import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.state.getAppWidgetState
-import androidx.glance.appwidget.state.updateAppWidgetState
-import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.work.BackoffPolicy
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -23,7 +18,6 @@ import com.lifeops.briefing.data.toIsoLocalDateTime
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.GymRing
 import com.lifeops.briefing.data.LifeOpsDatabase
-import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.data.TaskCacheEntity
 import com.lifeops.briefing.data.TodayEvent
@@ -40,7 +34,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 import java.time.Duration
 import java.time.Instant
@@ -267,27 +260,17 @@ internal suspend fun computeGymRing(db: LifeOpsDatabase, now: LocalDateTime): Gy
     )
 }
 
-/** Puts today's partner and friends counts on every placed widget as soon as one is logged. */
+/** Updates today's partner and friends counts as soon as one is logged. */
 internal suspend fun refreshSocialStateForAllWidgets(context: Context, db: LifeOpsDatabase, now: LocalDateTime) {
     val partner = daysSince(db.historyEventDao().getLastTimestampForDomain("partner"), now)
     val friends = daysSince(db.historyEventDao().getLastTimestampForDomain("friends"), now)
-    for (glanceId in GlanceAppWidgetManager(context).getGlanceIds(BriefingWidget::class.java)) {
-        val current = try {
-            getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId)[WidgetKeys.BRIEFING_JSON]
-                ?.let { BriefingState.fromJson(it) }
-        } catch (e: JSONException) {
-            null
-        } ?: BriefingState.empty()
-        val updated = current.copy(partnerDaysSince = partner, friendDaysSince = friends)
-        updateAppWidgetState(context, glanceId) { prefs -> prefs[WidgetKeys.BRIEFING_JSON] = updated.toJson() }
-        BriefingWidget().update(context, glanceId)
-    }
+    BriefingStore.updateBriefing(context) { it.copy(partnerDaysSince = partner, friendDaysSince = friends) }
 }
 
 /**
  * Recomputes just the gym-adherence ring ([computeGymRing]) against
- * whatever [HistoryEventDao] rows exist RIGHT NOW, and pushes it into every
- * placed widget instance's [NextTasksState.gymRing]/[BriefingState.gymLast7d]/
+ * whatever [HistoryEventDao] rows exist RIGHT NOW, and stores it as
+ * [NextTasksState.gymRing]/[BriefingState.gymLast7d]/
  * [BriefingState.gymTarget] -- the "one code path for 'given current
  * history, what does gym status look like now'" this file's log/skip-gym
  * quick actions need, shared with [LifeOpsComputeWorker]'s own periodic tick
@@ -310,26 +293,7 @@ internal suspend fun refreshSocialStateForAllWidgets(context: Context, db: LifeO
  */
 internal suspend fun refreshGymStateForAllWidgets(context: Context, db: LifeOpsDatabase, now: LocalDateTime) {
     val gymRing = RoutineRules.current(context, db, now).apply(computeGymRing(db, now))
-    val manager = GlanceAppWidgetManager(context)
-    for (glanceId in manager.getGlanceIds(BriefingWidget::class.java)) {
-        val currentNextTasks = try {
-            getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId)[WidgetKeys.NEXT_TASKS_JSON]
-                ?.let { NextTasksState.fromJson(it) }
-        } catch (e: JSONException) {
-            null
-        } ?: NextTasksState(tasks = emptyList())
-        persistNextTasksForInstance(context, glanceId, currentNextTasks.copy(gymRing = gymRing))
-
-        val currentBriefing = try {
-            getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId)[WidgetKeys.BRIEFING_JSON]
-                ?.let { BriefingState.fromJson(it) }
-        } catch (e: JSONException) {
-            null
-        } ?: BriefingState.empty()
-        val updated = currentBriefing.copy(gymLast7d = gymRing.gymLast7d, gymTarget = gymRing.gymTarget)
-        updateAppWidgetState(context, glanceId) { prefs -> prefs[WidgetKeys.BRIEFING_JSON] = updated.toJson() }
-        BriefingWidget().update(context, glanceId)
-    }
+    BriefingStore.setGym(context, gymRing)
 }
 
 /**
@@ -532,58 +496,18 @@ internal suspend fun runComputeTick(
 }
 
 // ---------------------------------------------------------------------
-// Widget-state persistence -- same shapes/keys the old server-fed path used,
-// so BriefingWidget's read side needs no change (see this file's top-level
-// kdoc's "what this tick actually wires" section).
+// Persistence -- everything goes through BriefingStore.
 // ---------------------------------------------------------------------
 
-/** Shared by [LifeOpsComputeWorker]'s periodic tick, [NextTasksPersistWorker]'s
- * FCM path, and [CompleteTaskAction], so a fresh [NextTasksState] is
- * persisted identically (including [PendingRemovals] reconciliation) from
- * any path. Moved here from the now-deleted `NextTasksRefreshWorker.kt`
- * (see this file's bottom section) -- logic unchanged. */
-internal suspend fun persistNextTasksForInstance(context: Context, glanceId: GlanceId, state: NextTasksState) {
-    updateAppWidgetState(context, glanceId) { prefs ->
-        val now = System.currentTimeMillis()
-        val pending = PendingRemovals.readActive(prefs, now)
-        if (pending.isEmpty()) {
-            prefs[WidgetKeys.NEXT_TASKS_JSON] = state.toJson()
-            return@updateAppWidgetState
-        }
-
-        val incomingIds = state.tasks.map { it.id }.toSet()
-        val confirmedComplete = pending.keys.filterNot { it in incomingIds }.toSet()
-        val stillPresent = pending.keys - confirmedComplete
-        val confirmedFailed = stillPresent.filter { id -> pending.getValue(id).isPastGrace(now) }.toSet()
-
-        val resolved = confirmedComplete + confirmedFailed
-        if (resolved.isNotEmpty()) PendingRemovals.clearConfirmed(prefs, resolved)
-
-        val toMask = stillPresent - confirmedFailed
-        val filtered = if (toMask.isEmpty()) state else state.copy(tasks = state.tasks.filterNot { it.id in toMask })
-        prefs[WidgetKeys.NEXT_TASKS_JSON] = filtered.toJson()
-    }
-    BriefingWidget().update(context, glanceId)
-}
-
-/** Applies one [ComputeTickResult] to every placed widget instance: the
- * next-tasks/gym-ring snapshot wholesale (via [persistNextTasksForInstance]),
- * and the attention/gym/money/coursework fields merged into whatever
- * [BriefingState] is already persisted (preserving fields this tick doesn't
- * compute, e.g. weather/sleep/notable events, the same "merge, don't
- * clobber" shape [refreshYnabCategoriesIfConfigured] already uses). */
+/** Stores one [ComputeTickResult]: the next-tasks/gym-ring snapshot wholesale,
+ * and the attention/gym/money/coursework fields merged into the stored
+ * [BriefingState] (preserving fields this tick doesn't compute, e.g.
+ * weather/sleep/notable events). */
 internal suspend fun applyComputeTickResult(context: Context, result: ComputeTickResult) {
-    val manager = GlanceAppWidgetManager(context)
-    for (glanceId in manager.getGlanceIds(BriefingWidget::class.java)) {
-        persistNextTasksForInstance(context, glanceId, result.nextTasks)
-
-        val current = try {
-            getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId)[WidgetKeys.BRIEFING_JSON]
-                ?.let { BriefingState.fromJson(it) }
-        } catch (e: JSONException) {
-            null
-        } ?: BriefingState.empty()
-
+    // Without a task account "0.0h" would read as a real, empty week.
+    val courseworkHours = result.courseworkHoursNext7d
+        .takeIf { result.hasLocalTasks || WidgetConfigStore.getFlowSavvyToken(context) != null }
+    BriefingStore.applyTick(context, result.nextTasks) { current ->
         // NOTE: `text` is deliberately left untouched (== current.text) here.
         // A prior task's brief asked for an on-device LLM call to populate
         // it, but `text`'s real Python-side source (`daily_briefing()` in
@@ -594,13 +518,11 @@ internal suspend fun applyComputeTickResult(context: Context, result: ComputeTic
         // silently reverse a documented architecture decision using an
         // invented prompt, not a faithful port -- flagged as this change's
         // primary judgment call rather than done silently.
-        val updated = current.copy(
+        current.copy(
             gymLast7d = result.gymLast7d,
             gymTarget = result.gymTarget,
             discretionaryDollars = result.discretionaryDollars ?: current.discretionaryDollars,
-            // Without a task account "0.0h" would read as a real, empty week.
-            courseworkHoursNext7d = result.courseworkHoursNext7d
-                .takeIf { result.hasLocalTasks || WidgetConfigStore.getFlowSavvyToken(context) != null },
+            courseworkHoursNext7d = courseworkHours,
             attentionState = result.attention.state.name.lowercase(),
             attentionSymbol = result.attention.symbol,
             attentionLabel = result.attention.label,
@@ -619,11 +541,6 @@ internal suspend fun applyComputeTickResult(context: Context, result: ComputeTic
             friendDaysSince = result.friendDaysSince ?: current.friendDaysSince,
             fetchedAtEpochMillis = System.currentTimeMillis(),
         )
-        updateAppWidgetState(context, glanceId) { prefs ->
-            prefs[WidgetKeys.BRIEFING_JSON] = updated.toJson()
-            prefs[WidgetKeys.LAST_FETCHED_AT] = System.currentTimeMillis()
-        }
-        BriefingWidget().update(context, glanceId)
     }
 }
 
@@ -703,7 +620,7 @@ class LifeOpsComputeWorker(
         // Unconditional, same as the old worker: a stuck optimistic
         // completion (PendingRemovals.kt) must revert even with zero
         // connectivity.
-        revertExpiredPendingCompletions(applicationContext)
+        BriefingStore.restoreExpired(applicationContext)
 
         // Best-effort, self-gated, and deliberately run before any
         // config/reachability check below -- same reasoning as the old
@@ -740,11 +657,10 @@ class LifeOpsComputeWorker(
 
         // Read here, BEFORE the FlowSavvy-configured branch below, so both
         // branches (configured and not) can use the same value -- neither
-        // depends on FlowSavvy itself (see readCurrentDiscretionaryDollars'
-        // own kdoc: it reads back what refreshYnabCategoriesIfConfigured,
-        // called unconditionally above, already computed from local YNAB
-        // state).
-        val discretionaryDollars = readCurrentDiscretionaryDollars(applicationContext)
+        // depends on FlowSavvy itself: it is what
+        // refreshYnabCategoriesIfConfigured, called unconditionally above,
+        // already computed from local YNAB state.
+        val discretionaryDollars = BriefingStore.read(applicationContext).briefing?.discretionaryCurrentDollars
 
         // Read BEFORE this tick's own FlowSavvy fetch below -- see
         // OnDeviceSystemHealth.kt's top-level kdoc point 6 for why computing
@@ -881,57 +797,6 @@ class LifeOpsComputeWorker(
         return Result.success()
     }
 
-    /** Reads back whatever `discretionaryCurrentDollars`
-     * [refreshYnabCategoriesIfConfigured] just computed (from any placed
-     * widget instance's persisted [BriefingState] -- they're all written the
-     * same value in the same call) so this tick's [AttentionFacts] uses the
-     * real, current YNAB figure rather than re-deriving it. `null` if no
-     * widget instance exists yet or none has a YNAB figure -- the money
-     * branch of [Attention.compute] already treats `null` as "not
-     * applicable," not "zero." */
-    private suspend fun readCurrentDiscretionaryDollars(context: Context): Int? {
-        val manager = GlanceAppWidgetManager(context)
-        for (glanceId in manager.getGlanceIds(BriefingWidget::class.java)) {
-            val value = try {
-                getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId)[WidgetKeys.BRIEFING_JSON]
-                    ?.let { BriefingState.fromJson(it) }
-                    ?.discretionaryCurrentDollars
-            } catch (e: JSONException) {
-                null
-            }
-            if (value != null) return value
-        }
-        return null
-    }
-
-    /** Restores any task whose pending completion (checkbox tap) has passed
-     * the ~10-min hard timeout without ever being confirmed complete or
-     * confirmed failed -- see [PendingRemovals.takeExpired]. Moved here from
-     * the now-deleted `NextTasksRefreshWorker.kt`, unchanged. */
-    private suspend fun revertExpiredPendingCompletions(context: Context) {
-        val manager = GlanceAppWidgetManager(context)
-        val now = System.currentTimeMillis()
-        for (glanceId in manager.getGlanceIds(BriefingWidget::class.java)) {
-            var didRestore = false
-            updateAppWidgetState(context, glanceId) { prefs ->
-                val expired = PendingRemovals.takeExpired(prefs, now)
-                if (expired.isEmpty()) return@updateAppWidgetState
-                val currentJson = prefs[WidgetKeys.NEXT_TASKS_JSON] ?: return@updateAppWidgetState
-                val current = try {
-                    NextTasksState.fromJson(currentJson)
-                } catch (e: JSONException) {
-                    return@updateAppWidgetState
-                }
-                val existingIds = current.tasks.map { it.id }.toSet()
-                val restored = expired.filterNot { it.id in existingIds }
-                if (restored.isEmpty()) return@updateAppWidgetState
-                prefs[WidgetKeys.NEXT_TASKS_JSON] = current.copy(tasks = current.tasks + restored).toJson()
-                didRestore = true
-            }
-            if (didRestore) BriefingWidget().update(context, glanceId)
-        }
-    }
-
     companion object {
         private const val TAG = "LifeOpsComputeWorker"
         const val INPUT_FORCE_YNAB_REFRESH = "force_ynab_refresh"
@@ -945,7 +810,7 @@ class LifeOpsComputeWorker(
          * manual tap landing while the periodic tick happened to be running,
          * could execute [LifeOpsComputeWorker.doWork] concurrently on two
          * threads -- both read-merge-write [applyComputeTickResult]'s
-         * per-instance Glance state independently, so the loser's write
+         * stored summary independently, so the loser's write
          * (its `nudges`/`attentionState`) could be silently clobbered by the
          * winner's stale `current` read. Routing every manual trigger through
          * [enqueueOnce] with `ExistingWorkPolicy.KEEP` collapses redundant

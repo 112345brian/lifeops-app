@@ -2,7 +2,6 @@ package com.lifeops.briefing
 
 import android.content.Context
 import android.util.Log
-import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.lifeops.briefing.data.NextTasksState
@@ -31,13 +30,8 @@ class NextTasksPersistWorker(
             Log.e(TAG, "malformed FCM next-tasks payload", e)
             return@withContext Result.failure()
         }
-        val manager = GlanceAppWidgetManager(applicationContext)
-        for (glanceId in manager.getGlanceIds(BriefingWidget::class.java)) {
-            // Shared with LifeOpsComputeWorker's periodic pull so a fresh
-            // NextTasksState is persisted identically (including the
-            // PendingRemovals filtering) from either path.
-            persistNextTasksForInstance(applicationContext, glanceId, state)
-        }
+        // Filtered through PendingRemovals, the same as the periodic pull.
+        BriefingStore.persistNextTasks(applicationContext, state)
         // Confirm receipt so the server knows this push actually landed
         // (see runner.py's _push_with_ack) instead of just trusting its own
         // send() call.

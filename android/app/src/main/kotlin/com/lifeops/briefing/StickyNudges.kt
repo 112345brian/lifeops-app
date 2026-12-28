@@ -1,12 +1,6 @@
 package com.lifeops.briefing
 
 import android.content.Context
-import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.state.getAppWidgetState
-import androidx.glance.appwidget.state.updateAppWidgetState
-import androidx.glance.state.PreferencesGlanceStateDefinition
-import com.lifeops.briefing.data.BriefingState
-import org.json.JSONException
 import org.json.JSONObject
 import java.time.LocalDate
 
@@ -42,22 +36,14 @@ internal object StickyNudges {
     fun active(context: Context, today: LocalDate): List<String> =
         listOf(GYM, DIGEST).mapNotNull { key -> read(context, key)?.takeIf { it.second >= today }?.first }
 
-    /** Sets (or, with null [text], clears) a nudge and shows the change on every widget now. */
+    /** Sets (or, with null [text], clears) a nudge and shows the change everywhere now. */
     suspend fun publish(context: Context, key: String, text: String?, until: LocalDate) {
         val old = read(context, key)?.first
         if (text == null) clear(context, key) else set(context, key, text, until)
         if (text == null && old == null) return
-        for (glanceId in GlanceAppWidgetManager(context).getGlanceIds(BriefingWidget::class.java)) {
-            val current = try {
-                getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId)[WidgetKeys.BRIEFING_JSON]
-                    ?.let { BriefingState.fromJson(it) }
-            } catch (e: JSONException) {
-                null
-            } ?: BriefingState.empty()
+        BriefingStore.updateBriefing(context) { current ->
             val nudges = current.nudges.filterNot { it == old || it == text } + listOfNotNull(text)
-            val updated = current.copy(nudges = nudges) // StickyNudges
-            updateAppWidgetState(context, glanceId) { prefs -> prefs[WidgetKeys.BRIEFING_JSON] = updated.toJson() }
-            BriefingWidget().update(context, glanceId)
+            current.copy(nudges = nudges) // StickyNudges
         }
     }
 }

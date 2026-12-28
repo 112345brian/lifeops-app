@@ -189,18 +189,9 @@ class WidgetConfigActivity : ComponentActivity() {
         } catch (e: org.json.JSONException) {
             fallback
         }
-        val state = try {
-            prefs[WidgetKeys.BRIEFING_JSON]?.let { BriefingState.fromJson(it) }
-        } catch (e: org.json.JSONException) {
-            null
-        }
-        val nextTasks = try {
-            prefs[WidgetKeys.NEXT_TASKS_JSON]?.let { NextTasksState.fromJson(it) }
-        } catch (e: org.json.JSONException) {
-            null
-        }
+        val stored = BriefingStore.read(this)
         val cadence = socialCadence(LifeOpsDatabase.getInstance(this).routineDao().getAll())
-        return ConfigScreenData(config, state, nextTasks, cadence, RuleStore(this).labels)
+        return ConfigScreenData(config, stored.briefing, stored.nextTasks, cadence, RuleStore(this).labels)
     }
 
     private suspend fun saveAndFinish(appWidgetId: Int, glanceId: GlanceId, config: WidgetDisplayConfig) {

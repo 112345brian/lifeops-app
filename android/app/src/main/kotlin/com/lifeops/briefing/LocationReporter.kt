@@ -18,7 +18,7 @@ import org.json.JSONObject
  * Best-effort phone-location report, piggybacked on
  * [LifeOpsComputeWorker]'s existing 15-minute periodic cycle rather than
  * scheduling its own timer -- same reasoning as
- * [LifeOpsComputeWorker.revertExpiredPendingCompletions]. Gated to
+ * [BriefingStore.restoreExpired]. Gated to
  * [MIN_INTERVAL_MS] so this is a handful of one-shot GPS fixes a day (the
  * thing the user actually asked for), not a fix on every 15-min tick --
  * that's the whole battery story here: one balanced-power

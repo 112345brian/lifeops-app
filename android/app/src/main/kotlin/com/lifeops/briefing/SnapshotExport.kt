@@ -39,9 +39,9 @@ object SnapshotExport {
         try {
             val today = TodayRepository.load(context)
             val events = events(context)
-            // Without a placed widget there is no computed state, and writing an
-            // empty one would read as "nothing is due" on the computer.
-            if (today.noWidgetPlaced) {
+            // Before the first computation an empty summary would read as
+            // "nothing is due" on the computer.
+            if (!today.computed) {
                 if (events.isEmpty()) clearEvents(context, remote)
                 return
             }

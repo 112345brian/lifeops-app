@@ -2,11 +2,6 @@ package com.lifeops.briefing
 
 import android.content.Context
 import android.util.Log
-import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.state.getAppWidgetState
-import androidx.glance.appwidget.state.updateAppWidgetState
-import androidx.glance.state.PreferencesGlanceStateDefinition
-import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.YnabCategoryBalance
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -65,15 +60,8 @@ internal suspend fun refreshYnabCategoriesIfConfigured(context: Context, force: 
     val discretionarySum = balances.filter { it.name.lowercase() in discretionaryNames }
         .sumOf { it.dollars }
 
-    val manager = GlanceAppWidgetManager(context)
-    for (glanceId in manager.getGlanceIds(BriefingWidget::class.java)) {
-        val current = try {
-            getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId)[WidgetKeys.BRIEFING_JSON]
-                ?.let { BriefingState.fromJson(it) }
-        } catch (e: Exception) {
-            null
-        } ?: BriefingState.empty()
-        val updated = current.copy(
+    BriefingStore.updateBriefing(context) { current ->
+        current.copy(
             ynabCategoryBalances = balances,
             discretionaryCurrentDollars = if (discretionaryNames.isNotEmpty()) {
                 discretionarySum
@@ -82,11 +70,6 @@ internal suspend fun refreshYnabCategoriesIfConfigured(context: Context, force: 
             },
             fetchedAtEpochMillis = System.currentTimeMillis(),
         )
-        updateAppWidgetState(context, glanceId) { prefs ->
-            prefs[WidgetKeys.BRIEFING_JSON] = updated.toJson()
-            updated.fetchedAtEpochMillis?.let { prefs[WidgetKeys.LAST_FETCHED_AT] = it }
-        }
-        BriefingWidget().update(context, glanceId)
     }
 }
 

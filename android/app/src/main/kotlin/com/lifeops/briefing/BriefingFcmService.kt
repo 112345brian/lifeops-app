@@ -1,11 +1,6 @@
 package com.lifeops.briefing
 
-import android.content.Context
 import android.util.Log
-import androidx.glance.GlanceId
-import androidx.glance.appwidget.state.getAppWidgetState
-import androidx.glance.appwidget.state.updateAppWidgetState
-import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.work.BackoffPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
@@ -91,24 +86,6 @@ class BriefingFcmService : FirebaseMessagingService() {
         WorkManager.getInstance(applicationContext).enqueue(request)
     }
 
-}
-
-/** Shared by BriefingFcmService's push path and LifeOpsComputeWorker's
- * periodic pull so a fresh BriefingState is persisted identically from
- * either path. */
-internal suspend fun persistBriefingForInstance(context: Context, glanceId: GlanceId, state: BriefingState) {
-    val existingState = try {
-        getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId)[WidgetKeys.BRIEFING_JSON]
-            ?.let { BriefingState.fromJson(it) }
-    } catch (e: Exception) {
-        null
-    }
-    val mergedState = state.withLocalYnabFallback(existingState)
-    updateAppWidgetState(context, glanceId) { prefs ->
-        prefs[WidgetKeys.BRIEFING_JSON] = mergedState.toJson()
-        mergedState.fetchedAtEpochMillis?.let { prefs[WidgetKeys.LAST_FETCHED_AT] = it }
-    }
-    BriefingWidget().update(context, glanceId)
 }
 
 internal fun BriefingState.withLocalYnabFallback(existingState: BriefingState?): BriefingState {

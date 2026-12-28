@@ -271,7 +271,7 @@ object RoutineRules {
             r.constraintsJson?.let { runCatching { JSONObject(it) }.getOrNull() }?.let { constraints.put(r.id, it) }
         }
         val gym = computeGymPlanRespectingBlocks(db, now, busyEvenings = PhoneCalendar.gymEvenings(context, now.toLocalDate()))
-        // What the widgets last showed: money, sleep, weather, coursework.
+        // What was last worked out: money, sleep, weather, coursework.
         val briefing = try {
             TodayRepository.load(context).briefing
         } catch (e: CancellationException) {

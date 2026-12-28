@@ -7,14 +7,11 @@ import androidx.datastore.preferences.core.stringPreferencesKey
  * here so the UI, the ntfy broadcast receiver, the next-tasks worker, and the
  * settings screen agree without needing to read each other's code. */
 object WidgetKeys {
-    // Glance per-widget state (PreferencesGlanceStateDefinition).
-    // Written by BriefingReceiver on each ntfy "briefing-data" broadcast, read
-    // by BriefingWidget.provideGlance.
-    val BRIEFING_JSON = stringPreferencesKey("briefing_json") // BriefingState serialized as JSON, or absent if never received
-    val LAST_FETCHED_AT = longPreferencesKey("last_fetched_at") // epoch millis the broadcast was received
-    // Written by LifeOpsComputeWorker (periodic pull) and CompleteTaskAction
-    // (optimistic local removal on tap), read by BriefingWidget.provideGlance.
-    val NEXT_TASKS_JSON = stringPreferencesKey("next_tasks_json") // NextTasksState serialized as JSON, or absent if never fetched
+    // Keys of the app-wide summary in BriefingStore, which alone may use them. Widgets
+    // placed by an earlier version still hold them in their own state, until migrated.
+    val BRIEFING_JSON = stringPreferencesKey("briefing_json") // BriefingState as JSON
+    val LAST_FETCHED_AT = longPreferencesKey("last_fetched_at") // epoch millis of that briefing
+    val NEXT_TASKS_JSON = stringPreferencesKey("next_tasks_json") // NextTasksState as JSON
     // {taskId: {tappedAt, title, start}} for tasks completed locally
     // (checkbox tap) but not yet confirmed reflected server-side. A full
     // refresh landing before the ~2-min ntfy->ingest completion cycle

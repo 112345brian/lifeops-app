@@ -42,19 +42,13 @@ import kotlin.math.min
 /**
  * The Glance widget itself: describes what to render for each widget instance.
  *
- * Reads the persisted [BriefingState] (serialized JSON under
- * [WidgetKeys.BRIEFING_JSON]), [NextTasksState] (under
- * [WidgetKeys.NEXT_TASKS_JSON]), and this instance's [WidgetDisplayConfig]
+ * Reads the app-wide [BriefingState] and [NextTasksState] from
+ * [BriefingStore], and this instance's [WidgetDisplayConfig]
  * (under [WidgetKeys.DISPLAY_CONFIG_JSON], set via WidgetConfigActivity's
  * per-instance widget-configure screen) and renders: markdown-ish bold/plain
  * briefing text, a small stat row, a "received" timestamp, and up to a few
  * upcoming tasks with real checkboxes. Tapping the body (outside a checkbox)
  * opens the control panel.
- *
- * Briefing state is written by [BriefingReceiver] whenever ntfy delivers a
- * "briefing-data" push (push-only, no polling). Next-tasks state is written
- * by [LifeOpsComputeWorker]'s periodic pull and by [CompleteTaskAction]'s
- * immediate update after a checkbox tap.
  */
 /** Single GlanceAppWidget shared by every receiver -- the full "LifeOps
  * Briefing" widget AND the single-stat presets (GymWidgetReceiver etc., see
@@ -96,30 +90,21 @@ class BriefingWidget : GlanceAppWidget() {
         val routineDao = LifeOpsDatabase.getInstance(context).routineDao()
         val routinesNow = routineDao.getAll()
         val routinesFlow = routineDao.observeAll()
+        // The summary is app-wide, so a newly placed widget shows it at once.
+        val summaryFlow = BriefingStore.flow(context)
+        val summaryNow = BriefingStore.read(context)
         provideContent {
+            val summary by summaryFlow.collectAsState(summaryNow)
             val owned by ownedFlow.collectAsState(ownedNow)
             val routines by routinesFlow.collectAsState(routinesNow)
             val prefs = currentState<Preferences>()
-            // One malformed persisted field (e.g. a task object missing its
-            // required "id") must not blank the ENTIRE widget -- fall back
-            // to empty for just that piece rather than letting a JSONException
-            // escape provideContent and take down title/text/stats/events too.
-            val briefingJson = prefs[WidgetKeys.BRIEFING_JSON]
-            val briefing = try {
-                if (briefingJson != null) BriefingState.fromJson(briefingJson) else BriefingState.empty()
-            } catch (e: org.json.JSONException) {
-                BriefingState.empty()
-            }
-            val nextTasksJson = prefs[WidgetKeys.NEXT_TASKS_JSON]
-            val synced = try {
-                if (nextTasksJson != null) NextTasksState.fromJson(nextTasksJson) else NextTasksState.empty()
-            } catch (e: org.json.JSONException) {
-                NextTasksState.empty()
-            }
+            // An unreadable part is empty on its own, so the rest still draws.
+            val briefing = summary.briefing ?: BriefingState.empty()
+            val synced = summary.nextTasks ?: NextTasksState.empty()
             // Phone events are added at draw time and never persisted, so a
             // moved or unticked one cannot linger.
             val calendarRevision by PhoneCalendar.revision.collectAsState()
-            val nextTasks = remember(nextTasksJson, prefs[WidgetKeys.LAST_FETCHED_AT], calendarRevision) {
+            val nextTasks = remember(synced, summary.lastFetchedAt, calendarRevision) {
                 PhoneCalendar.addToday(context, synced)
             }
             val configJson = prefs[WidgetKeys.DISPLAY_CONFIG_JSON]
@@ -129,9 +114,7 @@ class BriefingWidget : GlanceAppWidget() {
                 fallbackConfig
             }
 
-            // Plain SharedPreferences read (not the per-GlanceId Preferences
-            // DataStore above) -- see PhoneWeather.kt: this is a global,
-            // phone-wide cache, not per-widget-instance state, written
+            // Plain SharedPreferences read -- see PhoneWeather.kt: a phone-wide cache, written
             // independently of whether the panel is configured at all.
             val phoneWeather = readCachedPhoneWeather(context)
 
