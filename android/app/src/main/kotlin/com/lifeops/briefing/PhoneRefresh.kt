@@ -3,7 +3,8 @@ package com.lifeops.briefing
 import android.content.Context
 import com.lifeops.briefing.ai.AiSettings
 import com.lifeops.briefing.ai.Refresher
-import com.lifeops.briefing.ai.judgePrompt
+import com.lifeops.briefing.ai.askSummary
+import com.lifeops.briefing.scheduling.syncFits
 import com.lifeops.briefing.ai.provider
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.PhoneCalendar
@@ -30,7 +31,9 @@ object PhoneRefresh {
                 // Without the calendar permission the tasks are still judged.
                 val events = runCatching { PhoneCalendar.events(app, now, now.plus(Duration.ofDays(7)), zone) }
                     .getOrDefault(emptyList())
-                ai.provider().complete(judgePrompt(tasks, events, now, zone), 400)
+                val hours = planningHours(app)
+                val fits = syncFits(tasks, hours, now, zone, runCatching { upcomingBusy(app) }.getOrDefault(emptyList()))
+                askSummary(tasks, events, fits, hours, now, zone) { ai.provider().complete(it, 30) }
             },
             keep = { it.save(app.filesDir) },
         )

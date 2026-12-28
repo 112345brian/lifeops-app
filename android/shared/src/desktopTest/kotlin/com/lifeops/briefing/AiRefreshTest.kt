@@ -6,6 +6,7 @@ import com.lifeops.briefing.ai.AiSettings
 import com.lifeops.briefing.ai.RefreshState
 import com.lifeops.briefing.ai.Refresher
 import com.lifeops.briefing.ai.Suggestion
+import com.lifeops.briefing.ai.Summary
 import com.lifeops.briefing.ai.judgePrompt
 import com.lifeops.briefing.ai.provider
 import com.lifeops.briefing.ai.safeAiAddress
@@ -183,7 +184,7 @@ class AiRefreshTest {
         val order = mutableListOf<String>()
         var kept: Suggestion? = null
         val refresher = Refresher(now = { 7 })
-        refresher.start({ order.add("reload") }, { order.add("judge"); " Move it. " }, { kept = it })
+        refresher.start({ order.add("reload") }, { order.add("judge"); Summary(" Move it. ") }, { kept = it })
         val done = refresher.finished() as RefreshState.Done
         assertEquals(listOf("reload", "judge"), order)
         assertEquals("Move it.", done.suggestion.text)
@@ -192,12 +193,26 @@ class AiRefreshTest {
     }
 
     @Test
+    fun `a reply with no line to show keeps a blank one, over the last`() {
+        for (reply in listOf(null, "NONE", "x".repeat(41), "One.\nTwo.")) {
+            var kept: Suggestion? = null
+            val refresher = Refresher(now = { 7 })
+            refresher.start({}, { Summary(reply) }, { kept = it })
+            refresher.finished()
+            assertEquals(reply, "", kept!!.text)
+        }
+        val refresher = Refresher()
+        refresher.start({}, { Summary("  ") }, {})
+        assertEquals(RefreshState.Failed("Empty answer"), refresher.finished())
+    }
+
+    @Test
     fun `a failed or stuck reload does not stop the question`() {
         val failing = Refresher()
-        failing.start({ error("offline") }, { "yes" }, {})
+        failing.start({ error("offline") }, { Summary("yes") }, {})
         assertTrue(failing.finished() is RefreshState.Done)
         val stuck = Refresher(reloadTimeoutMs = 100)
-        stuck.start({ Thread.sleep(3_000) }, { "yes" }, {})
+        stuck.start({ Thread.sleep(3_000) }, { Summary("yes") }, {})
         assertTrue(stuck.finished() is RefreshState.Done)
     }
 
@@ -205,7 +220,7 @@ class AiRefreshTest {
     fun `a model that never answers ends as timed out and keeps nothing`() {
         var kept = false
         val refresher = Refresher(judgeTimeoutMs = 100)
-        refresher.start({}, { release.await(5, TimeUnit.SECONDS); "late" }, { kept = true })
+        refresher.start({}, { release.await(5, TimeUnit.SECONDS); Summary("late") }, { kept = true })
         assertEquals(RefreshState.Failed("Timed out"), refresher.finished())
         release.countDown()
         Thread.sleep(200)
@@ -219,11 +234,11 @@ class AiRefreshTest {
         var asked = 0
         val refresher = Refresher()
         refresher.start({}, { asked++; gate.await(); throw AiError("Key rejected") }, {})
-        refresher.start({}, { asked++; "other" }, {})
+        refresher.start({}, { asked++; Summary("other") }, {})
         gate.complete(Unit)
         assertEquals(RefreshState.Failed("Key rejected"), refresher.finished())
         assertEquals(1, asked)
-        refresher.start({}, { "again" }, {})
+        refresher.start({}, { Summary("again") }, {})
         withTimeout(10_000) { refresher.state.first { it is RefreshState.Done } }
         Unit
     }
@@ -234,7 +249,7 @@ class AiRefreshTest {
         refresher.start({}, { error("secret detail") }, {})
         assertEquals(RefreshState.Failed("Failed"), refresher.finished())
         val unsaved = Refresher()
-        unsaved.start({}, { "x" }, { error("disk full") })
+        unsaved.start({}, { Summary("x") }, { error("disk full") })
         assertEquals(RefreshState.Failed("Failed"), unsaved.finished())
     }
 

@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ai.competingTasks
+import com.lifeops.briefing.ai.summaryLine
 import com.lifeops.briefing.scheduling.syncTaskOrder
 import com.lifeops.briefing.ai.SUGGESTION_FILE_NAME
 import com.lifeops.briefing.data.NextTask
@@ -160,6 +162,7 @@ private const val RERUN_SETTLE_MS = 2 * 60_000L
 private const val NO_ANSWER = "No answer. Ask again."
 
 private const val MAX_SUGGESTION = 1500
+private const val NOTHING_COMPETES = "Nothing competes"
 
 /** Shared with the phone and with Refresh. */
 typealias Suggestion = com.lifeops.briefing.ai.Suggestion
@@ -234,20 +237,27 @@ class Watcher(
             is Reply.Answered -> {
                 val text = reply.text.take(MAX_SUGGESTION)
                 record(at, sent, "answered", text)
-                suggest(at, text, sent)
+                suggest(at, text, sent, list.tasks, calendar, evaluation)
                 return Poll(evaluation, reply, publish() ?: problem)
             }
         }
         return Poll(evaluation, reply, problem)
     }
 
-    private fun suggest(at: Instant, text: String, about: List<Trigger>) {
-        // One about the plan as a whole stays; one about tasks goes when they do.
-        val tasks = if (about.any { it.taskId.isBlank() }) emptyList() else about.map { it.taskId }.distinct()
+    /** Keeps the line in [reply], or a blank one that shows nothing; returns the line. */
+    private fun suggest(
+        at: Instant, reply: String, about: List<Trigger>, all: List<SyncTask>, calendar: List<CalendarEvent>,
+        evaluation: Evaluation,
+    ): String? {
+        val pressed = competingTasks(all, calendar, evaluation.fits, at, zone)
+        val line = summaryLine(reply).takeIf { pressed.isNotEmpty() }
+        // One about the plan goes when nothing pressed is left; one about tasks goes when they do.
+        val tasks = if (about.any { it.taskId.isBlank() }) pressed else about.map { it.taskId }.distinct()
         writeAtomically(
             File(stateDir, SUGGESTION_FILE_NAME),
-            Suggestion(UUID.randomUUID().toString(), at.toEpochMilli(), text, tasks).toJson(),
+            Suggestion(UUID.randomUUID().toString(), at.toEpochMilli(), line.orEmpty(), tasks).toJson(),
         )
+        return line
     }
 
     /**
@@ -298,6 +308,11 @@ class Watcher(
             return breakDown(ask, task, tasks, state, before, at)
         }
 
+        if (task == null && competingTasks(tasks, calendar, evaluation.fits, at, zone).isEmpty()) {
+            suggest(at, "", listOf(Trigger(TriggerKind.ASKED, "ask:${ask.id}", "", ask.at)), tasks, calendar, evaluation)
+            return null to set(AskState.ANSWERED, NOTHING_COMPETES)
+        }
+
         val others = if (task != null) emptyList()
         else open.sortedWith(syncTaskOrder(evaluation.fits)).take(MAX_ASKED_TASKS).map { it.id }
         val sheet = task?.takeIf { t -> t.shape != null && items(t).any { !isDone(it, t) } }?.let(hooks::worksheet)
@@ -327,8 +342,8 @@ class Watcher(
             is Reply.Answered -> {
                 val text = reply.text.take(MAX_SUGGESTION)
                 record(at, listOf(trigger), "answered", text)
-                suggest(at, text, listOf(trigger))
-                set(AskState.ANSWERED, text)
+                val line = suggest(at, text, listOf(trigger), tasks, calendar, evaluation)
+                set(AskState.ANSWERED, line ?: NOTHING_COMPETES)
             }
         }
     }

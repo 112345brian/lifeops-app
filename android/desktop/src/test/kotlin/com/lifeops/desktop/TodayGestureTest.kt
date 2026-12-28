@@ -143,7 +143,7 @@ class TodayGestureTest {
         val content: @Composable (MutableList<String>) -> Unit = { said ->
             TodaySummary(
                 reasons, NextTasksState.empty(), reasonActions = { actions(said) },
-                update = "**Do the essay first.**\nThen the gym.",
+                update = "**Do the essay first.**",
             )
         }
         // No row to act on while the update is showing.

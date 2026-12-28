@@ -336,6 +336,13 @@ fun Duration.words(): String {
 /** "late by 2 days", or how much time is missing when it would never be done. */
 fun Fit.howShort(): String = lateDays?.let { "Late by $it ${if (it == 1L) "day" else "days"}" } ?: "Short by ${spare.words()}"
 
+/** What a model is told of a task pressed for time; null for one with time to spare. */
+fun Fit.pressure(): String? = when {
+    short -> "SHORT: ${howShort()}"
+    tight -> "TIGHT: ${spare.words()} to spare"
+    else -> null
+}
+
 /** The verdict in words, the same on phone and desktop. [id] is the task it is shown on. */
 fun Fit.label(id: String, title: (String) -> String?): String = when {
     overdue -> "Overdue"

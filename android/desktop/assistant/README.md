@@ -82,7 +82,7 @@ It looks every `pollSeconds` (30). A question waits `batchMinutes` (10) so that 
 
 ### Ask Claude
 
-"Ask Claude" on the phone (Today for the whole plan, or on a task) and on the desktop (Today, or on a task) asks again however often it was asked before. It does not wait for a batch and has its own cap, `maxManualPerDay` (10). It needs `"judge": true` and the watcher running. About a task with a worksheet and unfinished items, it rates them again.
+"Ask Claude" on the phone (Today for the whole plan, or on a task) and on the desktop (Today, or on a task) asks again however often it was asked before. It does not wait for a batch and has its own cap, `maxManualPerDay` (10). It needs `"judge": true` and the watcher running. About a task with a worksheet and unfinished items, it rates them again. An answer is one line of at most 40 characters saying which task wins and what can slip. About the plan as a whole, Claude is asked only when a task is short or tight and something else could give way; otherwise the answer is "Nothing competes".
 
 The line under the button says what became of it: asking, looking, the answer, or why not (turned off, limit reached, task gone). With nothing from the computer for 2 minutes it says the computer is off or the watcher is not running; a request seen more than an hour late is refused rather than answered out of date. The phone needs no new Firebase rules: the request is one more line among the task changes. The phone only sees the answer while the app is open, or at its next background tick.
 

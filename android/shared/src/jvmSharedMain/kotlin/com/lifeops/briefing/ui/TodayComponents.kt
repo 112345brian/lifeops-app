@@ -140,12 +140,6 @@ private fun headline(count: Int): String = when (count) {
  * The yellow sign. With an update from the model it has two pages, the update
  * first; a swipe that no row takes turns them, and so do the dots.
  */
-/** A suggestion's first line, and everything after it. */
-internal fun leadAndRest(text: String): Pair<String, String> {
-    val lines = text.trim().lines()
-    return lines.first().trim() to lines.drop(1).joinToString("\n").trim()
-}
-
 @Composable
 private fun AttentionSign(
     briefing: BriefingState,
@@ -183,12 +177,7 @@ private fun AttentionSign(
             }
             if (shown == 0) {
                 Column(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    update?.let {
-                        // The first line leads; the rest reads as ordinary text.
-                        val (lead, rest) = leadAndRest(it)
-                        Text(markdownText(lead), fontSize = 22.sp, lineHeight = 27.sp, fontWeight = FontWeight.Black)
-                        if (rest.isNotEmpty()) Text(markdownText(rest), fontSize = 15.sp, lineHeight = 21.sp)
-                    }
+                    update?.let { Text(markdownText(it), fontSize = 22.sp, lineHeight = 27.sp, fontWeight = FontWeight.Black) }
                 }
             } else {
                 Mechanical(briefing, nextTasks, notice, actionsFor, allSeen)

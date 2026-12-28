@@ -14,6 +14,9 @@ import com.lifeops.briefing.scheduling.Due
 import com.lifeops.briefing.scheduling.Fit
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
+import com.lifeops.briefing.ai.hoursLine
+import com.lifeops.briefing.ai.summaryRules
+import com.lifeops.briefing.scheduling.pressure
 import com.lifeops.briefing.scheduling.busySpans
 import com.lifeops.briefing.scheduling.mergedSpans
 import com.lifeops.briefing.scheduling.howShort
@@ -381,13 +384,12 @@ fun judgmentMessage(
     val asked = triggers.any { it.kind == TriggerKind.ASKED }
     val questions = triggers.mapNotNull { trigger ->
         if (trigger.kind == TriggerKind.ASKED && trigger.taskId.isEmpty()) {
-            return@mapNotNull "- Look at the whole plan again: what matters most, does it fit, what should move, " +
-                "and is any guessed estimate wrong?"
+            return@mapNotNull "- Which of these wins, and what can slip?"
         }
         val name = handle[trigger.taskId] ?: return@mapNotNull null
         when (trigger.kind) {
             TriggerKind.LATE_CHOICE -> "- $name no longer fits before its deadline. Any of " +
-                trigger.others.mapNotNull(handle::get).joinToString(", ") + " could move. Which should, and why?"
+                trigger.others.mapNotNull(handle::get).joinToString(", ") + " could move. Which should?"
             TriggerKind.NO_ESTIMATE -> "- $name is new and has no time estimate. How long is it likely to take?"
             TriggerKind.UNRATED_ITEMS -> "- $name has ${byId[trigger.taskId]?.let(hooks::unratedItems)} worksheet items " +
                 "with no difficulty rating. Read its worksheet and rate them."
@@ -403,7 +405,7 @@ fun judgmentMessage(
                 .put("minutes_left", task.remainingDurationMillis / 60_000)
                 .putOpt("due", task.deadlineEpochMillis?.let { dueText(it, zone) })
                 .put("priority", task.priority).put("minutes_guessed", task.estimateGuessed)
-                .putOpt("verdict", fits[id]?.let { if (it.short) it.howShort() else null })
+                .putOpt("verdict", fits[id]?.pressure())
         }))
         .put("events", JSONArray(calendar.filter { it.busy && it.span.end > now }.sortedBy { it.span.start }.take(MAX_EVENTS).map {
             JSONObject().put("title", cleanText(it.title)).put("start", dueText(it.span.start.toEpochMilli(), zone))
@@ -433,7 +435,8 @@ fun judgmentMessage(
             appendLine("Change nothing else.")
         }
         appendLine("Now: ${dueText(now.toEpochMilli(), zone)}. Working hours today: ${hours.on(now.atZone(zone).toLocalDate()).toMinutes() / 60.0}.")
-        appendLine("Answer in at most five short lines, naming tasks by title. It is shown on a phone.")
+        appendLine(hoursLine(hours, now, zone))
+        appendLine(summaryRules("A task with a verdict is short of time or barely has enough"))
         appendLine()
         questions.forEach(::appendLine)
         appendLine()
