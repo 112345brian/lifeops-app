@@ -43,7 +43,6 @@ class TaskEditScreenTest {
         override fun fixLast(id: String, minutes: Long) { calls += "fix $id" }
         override fun change(id: String, edit: (SyncTask) -> SyncTask) { calls += "change $id" }
         override fun finishItem(id: String, item: String) { calls += "item $id" }
-        override fun ask(id: String?) { calls += "ask $id" }
     }
 
     @Composable
@@ -88,11 +87,11 @@ class TaskEditScreenTest {
     @Test
     fun `an open task can be worked on`() = runComposeUiTest {
         setContent { Panel(task) }
-        for (label in listOf("Mark done", "Start", "Log 15 min", "Ask Claude", "Delete")) press(label)
+        for (label in listOf("Mark done", "Start", "Log 15 min", "Delete")) press(label)
         onNodeWithText("Waits for").assertExists()
         onNodeWithText("Steps").assertExists()
         assertEquals(
-            listOf("completed local:1 true", "start local:1", "log local:1 15", "ask local:1", "asked to delete"), calls,
+            listOf("completed local:1 true", "start local:1", "log local:1 15", "asked to delete"), calls,
         )
     }
 

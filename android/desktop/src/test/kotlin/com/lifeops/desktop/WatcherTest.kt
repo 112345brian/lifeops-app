@@ -1,6 +1,7 @@
 package com.lifeops.desktop
 
 import com.lifeops.briefing.ai.SUGGESTION_FILE_NAME
+import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.asUnits
 import com.lifeops.briefing.attach.Attachment
 import com.lifeops.briefing.attach.Kind
@@ -421,6 +422,19 @@ class WatcherTest {
         val message = judgmentMessage(sent, listOf(task), emptyList(), emptyMap(), WorkHours(Duration.ofHours(3)), now, ZONE,
             hooks, grant = Grant(estimate = listOf(id)))
         assertFalse(message.contains('@'))
+    }
+
+    @Test
+    fun `a question about the whole plan names the FlowSavvy tasks not held here`() {
+        val task = asUnits(store.add("Set", null), 2)
+        val scheduled = listOf(NextTask(task.id, "Already here", null), NextTask("fs-9", "Essay in FlowSavvy", "2027-01-04T10:00:00"))
+        fun message(about: String) = judgmentMessage(
+            listOf(Trigger(TriggerKind.ASKED, "ask:1", about, 0)), listOf(task), emptyList(), emptyMap(),
+            WorkHours(Duration.ofHours(3)), now, ZONE, scheduled = scheduled,
+        )
+        assertTrue(message("").contains("Essay in FlowSavvy"))
+        assertFalse(message("").contains("Already here"))
+        assertFalse(message(task.id).contains("Essay in FlowSavvy"))
     }
 
     @Test

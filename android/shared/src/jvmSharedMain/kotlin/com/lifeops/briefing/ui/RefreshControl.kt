@@ -18,7 +18,9 @@ import com.lifeops.briefing.ai.RefreshState
 fun RefreshControl(state: RefreshState, onRefresh: () -> Unit, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (state is RefreshState.Failed) {
-            Text(state.why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            // Gives way to the button when the reason is long.
+            Text(state.why, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error)
         }
         if (state == RefreshState.Running) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
         TextButton(onClick = onRefresh, enabled = state != RefreshState.Running) { Text("Refresh") }

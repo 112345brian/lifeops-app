@@ -11,6 +11,7 @@ import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.ui.LifeOpsTheme
 import com.lifeops.briefing.ui.RoutineLane
+import com.lifeops.briefing.ui.RowActions
 import com.lifeops.briefing.ui.TodaySummary
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -26,7 +27,7 @@ class SwipeReorderTest {
                 TodaySummary(
                     briefing = BriefingState.empty(),
                     nextTasks = NextTasksState(tasks = emptyList()),
-                    routines = order.map { id -> RoutineLane(id, id, "Due", onDone = { done += id }) },
+                    routines = order.map { id -> RoutineLane(id, id, "Due", RowActions(onDone = { done += id })) },
                 )
             }
         }

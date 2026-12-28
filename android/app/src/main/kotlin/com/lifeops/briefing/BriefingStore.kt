@@ -80,7 +80,8 @@ internal object BriefingStore {
 
     /** A fresh task list, less what was ticked here and not yet confirmed. */
     suspend fun persistNextTasks(context: Context, state: NextTasksState) = change(context) { prefs ->
-        putNextTasks(prefs, state)
+        // The panel's answers know nothing of what is coming, so what was known stays.
+        putNextTasks(prefs, state.copy(upcoming = state.upcoming.ifEmpty { nextTasksIn(prefs)?.upcoming.orEmpty() }))
     }
 
     /** The one write that marks the summary as worked out. */

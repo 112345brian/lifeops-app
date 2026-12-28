@@ -6,6 +6,7 @@ import org.json.JSONObject
 import java.io.File
 
 const val SUGGESTION_FILE_NAME = "suggestion.json"
+private const val SHOWN_MS = 24 * 60 * 60 * 1000L
 
 /** The latest thing a model said about the plan; what the Today screen reads. */
 data class Suggestion(
@@ -19,6 +20,10 @@ data class Suggestion(
 
     /** False once everything it talks about has been deleted or done. */
     fun stillApplies(open: Set<String>): Boolean = tasks.isEmpty() || tasks.any { it in open }
+
+    /** Whether Today's sign still shows it: for a day, while what it talks about is open. */
+    fun current(open: Set<String>, now: Long): Boolean =
+        text.isNotBlank() && now - at < SHOWN_MS && stillApplies(open)
 
     fun save(dir: File) {
         dir.mkdirs()

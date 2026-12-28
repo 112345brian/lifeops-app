@@ -39,7 +39,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +56,21 @@ import com.lifeops.briefing.localTasksChanged
 import java.time.LocalDate
 import kotlinx.coroutines.launch
 import com.lifeops.briefing.availability.NotAvailableException
+import com.lifeops.briefing.CalendarWatch
+import com.lifeops.briefing.LifeOpsComputeWorker
+import com.lifeops.briefing.PhoneAsks
+import com.lifeops.briefing.RoutineFlag
+import com.lifeops.briefing.data.AttentionReason
+import com.lifeops.briefing.data.NextTask
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.NonCancellable
 
 /**
  * The new home/launcher screen (see [MainActivity]): status badge, the
@@ -79,7 +93,13 @@ import com.lifeops.briefing.availability.NotAvailableException
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TodayScreen(modifier: Modifier = Modifier) {
+fun TodayScreen(
+    modifier: Modifier = Modifier,
+    onOpenTask: (String) -> Unit = {},
+    onOpenRoutine: (String) -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onOpenSystem: () -> Unit = {},
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -87,19 +107,26 @@ fun TodayScreen(modifier: Modifier = Modifier) {
     var data by remember { mutableStateOf(TodayData.EMPTY) }
     var loading by remember { mutableStateOf(true) }
     var actionInFlight by remember { mutableStateOf(false) }
-    // Which task's checkbox is showing a transient "completing" state --
-    // NOT "this task is complete": completion is reflected by the task
-    // disappearing from data.nextTasks.tasks after reload(). Tracked here
-    // (rather than as permanent per-row remembered state in TaskRow) so a
-    // failed completeTask() call correctly reverts the checkbox instead of
-    // leaving it stuck checked forever with no task actually completed.
-    var completingTaskId by remember { mutableStateOf<String?>(null) }
+    // Ticked FlowSavvy tasks, out of sight while they can still be taken back.
+    var sending by remember { mutableStateOf(emptySet<String>()) }
+    var shownRemote by remember { mutableStateOf<NextTask?>(null) }
+    var calendarOn by remember { mutableStateOf(true) }
+    var calendarDenied by remember { mutableStateOf(false) }
+    var flowSavvySet by remember { mutableStateOf(true) }
 
     var phoneDay by remember { mutableStateOf(emptyList<TodayEvent>()) }
     suspend fun reload() {
         loading = true
-        data = TodayRepository.load(context)
-        phoneDay = withContext(Dispatchers.IO) { PhoneCalendar.addToday(context, data.nextTasks) }.events
+        val loaded = TodayRepository.load(context)
+        val (today, coming) = withContext(Dispatchers.IO) {
+            PhoneCalendar.addToday(context, loaded.nextTasks).events to PhoneCalendar.comingUp(context, loaded.nextTasks)
+        }
+        PhoneAsks.reread(context)
+        phoneDay = today
+        data = loaded.copy(briefing = loaded.briefing.copy(notableEvents = coming))
+        calendarOn = PhoneCalendar.isOn(context) && PhoneCalendar.hasPermission(context)
+        flowSavvySet = WidgetConfigStore.getFlowSavvyBaseUrl(context) != null &&
+            WidgetConfigStore.getFlowSavvyToken(context) != null
         loading = false
     }
 
@@ -115,9 +142,71 @@ fun TodayScreen(modifier: Modifier = Modifier) {
     }
     val db = remember(context) { LifeOpsDatabase.getInstance(context) }
     val owned by remember(db) { db.ownedTaskDao().observeAll() }.collectAsState(emptyList())
-    LaunchedEffect(Unit) {
-        reload()
-        reloadRoutines()
+    // Again on every return, as access may have been given in Settings meanwhile.
+    LifecycleResumeEffect(Unit) {
+        scope.launch {
+            reload()
+            reloadRoutines()
+        }
+        onPauseOrDispose {}
+    }
+
+    fun calendarAllowed() {
+        calendarDenied = false
+        PhoneCalendar.setOn(context, true)
+        CalendarWatch.sync(context)
+        LifeOpsComputeWorker.enqueueOnce(context)
+        scope.launch { reload() }
+    }
+    val askCalendar = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) calendarAllowed() else calendarDenied = true
+    }
+
+    val suggestion by PhoneAsks.update(context).collectAsState()
+
+    /** Ticks a task, offering to take it back. */
+    fun complete(taskId: String, title: String) {
+        scope.launch {
+            suspend fun offerUndo(): Boolean {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                return snackbarHostState.showSnackbar("Done: $title", actionLabel = "Undo", duration = SnackbarDuration.Long) ==
+                    SnackbarResult.ActionPerformed
+            }
+            if (owned.any { it.id == taskId }) {
+                suspend fun set(done: Boolean) {
+                    TaskCompletion.set(context, db, taskId, done)
+                    localTasksChanged(context)
+                }
+                try {
+                    set(true)
+                    if (offerUndo()) set(false)
+                } catch (e: IllegalArgumentException) {
+                    snackbarHostState.showSnackbar(e.message.orEmpty())
+                }
+                return@launch
+            }
+            // A FlowSavvy task cannot be reopened from here, so it is sent once undo has passed,
+            // or at once if the screen is left first.
+            sending = sending + taskId
+            var undone = false
+            var failure: Exception? = null
+            try {
+                undone = offerUndo()
+            } finally {
+                if (!undone) {
+                    withContext(NonCancellable) {
+                        try {
+                            TodayRepository.completeTask(context, taskId)
+                        } catch (e: Exception) {
+                            failure = e
+                        }
+                    }
+                }
+                sending = sending - taskId
+            }
+            reload()
+            failure?.let { snackbarHostState.showSnackbar("Complete failed: ${it.message ?: "unknown error"}") }
+        }
     }
 
     fun runAction(label: String, block: suspend () -> Unit) {
@@ -171,6 +260,59 @@ fun TodayScreen(modifier: Modifier = Modifier) {
             }
         }
     }
+    val tasks = withLocalTasks(data.nextTasks.copy(events = phoneDay), owned, rememberPlanningHours())
+    val shownTasks = tasks.copy(tasks = tasks.tasks.filterNot { it.id in sending })
+    val open = owned.filter { !it.completed }.map { it.id to it.title } + shownTasks.tasks.map { it.id to it.title }
+    val update = suggestion?.takeIf { it.current(open.map { task -> task.first }.toSet(), System.currentTimeMillis()) }?.text
+
+    fun openTask(taskId: String) {
+        if (owned.any { it.id == taskId }) onOpenTask(taskId) else shownRemote = shownTasks.tasks.find { it.id == taskId }
+    }
+
+    fun routineActions(view: RoutineView) = RowActions(
+        onDone = { log(view.routine.id, view.routine.title, false) },
+        onSkip = { log(view.routine.id, view.routine.title, true) },
+        onOpen = { onOpenRoutine(view.routine.id) },
+        done = view.alreadyDone(),
+    )
+
+    fun reasonActions(reason: AttentionReason): RowActions {
+        routines.firstOrNull { it.routine.id == reason.domain }?.let { return routineActions(it) }
+        if (reason.domain == "system") return RowActions(onOpen = onOpenSystem)
+        val taskId = reason.title?.takeIf { reason.domain == "coursework" }?.let { reasonTaskId(it, open) }
+            ?: return RowActions()
+        val title = open.first { it.first == taskId }.second
+        return RowActions(onDone = { complete(taskId, title) }, onOpen = {
+            if (owned.any { it.id == taskId }) onOpenTask(taskId) else openTask(taskId)
+        })
+    }
+
+    shownRemote?.let { task ->
+        AlertDialog(
+            onDismissRequest = { shownRemote = null },
+            title = { Text(task.title) },
+            text = { Text(listOfNotNull("FlowSavvy", task.start?.take(16)?.replace('T', ' ')).joinToString(" \u00b7 ")) },
+            confirmButton = { TextButton(onClick = { shownRemote = null; complete(task.id, task.title) }) { Text("Done") } },
+            dismissButton = { TextButton(onClick = { shownRemote = null }) { Text("Close") } },
+        )
+    }
+
+    val missing = listOfNotNull(
+        MissingSource("Allow calendar") {
+            if (PhoneCalendar.hasPermission(context)) {
+                calendarAllowed()
+            } else if (calendarDenied) {
+                context.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                        .setData(Uri.fromParts("package", context.packageName, null)),
+                )
+            } else {
+                askCalendar.launch(Manifest.permission.READ_CALENDAR)
+            }
+        }.takeIf { !calendarOn },
+        MissingSource("Connect FlowSavvy", onOpenSettings).takeIf { !flowSavvySet },
+    )
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         contentWindowInsets = WindowInsets(0),
@@ -183,53 +325,30 @@ fun TodayScreen(modifier: Modifier = Modifier) {
                     // A routine skipped or done today stops asking here; the next
                     // refresh recomputes the rest.
                     briefing = data.briefing.quietFor(routines),
-                    nextTasks = withLocalTasks(data.nextTasks.copy(events = phoneDay), owned,
-                        rememberPlanningHours()),
+                    nextTasks = shownTasks,
                     loading = loading,
                     notice = "No summary yet.".takeIf { !data.computed && !loading },
-                    emptyTasksText = if (loading || !data.computed) "" else "Nothing outstanding.",
-                    completingTaskId = completingTaskId,
-                    onComplete = { taskId ->
-                        completingTaskId = taskId
-                        runAction("Complete") {
-                            try {
-                                if (owned.any { it.id == taskId }) {
-                                    TaskCompletion.set(context, db, taskId, true)
-                                    localTasksChanged(context)
-                                } else {
-                                    TodayRepository.completeTask(context, taskId)
-                                }
-                            } finally {
-                                completingTaskId = null
-                            }
-                        }
-                    },
+                    onComplete = { taskId -> open.firstOrNull { it.first == taskId }?.let { complete(taskId, it.second) } },
+                    onOpenTask = ::openTask,
                     routines = routines.filter { it.isOpen() }.map { view ->
+                        val summary = view.summary()
                         RoutineLane(
-                            view.routine.id, view.routine.title, view.summary().laneState,
-                            onDone = { log(view.routine.id, view.routine.title, false) },
-                            onSkip = { log(view.routine.id, view.routine.title, true) },
+                            view.routine.id, view.routine.title, summary.laneState, routineActions(view),
+                            due = !view.skipped && (summary.flag == RoutineFlag.DUE || summary.flag == RoutineFlag.LATE),
                         )
                     },
-                    reasonSwipe = { reason ->
-                        val view = routines.firstOrNull { it.routine.id == reason.domain }
-                        if (view == null) {
-                            ReasonSwipe()
-                        } else {
-                            ReasonSwipe(
-                                onDone = { log(view.routine.id, view.routine.title, false) },
-                                onSkip = { log(view.routine.id, view.routine.title, true) },
-                            )
-                        }
-                    },
+                    reasonActions = ::reasonActions,
+                    gym = routines.firstOrNull { it.routine.id == "gym" }?.let(::routineActions) ?: RowActions(),
                     nudges = nudges,
                     footer = listOfNotNull(
                         data.briefing.fetchedAtEpochMillis?.takeIf { it > 0 }?.let {
                             "Updated ${((System.currentTimeMillis() - it) / 60_000).coerceAtLeast(0)} min ago."
                         },
                     ).joinToString(" "),
+                    update = update,
+                    refresh = { RefreshButton { scope.launch { reload() } } },
+                    missing = missing,
                 )
-                RefreshButton(Modifier.padding(start = 4.dp)) { scope.launch { reload() } }
                 MoreMenu(
                     enabled = !actionInFlight,
                     actions = listOf(

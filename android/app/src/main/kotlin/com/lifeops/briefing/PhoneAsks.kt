@@ -29,6 +29,18 @@ object PhoneAsks {
 
     private fun prefs(context: Context) = context.getSharedPreferences("phone_asks", Context.MODE_PRIVATE)
 
+    private val latest = MutableStateFlow<Suggestion?>(null)
+
+    /** The latest suggestion, from Refresh here or from the computer, for Today's sign. */
+    fun update(context: Context): StateFlow<Suggestion?> {
+        if (latest.value == null) reread(context)
+        return latest
+    }
+
+    fun reread(context: Context) {
+        latest.value = Suggestion.load(context.filesDir)
+    }
+
     fun all(context: Context): StateFlow<List<Asked>?> {
         if (state.value == null) state.value = load(context)
         return state
@@ -89,6 +101,7 @@ object PhoneAsks {
         PhoneBreakdowns.received(context, outbox)
         // The computer's suggestion is kept where Refresh puts its own.
         Suggestion.parse(outbox.toString())?.saveIfNewer(context.filesDir)
+        reread(context)
         record(context, askStatuses(outbox.optJSONArray("asks")))
     }
 

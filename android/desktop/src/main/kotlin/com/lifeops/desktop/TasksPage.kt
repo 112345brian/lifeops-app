@@ -120,9 +120,11 @@ fun TasksPage(
     timers: Map<String, Long> = emptyMap(),
     /** Attachments and proposals; null where there is nothing to attach to. */
     breakdowns: DesktopBreakdownHost? = null,
+    /** A task to show straight away. */
+    open: String? = null,
 ) {
     var adding by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf(open) }
     var deleting by remember { mutableStateOf<SyncTask?>(null) }
     var options by remember { mutableStateOf(false) }
     var showUpcoming by remember { mutableStateOf(false) }

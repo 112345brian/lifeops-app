@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
+import android.net.Uri
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -139,7 +140,15 @@ private fun LifeOpsApp() {
             modifier = Modifier.padding(padding).consumeWindowInsets(padding),
         ) {
             composable(TopLevelDestination.TODAY.route) {
-                TodayScreen()
+                TodayScreen(
+                    onOpenTask = { id -> navController.navigate("task/${Uri.encode(id)}") },
+                    onOpenRoutine = { id -> navController.navigate("routines/edit/${Uri.encode(id)}") },
+                    onOpenSettings = { navController.navigate(TopLevelDestination.SYSTEM.route) },
+                    onOpenSystem = { navController.navigate("diagnostics") },
+                )
+            }
+            composable("task/{taskId}", arguments = listOf(navArgument("taskId") { type = NavType.StringType })) { entry ->
+                LocalTasksScreen(open = entry.arguments?.getString("taskId"))
             }
             composable(TopLevelDestination.TASKS.route) { LocalTasksScreen() }
             composable("diagnostics") { SystemScreen() }

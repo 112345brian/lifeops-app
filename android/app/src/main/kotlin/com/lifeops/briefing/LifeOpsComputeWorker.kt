@@ -494,8 +494,9 @@ internal suspend fun runComputeTick(
     val attention = compute(facts, system = systemHealth)
 
     val nextTasksState = NextTasksState(
-        tasks = nextTasksFromSchedule(fetched.scheduleItems, now),
+        tasks = nextTasksFromSchedule(fetched.scheduleItems, now, n = 8),
         events = todayEventsFromSchedule(fetched.scheduleItems, now),
+        upcoming = upcomingEventsFromSchedule(fetched.scheduleItems, now, ZoneId.systemDefault()),
         gymRing = gymRing,
         weather = null, // weather is written by PhoneWeather.kt directly onto widget state; not this tick's concern
         fetchedAtEpochMillis = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
@@ -528,6 +529,7 @@ internal suspend fun applyComputeTickResult(context: Context, result: ComputeTic
     // Without a task account "0.0h" would read as a real, empty week.
     val courseworkHours = result.courseworkHoursNext7d
         .takeIf { result.hasLocalTasks || WidgetConfigStore.getFlowSavvyToken(context) != null }
+    val coming = PhoneCalendar.comingUp(context, result.nextTasks)
     BriefingStore.applyTick(context, result.nextTasks) { current ->
         // NOTE: `text` is deliberately left untouched (== current.text) here.
         // A prior task's brief asked for an on-device LLM call to populate
@@ -542,6 +544,7 @@ internal suspend fun applyComputeTickResult(context: Context, result: ComputeTic
         current.copy(
             gymLast7d = result.gymLast7d,
             gymTarget = result.gymTarget,
+            notableEvents = coming,
             discretionaryDollars = result.discretionaryDollars ?: current.discretionaryDollars,
             courseworkHoursNext7d = courseworkHours,
             attentionState = result.attention.state.name.lowercase(),

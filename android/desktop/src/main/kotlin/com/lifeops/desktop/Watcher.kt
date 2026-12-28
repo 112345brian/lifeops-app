@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.cleanKind
 import com.lifeops.briefing.isDone
 import com.lifeops.briefing.items
@@ -380,6 +381,8 @@ fun judgmentMessage(
     hooks: JudgmentHooks = JudgmentHooks.None,
     nonce: String = ByteArray(8).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it.toInt() and 0xff) },
     grant: Grant = grantFor(triggers, tasks, hooks),
+    /** FlowSavvy's next tasks from the phone; those also in [tasks] are not repeated. */
+    scheduled: List<NextTask> = emptyList(),
 ): String {
     val byId = tasks.associateBy { it.id }
     val wanted = triggers.flatMap { listOf(it.taskId) + it.others }.filter { it in byId }.distinct().take(MAX_TASKS)
@@ -416,6 +419,14 @@ fun judgmentMessage(
             JSONObject().put("title", cleanText(it.title)).put("start", dueText(it.span.start.toEpochMilli(), zone))
                 .put("end", dueText(it.span.end.toEpochMilli(), zone))
         }))
+    val here = tasks.flatMapTo(mutableSetOf()) { listOf(it.id, it.sourceId) }
+    // Only a question about the whole plan needs what FlowSavvy holds besides.
+    val elsewhere = scheduled.filter { it.id !in here }.takeIf { triggers.any { t -> t.taskId.isEmpty() } }.orEmpty()
+    if (elsewhere.isNotEmpty()) {
+        data.put("flowsavvy_tasks", JSONArray(elsewhere.take(MAX_EVENTS).map {
+            JSONObject().put("title", cleanText(it.title)).putOpt("start", it.start)
+        }))
+    }
     return buildString {
         appendLine(
             if (asked) "The user asked this from LifeOps; the answer is shown to them there."

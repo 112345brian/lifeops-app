@@ -37,7 +37,6 @@ private const val REFRESH_EVERY_MS = 5 * 60 * 1000L
 /** Local files only, so changes from the phone or the MCP server show up soon. */
 private const val TASKS_EVERY_MS = 20 * 1000L
 private const val SYNC_EVERY_MS = 60 * 1000L
-private const val SUGGESTION_SHOWN_MS = 24 * 60 * 60 * 1000L
 
 fun main() = application {
     Window(
@@ -184,8 +183,7 @@ fun main() = application {
 
         LifeOpsTheme {
             val shownSuggestion = suggestion?.takeIf { note ->
-                System.currentTimeMillis() - note.at < SUGGESTION_SHOWN_MS &&
-                    note.stillApplies(shared.tasks.filterNot { it.completed }.map { it.id }.toSet())
+                note.current(shared.tasks.filterNot { it.completed }.map { it.id }.toSet(), System.currentTimeMillis())
             }?.text
             DesktopApp(
                 state = state,

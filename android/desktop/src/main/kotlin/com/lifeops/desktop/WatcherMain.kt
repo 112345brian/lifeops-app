@@ -1,6 +1,7 @@
 package com.lifeops.desktop
 
 import com.lifeops.briefing.ai.SUGGESTION_FILE_NAME
+import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.attach.parseProposal
 import com.lifeops.briefing.attach.signature
@@ -203,7 +204,7 @@ class Watcher(
         if (config.judge && state.manualCalls < config.maxManualPerDay) redoChanged(list.tasks, at)
 
         // The user's own request comes first, without waiting for a batch.
-        handleAsk(config, evaluation, list.tasks, calendar, hours, hooks, at)?.let {
+        handleAsk(config, evaluation, list.tasks, calendar, hours, hooks, at, phone?.nextTasks?.tasks.orEmpty())?.let {
             return Poll(evaluation, it.first, it.second ?: problem)
         }
 
@@ -211,7 +212,8 @@ class Watcher(
         if (!config.judge || !due || state.calls >= config.maxCallsPerDay) return Poll(evaluation, problem = problem)
         val sent = nextBatch(state.pending)
         val grant = grantFor(sent, list.tasks, hooks)
-        val message = judgmentMessage(sent, list.tasks, calendar, evaluation.fits, hours, at, zone, hooks, grant = grant)
+        val message = judgmentMessage(sent, list.tasks, calendar, evaluation.fits, hours, at, zone, hooks, grant = grant,
+            scheduled = phone?.nextTasks?.tasks.orEmpty())
         val waiting = state
         // Recorded before the call, so a crash in the middle cannot ask twice.
         state = state.copy(
@@ -250,7 +252,7 @@ class Watcher(
      */
     private fun handleAsk(
         config: WatcherConfig, evaluation: Evaluation, tasks: List<SyncTask>, calendar: List<CalendarEvent>,
-        hours: WorkHours, hooks: JudgmentHooks, at: Instant,
+        hours: WorkHours, hooks: JudgmentHooks, at: Instant, scheduled: List<NextTask>,
     ): Pair<Reply?, String?>? {
         val now = at.toEpochMilli()
         var statuses = loadStatuses(stateDir)
@@ -300,7 +302,8 @@ class Watcher(
                 .filter { it.shape == null && it.estimateGuessed }.map { it.id }.filter(::safeId))
         }
         val trigger = Trigger(TriggerKind.ASKED, "ask:${ask.id}", task?.id.orEmpty(), ask.at, others)
-        val message = judgmentMessage(listOf(trigger), tasks, calendar, evaluation.fits, hours, at, zone, hooks, grant = grant)
+        val message = judgmentMessage(listOf(trigger), tasks, calendar, evaluation.fits, hours, at, zone, hooks, grant = grant,
+            scheduled = scheduled)
 
         state.copy(manualCalls = state.manualCalls + 1).save(stateFile)
         set(AskState.WORKING, "")
@@ -415,7 +418,8 @@ fun dryRun(stateDir: File, hours: WorkHours, snapshot: PhoneSnapshot?, store: Ta
     val hooks = TaskHooks(tasks, worksheetFolders)
     val evaluation = evaluate(WatchState(initialized = true), tasks, calendar, Long.MAX_VALUE, hours.including(list.hourSets), now, zone, hooks)
     val message = nextBatch(evaluation.state.pending).takeIf { it.isNotEmpty() }
-        ?.let { judgmentMessage(it, tasks, calendar, evaluation.fits, hours.including(list.hourSets), now, zone, hooks) }
+        ?.let { judgmentMessage(it, tasks, calendar, evaluation.fits, hours.including(list.hourSets), now, zone, hooks,
+            scheduled = snapshot?.nextTasks?.tasks.orEmpty()) }
     return "Plan: ${planJson(evaluation, now, zone)}\n" +
         (message?.let { "Would send:\n$it" } ?: "Nothing needs judgment.")
 }
