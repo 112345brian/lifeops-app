@@ -15,7 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,7 +50,6 @@ fun RoutineCard(
     label: String? = null,
     next: LocalDate? = null,
     /** Null for a routine that cannot be removed. */
-    onDelete: (() -> Unit)? = null,
 ) {
     val summary = routineSummary(timesPerWindow, perDays, status, skipped, doneDays, today, skippedOn)
         .withRule(label, next, today)
@@ -109,11 +107,6 @@ fun RoutineCard(
                         }.coerceIn(0f, 1f)
                         Box(Modifier.padding(top = 9.dp).fillMaxWidth().height(8.dp).background(colors.outlineVariant, RoundedCornerShape(4.dp))) {
                             Box(Modifier.fillMaxWidth(used).fillMaxHeight().background(colors.onSurface, RoundedCornerShape(4.dp)))
-                        }
-                    }
-                    onDelete?.let {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(onClick = it) { Text("Delete", color = colors.error) }
                         }
                     }
                 }

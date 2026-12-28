@@ -12,17 +12,17 @@ import org.junit.Test
 @OptIn(ExperimentalTestApi::class)
 class RoutineCardButtonsTest {
     @Test
-    fun `tapping the card edits it, and there is no Edit button`() = runComposeUiTest {
+    fun `tapping the card opens it, and the card has no Edit or Delete button`() = runComposeUiTest {
         val calls = mutableListOf<String>()
         setContent {
             LifeOpsTheme {
-                RoutineCard("Laundry", "Weekly", 1, 7, null, onEdit = { calls += "edit" }, onDelete = { calls += "delete" })
+                RoutineCard("Laundry", "Weekly", 1, 7, null, onEdit = { calls += "open" })
             }
         }
         onNodeWithText("Edit").assertDoesNotExist()
+        onNodeWithText("Delete").assertDoesNotExist()
         onNodeWithText("Laundry").performClick()
-        onNodeWithText("Delete").performClick()
         waitForIdle()
-        assertEquals(listOf("edit", "delete"), calls)
+        assertEquals(listOf("open"), calls)
     }
 }

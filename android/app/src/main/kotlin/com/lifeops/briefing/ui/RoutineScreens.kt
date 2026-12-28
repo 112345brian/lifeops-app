@@ -96,7 +96,6 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var routines by remember { mutableStateOf(emptyList<RoutineView>()) }
-    var deleting by remember { mutableStateOf<RoutineEntity?>(null) }
     suspend fun reload() {
         withContext(Dispatchers.IO) {
             // The queued tick clears FlowSavvy.
@@ -139,15 +138,6 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
         }
     }
 
-    deleting?.let { routine ->
-        DeleteRoutineDialog(routine.title, onDismiss = { deleting = null }) {
-            deleting = null
-            scope.launch {
-                removeRoutine(context, routine.id)
-                reload()
-            }
-        }
-    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -177,7 +167,6 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
                     perDays = routine.perDays,
                     status = view.status,
                     onEdit = { onOpenRoutine(routine.id) },
-                    onDelete = { deleting = routine },
                     skipped = view.skipped,
                     doneDays = view.doneDays,
                     onDone = { log(routine, false) },
