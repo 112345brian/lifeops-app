@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.BLOCK_PRESETS
+import com.lifeops.briefing.ui.DurationDialog
 import com.lifeops.briefing.ui.HourChips
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -281,7 +283,7 @@ internal fun TaskForm(
                     Switch(checked = block != 0L, onCheckedChange = null)
                 }
                 if (block != 0L) FieldRow("Min duration") {
-                    Pick(durationWords(block * 60_000), listOf(15L, 30L, 60L).map { it to durationWords(it * 60_000) }) {
+                    Pick(durationWords(block * 60_000), BLOCK_PRESETS.map { it to durationWords(it * 60_000) }) {
                         block = it
                         blockPicked = true
                     }
@@ -357,33 +359,6 @@ internal fun <T> Pick(shown: String, options: List<Pair<T, String>>, onPick: (T)
             }
         }
     }
-}
-
-@Composable
-private fun DurationDialog(minutes: Long, onDismiss: () -> Unit, onPick: (Long) -> Unit) {
-    var h by remember { mutableStateOf("${minutes / 60}") }
-    var m by remember { mutableStateOf("${minutes % 60}") }
-    val total = (h.trim().ifEmpty { "0" }.toLongOrNull() ?: -1) * 60 + (m.trim().ifEmpty { "0" }.toLongOrNull() ?: -1)
-    val number = KeyboardOptions(keyboardType = KeyboardType.Number)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Duration") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(h, { h = it }, label = { Text("h") }, singleLine = true,
-                        keyboardOptions = number, modifier = Modifier.weight(1f))
-                    OutlinedTextField(m, { m = it }, label = { Text("m") }, singleLine = true,
-                        keyboardOptions = number, modifier = Modifier.weight(1f))
-                }
-                listOf(15L, 30L, 45L, 60L, 90L, 120L, 180L).forEach {
-                    TextButton(onClick = { onPick(it) }, modifier = Modifier.fillMaxWidth()) { Text(durationWords(it * 60_000)) }
-                }
-            }
-        },
-        confirmButton = { TextButton(enabled = total in 1..525_600, onClick = { onPick(total) }) { Text("Done") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

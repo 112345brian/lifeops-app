@@ -1,6 +1,6 @@
 package com.lifeops.desktop
 
-import com.lifeops.briefing.calendar.encodePins
+import com.lifeops.briefing.calendar.locked as lockedTo
 import com.lifeops.briefing.scheduling.TimeSpan
 import androidx.compose.runtime.collectAsState
 import com.lifeops.briefing.ai.Refresher
@@ -119,7 +119,7 @@ fun main() = application {
                 override fun finishItem(id: String, item: String) = run { finishItem(id, item) }
                 override fun addAt(title: String, minutes: Long, locked: TimeSpan?) = run {
                     val task = add(title, minutes)
-                    if (locked != null) update(task.id) { it.copy(pinnedBlocksJson = encodePins(listOf(locked))) }
+                    if (locked != null) update(task.id) { lockedTo(it, locked) }
                 }
             }
         }

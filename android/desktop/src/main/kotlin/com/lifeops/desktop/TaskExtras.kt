@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.REPEAT_PRESETS
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -80,14 +81,9 @@ private fun <T> ChipChoice(options: List<Pair<T, String>>, selected: T, onPick: 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RepeatFields(repeat: Recurrence?, hasDeadline: Boolean, onPick: (Recurrence?) -> Unit) {
-    val units = listOf(
-        null to "Once", (Recurrence.Unit.DAY to false) to "Daily", (Recurrence.Unit.DAY to true) to "Weekdays",
-        (Recurrence.Unit.WEEK to false) to "Weekly", (Recurrence.Unit.MONTH to false) to "Monthly",
-        (Recurrence.Unit.YEAR to false) to "Yearly",
-    )
     FieldRow("Repeat") {
         val current = repeat?.let { r -> r.unit to r.weekdays }
-        Pick(units.firstOrNull { it.first == current }?.second ?: "Custom", units) { picked ->
+        Pick(REPEAT_PRESETS.firstOrNull { it.first == current }?.second ?: "Custom", REPEAT_PRESETS) { picked ->
             // Picking what is already there keeps its interval, days and end.
             if (picked != current) onPick(picked?.let { (unit, weekdays) -> Recurrence(1, unit, afterDone = repeat?.afterDone == true, weekdays = weekdays) })
         }

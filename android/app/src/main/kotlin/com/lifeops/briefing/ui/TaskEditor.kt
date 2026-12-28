@@ -163,11 +163,6 @@ fun TaskEditor(
         onSave(TaskDraft(read?.title ?: title, estimate, due, priority, rule, kind, guessed, options))
     }
 
-    val units = listOf(
-        null to "Does not repeat", (Recurrence.Unit.DAY to false) to "Daily", (Recurrence.Unit.DAY to true) to "Weekdays",
-        (Recurrence.Unit.WEEK to false) to "Weekly", (Recurrence.Unit.MONTH to false) to "Monthly",
-        (Recurrence.Unit.YEAR to false) to "Yearly",
-    )
     val body = if (onClose == null) Modifier else Modifier.verticalScroll(rememberScrollState())
 
     Column(if (onClose == null) Modifier else Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -252,7 +247,7 @@ fun TaskEditor(
 
         FormCard {
             FieldRow("Repeat") {
-                Pick(units.firstOrNull { it.first == repeat?.let { r -> r.unit to r.weekdays } }?.second ?: "Custom", units) { picked ->
+                Pick(REPEAT_PRESETS.firstOrNull { it.first == repeat?.let { r -> r.unit to r.weekdays } }?.second ?: "Custom", REPEAT_PRESETS) { picked ->
                     val after = repeat?.afterDone == true
                     repeatPicked = true
                     pickedRepeat = picked?.let { (unit, weekdays) ->
@@ -331,7 +326,7 @@ fun TaskEditor(
                 Switch(checked = block != 0L, onCheckedChange = null)
             }
             if (block != 0L) FieldRow("Min duration") {
-                Pick(durationWords(block * 60_000), listOf(15L, 30L, 60L).map { it to durationWords(it * 60_000) }) { block = it }
+                Pick(durationWords(block * 60_000), BLOCK_PRESETS.map { it to durationWords(it * 60_000) }) { block = it }
             }
         }
 
@@ -464,33 +459,6 @@ private fun <T> Pick(shown: String, options: List<Pair<T, String>>, onPick: (T) 
             }
         }
     }
-}
-
-@Composable
-private fun DurationDialog(minutes: Long, onDismiss: () -> Unit, onPick: (Long) -> Unit) {
-    var h by remember { mutableStateOf("${minutes / 60}") }
-    var m by remember { mutableStateOf("${minutes % 60}") }
-    val total = (h.trim().ifEmpty { "0" }.toLongOrNull() ?: -1) * 60 + (m.trim().ifEmpty { "0" }.toLongOrNull() ?: -1)
-    val number = KeyboardOptions(keyboardType = KeyboardType.Number)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Duration") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(h, { h = it }, label = { Text("h") }, singleLine = true,
-                        keyboardOptions = number, modifier = Modifier.weight(1f))
-                    OutlinedTextField(m, { m = it }, label = { Text("m") }, singleLine = true,
-                        keyboardOptions = number, modifier = Modifier.weight(1f))
-                }
-                listOf(15L, 30L, 45L, 60L, 90L, 120L, 180L).forEach {
-                    TextButton(onClick = { onPick(it) }, modifier = Modifier.fillMaxWidth()) { Text(durationWords(it * 60_000)) }
-                }
-            }
-        },
-        confirmButton = { TextButton(enabled = total in 1..525600, onClick = { onPick(total) }) { Text("Done") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
 }
 
 @Composable

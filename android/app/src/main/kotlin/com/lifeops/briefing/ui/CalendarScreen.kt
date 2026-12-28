@@ -20,7 +20,7 @@ import com.lifeops.briefing.TaskCompletion
 import com.lifeops.briefing.calendar.CalEvent
 import com.lifeops.briefing.calendar.CalFilter
 import com.lifeops.briefing.calendar.CalView
-import com.lifeops.briefing.calendar.encodePins
+import com.lifeops.briefing.calendar.locked as lockedTo
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskRepository
 import com.lifeops.briefing.data.PhoneCalendar
@@ -127,7 +127,7 @@ fun CalendarScreen(onOpenTask: (String) -> Unit) {
         addTask = { title, minutes, locked ->
             command {
                 val task = repository.create(title, minutes * 60_000, System.currentTimeMillis())
-                if (locked != null) repository.change(task.id) { it.copy(pinnedBlocksJson = encodePins(listOf(locked))) }
+                if (locked != null) repository.change(task.id) { lockedTo(it, locked) }
             }
         },
         openTask = onOpenTask,
