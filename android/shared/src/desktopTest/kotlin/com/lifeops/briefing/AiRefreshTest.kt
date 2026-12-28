@@ -240,7 +240,7 @@ class AiRefreshTest {
 
     @Test
     fun `only a newer suggestion replaces the one kept`() {
-        val dir = File.createTempFile("ai", "").also { it.delete() }
+        val dir = File.createTempFile("ai-suggestion", "").also { it.delete() }
         try {
             assertNull(Suggestion.load(dir))
             Suggestion("a", 5, "Mine").saveIfNewer(dir)
