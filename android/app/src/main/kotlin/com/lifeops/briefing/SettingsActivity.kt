@@ -1,5 +1,10 @@
 package com.lifeops.briefing
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
 import com.lifeops.briefing.ui.SettingsScreen
 import com.lifeops.briefing.ui.LifeOpsTheme
 import androidx.activity.enableEdgeToEdge
@@ -26,7 +31,10 @@ class SettingsActivity : ComponentActivity() {
         com.lifeops.briefing.ui.ThemePref.load(this)
         setContent {
             LifeOpsTheme(darkTheme = com.lifeops.briefing.ui.ThemePref.isDark()) {
-                SettingsScreen(context = this, onClose = { finish() })
+                // The screen draws no background of its own.
+                Surface(Modifier.fillMaxSize()) {
+                    Box(Modifier.navigationBarsPadding()) { SettingsScreen(context = this@SettingsActivity) }
+                }
             }
         }
     }

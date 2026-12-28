@@ -256,7 +256,7 @@ private fun RoutinesPage(
 }
 
 @Composable
-private fun DayOffField(label: String = "Day off", onPick: (LocalDate) -> Unit) {
+internal fun DayOffField(label: String = "Day off", onPick: (LocalDate) -> Unit) {
     var text by remember { mutableStateOf("") }
     val date = runCatching { LocalDate.parse(text.trim()) }.getOrNull()
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -265,61 +265,3 @@ private fun DayOffField(label: String = "Day off", onPick: (LocalDate) -> Unit) 
         TextButton(enabled = date != null, onClick = { date?.let(onPick); text = "" }) { Text("Add") }
     }
 }
-
-@Composable
-private fun SettingsPage(
-    config: DesktopConfig, syncKey: String, onNewKey: () -> Unit, onSave: (DesktopConfig) -> Unit,
-    shared: TaskList, onHours: (Map<String, String>) -> Unit,
-) {
-    var url by remember(config) { mutableStateOf(config.flowSavvyUrl) }
-    var token by remember(config) { mutableStateOf(config.flowSavvyToken) }
-    var saved by remember { mutableStateOf(false) }
-    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-        if (syncKey.isNotEmpty()) {
-            var shown by remember { mutableStateOf(false) }
-            var copyFailed by remember { mutableStateOf(false) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Phone sync key", Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                TextButton(onClick = { shown = !shown }) { Text(if (shown) "Hide" else "Show") }
-                TextButton(onClick = { copyFailed = !copySecret(syncKey) }) { Text(if (copyFailed) "Copy failed" else "Copy") }
-                var replacing by remember(syncKey) { mutableStateOf(false) }
-                TextButton(onClick = {
-                    if (replacing) onNewKey()
-                    replacing = !replacing
-                }) { Text(if (replacing) "Revoke old key?" else "New key") }
-            }
-            if (shown) SelectionContainer { Text(syncKey, style = MaterialTheme.typography.bodyLarge) }
-            Spacer(Modifier.height(12.dp))
-        }
-        OutlinedTextField(url, { url = it }, label = { Text("FlowSavvy base URL") }, singleLine = true,
-            modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(token, { token = it }, label = { Text("FlowSavvy token") }, singleLine = true,
-            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-        Text(
-            text = "The same two values as in the phone's Settings. Without them you can look but not tick tasks off. " +
-                "The token is stored encrypted for your Windows account.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Spacer(Modifier.height(12.dp))
-        Button(onClick = {
-            onSave(config.copy(flowSavvyUrl = url.trim(), flowSavvyToken = token.trim()))
-            saved = true
-        }) { Text("Save") }
-        if (saved) Text("Saved.", style = MaterialTheme.typography.bodySmall)
-        Spacer(Modifier.height(24.dp))
-        AiSettingsBlock(config.ai) { onSave(config.copy(ai = it)) }
-        Spacer(Modifier.height(24.dp))
-        Text("Hours", style = MaterialTheme.typography.titleMedium)
-        Column(Modifier.widthIn(max = 420.dp)) {
-            val hours = config.workHours.including(shared.hourSets)
-            WorkHoursEditor(hours, LocalDate.now(), { changed ->
-                onHours(daysOffChanges(hours.daysOff, changed.daysOff))
-                onSave(config.copy(hoursByDay = changed.copy(daysOff = emptySet()).encode()))
-            }) { pick -> DayOffField(onPick = pick) }
-            HourSetsEditor(shared.hourSets, shared.tasks.mapNotNull { it.listName }.distinct().sorted(), LocalDate.now(),
-                onHours) { pick -> DayOffField("Date", pick) }
-        }
-    }
-}
-
-

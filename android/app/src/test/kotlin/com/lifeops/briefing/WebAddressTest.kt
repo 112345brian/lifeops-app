@@ -35,7 +35,8 @@ class WebAddressTest {
     /** Settings has one masked field, which also keeps the keyboard from learning what is typed. */
     @Test
     fun `every secret in Settings uses the password field`() {
-        val screen = File("src/main/kotlin/com/lifeops/briefing/ui/SettingsScreen.kt").readText()
+        val screen = File("src/main/kotlin/com/lifeops/briefing/ui").walk()
+            .filter { it.name.startsWith("Settings") || it.name == "AiConnection.kt" }.joinToString("") { it.readText() }
         assertEquals(1, Regex("""PasswordVisualTransformation\(\)""").findAll(screen).count())
         assertTrue("""Field("Sync key", key, { key = it }, secret = true)""" in screen)
     }

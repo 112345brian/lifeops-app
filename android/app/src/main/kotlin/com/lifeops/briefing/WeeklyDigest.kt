@@ -112,6 +112,7 @@ internal suspend fun runWeeklyDigestIfDue(context: Context, db: LifeOpsDatabase,
     val gatePrefs = context.getSharedPreferences(DIGEST_GATE_PREFS_NAME, Context.MODE_PRIVATE)
     val lastSent = gatePrefs.getString(KEY_LAST_DIGEST_SENT_DATE, null)
     if (!isDigestDue(now, lastSent)) return
+    if (!AiUses.load(context).digest) return
 
     val ai = WidgetConfigStore.getAiSettings(context)
     if (!ai.ready) {

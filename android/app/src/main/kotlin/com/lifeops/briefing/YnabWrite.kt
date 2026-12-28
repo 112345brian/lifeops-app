@@ -483,7 +483,7 @@ internal fun runYnabWriteTickIfConfigured(context: Context, now: LocalDateTime) 
     YnabAutomation.seed(context, connected = true)
     val budget = WidgetConfigStore.getYnabBudget(context)
     val apiKey = WidgetConfigStore.getAnthropicApiKey(context)
-    val client = apiKey?.let { AnthropicClient(it) }
+    val client = apiKey?.takeIf { AiUses.load(context).payees }?.let { AnthropicClient(it) }
 
     runYnabWriteTickIfDue(
         context = context,

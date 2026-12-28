@@ -39,7 +39,7 @@ internal fun AiSettingsBlock(saved: AiSettings, onSave: (AiSettings) -> Unit) {
             modifier = Modifier.fillMaxWidth())
     }
 
-    Text("AI model", style = MaterialTheme.typography.titleMedium)
+    Text("AI", style = MaterialTheme.typography.titleMedium)
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf(AiKind.ANTHROPIC to "Anthropic", AiKind.OPENAI to "OpenAI-compatible").forEach { (kind, name) ->
             FilterChip(selected = ai.kind == kind, onClick = { ai = ai.copy(kind = kind) }, label = { Text(name) })

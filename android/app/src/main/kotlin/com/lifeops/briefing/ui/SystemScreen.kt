@@ -114,13 +114,13 @@ fun SystemScreen(modifier: Modifier = Modifier) {
         todayData = TodayRepository.load(context)
     }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("System") }) }) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text("Diagnostics") }) }) { padding ->
         Column(modifier = modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp)) {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(text = "Connection", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
-                    StatusLine("Panel configured", if (status.panelConfigured) "yes" else "no, open Settings")
+                    StatusLine("Panel configured", if (status.panelConfigured) "yes" else "no")
                     StatusLine("FlowSavvy configured", if (status.flowSavvyConfigured) "yes" else "no")
                     StatusLine("Briefing last synced", timeAgo(todayData.briefing.fetchedAtEpochMillis))
                     StatusLine("Next tasks last synced", timeAgo(todayData.nextTasks.fetchedAtEpochMillis))
