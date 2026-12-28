@@ -80,7 +80,7 @@ fun routineSummary(
     val overdue = since?.minus(perDays) ?: 0
     return when {
         skipped -> RoutineSummary(RoutineFlag.SKIPPED, "Skipped", aside, line)
-        doneToday -> RoutineSummary(RoutineFlag.DONE, "Done today", aside, line)
+        doneToday -> RoutineSummary(RoutineFlag.DONE, doneText(today, today), aside, line)
         status?.due == true && overdue > 0 -> RoutineSummary(RoutineFlag.LATE, "Late", days(overdue), line)
         status?.due == true -> RoutineSummary(RoutineFlag.DUE, "Due", aside, line)
         else -> RoutineSummary(RoutineFlag.OK, "On track", aside, line)

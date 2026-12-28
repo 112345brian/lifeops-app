@@ -18,6 +18,8 @@ import com.lifeops.briefing.sync.newSyncKey
 import com.lifeops.briefing.sync.OpsRemote
 import com.lifeops.briefing.sync.SyncException
 import com.lifeops.briefing.sync.RoutineEdit
+import com.lifeops.briefing.sync.CompletionMove
+import com.lifeops.briefing.data.HistoryEventEntity
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.TaskOp
 import com.lifeops.briefing.sync.TaskSyncState
@@ -42,12 +44,13 @@ class TaskSyncTest {
         var computerSeen = true
         var refuseSends = false
         var routineEdits = emptyList<RoutineEdit>()
+        var moves = emptyList<CompletionMove>()
         override val id = "cloud"
         override fun paired(): Boolean = if (offline) throw SyncException("Offline") else computerSeen
         override fun fetch(since: String?): Fetched {
             if (offline) throw SyncException("Offline")
             val ops = docs.mapValues { TaskOp.parse(it.value)!! }
-            return Fetched(ops.values.toList(), ops.keys.toSet(), since, routineEdits = routineEdits)
+            return Fetched(ops.values.toList(), ops.keys.toSet(), since, routineEdits = routineEdits, completionMoves = moves)
         }
         override fun create(ops: List<TaskOp>) {
             if (offline || refuseSends) throw SyncException("Offline")
@@ -115,6 +118,15 @@ class TaskSyncTest {
         val saved = db.routineDao().getById("gym")!!.constraintsJson!!
         assertEquals(true, "mon 18:00-20:00" in saved)
         assertEquals(false, sync())
+    }
+
+    @Test
+    fun `a completion moved on the computer moves once`() = runBlocking {
+        db.historyEventDao().insert(HistoryEventEntity(domain = "partner", timestampEpochMillis = 5_000, eventType = "completed"))
+        cloud.moves = listOf(CompletionMove.new("partner", 5_000, 3_000, at = 6_000))
+        assertEquals(true, sync())
+        assertEquals(false, sync())
+        assertEquals(listOf(3_000L), db.historyEventDao().getForDomain("partner").map { it.timestampEpochMillis })
     }
 
     @Test

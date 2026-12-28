@@ -61,6 +61,7 @@ import com.lifeops.briefing.data.cadenceLabel
 import com.lifeops.briefing.data.toRoutine
 import com.lifeops.briefing.rules.RoutineRules
 import com.lifeops.briefing.status
+import com.lifeops.briefing.pastDayName
 import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlinx.coroutines.NonCancellable
@@ -139,6 +140,20 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
         }
     }
 
+    fun move(routine: RoutineEntity, from: LocalDate, to: LocalDate) {
+        scope.launch {
+            val moved = RoutineLog.move(context, routine.id, from, to) ?: return@launch
+            reload()
+            snackbar.currentSnackbarData?.dismiss()
+            val answer = snackbar.showSnackbar(
+                "Moved to ${pastDayName(to, LocalDate.now())}", actionLabel = "Undo", duration = SnackbarDuration.Long,
+            )
+            if (answer == SnackbarResult.ActionPerformed) {
+                RoutineLog.moveBack(context, routine.id, moved)
+                reload()
+            }
+        }
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -175,6 +190,7 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
                     skippedOn = view.skippedOn,
                     label = view.label,
                     next = view.next,
+                    onMove = { from, to -> move(routine, from, to) },
                 )
             }
             if (upcoming.isNotEmpty()) {

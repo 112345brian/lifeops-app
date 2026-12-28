@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.ui.RoutineLog
 import com.lifeops.briefing.data.everyRoutine
 import android.content.Context
 import android.util.Log
@@ -128,6 +129,9 @@ object TaskSync {
             val constraints = edit.applyTo(routine.constraintsJson) ?: return@forEach
             db.routineDao().upsert(routine.copy(constraintsJson = constraints))
             changed = true
+        }
+        fetched.completionMoves.sortedBy { it.at }.forEach { move ->
+            if (RoutineLog.moveTo(db, move.routine, move.from, move.to)) changed = true
         }
         // In one transaction, so an edit made meanwhile cannot be written over.
         val state = db.withTransaction {

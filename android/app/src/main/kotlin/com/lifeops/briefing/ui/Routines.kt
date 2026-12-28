@@ -27,6 +27,8 @@ import java.time.LocalDateTime
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.withRule
 import com.lifeops.briefing.without
+import com.lifeops.briefing.localTasksChanged
+import com.lifeops.briefing.movedMillis
 
 private val WINDOW_TIME = DateTimeFormatter.ofPattern("EEE h:mm a", Locale.US)
 
@@ -141,6 +143,59 @@ object RoutineLog {
                 eventType = if (skipped) HistoryEventEntity.EVENT_SKIPPED else HistoryEventEntity.EVENT_COMPLETED,
             ),
         )
+    }
+
+    /** A completion's time before and after [moveTo]. */
+    data class Moved(val from: Long, val to: Long)
+
+    /** Moves the newest completion made on [from] to [to]. Null when there is none, or nothing changes. */
+    suspend fun moveDay(
+        db: LifeOpsDatabase, routineId: String, from: LocalDate, to: LocalDate,
+        now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(),
+    ): Moved? {
+        val event = db.historyEventDao().getForDomain(routineId)
+            .lastOrNull { Instant.ofEpochMilli(it.timestampEpochMillis).atZone(zone).toLocalDate() == from } ?: return null
+        val moved = Moved(event.timestampEpochMillis, movedMillis(event.timestampEpochMillis, to, now, zone))
+        return moved.takeIf { from != to && moveTo(db, routineId, moved.from, moved.to) }
+    }
+
+    /**
+     * Changes the time of the completion made at exactly [from]: no new event, so
+     * nothing is counted or done twice. False when there is no such completion,
+     * which makes a repeat of the same move do nothing. A window or start date is
+     * not asked about, as this corrects the record.
+     */
+    suspend fun moveTo(db: LifeOpsDatabase, routineId: String, from: Long, to: Long): Boolean {
+        if (from == to) return false
+        val events = db.historyEventDao().getForDomain(routineId)
+        val event = events.firstOrNull { it.timestampEpochMillis == from } ?: return false
+        db.historyEventDao().update(event.copy(timestampEpochMillis = to))
+        // An ending by count keeps counting it. Not when that would also take in
+        // older completions, which could remove the routine early.
+        val routine = db.routineDao().getById(routineId) ?: return true
+        val since = routine.endCountFrom ?: return true
+        if (from >= since && to < since && events.none { it.id != event.id && it.timestampEpochMillis in to until since }) {
+            db.routineDao().upsert(routine.copy(endCountFrom = to))
+        }
+        return true
+    }
+
+    suspend fun move(context: Context, routineId: String, from: LocalDate, to: LocalDate): Moved? {
+        val db = LifeOpsDatabase.getInstance(context)
+        val moved = moveDay(db, routineId, from, to) ?: return null
+        movedOn(context, db, routineId)
+        return moved
+    }
+
+    suspend fun moveBack(context: Context, routineId: String, moved: Moved) {
+        val db = LifeOpsDatabase.getInstance(context)
+        if (moveTo(db, routineId, moved.to, moved.from)) movedOn(context, db, routineId)
+    }
+
+    /** Reminders, the computer's copy and the rules catch up as after any change. */
+    private suspend fun movedOn(context: Context, db: LifeOpsDatabase, routineId: String) {
+        refreshWidgets(context, db, routineId)
+        localTasksChanged(context)
     }
 
     suspend fun mark(context: Context, routineId: String, skipped: Boolean, gate: RoutineGate? = null): Long {

@@ -60,6 +60,7 @@ import com.lifeops.briefing.CalendarWatch
 import com.lifeops.briefing.LifeOpsComputeWorker
 import com.lifeops.briefing.PhoneAsks
 import com.lifeops.briefing.RoutineFlag
+import com.lifeops.briefing.pastDayName
 import com.lifeops.briefing.data.AttentionReason
 import com.lifeops.briefing.data.NextTask
 import android.Manifest
@@ -260,6 +261,22 @@ fun TodayScreen(
             }
         }
     }
+    fun move(routineId: String, from: LocalDate, to: LocalDate) {
+        scope.launch {
+            val moved = RoutineLog.move(context, routineId, from, to) ?: return@launch
+            reloadRoutines()
+            reload()
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val answer = snackbarHostState.showSnackbar(
+                "Moved to ${pastDayName(to, LocalDate.now())}", actionLabel = "Undo", duration = SnackbarDuration.Long,
+            )
+            if (answer == SnackbarResult.ActionPerformed) {
+                RoutineLog.moveBack(context, routineId, moved)
+                reloadRoutines()
+                reload()
+            }
+        }
+    }
     val tasks = withLocalTasks(data.nextTasks.copy(events = phoneDay), owned, rememberPlanningHours())
     val shownTasks = tasks.copy(tasks = tasks.tasks.filterNot { it.id in sending })
     val open = owned.filter { !it.completed }.map { it.id to it.title } + shownTasks.tasks.map { it.id to it.title }
@@ -335,6 +352,8 @@ fun TodayScreen(
                         RoutineLane(
                             view.routine.id, view.routine.title, summary.laneState, routineActions(view),
                             due = !view.skipped && (summary.flag == RoutineFlag.DUE || summary.flag == RoutineFlag.LATE),
+                            lastDone = view.doneDays.maxOrNull(),
+                            onMove = { from, to -> move(view.routine.id, from, to) },
                         )
                     },
                     reasonActions = ::reasonActions,

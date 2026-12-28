@@ -16,6 +16,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -24,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lifeops.briefing.RoutineFlag
 import com.lifeops.briefing.RoutineStatus
+import com.lifeops.briefing.doneText
 import com.lifeops.briefing.routineSummary
 import com.lifeops.briefing.withRule
 import java.time.LocalDate
@@ -49,10 +55,19 @@ fun RoutineCard(
     /** From the rule script, when it says something of its own. */
     label: String? = null,
     next: LocalDate? = null,
-    /** Null for a routine that cannot be removed. */
+    /** Moves the last completion from one day to another; null where it cannot be. */
+    onMove: ((from: LocalDate, to: LocalDate) -> Unit)? = null,
 ) {
     val summary = routineSummary(timesPerWindow, perDays, status, skipped, doneDays, today, skippedOn)
         .withRule(label, next, today)
+    val lastDone = doneDays.maxOrNull()
+    val done = lastDone?.let { doneText(it, today) }
+    var moving by remember { mutableStateOf<LocalDate?>(null) }
+    moving?.let { from -> MoveDayDialog(from, today, { onMove?.invoke(from, it) }) { moving = null } }
+    val move = if (onMove != null && lastDone != null) {
+        Modifier.clickable(onClickLabel = "Move to another day") { moving = lastDone }
+    } else Modifier
+    val headed = status != null && done != null && summary.label == done
     val colors = MaterialTheme.colorScheme
     val (strip, ink) = when (summary.flag) {
         RoutineFlag.LATE -> Signboard.Yellow to Signboard.Charcoal
@@ -75,12 +90,19 @@ fun RoutineCard(
                     Modifier.fillMaxWidth().background(strip).padding(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(if (status == null) "Loading" else summary.label, color = ink, fontWeight = FontWeight.Black, fontSize = 13.sp)
+                    Text(if (status == null) "Loading" else summary.label, if (headed) move else Modifier,
+                        color = ink, fontWeight = FontWeight.Black, fontSize = 13.sp,
+                        textDecoration = TextDecoration.Underline.takeIf { headed && onMove != null })
                     Text(summary.aside, color = ink, fontWeight = FontWeight.Black, fontSize = 13.sp)
                 }
                 Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp)) {
                     Text(title, fontSize = 19.sp, fontWeight = FontWeight.Black)
                     Text(summary.line, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    if (done != null && !headed) {
+                        Text(done, move.padding(vertical = 4.dp), style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            textDecoration = TextDecoration.Underline.takeIf { onMove != null })
+                    }
                     if (timesPerWindow > 1) {
                         Row(Modifier.fillMaxWidth().padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             for (back in 6L downTo 0L) {
