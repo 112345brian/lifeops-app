@@ -229,7 +229,7 @@ fun TodayScreen(modifier: Modifier = Modifier) {
                         },
                     ).joinToString(" "),
                 )
-                AskClaude(task = null, modifier = Modifier.padding(start = 4.dp))
+                RefreshButton(Modifier.padding(start = 4.dp)) { scope.launch { reload() } }
                 MoreMenu(
                     enabled = !actionInFlight,
                     actions = listOf(

@@ -28,7 +28,7 @@ import kotlin.math.pow
  * directly, rather than assuming the 3-call premise this porting task started
  * from, turned up only **2** real LLM calls still wired server-side today:
  *
- * - [weeklyDigest] -- ports `llm.py`'s `weekly_digest(facts)` exactly (prompt,
+ * - [digestPrompt] -- ports `llm.py`'s `weekly_digest(facts)` exactly (prompt,
  *   model, `max_tokens`). Called from `runner.py`'s `run_digest`, Sundays
  *   only. See `WeeklyDigest.kt` for the on-device Sunday-gated trigger.
  * - [categorizeUnknownPayee] -- ports `llm.py`'s `categorize_unknown(payee,
@@ -224,24 +224,6 @@ class AnthropicClient(
     }
 
     /**
-     * Ports `llm.py`'s `weekly_digest(facts)` exactly: same prompt template,
-     * same `max_tokens` (220), returns the raw trimmed response text. Called
-     * from `WeeklyDigest.kt`'s Sunday-gated tick. Throws on failure (unlike
-     * [categorizeUnknownPayee]) -- the Python source has no
-     * `except Exception` guard around this call either (`run_digest` wraps
-     * the whole call in its own `try/except`, logging and skipping this
-     * week rather than silently returning a blank digest).
-     */
-    fun weeklyDigest(facts: JSONObject): String {
-        val prompt = "You are Brian's blunt but supportive accountability coach. From the " +
-            "stats, write 2-3 sentences: what he actually did this week, the ONE " +
-            "pattern worth fixing, and a real push for next week. Be direct and a " +
-            "little funny, never corny or preachy.\nStats: " + facts.toString()
-        val response = createMessage(prompt, maxTokens = 220)
-        return extractResponseText(response)?.trim() ?: ""
-    }
-
-    /**
      * Ports `llm.py`'s `categorize_unknown(payee, amount, category_names)`
      * exactly: same prompt template, same "find the first `{`/last `}` in
      * the response and parse that as JSON" tolerance for prose wrapping the
@@ -316,3 +298,13 @@ fun parseCategorizeResponse(text: String, categoryNames: List<String>): String? 
         null
     }
 }
+
+/**
+ * The weekly digest's question, for whichever model is chosen. Ports the prompt
+ * of `llm.py`'s `weekly_digest(facts)`; `WeeklyDigest.kt` asks it.
+ */
+fun digestPrompt(facts: JSONObject): String =
+    "You are Brian's blunt but supportive accountability coach. From the " +
+    "stats, write 2-3 sentences: what he actually did this week, the ONE " +
+    "pattern worth fixing, and a real push for next week. Be direct and a " +
+    "little funny, never corny or preachy.\nStats: " + facts.toString()

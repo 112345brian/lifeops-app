@@ -43,6 +43,8 @@ kotlin {
             api(compose.foundation)
             api(compose.material3)
             api(compose.ui)
+            // Refresh runs off the screen and reports through a StateFlow.
+            api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
         }
         // Runs the user's routine scripts: Lua (LuaJ), and older JavaScript ones (QuickJS).
         jvmSharedMain.dependencies {

@@ -1,6 +1,8 @@
 package com.lifeops.briefing
 
 import android.content.Context
+import com.lifeops.briefing.ai.AiKind
+import com.lifeops.briefing.ai.AiSettings
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import java.util.Properties
@@ -57,6 +59,31 @@ object WidgetConfigStore {
 
     fun getAnthropicApiKey(context: Context): String? =
         prefs(context)?.getString(WidgetKeys.KEY_ANTHROPIC_API_KEY, null)?.takeIf { it.isNotBlank() }
+
+    /** The model Refresh and the weekly digest ask. */
+    fun getAiSettings(context: Context): AiSettings {
+        val stored = prefs(context)
+        fun get(key: String) = stored?.getString(key, null).orEmpty()
+        return AiSettings(
+            kind = AiKind.entries.find { it.name == get(WidgetKeys.KEY_AI_KIND) } ?: AiKind.ANTHROPIC,
+            anthropicKey = get(WidgetKeys.KEY_ANTHROPIC_API_KEY),
+            anthropicModel = get(WidgetKeys.KEY_ANTHROPIC_MODEL),
+            openAiKey = get(WidgetKeys.KEY_OPENAI_API_KEY),
+            openAiBaseUrl = get(WidgetKeys.KEY_OPENAI_BASE_URL),
+            openAiModel = get(WidgetKeys.KEY_OPENAI_MODEL),
+        )
+    }
+
+    fun saveAiSettings(context: Context, ai: AiSettings) {
+        prefs(context)?.edit()
+            ?.putString(WidgetKeys.KEY_AI_KIND, ai.kind.name)
+            ?.putString(WidgetKeys.KEY_ANTHROPIC_API_KEY, ai.anthropicKey)
+            ?.putString(WidgetKeys.KEY_ANTHROPIC_MODEL, ai.anthropicModel)
+            ?.putString(WidgetKeys.KEY_OPENAI_API_KEY, ai.openAiKey)
+            ?.putString(WidgetKeys.KEY_OPENAI_BASE_URL, ai.openAiBaseUrl)
+            ?.putString(WidgetKeys.KEY_OPENAI_MODEL, ai.openAiModel)
+            ?.apply()
+    }
 
     fun getYnabBudget(context: Context): String =
         prefs(context)?.getString(WidgetKeys.KEY_YNAB_BUDGET, null)?.takeIf { it.isNotBlank() } ?: "last-used"

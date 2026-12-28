@@ -1,6 +1,7 @@
 package com.lifeops.briefing
 
 import android.content.Context
+import com.lifeops.briefing.ai.Suggestion
 import com.lifeops.briefing.sync.Ask
 import com.lifeops.briefing.sync.AskState
 import com.lifeops.briefing.sync.AskStatus
@@ -22,7 +23,7 @@ private const val STEPS_LOOKED_FOR_MS = 24 * 60 * 60 * 1000L
 /** One request made on this phone and what the computer last said about it. */
 data class Asked(val ask: Ask, val status: AskStatus? = null)
 
-/** The phone's "Ask Claude" requests; kept so an answer is still there after a restart. */
+/** The phone's requests to the computer; kept so an answer is still there after a restart. */
 object PhoneAsks {
     private val state = MutableStateFlow<List<Asked>?>(null)
 
@@ -86,6 +87,8 @@ object PhoneAsks {
     /** Takes in the computer's document. */
     fun received(context: Context, outbox: JSONObject) {
         PhoneBreakdowns.received(context, outbox)
+        // The computer's suggestion is kept where Refresh puts its own.
+        Suggestion.parse(outbox.toString())?.saveIfNewer(context.filesDir)
         record(context, askStatuses(outbox.optJSONArray("asks")))
     }
 

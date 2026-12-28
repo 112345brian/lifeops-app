@@ -2,7 +2,6 @@ package com.lifeops.desktop
 
 import com.lifeops.briefing.sync.Ask
 import com.lifeops.briefing.sync.AskStatus
-import com.lifeops.briefing.sync.askLine
 import com.lifeops.briefing.sync.askStatuses
 import com.lifeops.briefing.sync.writeAtomically
 import org.json.JSONArray
@@ -14,7 +13,7 @@ import java.nio.channels.FileLock
 import java.nio.channels.OverlappingFileLockException
 
 /*
- * "Ask Claude" on this computer. Requests are appended to one file, by the window
+ * Requests to the watcher. They are appended to one file, by the window
  * or by whichever process synced the phone's; the watcher alone writes what
  * became of them.
  */
@@ -61,19 +60,6 @@ fun outbox(dir: File): String? {
 }
 
 /**
- * The last request of the past day about each task (null: the whole plan), as a
- * line to show. With [breakdown], the requests for steps instead.
- */
-fun askLines(dir: File, now: Long, breakdown: Boolean = false): Map<String?, String> {
-    val statuses = loadStatuses(dir).associateBy { it.id }
-    val running = watcherRunning(dir)
-    return readAsks(dir).filter { it.breakdown == breakdown && now - it.at < 24 * 60 * 60_000L }.sortedBy { it.at }.associate { ask ->
-        val status = statuses[ask.id]
-        ask.task to if (status == null && !running) "Watcher not running on this computer." else askLine(ask, status, now)
-    }
-}
-
-/**
  * The lock that says a watcher runs here, or null when one already does. Tried
  * more than once: [watcherRunning] takes it for a moment to look.
  */
@@ -91,10 +77,6 @@ fun acquireWatcherLock(dir: File, tries: Int = 10, waitMs: Long = 200): FileLock
     channel.close()
     return null
 }
-
-/** The request line about the whole plan goes when the suggestion shown under it says the same. */
-fun Map<String?, String>.withoutShown(suggestion: String?): Map<String?, String> =
-    if (suggestion != null && get(null)?.trim() == suggestion.trim()) minus(null as String?) else this
 
 /** Whether a watcher holds its lock. */
 fun watcherRunning(dir: File): Boolean = try {
