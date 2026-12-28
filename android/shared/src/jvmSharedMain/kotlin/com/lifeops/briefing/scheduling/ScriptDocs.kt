@@ -37,7 +37,7 @@ val HOURS_FIELDS = listOf(
     "normal" to "the set's hours for the weekday, such as [\"09:00-17:00\"]",
 )
 
-/** What a Lua rule script reads on a routine, such as `gym.days`. */
+/** What an older Lua rule script reads on a routine, such as `gym.days`. */
 val RULE_FIELDS = listOf(
     "id" to "the routine's id",
     "title" to "its title",
@@ -93,7 +93,7 @@ val RULE_VALUES = listOf(
     "coursework_hours" to "next 7 days",
 )
 
-/** What `rules(input)` is given in a JavaScript rule script. */
+/** What `rules(input)` is given in a rule script. */
 val RULE_INPUT = listOf(
     "now" to "date and time",
     "today" to "date",
@@ -124,7 +124,8 @@ function rules(input) {
 val SCRIPT_DOCS: List<DocBlock> = listOf(
     DocBlock.Heading("Two kinds"),
     DocBlock.Body("Hours scripts say what hours each date of a set has. They are JavaScript, picked as a file.\n" +
-        "Rule scripts say when routines are due. They are Lua, written in Settings > Rules on the phone."),
+        "Rule scripts say when routines are due, written in Settings > Rules on the phone. " +
+        "New scripts of both kinds are JavaScript."),
 
     DocBlock.Heading("Hours scripts"),
     DocBlock.Body("A plain text file, such as gym-hours.js. In a set, press Script and pick it. " +
@@ -151,24 +152,26 @@ val SCRIPT_DOCS: List<DocBlock> = listOf(
     DocBlock.Body("A date whose call fails or returns something else keeps its normal hours, and the first " +
         "one ahead is shown with its line. A file that cannot run at all leaves every date normal."),
 
-    DocBlock.Heading("Rule scripts (Lua)"),
-    DocBlock.Body("Routines go by name: gym, partner, friends, meal_prep. Write function gym.check(), run often, " +
-        "and function gym.done(), run once for each completion. Other names set on a routine are saved with it."),
+    DocBlock.Heading("Rule scripts"),
+    DocBlock.Body("A rule script defines function rules(input), which runs often and returns what it changes."),
+    DocBlock.Code(EXAMPLE_JS_RULE),
+    DocBlock.Body("On input:"),
+    DocBlock.Names(RULE_INPUT),
+    DocBlock.Body("Return { routines: { id: { due, skipped, next, label, priority, window, notBefore } }, " +
+        "nudges: [{ key, text }], actions: [{ key, type, args }] }. Action types: create_task, update_task, " +
+        "delete_task, notify, set_state. An action runs once for each key. Helpers: addDays, daysBetween, " +
+        "doneDays, lastDone, daysSince, doneToday, countSince, isBlocked, eventsOn."),
+    DocBlock.Body("Press Test on the Rules screen to try a script without saving. A script is stopped after " +
+        "one second or 16 MB; it has no files or network. An error shows its line, and routines keep their " +
+        "built-in behavior."),
+
+    DocBlock.Heading("Older Lua scripts"),
+    DocBlock.Body("A script without function rules(input) is read as Lua and keeps running. Routines go by " +
+        "name: gym, partner, friends, meal_prep. function gym.check() runs often, and function gym.done() " +
+        "once for each completion. Other names set on a routine are saved with it."),
     DocBlock.Code(EXAMPLE_LUA_RULE),
     DocBlock.Body("On a routine:"),
     DocBlock.Names(RULE_FIELDS + RULE_METHODS),
     DocBlock.Body("Anywhere:"),
     DocBlock.Names(RULE_HELPERS + RULE_VALUES),
-    DocBlock.Body("Press Test on the Rules screen to try a script without saving. A script is stopped if it " +
-        "runs too long; files and loading code are not available. An error shows its line, and routines " +
-        "keep their built-in behavior."),
-
-    DocBlock.Heading("Rule scripts (JavaScript)"),
-    DocBlock.Body("Older rule scripts define function rules(input) and still run."),
-    DocBlock.Code(EXAMPLE_JS_RULE),
-    DocBlock.Names(RULE_INPUT),
-    DocBlock.Body("Return { routines: { id: { due, skipped, next, label, priority, window, notBefore } }, " +
-        "nudges: [{ key, text }], actions: [{ key, type, args }] }. Action types: create_task, update_task, " +
-        "delete_task, notify, set_state. Helpers: addDays, daysBetween, doneDays, lastDone, daysSince, " +
-        "doneToday, countSince, isBlocked, eventsOn. One second and 16 MB."),
 )

@@ -199,9 +199,9 @@ class LuaRulesTest {
     }
 
     @Test
-    fun `older JavaScript rules still run as JavaScript`() {
+    fun `a script is JavaScript when it defines rules, else Lua`() {
         assertTrue(isJavaScript("// hi\nfunction rules(input) {\n  return {};\n}"))
-        assertFalse(isJavaScript(STARTER_SCRIPT))
+        assertTrue(isJavaScript(STARTER_SCRIPT))
         assertFalse(isJavaScript("function gym.check() nudge(\"a => b\") end"))
         val out = run("function rules(input) { return { nudges: [{ key: 'j', text: 'js' }] }; }").ok()
         assertEquals("js", out.nudges.single().text)
@@ -209,11 +209,9 @@ class LuaRulesTest {
 
     @Test
     fun `the starter script runs with its examples switched on`() {
-        // Below the header notes, a commented line is an example.
-        val all = STARTER_SCRIPT.substringAfter("\n\n").lines().joinToString("\n") { line ->
-            if (line.trim().startsWith("-- Rest")) line else line.replaceFirst("-- ", "")
-        }
-        run(all, done("gym", 1), done("gym", 2), done("partner", 12)).ok()
+        // Inside rules(), a commented line that is code is an example.
+        val all = STARTER_SCRIPT.replace("  // if ", "  if ").replace("  //   args", "  args")
+        run(all, done("gym", 8), done("partner", 12)).ok()
     }
 
     @Test

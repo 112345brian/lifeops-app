@@ -2,36 +2,30 @@ package com.lifeops.briefing.rules
 
 /** What the Rules screen starts with. Only the gym rest rule is live. */
 val STARTER_SCRIPT = """
--- Lua. check() runs often; done() once per completion.
--- Routines by name: gym, partner, friends, meal_prep
---   due label next priority days count streak overdue done_today
---   window not_before open
---   needed free_days target every last_done
---   skip(text) count_since(other) has(tag)
--- tagged(tag) routines() blocked(day) events(day) weekday(day)
--- today add_days(day, n) days_between(a, b)
--- money sleep_hours temperature weather coursework_hours
--- nudge(text) notify(text) add_task(title, {minutes=, due=, available_from=})
--- gym.window = "mon 18:00-07:00"  shown Monday evening, due Tuesday 7:00
+// JavaScript. rules(input) runs often and returns only what it changes.
+// input: now, today, routines, history, removed, facts, state
+// helpers: doneDays(id) lastDone(id) daysSince(id) doneToday(id) countSince(id, days)
+//   isBlocked(day) eventsOn(day) addDays(day, n) daysBetween(a, b)
+// return { routines: { gym: { due, skipped, next, label, priority, window, notBefore } },
+//   nudges: [{ key, text }], actions: [{ key, type, args }] }
+// window = "mon 18:00-07:00"  shown Monday evening, due Tuesday 7:00
 
-function gym.check()
-  -- Rest after two days in a row.
-  if gym.streak >= 2 and not gym.done_today then
-    gym.skip("Rest day")
-    gym.next = add_days(today, 1)
-  end
-  -- for _, chore in ipairs(tagged("chore")) do
-  --   if chore.overdue > 3 then gym.priority = gym.priority - 1 end
-  -- end
-end
+function rules(input) {
+  const routines = {};
+  const nudges = [];
+  const actions = [];
 
--- function partner.check()
---   if partner.days >= 10 then nudge("Plan a date") end
--- end
+  // Rest after two days in a row.
+  const gym = doneDays("gym");
+  if (!doneToday("gym") && gym.includes(addDays(input.today, -1)) && gym.includes(addDays(input.today, -2))) {
+    routines.gym = { due: false, label: "Rest day", next: addDays(input.today, 1) };
+  }
 
--- function gym.done()
---   if gym.count == gym.target then
---     gym.good_weeks = (gym.good_weeks or 0) + 1
---   end
--- end
+  // if (daysSince("partner") >= 10) nudges.push({ key: "date", text: "Plan a date" });
+
+  // if (daysSince("gym") >= 7) actions.push({ key: "gym:" + input.today, type: "create_task",
+  //   args: { title: "Gym", minutes: 60, routine: "gym" } });
+
+  return { routines, nudges, actions };
+}
 """.trimStart()
