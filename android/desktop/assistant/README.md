@@ -45,9 +45,11 @@ A background program, without a window, that looks for new, changed or removed t
 3. Dry run, from `android\desktop` (no network, no Claude, nothing kept):
    `java -cp "build\mcp\lib\*" com.lifeops.desktop.WatcherMainKt --dry-run`
 4. Set `"judge": true` to let it ask Claude. To have worksheets rated, list their folders: `"worksheetFolders": ["C:/Users/you/Documents/worksheets"]`. Full paths on a drive; subfolders count. The default is none, since a task's sheet path can be written by anyone with the sync key.
-5. `pwsh -File Register-Watcher.ps1` (try `-WhatIf` first) starts it at logon. Run from the main checkout. Start it at once with `Start-ScheduledTask 'LifeOps watcher'`.
+5. Optional: `pwsh -File Register-Watcher.ps1` (try `-WhatIf` first) creates a per-user scheduled task that starts it at each Windows logon, so it comes back after a reboot. Nothing registers it for you. Run from the main checkout, after the build. Start it at once with `Start-ScheduledTask 'LifeOps watcher'`.
 
-Stop: `"enabled": false` (it exits at its next poll). Remove with `Unregister-ScheduledTask -TaskName 'LifeOps watcher'`.
+Stop: `"enabled": false` (it exits at its next poll). Undo the logon start with `pwsh -File Register-Watcher.ps1 -Remove`.
+
+A request that could not be answered says what to do in one line; details are in `watcher.log` and `%LOCALAPPDATA%\LifeOps\assistant\judgment.log`.
 
 ### Push to the phone (optional)
 

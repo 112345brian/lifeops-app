@@ -96,7 +96,7 @@ class ScriptJudge(
     private val breakdownTimeoutSeconds: Long = 720,
 ) : Judge {
     override fun ask(message: String, grant: Grant): Reply {
-        if (!script.isFile) return Reply.NotStarted("No script at $script")
+        if (!script.isFile) return Reply.NotStarted("Restart the watcher from your LifeOps folder.")
         workDir.mkdirs()
         val input = File(workDir, "judgment-message.txt")
         val output = File(workDir, "judgment-reply.txt")
@@ -115,12 +115,12 @@ class ScriptJudge(
             ProcessBuilder(command).redirectOutput(output)
                 .redirectError(ProcessBuilder.Redirect.DISCARD).start()
         } catch (e: IOException) {
-            return Reply.NotStarted("Could not start $shell: ${e.message}")
+            return Reply.NotStarted("Install PowerShell 7 on the computer.")
         }
         if (!process.waitFor(if (grant.breakdown == null) timeoutSeconds else breakdownTimeoutSeconds, TimeUnit.SECONDS)) {
             process.descendants().forEach { it.destroyForcibly() }
             process.destroyForcibly()
-            return Reply.Failed("Timed out")
+            return Reply.Failed("Took too long. Ask again.")
         }
         return parseReply(if (output.isFile) output.readText() else "")
     }
@@ -133,10 +133,10 @@ fun parseReply(output: String): Reply {
         line?.let { JSONTokener(it).nextValue() as? JSONObject }
     } catch (e: JSONException) {
         null
-    } ?: return Reply.Failed("No answer")
+    } ?: return Reply.Failed(NO_ANSWER)
     val text = json.optString("text").trim()
     return when (json.optString("status")) {
-        "answered" -> if (text.isEmpty()) Reply.Failed("Empty answer") else Reply.Answered(text)
+        "answered" -> if (text.isEmpty()) Reply.Failed(NO_ANSWER) else Reply.Answered(text)
         "notstarted" -> Reply.NotStarted(json.optString("reason"))
         else -> Reply.Failed(json.optString("reason"))
     }
@@ -149,6 +149,8 @@ private const val ASK_KEPT_MS = 24 * 60 * 60_000L
 private const val MAX_ASKED_TASKS = 30
 /** Attachments must have stayed as they are this long before a proposal is redone. */
 private const val RERUN_SETTLE_MS = 2 * 60_000L
+
+private const val NO_ANSWER = "No answer. Ask again."
 
 const val SUGGESTION_FILE_NAME = "suggestion.json"
 private const val MAX_SUGGESTION = 1500
@@ -280,13 +282,13 @@ class Watcher(
 
         // Steps are not out of date after an hour the way an answer about the day is.
         if (now - ask.at > if (ask.breakdown) ASK_KEPT_MS else ASK_EXPIRES_MS) return refuse("Too old by the time the computer saw it. Ask again.")
-        if (!config.judge) return refuse("Asking Claude is turned off on the computer.")
+        if (!config.judge) return refuse("Claude is turned off: set \"judge\": true in watcher.json.")
         val state = WatchState.load(stateFile)
-        if (state.manualCalls >= config.maxManualPerDay) return refuse("Daily limit of ${config.maxManualPerDay} reached.")
+        if (state.manualCalls >= config.maxManualPerDay) return refuse("Daily limit of ${config.maxManualPerDay} reached. Try tomorrow.")
         val open = tasks.filter { it.remainingDurationMillis > 0 }
         val task = ask.task?.let { id -> open.find { it.id == id } ?: return refuse("That task is done or gone.") }
         if (ask.breakdown) {
-            if (task == null) return refuse("No task named.")
+            if (task == null) return refuse("No task named. Ask from a task.")
             return breakDown(ask, task, tasks, state, before, at)
         }
 
@@ -313,7 +315,7 @@ class Watcher(
             }
             is Reply.Failed -> {
                 record(at, listOf(trigger), "failed", reply.reason)
-                set(AskState.FAILED, reply.reason.ifBlank { "No answer" })
+                set(AskState.FAILED, reply.reason.ifBlank { NO_ANSWER })
             }
             is Reply.Answered -> {
                 val text = reply.text.take(MAX_SUGGESTION)
@@ -373,13 +375,13 @@ class Watcher(
             }
             is Reply.Failed -> {
                 record(at, listOf(trigger), "failed", reply.reason)
-                set(AskState.FAILED, reply.reason.ifBlank { "No answer" })
+                set(AskState.FAILED, reply.reason.ifBlank { NO_ANSWER })
             }
             is Reply.Answered -> {
                 val proposal = parseProposal(reply.text, task.id, now, signature(attached))
                 if (proposal == null) {
                     record(at, listOf(trigger), "failed", "No usable proposal")
-                    set(AskState.FAILED, "No usable proposal")
+                    set(AskState.FAILED, "No usable steps. Ask again.")
                 } else {
                     attachments.save(proposal)
                     val text = if (proposal.steps.isEmpty()) "Claude has questions" else "${proposal.steps.size} steps proposed"
@@ -447,7 +449,8 @@ fun main(args: Array<String>) {
     }
     // Before the first run of Claude, whose working folder the key must not be in.
     Push.moveOldKey()
-    val script = File(option("--script") ?: "assistant/Invoke-Judgment.ps1").absoluteFile
+    val script = judgmentScript(option("--script"))
+    log(stateDir, "Script: $script")
     val watcher = Watcher(
         stateDir, store,
         sync = { cloud.sync(store, freshSnapshot = true) },
@@ -467,7 +470,14 @@ fun main(args: Array<String>) {
         try {
             val poll = watcher.poll()
             poll.evaluation?.changes?.takeUnless { it.none }?.let { log(stateDir, "Changed: $it") }
-            poll.asked?.let { log(stateDir, "Asked Claude: ${it.javaClass.simpleName}") }
+            poll.asked?.let {
+                val why = when (it) {
+                    is Reply.Failed -> ": ${it.reason}"
+                    is Reply.NotStarted -> ": ${it.reason}"
+                    is Reply.Answered -> ""
+                }
+                log(stateDir, "Asked Claude: ${it.javaClass.simpleName}$why")
+            }
             if (poll.problem != lastProblem) poll.problem?.let { log(stateDir, it) }
             lastProblem = poll.problem
         } catch (e: Exception) {

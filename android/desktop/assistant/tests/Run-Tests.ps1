@@ -428,6 +428,28 @@ Test 'the script prints one line the watcher can read' {
     $out = pwsh -NoProfile -File (Join-Path $dir 'Invoke-Judgment.ps1') -MessageFile (Join-Path $case 'message.txt') -Claude (New-FakeClaude)
     Assert (@($out)[-1] -match '"status":"answered"') "$out"
 }
+Test 'removing a logon task that is not there does nothing' {
+    $out = pwsh -NoProfile -File (Join-Path $dir 'Register-Watcher.ps1') -Remove -TaskName "lifeops-test-$([guid]::NewGuid())" *>&1
+    Assert ($LASTEXITCODE -eq 0 -and "$out" -match 'No task named') "$out"
+}
+Test 'registering with -WhatIf registers nothing' {
+    # A copy outside any worktree, with a stand-in for the built jars.
+    $copy = Join-Path $case 'desktop\assistant'
+    New-Item -ItemType Directory -Force $copy, (Join-Path $case 'desktop\build\mcp\lib') | Out-Null
+    Copy-Item (Join-Path $dir 'Register-Watcher.ps1') $copy
+    $name = "lifeops-test-$([guid]::NewGuid())"
+    $env:JAVA_HOME, $saved = $case, $env:JAVA_HOME
+    try { $out = pwsh -NoProfile -File (Join-Path $copy 'Register-Watcher.ps1') -WhatIf -TaskName $name *>&1 }
+    finally { $env:JAVA_HOME = $saved }
+    Assert ($LASTEXITCODE -eq 0 -and "$out" -match 'What if') "$out"
+    Assert (-not (Get-ScheduledTask -TaskName $name -ErrorAction Ignore)) 'registered'
+}
+Test 'a setup error shows one line and keeps the detail here' {
+    Set-Content (Join-Path $case 'config.json') '{ not json'
+    $r = Invoke-Judgment -Message 'MSG' -ScriptDir $dir -RuntimeDir $case -Claude (New-FakeClaude)
+    Assert ($r.status -eq 'notstarted' -and $r.reason -eq 'Check judgment.log on the computer.') "$($r.status) $($r['reason'])"
+    Assert (Test-Path (Join-Path $case 'judgment.log')) 'logged'
+}
 Test 'watcher example config is off' {
     $c = Get-Content (Join-Path $dir 'watcher.example.json') -Raw | ConvertFrom-Json
     Assert (-not $c.enabled -and -not $c.judge) 'off'

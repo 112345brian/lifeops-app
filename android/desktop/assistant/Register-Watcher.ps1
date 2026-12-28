@@ -1,9 +1,17 @@
 #Requires -Version 7
-# Registers the watcher to start at logon, without a window. Run it yourself; -WhatIf shows what it would do.
+# Registers the watcher to start at logon, without a window; -Remove undoes it. Run it yourself; -WhatIf shows what it would do.
 [CmdletBinding(SupportsShouldProcess)]
-param([string]$TaskName = 'LifeOps watcher')
+param([string]$TaskName = 'LifeOps watcher', [switch]$Remove)
 
 $ErrorActionPreference = 'Stop'
+# Before the checks below: removing works from any copy, built or not.
+if ($Remove) {
+    if (-not (Get-ScheduledTask -TaskName $TaskName -ErrorAction Ignore)) { Write-Host "No task named '$TaskName'."; return }
+    if ($PSCmdlet.ShouldProcess($TaskName, 'Remove the logon task')) {
+        Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
+    }
+    return
+}
 if ($PSScriptRoot -like '*\.claude\worktrees\*') {
     throw 'This copy is in a temporary worktree. Run the script from your main checkout.'
 }
