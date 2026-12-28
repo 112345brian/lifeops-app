@@ -35,6 +35,8 @@ import com.lifeops.briefing.data.GymRing
 import com.lifeops.briefing.data.MoneyDisplayMode
 import com.lifeops.briefing.data.WidgetDisplayConfig
 import com.lifeops.briefing.data.WidgetSection
+import com.lifeops.briefing.ui.SoloStatPresentation
+import com.lifeops.briefing.ui.MONEY_SOLO_OK_ACCENT
 
 internal val COLOR_WARN = Color(0xFFA8641F)
 

@@ -6,7 +6,6 @@ import com.lifeops.briefing.data.HistoryEventEntity
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.runComputeTick
-import com.lifeops.briefing.ui.RoutineLog
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
@@ -24,6 +23,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 import java.time.LocalDateTime
 import java.time.ZoneId
+import com.lifeops.briefing.routines.RoutineLog
 
 /**
  * The app's side of rule scripts. QuickJS has no native library on this JVM, so

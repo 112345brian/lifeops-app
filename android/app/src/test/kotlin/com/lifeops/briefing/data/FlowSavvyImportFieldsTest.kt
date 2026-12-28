@@ -3,7 +3,6 @@ package com.lifeops.briefing.data
 import androidx.room.Room
 import com.lifeops.briefing.RawTaskItem
 import com.lifeops.briefing.scheduling.WorkHours
-import com.lifeops.briefing.ui.withLocalTasks
 import java.time.Duration
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -17,6 +16,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import com.lifeops.briefing.withLocalTasks
 
 @RunWith(RobolectricTestRunner::class)
 class FlowSavvyImportFieldsTest {

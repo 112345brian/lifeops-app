@@ -16,7 +16,6 @@ import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.OwnedTaskRepository
 import com.lifeops.briefing.data.PhoneCalendar
-import com.lifeops.briefing.rules.postRuleNotification
 import com.lifeops.briefing.scheduling.workHours
 import kotlinx.coroutines.runBlocking
 import org.junit.After

@@ -12,7 +12,6 @@ import com.lifeops.briefing.rules.MADE_BY
 import com.lifeops.briefing.rules.RoutineRules
 import com.lifeops.briefing.rules.RuleRoutine
 import com.lifeops.briefing.rules.RuleStore
-import com.lifeops.briefing.ui.RoutineLog
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -21,6 +20,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.coroutines.cancellation.CancellationException
+import com.lifeops.briefing.routines.RoutineLog
 
 /** The FlowSavvy side of removing a routine. */
 internal interface RoutineTaskRemover {

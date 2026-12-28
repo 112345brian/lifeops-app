@@ -7,7 +7,7 @@ import org.json.JSONObject
  * Originally just domain+severity (enough for the widget's per-domain
  * severity dots, since the widget only needs the glyph-level signal and the
  * full reason detail surfaced in the server-rendered panel instead). The
- * native Attention screen (com.lifeops.briefing.ui.AttentionScreen) needs
+ * native Attention screen (AttentionScreen) needs
  * more than a glyph -- it explains WHY the state is watch/risk/fucked -- so
  * [title]/[recommendedAction]/[due] were added, mirroring
  * [com.lifeops.briefing.AttentionReason]'s own fields exactly (see

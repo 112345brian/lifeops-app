@@ -30,6 +30,7 @@ import androidx.glance.unit.ColorProvider
 import com.lifeops.briefing.data.AttentionReason
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.WidgetSection
+import com.lifeops.briefing.ui.severityDotColor
 
 internal const val BASE_BADGE_FONT_SP = 17f
 

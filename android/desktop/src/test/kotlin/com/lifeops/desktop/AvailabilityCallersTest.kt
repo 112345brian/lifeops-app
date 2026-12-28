@@ -107,8 +107,8 @@ class AvailabilityCallersTest {
 
     @Test
     fun `routine ticks and skips are written in one place`() {
-        assertEquals(listOf("Routines.kt"), using("""historyEventDao\(\)\s*\.insert\("""))
-        assertEquals(listOf("HistoryEventEntity.kt", "Routines.kt"), using("""EVENT_(COMPLETED|SKIPPED)\b"""))
-        assertTrue(".require(" in sources.single { it.name == "Routines.kt" }.readText())
+        assertEquals(listOf("RoutineLog.kt"), using("""historyEventDao\(\)\s*\.insert\("""))
+        assertEquals(listOf("HistoryEventEntity.kt", "RoutineLog.kt"), using("""EVENT_(COMPLETED|SKIPPED)\b"""))
+        assertTrue(".require(" in sources.single { it.name == "RoutineLog.kt" }.readText())
     }
 }

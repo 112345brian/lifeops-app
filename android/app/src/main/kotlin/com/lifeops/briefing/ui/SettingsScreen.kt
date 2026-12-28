@@ -60,7 +60,6 @@ import com.lifeops.briefing.WidgetKeys
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.fetchYnabCategoryBalances
-import com.lifeops.briefing.formatMoney
 import com.lifeops.briefing.rememberPlanningHours
 import com.lifeops.briefing.registerToken
 import com.lifeops.briefing.rules.RuleStore

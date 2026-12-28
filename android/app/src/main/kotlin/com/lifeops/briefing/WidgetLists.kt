@@ -34,6 +34,10 @@ import com.lifeops.briefing.data.TodayEvent
 import com.lifeops.briefing.ui.Signboard
 import java.time.LocalDateTime
 import java.time.format.DateTimeParseException
+import com.lifeops.briefing.ui.MONEY_SOLO_OK_ACCENT
+import com.lifeops.briefing.ui.EVENT_TIME_FORMAT
+import com.lifeops.briefing.ui.notableEventDay
+import com.lifeops.briefing.ui.notableEventTime
 
 /** Trailing "+N more" line for a truncated list -- so a cap (whether from
  * allocateDynamicListCounts's height budget or a server-side hard cap like

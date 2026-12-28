@@ -38,10 +38,7 @@ import com.lifeops.briefing.data.AttentionReason
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.NotableEvent
 import com.lifeops.briefing.data.NextTasksState
-import com.lifeops.briefing.formatMoney
 import com.lifeops.briefing.moneyAge
-import com.lifeops.briefing.notableEventDay
-import com.lifeops.briefing.notableEventTime
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime

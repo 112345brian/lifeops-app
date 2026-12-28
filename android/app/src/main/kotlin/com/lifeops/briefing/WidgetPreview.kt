@@ -41,6 +41,9 @@ import com.lifeops.briefing.data.WidgetDisplayConfig
 import com.lifeops.briefing.data.WidgetSection
 import com.lifeops.briefing.data.YnabCategoryBalance
 import com.lifeops.briefing.ui.Signboard
+import com.lifeops.briefing.ui.SoloStatPresentation
+import com.lifeops.briefing.ui.severityDotColor
+import com.lifeops.briefing.ui.gymFallbackStatPresentation
 
 // The setup screen's plain-Compose drawing of the widget. What it shows and
 // where comes from WidgetLayout.kt, WidgetComboLayout.kt and WidgetStats.kt.

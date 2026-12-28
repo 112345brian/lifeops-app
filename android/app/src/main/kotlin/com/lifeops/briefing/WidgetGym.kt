@@ -39,6 +39,8 @@ import androidx.glance.unit.ColorProvider
 import com.lifeops.briefing.data.GymRing
 import kotlin.math.min
 import kotlin.math.roundToInt
+import com.lifeops.briefing.ui.COLOR_OK
+import com.lifeops.briefing.ui.gymAccent
 
 internal const val BASE_GYM_BAR_WIDTH_DP = 60
 

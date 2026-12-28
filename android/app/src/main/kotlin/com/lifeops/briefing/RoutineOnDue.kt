@@ -7,7 +7,6 @@ import android.content.Context
 import android.util.Log
 import com.lifeops.briefing.availability.RoutineGate
 import com.lifeops.briefing.availability.Span
-import com.lifeops.briefing.ui.windowTime
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.RoutineEntity
@@ -20,6 +19,7 @@ import java.time.ZoneId
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.sync.withLock
+import com.lifeops.briefing.routines.windowTime
 
 /** The FlowSavvy side of "schedule a task", used only when Settings sends tasks there. */
 internal interface RoutineTaskCreator {

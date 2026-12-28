@@ -18,8 +18,6 @@ import com.lifeops.briefing.data.flowSavvyListNames
 import com.lifeops.briefing.data.importFromFlowSavvy
 import com.lifeops.briefing.rules.RoutineRules
 import com.lifeops.briefing.scheduling.WorkHours
-import com.lifeops.briefing.ui.RoutineLog
-import com.lifeops.briefing.ui.withLocalTasks
 import java.time.Duration
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -38,6 +36,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import com.lifeops.briefing.routines.RoutineLog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])

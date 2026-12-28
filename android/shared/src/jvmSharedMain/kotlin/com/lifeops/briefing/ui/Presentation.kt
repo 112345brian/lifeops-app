@@ -1,4 +1,4 @@
-package com.lifeops.briefing
+package com.lifeops.briefing.ui
 
 import androidx.compose.ui.graphics.Color
 import com.lifeops.briefing.data.MoneyDisplayMode

@@ -17,7 +17,6 @@ import com.lifeops.briefing.data.SnapshotRoutine
 import com.lifeops.briefing.rules.RoutineRules
 import com.lifeops.briefing.scheduling.CalendarEvent
 import com.lifeops.briefing.sync.Firestore
-import com.lifeops.briefing.ui.TodayRepository
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime

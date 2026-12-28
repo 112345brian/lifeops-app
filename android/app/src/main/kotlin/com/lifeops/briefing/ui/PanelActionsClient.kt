@@ -17,6 +17,7 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import com.lifeops.briefing.routines.RoutineLog
 
 /** Thrown when a quick action gets an invalid date string -- the on-device
  * equivalent of `lifeops/web.py`'s `datetime.date.fromisoformat(date)`

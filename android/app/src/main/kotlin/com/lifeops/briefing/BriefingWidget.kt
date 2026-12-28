@@ -36,7 +36,6 @@ import com.lifeops.briefing.data.WeatherInfo
 import com.lifeops.briefing.data.WidgetDisplayConfig
 import com.lifeops.briefing.data.WidgetSection
 import com.lifeops.briefing.rules.RuleStore
-import com.lifeops.briefing.ui.withLocalTasks
 import kotlin.math.min
 
 /**

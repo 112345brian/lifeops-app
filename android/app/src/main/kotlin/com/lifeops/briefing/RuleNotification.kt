@@ -1,6 +1,5 @@
-package com.lifeops.briefing.rules
+package com.lifeops.briefing
 
-import com.lifeops.briefing.R
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -12,7 +11,6 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import com.lifeops.briefing.ReminderSettings
 import com.lifeops.briefing.ui.MainActivity
 
 private const val CHANNEL = "rules"

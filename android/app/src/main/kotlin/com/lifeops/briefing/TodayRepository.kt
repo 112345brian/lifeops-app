@@ -1,15 +1,11 @@
-package com.lifeops.briefing.ui
+package com.lifeops.briefing
 
-import com.lifeops.briefing.withoutRoutines
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.offIds
 import android.content.Context
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
-import com.lifeops.briefing.BriefingStore
-import com.lifeops.briefing.LifeOpsComputeWorker
 import com.lifeops.briefing.tasks.todayTasks
-import com.lifeops.briefing.toSync
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.data.OwnedTaskEntity

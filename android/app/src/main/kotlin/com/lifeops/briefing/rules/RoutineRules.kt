@@ -19,9 +19,6 @@ import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.data.RoutineEntity
 import com.lifeops.briefing.data.SnapshotRule
 import com.lifeops.briefing.data.toIsoLocalDateTime
-import com.lifeops.briefing.ui.RoutineLog
-import com.lifeops.briefing.ui.RoutineView
-import com.lifeops.briefing.ui.TodayRepository
 import com.lifeops.briefing.withDue
 import com.lifeops.briefing.GYM_SKIPPED
 import kotlinx.coroutines.sync.Mutex
@@ -33,6 +30,10 @@ import com.lifeops.briefing.scheduling.HourSets
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.coroutines.cancellation.CancellationException
+import com.lifeops.briefing.routines.RoutineView
+import com.lifeops.briefing.routines.RoutineLog
+import com.lifeops.briefing.TodayRepository
+import com.lifeops.briefing.postRuleNotification
 
 private const val HISTORY_DAYS = 400L
 

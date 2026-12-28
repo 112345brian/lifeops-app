@@ -30,6 +30,7 @@ import com.lifeops.briefing.data.NotableEvent
 import com.lifeops.briefing.data.WeatherInfo
 import com.lifeops.briefing.data.WidgetDisplayConfig
 import com.lifeops.briefing.data.WidgetSection
+import com.lifeops.briefing.ui.SoloStatPresentation
 
 /** The "LifeOps Combo" and strip presets (see [WidgetDisplayConfig.comboGrid]):
  * one gapless card that picks how many cells to show from the placed size, since

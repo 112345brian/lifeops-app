@@ -13,7 +13,6 @@ import com.lifeops.briefing.data.TaskCacheEntity
 import com.lifeops.briefing.rules.RoutineRules
 import com.lifeops.briefing.rules.RuleEngine
 import com.lifeops.briefing.rules.RuleStore
-import com.lifeops.briefing.rules.postRuleNotification
 import com.lifeops.briefing.sync.TaskSyncState
 import com.lifeops.briefing.sync.changes
 import com.lifeops.briefing.sync.materialize
@@ -184,7 +183,7 @@ class RoutineRemovalTest {
     }
 
     @Test fun builtInsStay() {
-        runBlocking { com.lifeops.briefing.ui.RoutineLog.load(db) }
+        runBlocking { com.lifeops.briefing.routines.RoutineLog.load(db) }
         runBlocking { db.routineDao().upsert(routine("gym", endsOn = "2020-01-01")) }
         assertThrows(IllegalArgumentException::class.java) { remove("gym") }
         sweep()

@@ -12,7 +12,6 @@ import com.lifeops.briefing.data.shortOfTime
 import com.lifeops.briefing.data.undatedDue
 import com.lifeops.briefing.data.withOwnedTasks
 import com.lifeops.briefing.scheduling.WorkHours
-import com.lifeops.briefing.ui.withLocalTasks
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime

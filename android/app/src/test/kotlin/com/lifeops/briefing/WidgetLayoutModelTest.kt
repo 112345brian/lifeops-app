@@ -9,6 +9,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.lifeops.briefing.ui.MONEY_SOLO_OK_ACCENT
+import com.lifeops.briefing.ui.MONEY_SOLO_WATCH_ACCENT
 
 /** The layout model the home screen widget and the setup preview both draw. */
 class WidgetLayoutModelTest {

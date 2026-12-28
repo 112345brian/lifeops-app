@@ -7,6 +7,11 @@ import com.lifeops.briefing.data.GymRing
 import com.lifeops.briefing.data.RoutineEntity
 import com.lifeops.briefing.data.toRoutine
 import com.lifeops.briefing.ui.Signboard
+import com.lifeops.briefing.ui.SoloStatPresentation
+import com.lifeops.briefing.ui.gymAccent
+import com.lifeops.briefing.ui.MONEY_SOLO_OK_ACCENT
+import com.lifeops.briefing.ui.MONEY_SOLO_WATCH_ACCENT
+import com.lifeops.briefing.ui.MONEY_SOLO_RISK_ACCENT
 
 // The words, figures and colours of the single-stat tiles.
 

@@ -12,8 +12,6 @@ import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.data.RoutineEntity
 import com.lifeops.briefing.rules.RoutineRules
 import com.lifeops.briefing.rules.RuleStore
-import com.lifeops.briefing.ui.RoutineLog
-import com.lifeops.briefing.ui.TodayRepository
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -31,6 +29,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 import java.time.LocalDateTime
 import java.time.ZoneId
+import com.lifeops.briefing.routines.RoutineLog
 
 /** A built-in switched off is kept, and nothing uses it until it is on again. */
 @RunWith(RobolectricTestRunner::class)
@@ -264,7 +263,7 @@ class RoutineSwitchTest {
             setOf(
                 "BriefingWidget.kt", "RoutineDao.kt", "RoutineRemoval.kt", "RoutineRules.kt",
                 // Hours names every routine that uses a set, off ones too.
-                "RoutineSwitch.kt", "Routines.kt", "SettingsPages.kt", "SettingsScreen.kt", "SnapshotExport.kt", "WidgetConfigActivity.kt",
+                "RoutineSwitch.kt", "RoutineLog.kt", "SettingsPages.kt", "SettingsScreen.kt", "SnapshotExport.kt", "WidgetConfigActivity.kt",
             ),
             readers,
         )

@@ -4,7 +4,6 @@ import java.time.DayOfWeek
 import com.lifeops.briefing.scheduling.maxChanges
 import com.lifeops.briefing.scheduling.daysOffChanges
 import org.junit.Assert.assertThrows
-import com.lifeops.briefing.ui.RoutineLog
 import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.availability.NotAvailableException
 import androidx.room.Room
@@ -35,6 +34,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneOffset
+import com.lifeops.briefing.routines.RoutineLog
 
 @RunWith(RobolectricTestRunner::class)
 class HourSettingsTest {

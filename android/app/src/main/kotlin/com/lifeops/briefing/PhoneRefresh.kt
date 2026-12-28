@@ -7,7 +7,6 @@ import com.lifeops.briefing.ai.judgePrompt
 import com.lifeops.briefing.ai.provider
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.PhoneCalendar
-import com.lifeops.briefing.ui.TodayRepository
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId

@@ -12,6 +12,8 @@ import com.lifeops.briefing.data.WidgetDisplayConfig
 import com.lifeops.briefing.data.WidgetSection
 import kotlin.math.min
 import kotlin.math.sqrt
+import com.lifeops.briefing.ui.SoloStatPresentation
+import com.lifeops.briefing.ui.moneyStatPresentation
 
 // What the widget shows and where, with no Glance or Compose UI in it. The
 // home screen widget and the setup screen's preview both draw from this.

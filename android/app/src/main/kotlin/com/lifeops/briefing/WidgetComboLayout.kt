@@ -6,6 +6,8 @@ import com.lifeops.briefing.data.GymRing
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.data.WidgetDisplayConfig
 import com.lifeops.briefing.data.WidgetSection
+import com.lifeops.briefing.ui.SoloStatPresentation
+import com.lifeops.briefing.ui.gymFallbackStatPresentation
 
 // The combo and strip presets as a tree of equally weighted rows and columns,
 // drawn by WidgetCombo.kt on the home screen and WidgetPreview.kt on setup.
