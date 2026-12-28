@@ -292,6 +292,8 @@ private fun WidgetConfigScreen(
     var gymAppPackage by remember { mutableStateOf(loaded.config.gymAppPackage) }
     var weatherAppPackage by remember { mutableStateOf(loaded.config.weatherAppPackage) }
     var moneyDisplayMode by remember { mutableStateOf(loaded.config.moneyDisplayMode) }
+    val configContext = LocalContext.current
+    val hasMoney = remember { ComputerMoney.available(configContext) }
     var ynabCategoryName by remember { mutableStateOf(loaded.config.ynabCategoryName) }
     val context = LocalContext.current
     // queryLauncherActivities scans every installed app's launcher activity
@@ -385,7 +387,8 @@ private fun WidgetConfigScreen(
 
             ConfigCard(title = "Preview") {
                 val shown = loaded.config.copy(
-                    sectionOrder = order, hiddenSections = hidden, scale = scale,
+                    sectionOrder = order, scale = scale,
+                    hiddenSections = if (hasMoney) hidden else hidden + WidgetSection.MONEY_TILE,
                     moneyDisplayMode = moneyDisplayMode, ynabCategoryName = ynabCategoryName,
                 )
                 if (loaded.config.comboGrid) {
@@ -403,7 +406,7 @@ private fun WidgetConfigScreen(
             ConfigCard(
                 title = "Sections",
                 subtitle = if (loaded.config.comboGrid) {
-                    "Compact combo prioritizes Weather, YNAB, and Gym."
+                    if (hasMoney) "Compact combo prioritizes Weather, YNAB, and Gym." else "Compact combo prioritizes Weather and Gym."
                 } else {
                     "Toggle on/off, reorder with the arrows."
                 },
@@ -413,6 +416,7 @@ private fun WidgetConfigScreen(
                         if (loaded.config.comboGrid && section !in WidgetDisplayConfig.COMBO_GRID_SUPPORTED_SECTIONS) {
                             return@forEachIndexed
                         }
+                        if (!hasMoney && section == WidgetSection.MONEY_TILE) return@forEachIndexed
                         if (index > 0) HorizontalDivider()
                         SectionRow(
                             label = sectionLabel(section),
@@ -434,26 +438,30 @@ private fun WidgetConfigScreen(
                     valueRange = WidgetDisplayConfig.MIN_SCALE..WidgetDisplayConfig.MAX_SCALE)
             }
 
-            ConfigCard(title = "Money display", subtitle = moneyDisplayMode.label()) {
-                MoneyDisplayModeRow(selected = moneyDisplayMode, onSelected = { moneyDisplayMode = it })
-            }
+            if (hasMoney) {
+                ConfigCard(title = "Money display", subtitle = moneyDisplayMode.label()) {
+                    MoneyDisplayModeRow(selected = moneyDisplayMode, onSelected = { moneyDisplayMode = it })
+                }
 
-            ConfigCard(title = "YNAB category", subtitle = ynabCategoryName) {
-                YnabCategoryPickerRow(
-                    selected = ynabCategoryName,
-                    categories = (loaded.state ?: SAMPLE_STATE).ynabCategoryBalances.map { it.name },
-                    onSelected = { ynabCategoryName = it },
-                )
+                ConfigCard(title = "YNAB category", subtitle = ynabCategoryName) {
+                    YnabCategoryPickerRow(
+                        selected = ynabCategoryName,
+                        categories = (loaded.state ?: SAMPLE_STATE).ynabCategoryBalances.map { it.name },
+                        onSelected = { ynabCategoryName = it },
+                    )
+                }
             }
 
             ConfigCard(title = "Tap targets", subtitle = "Choose what each tile opens.") {
-                AppPickerRow(
-                    title = "Money",
-                    selectedPackage = moneyAppPackage,
-                    choices = moneyApps,
-                    onSelected = { moneyAppPackage = it },
-                    allowPanel = true,
-                )
+                if (hasMoney) {
+                    AppPickerRow(
+                        title = "Money",
+                        selectedPackage = moneyAppPackage,
+                        choices = moneyApps,
+                        onSelected = { moneyAppPackage = it },
+                        allowPanel = true,
+                    )
+                }
                 AppPickerRow(
                     title = "Gym",
                     selectedPackage = gymAppPackage,

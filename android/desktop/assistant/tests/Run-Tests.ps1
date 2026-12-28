@@ -482,6 +482,52 @@ Test 'watcher example config is off' {
     Assert (-not $c.enabled -and -not $c.judge) 'off'
 }
 
+Test 'the money read allows one YNAB read tool and no write tool' {
+    Import-Module (Join-Path $dir 'Money.psm1') -Force -DisableNameChecking
+    $allow = @(Get-MoneyTools)
+    Assert (($allow -join ',') -ceq 'mcp__claude_ai_YNAB__list_current_month') "allow $allow"
+    Assert (-not @($allow | Where-Object { $_ -notmatch '__(list|get|search)_[a-z_]+$' }).Count) 'only reads'
+    $writes = @(Get-YnabWriteTools)
+    Assert ($writes.Count -ge 8) 'writes listed'
+    $settings = New-MoneySettings $dir
+    $arguments = New-MoneyArguments 's.json' ''
+    $allowed = $arguments[[array]::IndexOf($arguments, '--allowedTools') + 1]
+    foreach ($w in $writes) {
+        Assert ($w -cnotin $allow -and $w -cnotin $settings.permissions.allow -and -not $allowed.Contains($w)) "$w not allowed"
+        Assert ($w -cin $settings.permissions.deny) "$w denied"
+        Assert ((Get-MoneyDecision $w) -ceq 'deny') "$w hook"
+    }
+    Assert ((($settings.permissions.allow) -join ',') -ceq $allowed) 'same list'
+    foreach ($other in 'Bash', 'Read', 'mcp__claude_ai_Gmail__send_message', 'mcp__claude_ai_YNAB__list_transactions') {
+        Assert ((Get-MoneyDecision $other) -ceq 'deny') $other
+    }
+    Assert ('--dangerously-skip-permissions' -notin $arguments) 'no skipping'
+    Assert ($arguments[[array]::IndexOf($arguments, '--permission-mode') + 1] -ceq 'dontAsk') 'dontAsk'
+    $hook = '{"tool_name":"mcp__claude_ai_YNAB__create_transaction"}' | pwsh -NoProfile -File (Join-Path $dir 'Guard-Money.ps1')
+    Assert (($hook | ConvertFrom-Json).hookSpecificOutput.permissionDecision -ceq 'deny') 'hook script'
+}
+Test 'money output is the tool result, never the reply' {
+    Import-Module (Join-Path $dir 'Money.psm1') -Force -DisableNameChecking
+    function Lines($server, $result) {
+        $events = @(@{ type = 'system'; subtype = 'init'; mcp_servers = @($server | Where-Object { $_ }) })
+        if ($result) {
+            $events += @{ type = 'assistant'; message = @{ content = @(@{ type = 'tool_use'; id = 't'; name = 'mcp__claude_ai_YNAB__list_current_month' }) } }
+            $events += @{ type = 'user'; message = @{ content = @($result) } }
+        }
+        $events += @{ type = 'result'; result = '{"categories":"made up"}' }
+        ($events | ForEach-Object { $_ | ConvertTo-Json -Compress -Depth 8 }) -join "`n"
+    }
+    $up = @{ name = 'claude.ai YNAB'; status = 'connected' }
+    $ok = ConvertFrom-MoneyOutput (Lines $up @{ type = 'tool_result'; tool_use_id = 't'; content = @(@{ type = 'text'; text = 'the month' }) })
+    Assert ($ok.status -eq 'ok' -and $ok.text -ceq 'the month') 'result'
+    Assert ((ConvertFrom-MoneyOutput (Lines $up @{ type = 'tool_result'; tool_use_id = 't'; is_error = $true; content = 'no' })).status -eq 'failed') 'error'
+    Assert ((ConvertFrom-MoneyOutput (Lines $up $null)).status -eq 'failed') 'not called'
+    Assert ((ConvertFrom-MoneyOutput (Lines $null $null)).status -eq 'unavailable') 'no connector'
+    Assert ((ConvertFrom-MoneyOutput (Lines @{ name = 'claude.ai YNAB'; status = 'needs-auth' } $null)).status -eq 'unavailable') 'signed out'
+    Assert ((ConvertFrom-MoneyOutput '').status -eq 'failed') 'nothing'
+    Assert ((ConvertFrom-MoneyOutput 'error: boom').status -eq 'failed') 'noise'
+}
+
 $env:LIFEOPS_ASSISTANT_DIR = $savedDir
 Remove-Item -LiteralPath $root -Recurse -Force
 Write-Host "$passed passed, $failed failed"

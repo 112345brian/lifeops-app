@@ -42,6 +42,8 @@ data class WatcherConfig(
     val maxManualPerDay: Int = 10,
     /** The only folders an unattended run may take a worksheet from; none unless listed. */
     val worksheetFolders: List<String> = emptyList(),
+    /** How often the money figures are read through Claude, when [judge] is on; 0 never. */
+    val moneyHours: Int = 4,
 ) {
     companion object {
         /** Anything unreadable is off. */
@@ -60,6 +62,7 @@ data class WatcherConfig(
                     maxManualPerDay = o.optInt("maxManualPerDay", d.maxManualPerDay).coerceIn(0, 48),
                     worksheetFolders = o.optJSONArray("worksheetFolders")?.let { a -> (0 until a.length()).map(a::optString) }
                         .orEmpty(),
+                    moneyHours = o.optInt("moneyHours", d.moneyHours).coerceIn(0, 7 * 24),
                 )
             } catch (e: JSONException) {
                 WatcherConfig()
@@ -462,6 +465,11 @@ fun main(args: Array<String>) {
         judge = { message, grant -> ScriptJudge(script, stateDir, WatcherConfig.load(configFile).model).ask(message, grant) },
         publish = cloud::publishSuggestion,
     )
+    val money = MoneyWatch(
+        stateDir,
+        read = { readMoneyByScript(script.resolveSibling("Read-Money.ps1"), stateDir) },
+        publish = cloud::publishSuggestion,
+    )
     var lastProblem: String? = null
     while (true) {
         val config = WatcherConfig.load(configFile)
@@ -482,6 +490,7 @@ fun main(args: Array<String>) {
             }
             if (poll.problem != lastProblem) poll.problem?.let { log(stateDir, it) }
             lastProblem = poll.problem
+            money.tick(config)?.let { log(stateDir, it) }
         } catch (e: Exception) {
             log(stateDir, "Poll failed: ${e.message ?: e.javaClass.simpleName}")
         }

@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.ComputerMoney
+import com.lifeops.briefing.data.YnabCategoryBalance
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -143,7 +145,8 @@ private fun SettingsHome(
     val ynabFailed = context.getSharedPreferences(WidgetKeys.YNAB_REFRESH_PREFS_NAME, Context.MODE_PRIVATE)
         .getString(WidgetKeys.KEY_LAST_YNAB_REFRESH_STATUS, null) == "error"
     val ynab = when {
-        WidgetConfigStore.getYnabToken(context) == null -> "Not connected"
+        WidgetConfigStore.getYnabToken(context) == null ->
+            if (computerCategories(context) == null) "Not connected" else "From computer"
         ynabFailed -> "Error"
         else -> "Connected"
     }
@@ -235,10 +238,12 @@ internal fun CategoryPicker(
     token: String,
     budget: String,
     selected: List<String>,
+    /** The categories the computer read, listed when there is no token here. */
+    computer: List<YnabCategoryBalance>,
     onChange: (List<String>) -> Unit,
 ) {
-    var fromYnab by remember { mutableStateOf<List<String>>(emptyList()) }
-    var left by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var fromYnab by remember { mutableStateOf(computer.map { it.name }) }
+    var left by remember { mutableStateOf(computer.associate { it.name to it.dollars }) }
     var message by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableStateOf(0) }
 
@@ -285,7 +290,7 @@ internal fun CategoryPicker(
             }
         }
         val note = message
-            ?: if (token.isBlank()) "Add your YNAB token to list every category."
+            ?: if (token.isBlank() && computer.isEmpty()) "Add your YNAB token to list every category."
             else if (selected.isEmpty()) "With none ticked, the default categories are used."
             else null
         note?.let {

@@ -148,7 +148,9 @@ fun SystemScreen(modifier: Modifier = Modifier) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(text = "Background gates", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
-                    StatusLine("YNAB refresh", "${status.ynabRefreshStatus ?: "never"}, ${timeAgo(status.ynabRefreshAt)}")
+                    if (status.ynabRefreshStatus != null && status.ynabRefreshStatus != "no_token") {
+                        StatusLine("YNAB refresh", "${status.ynabRefreshStatus}, ${timeAgo(status.ynabRefreshAt)}")
+                    }
                     StatusLine("Location report", timeAgo(status.locationReportAt))
                     StatusLine("Phone weather fetch", timeAgo(status.weatherFetchAt))
                 }

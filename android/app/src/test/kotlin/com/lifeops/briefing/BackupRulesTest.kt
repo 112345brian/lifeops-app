@@ -26,6 +26,7 @@ class BackupRulesTest {
             "sharedpref/phone_asks.xml",
             "file/suggestion.json",
             "sharedpref/breakdowns.xml",
+            "sharedpref/computer_money.xml",
             "sharedpref/lifeops_sticky_nudges.xml",
             "sharedpref/${WidgetKeys.LOCATION_PREFS_NAME}.xml",
             "sharedpref/${WidgetKeys.WEATHER_PREFS_NAME}.xml",

@@ -53,10 +53,11 @@ fun outbox(dir: File): String? {
     val attachments = AttachmentStore(dir)
     val files = attachments.outboxFiles()
     val proposals = attachments.outboxProposals()
-    if (suggestion == null && statuses.isEmpty() && files.length() == 0 && proposals.length() == 0) return null
+    val money = moneyReport(dir)
+    if (suggestion == null && statuses.isEmpty() && files.length() == 0 && proposals.length() == 0 && money == null) return null
     val json = suggestion?.let { JSONObject(it.toJson()) } ?: JSONObject()
     return json.put("asks", JSONArray(statuses.map { it.toJson() }))
-        .put("files", files).put("proposals", proposals).toString()
+        .put("files", files).put("proposals", proposals).putOpt("money", money?.toJson()).toString()
 }
 
 /**

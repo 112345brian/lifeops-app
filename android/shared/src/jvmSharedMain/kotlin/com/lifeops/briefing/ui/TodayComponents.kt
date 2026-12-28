@@ -39,6 +39,7 @@ import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.NotableEvent
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.formatMoney
+import com.lifeops.briefing.moneyAge
 import com.lifeops.briefing.notableEventDay
 import com.lifeops.briefing.notableEventTime
 import java.time.LocalDate
@@ -397,7 +398,8 @@ private fun Gates(briefing: BriefingState, gymActions: RowActions) {
             val today = LocalDate.now()
             val days = today.lengthOfMonth() - today.dayOfMonth + 1
             val note = if (money > 0) "${formatMoney(money / days)} a day for the $days ${if (days == 1) "day" else "days"} left" else "Nothing left this month"
-            Gate("Left to spend", formatMoney(money), note, half)
+            val age = briefing.moneyAsOfEpochMillis?.let { " · ${moneyAge(it, System.currentTimeMillis())} ago" }.orEmpty()
+            Gate("Left to spend$age", formatMoney(money), note, half)
         }
         if (gym != null && target != null) Gate("Gym, last 7 days", "$gym/$target", if (gym >= target) "Target met" else "${target - gym} to go", half, gymActions)
     }

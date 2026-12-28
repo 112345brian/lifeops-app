@@ -82,6 +82,8 @@ data class BriefingState(
      * [text], so the widget can render them deterministically without
      * depending on an LLM call this compute tick deliberately does not make. */
     val nudges: List<String> = emptyList(),
+    /** When the computer read the money figures; null when this phone fetched them itself. */
+    val moneyAsOfEpochMillis: Long? = null,
 ) {
     fun toJson(): String = JSONObject().apply {
         put("date", date)
@@ -99,6 +101,7 @@ data class BriefingState(
             }
         })
         put("discretionaryTodayDollars", discretionaryTodayDollars)
+        put("moneyAsOf", moneyAsOfEpochMillis)
         put("courseworkHoursNext7d", courseworkHoursNext7d)
         put("temperatureF", temperatureF)
         put("weatherHighF", weatherHighF)
@@ -240,6 +243,7 @@ data class BriefingState(
                 discretionaryCurrentDollars = o.optIntOrNull("discretionaryCurrentDollars"),
                 ynabCategoryBalances = parseYnabCategoryBalances(o.optJSONArray("ynabCategoryBalances")),
                 discretionaryTodayDollars = o.optIntOrNull("discretionaryTodayDollars"),
+                moneyAsOfEpochMillis = o.optLong("moneyAsOf").takeIf { it > 0 },
                 courseworkHoursNext7d = o.optDoubleOrNull("courseworkHoursNext7d"),
                 temperatureF = o.optIntOrNull("temperatureF"),
                 weatherHighF = o.optIntOrNull("weatherHighF"),

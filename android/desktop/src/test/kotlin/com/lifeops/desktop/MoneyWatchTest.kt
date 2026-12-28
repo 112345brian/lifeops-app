@@ -1,0 +1,111 @@
+package com.lifeops.desktop
+
+import com.lifeops.briefing.data.YnabCategoryBalance
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class MoneyWatchTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private val on = WatcherConfig(enabled = true, judge = true)
+    private val hour = 3_600_000L
+    private var at = 1_000_000_000L
+    private var reads = 0
+    private var sends = 0
+    private var online = true
+    private var answer = ok("$12.00")
+
+    private fun ok(available: String) = JSONObject().put("status", "ok").put(
+        "text", """{"categories":[{"categories":[{"category_name":"Fun","available":"$available"}]}]}""",
+    ).toString()
+
+    private val watch by lazy {
+        MoneyWatch(folder.root, { reads++; answer }, { sends++; if (online) null else "offline" }, { at })
+    }
+
+    private fun dollars() = moneyReport(folder.root)?.reading?.categories
+
+    @Test
+    fun readsNowAndThenNotAtEveryLook() {
+        assertNull(watch.tick(on))
+        assertEquals(listOf(YnabCategoryBalance("Fun", 12)), dollars())
+        at += 3 * hour
+        watch.tick(on)
+        assertEquals(1, reads)
+        at += hour
+        watch.tick(on)
+        assertEquals(2, reads)
+        assertEquals(2, sends)
+        assertNotNull(JSONObject(outbox(folder.root)!!).getJSONObject("money"))
+    }
+
+    @Test
+    fun nothingIsReadWhileClaudeIsOff() {
+        watch.tick(WatcherConfig(enabled = true))
+        watch.tick(on.copy(moneyHours = 0))
+        assertEquals(0, reads)
+        assertNull(moneyReport(folder.root))
+    }
+
+    @Test
+    fun turningClaudeOffTakesTheFiguresBack() {
+        watch.tick(on)
+        watch.tick(on.copy(judge = false))
+        assertNull(dollars())
+        assertEquals(2, sends)
+        watch.tick(on.copy(judge = false))
+        assertEquals(2, sends)
+    }
+
+    @Test
+    fun aFailedReadKeepsTheOlderFiguresAndTriesLater() {
+        watch.tick(on)
+        val first = moneyReport(folder.root)
+        at += 4 * hour
+        answer = """{"status":"failed","reason":"Claude did not answer."}"""
+        assertEquals("Money: Claude did not answer.", watch.tick(on))
+        assertEquals(first, moneyReport(folder.root))
+        at += hour - 1
+        watch.tick(on)
+        assertEquals(2, reads)
+        at += 1
+        watch.tick(on)
+        assertEquals(3, reads)
+    }
+
+    @Test
+    fun rubbishIsAFailureNotAnEmptyBudget() {
+        listOf("", "boom", """{"status":"ok","text":"done"}""", ok("12,00 €")).forEach {
+            folder.root.resolve("money.json").delete()
+            answer = it
+            assertNotNull(it, watch.tick(on))
+            assertNull(it, moneyReport(folder.root))
+        }
+    }
+
+    @Test
+    fun noConnectorSaysSo() {
+        watch.tick(on)
+        at += 4 * hour
+        answer = """{"status":"unavailable","reason":"Connect YNAB in Claude."}"""
+        watch.tick(on)
+        assertNotNull(moneyReport(folder.root))
+        assertNull(dollars())
+    }
+
+    @Test
+    fun aSendThatFailedIsRepeated() {
+        online = false
+        watch.tick(on)
+        online = true
+        watch.tick(on)
+        watch.tick(on)
+        assertEquals(2, sends)
+        assertEquals(1, reads)
+    }
+}

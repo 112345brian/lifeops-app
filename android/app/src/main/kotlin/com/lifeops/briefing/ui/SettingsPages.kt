@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.lifeops.briefing.ComputerMoney
 import com.lifeops.briefing.FlowSavvyClient
 import com.lifeops.briefing.LifeOpsComputeWorker
 import com.lifeops.briefing.PhoneCloud
@@ -168,6 +169,7 @@ internal fun YnabPage(context: Context, open: (SettingsPage) -> Unit) {
             }) { Text("Connect") }
         }
         Result(result)
+        if (computerCategories(context) != null) Group { CategoriesRow(context, open) }
         return
     }
 
@@ -199,10 +201,7 @@ internal fun YnabPage(context: Context, open: (SettingsPage) -> Unit) {
         ToggleRow("Cover overspending", automation.cover) { set(automation.copy(cover = it)) }
     }
     Group {
-        val picked = parseCategoryNames(WidgetConfigStore.getYnabDiscretionaryCategoriesRaw(context))
-        NavRow("Spending categories", if (picked.isEmpty()) "Default" else "${picked.size} ticked") {
-            open(SettingsPage.CATEGORIES)
-        }
+        CategoriesRow(context, open)
         NavRow("Refresh balances", if (busy) "Refreshing" else "") {
             if (!busy) {
                 busy = true
@@ -231,12 +230,25 @@ internal fun YnabPage(context: Context, open: (SettingsPage) -> Unit) {
     }
 }
 
+/** The categories the computer read; null when it has sent none. */
+internal fun computerCategories(context: Context) = ComputerMoney.report(context)?.reading?.categories
+
+@Composable
+private fun CategoriesRow(context: Context, open: (SettingsPage) -> Unit) {
+    val picked = parseCategoryNames(WidgetConfigStore.getYnabDiscretionaryCategoriesRaw(context))
+    NavRow("Spending categories", if (picked.isEmpty()) "Default" else "${picked.size} ticked") {
+        open(SettingsPage.CATEGORIES)
+    }
+}
+
 @Composable
 internal fun CategoriesPage(context: Context) {
     var categories by remember {
         mutableStateOf(parseCategoryNames(WidgetConfigStore.getYnabDiscretionaryCategoriesRaw(context)))
     }
-    CategoryPicker(WidgetConfigStore.getYnabToken(context).orEmpty(), WidgetConfigStore.getYnabBudget(context), categories) {
+    val token = WidgetConfigStore.getYnabToken(context).orEmpty()
+    val computer = if (token.isBlank()) computerCategories(context).orEmpty() else emptyList()
+    CategoryPicker(token, WidgetConfigStore.getYnabBudget(context), categories, computer) {
         categories = it
         saveAccounts(context, categories = formatCategoryNames(it))
         LifeOpsComputeWorker.enqueueOnce(context)

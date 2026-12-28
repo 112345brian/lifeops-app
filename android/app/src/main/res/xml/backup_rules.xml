@@ -10,6 +10,7 @@
     <exclude domain="sharedpref" path="phone_asks.xml" />
     <exclude domain="file" path="suggestion.json" />
     <exclude domain="sharedpref" path="breakdowns.xml" />
+    <exclude domain="sharedpref" path="computer_money.xml" />
     <exclude domain="sharedpref" path="lifeops_sticky_nudges.xml" />
     <exclude domain="sharedpref" path="lifeops_location_gate.xml" />
     <exclude domain="sharedpref" path="lifeops_phone_weather.xml" />

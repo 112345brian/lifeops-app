@@ -22,6 +22,8 @@ object PhoneCloud {
         if (trimmed != null && !isSyncKey(trimmed)) return false
         WidgetConfigStore.saveSyncKey(context, trimmed)
         prefs(context).edit().clear().apply()
+        // Another key is another computer.
+        ComputerMoney.forget(context)
         if (trimmed != null) forgetFolder(context)
         return true
     }
