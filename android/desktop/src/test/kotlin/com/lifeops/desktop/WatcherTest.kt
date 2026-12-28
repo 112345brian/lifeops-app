@@ -622,6 +622,39 @@ class WatcherTest {
     }
 
     @Test
+    fun `more requests in a day than are listed are each answered once`() {
+        config = config.copy(maxManualPerDay = 1, maxCallsPerDay = 0)
+        twoTasks()
+        poll()
+        repeat(52) { store.ask(null, now.toEpochMilli()) }
+        repeat(52) { poll() }
+        assertEquals(52, loadStatuses(dir).size)
+        val sent = published
+        repeat(5) { poll() }
+        assertEquals(sent, published)
+        assertEquals(1, messages.size)
+    }
+
+    @Test
+    fun `a request dated in the future is refused, once`() {
+        // Days pass below; only requests should reach Claude.
+        config = config.copy(maxCallsPerDay = 0)
+        twoTasks()
+        poll()
+        store.ask(null, now.toEpochMilli() + 3 * 24 * 60 * 60_000L)
+        poll()
+        assertEquals(AskState.FAILED, loadStatuses(dir).single().state)
+        // Its date comes round.
+        now = now.plusSeconds(3 * 24 * 60 * 60L)
+        repeat(3) { poll() }
+        assertTrue(messages.isEmpty())
+        // A phone clock a little ahead is ordinary.
+        store.ask(null, now.toEpochMilli() + 60_000)
+        poll()
+        assertEquals(1, messages.size)
+    }
+
+    @Test
     fun `a dry run shows the message and keeps nothing`() {
         twoTasks()
         busy()

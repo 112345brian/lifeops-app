@@ -19,7 +19,6 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.File
 import java.io.IOException
-import java.io.RandomAccessFile
 import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
@@ -145,7 +144,9 @@ fun parseReply(output: String): Reply {
 /** A request the computer sees later than this is refused rather than answered out of date. */
 private const val ASK_EXPIRES_MS = 60 * 60_000L
 /** Older ones are history, not even worth refusing. */
-private const val ASK_KEPT_MS = 24 * 60 * 60_000L
+internal const val ASK_KEPT_MS = 24 * 60 * 60_000L
+/** How far ahead of this computer's clock the phone's may be. */
+private const val ASK_AHEAD_MS = 10 * 60_000L
 private const val MAX_ASKED_TASKS = 30
 /** Attachments must have stayed as they are this long before a proposal is redone. */
 private const val RERUN_SETTLE_MS = 2 * 60_000L
@@ -295,6 +296,8 @@ class Watcher(
         }
         fun refuse(why: String) = null to set(AskState.FAILED, why)
 
+        // One dated ahead would never expire.
+        if (ask.at - now > ASK_AHEAD_MS) return refuse("Check the date on your phone, then ask again.")
         // Steps are not out of date after an hour the way an answer about the day is.
         if (now - ask.at > if (ask.breakdown) ASK_KEPT_MS else ASK_EXPIRES_MS) return refuse("Too old by the time the computer saw it. Ask again.")
         if (!config.judge) return refuse("Claude is turned off: set \"judge\": true in watcher.json.")
@@ -457,8 +460,7 @@ fun main(args: Array<String>) {
         return
     }
     stateDir.mkdirs()
-    val lock = RandomAccessFile(File(stateDir, "watcher.lock"), "rw").channel.tryLock()
-    if (lock == null) {
+    if (acquireWatcherLock(stateDir) == null) {
         println("The watcher is already running.")
         exitProcess(0)
     }

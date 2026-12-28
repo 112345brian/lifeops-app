@@ -1,10 +1,12 @@
 package com.lifeops.desktop
 
 import com.lifeops.briefing.Learning
+import com.lifeops.briefing.MAX_WHY
 import com.lifeops.briefing.NewStep
 import com.lifeops.briefing.Typical
 import com.lifeops.briefing.asSteps
 import com.lifeops.briefing.asUnits
+import com.lifeops.briefing.clipWords
 import com.lifeops.briefing.itemLabel
 import com.lifeops.briefing.items
 import com.lifeops.briefing.toPastTask
@@ -177,7 +179,7 @@ class McpServer(
         "set_estimate" -> {
             val minutes = args.whole("minutes") ?: throw IllegalArgumentException("Minutes are needed")
             require(minutes in 0..525_600) { "Minutes must be 0 to 525600" }
-            val why = args.text("why")?.take(80)
+            val why = args.text("why")?.let { clipWords(it, MAX_WHY) }
             saved(store.update(args.id()) { it.copy(claudeMillis = minutes * 60_000, claudeWhy = why) })
         }
         "complete_task" -> saved(store.setCompleted(args.id(), args.flag("done") ?: true))
@@ -282,7 +284,7 @@ class McpServer(
                 require(effort != null || minutes != null) { "Give effort or minutes" }
                 require(effort == null || effort in 0.1..20.0) { "Effort is 0.1 to 20, 1 being ordinary" }
                 require(minutes == null || minutes in 0..100_000) { "Minutes must be 0 to 100000" }
-                var rated = out.withItem(item, "why" to rating.text("why").orEmpty().take(80))
+                var rated = out.withItem(item, "why" to clipWords(rating.text("why").orEmpty(), MAX_WHY))
                 if (effort != null) rated = rated.withItem(item, "effort" to Math.round(effort * 100).toInt())
                 if (minutes != null) rated = rated.withItem(item, "claude" to minutes * 60_000)
                 rated

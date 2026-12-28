@@ -10,6 +10,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.nio.channels.FileLock
 import java.nio.channels.OverlappingFileLockException
 
 /*
@@ -38,9 +39,12 @@ fun readAsks(dir: File): List<Ask> = File(dir, ASKS_FILE).takeIf { it.isFile }?.
 fun loadStatuses(dir: File): List<AskStatus> =
     runCatching { askStatuses(JSONArray(File(dir, STATUS_FILE).readText())) }.getOrDefault(emptyList())
 
+/** The last [KEPT], and every one whose request could still be taken for new. */
 fun saveStatus(dir: File, status: AskStatus) {
     val all = loadStatuses(dir).filter { it.id != status.id } + status
-    writeAtomically(File(dir, STATUS_FILE), JSONArray(all.takeLast(KEPT).map { it.toJson() }).toString())
+    val live = readAsks(dir).filter { status.at - it.at < ASK_KEPT_MS }.mapTo(mutableSetOf()) { it.id }
+    val kept = all.filterIndexed { i, it -> i >= all.size - KEPT || it.id in live }
+    writeAtomically(File(dir, STATUS_FILE), JSONArray(kept.map { it.toJson() }).toString())
 }
 
 /** The computer's document for the phone: the latest suggestion and what became of its requests. */
@@ -68,6 +72,29 @@ fun askLines(dir: File, now: Long, breakdown: Boolean = false): Map<String?, Str
         ask.task to if (status == null && !running) "Watcher not running on this computer." else askLine(ask, status, now)
     }
 }
+
+/**
+ * The lock that says a watcher runs here, or null when one already does. Tried
+ * more than once: [watcherRunning] takes it for a moment to look.
+ */
+fun acquireWatcherLock(dir: File, tries: Int = 10, waitMs: Long = 200): FileLock? {
+    dir.mkdirs()
+    val channel = RandomAccessFile(File(dir, "watcher.lock"), "rw").channel
+    repeat(tries) { i ->
+        if (i > 0) Thread.sleep(waitMs)
+        try {
+            channel.tryLock()?.let { return it }
+        } catch (e: OverlappingFileLockException) {
+            // Held in this process.
+        }
+    }
+    channel.close()
+    return null
+}
+
+/** The request line about the whole plan goes when the suggestion shown under it says the same. */
+fun Map<String?, String>.withoutShown(suggestion: String?): Map<String?, String> =
+    if (suggestion != null && get(null)?.trim() == suggestion.trim()) minus(null as String?) else this
 
 /** Whether a watcher holds its lock. */
 fun watcherRunning(dir: File): Boolean = try {

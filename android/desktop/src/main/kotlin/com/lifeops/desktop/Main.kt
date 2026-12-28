@@ -183,6 +183,10 @@ fun main() = application {
         }
 
         LifeOpsTheme {
+            val shownSuggestion = suggestion?.takeIf { note ->
+                System.currentTimeMillis() - note.at < SUGGESTION_SHOWN_MS &&
+                    note.stillApplies(shared.tasks.filterNot { it.completed }.map { it.id }.toSet())
+            }?.text
             DesktopApp(
                 state = state,
                 page = page,
@@ -211,11 +215,8 @@ fun main() = application {
                         syncNow()
                     }
                 },
-                suggestion = suggestion?.takeIf { note ->
-                    System.currentTimeMillis() - note.at < SUGGESTION_SHOWN_MS &&
-                        note.stillApplies(shared.tasks.filterNot { it.completed }.map { it.id }.toSet())
-                }?.text,
-                asks = asks,
+                suggestion = shownSuggestion,
+                asks = asks.withoutShown(shownSuggestion),
                 commands = commands,
                 breakdowns = DesktopBreakdownHost(breakdowns, ::actions, ::addFiles, attachProblem),
                 completingTaskId = completing,
