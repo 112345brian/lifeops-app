@@ -26,6 +26,9 @@ private val Dark = darkColorScheme(
     primaryContainer = Color(0xFF26292E), onPrimaryContainer = Signboard.Yellow,
     inversePrimary = Signboard.Blue,
     secondary = Color(0xFFAAC7FF), onSecondary = Signboard.Charcoal,
+    // Material's own, which the time picker's AM/PM takes, is maroon.
+    tertiary = Signboard.Yellow, onTertiary = Signboard.Charcoal,
+    tertiaryContainer = Signboard.Yellow, onTertiaryContainer = Signboard.Charcoal,
     secondaryContainer = Color(0xFF14336E), onSecondaryContainer = Color.White,
     background = Color(0xFF121417), onBackground = Signboard.BoardInk,
     surface = Color(0xFF121417), onSurface = Signboard.BoardInk,
@@ -41,6 +44,8 @@ private val Light = lightColorScheme(
     primaryContainer = Signboard.Yellow, onPrimaryContainer = Signboard.Charcoal,
     inversePrimary = Signboard.Yellow,
     secondary = Signboard.Blue, onSecondary = Color.White,
+    tertiary = Signboard.Blue, onTertiary = Color.White,
+    tertiaryContainer = Signboard.Yellow, onTertiaryContainer = Signboard.Charcoal,
     secondaryContainer = Signboard.Blue, onSecondaryContainer = Color.White,
     background = Color(0xFFECEEEA), onBackground = Signboard.Charcoal,
     surface = Color(0xFFECEEEA), onSurface = Signboard.Charcoal,

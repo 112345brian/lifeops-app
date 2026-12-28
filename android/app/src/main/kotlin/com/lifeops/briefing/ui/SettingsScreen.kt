@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.scheduling.summary
 import com.lifeops.briefing.ComputerMoney
 import com.lifeops.briefing.data.YnabCategoryBalance
 import android.Manifest
@@ -63,7 +64,6 @@ import com.lifeops.briefing.formatMoney
 import com.lifeops.briefing.planningHours
 import com.lifeops.briefing.registerToken
 import com.lifeops.briefing.rules.RuleStore
-import java.time.DayOfWeek
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -98,14 +98,19 @@ internal enum class SettingsPage(val title: String) {
     AI("AI"),
     CALENDARS("Calendars"),
     HOURS("Hours"),
+    SCRIPTS("Script docs"),
     ROUTINES("Built-in routines"),
     TROUBLESHOOTING("Troubleshooting"),
 }
 
 /** A short list of what is connected and how it behaves; each row opens its page. */
 @Composable
-fun SettingsScreen(context: Context, onOpenSystem: (() -> Unit)? = null, onOpenRules: (() -> Unit)? = null) {
-    var page by rememberSaveable { mutableStateOf(SettingsPage.HOME) }
+fun SettingsScreen(
+    context: Context, onOpenSystem: (() -> Unit)? = null, onOpenRules: (() -> Unit)? = null,
+    /** A limit to open the Hours page at: "max", "off" or a set's id. */
+    hoursAt: String? = null,
+) {
+    var page by rememberSaveable { mutableStateOf(if (hoursAt == null) SettingsPage.HOME else SettingsPage.HOURS) }
     val back = { page = if (page == SettingsPage.CATEGORIES) SettingsPage.YNAB else SettingsPage.HOME }
     if (page != SettingsPage.HOME) BackHandler(onBack = back)
     // Its own scroll position per page, so a page always opens at its top.
@@ -126,7 +131,8 @@ fun SettingsScreen(context: Context, onOpenSystem: (() -> Unit)? = null, onOpenR
                 SettingsPage.FLOWSAVVY -> FlowSavvyPage(context)
                 SettingsPage.AI -> AiPage(context)
                 SettingsPage.CALENDARS -> CalendarsPage(context)
-                SettingsPage.HOURS -> HoursPage(context)
+                SettingsPage.HOURS -> HoursPage(context, hoursAt)
+                SettingsPage.SCRIPTS -> ScriptDocs(Modifier.padding(horizontal = 16.dp))
                 SettingsPage.ROUTINES -> Group { BuiltInRoutines(context) }
                 SettingsPage.TROUBLESHOOTING -> TroubleshootingPage(context, onOpenSystem)
             }
@@ -162,17 +168,15 @@ private fun SettingsHome(
     AlertsGroup(context)
     Group("Planning") {
         val hours = remember { planningHours(context) }
-        val days = DayOfWeek.entries.map { hours.weekly[it] ?: hours.perDay }.distinct()
-        NavRow("Hours", if (days.size == 1) "Max " + "${days[0].toMinutes() / 60.0}".removeSuffix(".0") + " h a day" else "Varies") {
-            open(SettingsPage.HOURS)
-        }
+        NavRow("Hours", "", detail = hours.summary()) { open(SettingsPage.HOURS) }
         val db = remember(context) { LifeOpsDatabase.getInstance(context) }
         val saved by remember(db) { db.routineDao().observeAll() }.collectAsState(emptyList())
         val off = RoutineDefaults.ALL.count { default -> saved.firstOrNull { it.id == default.id }?.off == true }
         NavRow("Built-in routines", "${RoutineDefaults.ALL.size - off} of ${RoutineDefaults.ALL.size} on") {
             open(SettingsPage.ROUTINES)
         }
-        onOpenRules?.let { NavRow("Rules", if (RuleStore(context).script == null) "Default" else "Custom script", it) }
+        NavRow("Script docs", "") { open(SettingsPage.SCRIPTS) }
+        onOpenRules?.let { NavRow("Rules", if (RuleStore(context).script == null) "Default" else "Custom script", onClick = it) }
     }
     Group("App") {
         ChoiceRow("Theme", ThemePref.Mode.entries.map { it to it.name }, ThemePref.mode) { ThemePref.set(context, it) }

@@ -263,7 +263,8 @@ class RoutineSwitchTest {
         assertEquals(
             setOf(
                 "BriefingWidget.kt", "RoutineDao.kt", "RoutineRemoval.kt", "RoutineRules.kt",
-                "RoutineSwitch.kt", "Routines.kt", "SettingsScreen.kt", "SnapshotExport.kt", "WidgetConfigActivity.kt",
+                // Hours names every routine that uses a set, off ones too.
+                "RoutineSwitch.kt", "Routines.kt", "SettingsPages.kt", "SettingsScreen.kt", "SnapshotExport.kt", "WidgetConfigActivity.kt",
             ),
             readers,
         )

@@ -1,5 +1,7 @@
 package com.lifeops.briefing.data
 
+import com.lifeops.briefing.scheduling.shortLimits
+import com.lifeops.briefing.scheduling.Limit
 import com.lifeops.briefing.availability.isAvailable
 import com.lifeops.briefing.availability.waitingOn
 import com.lifeops.briefing.scheduling.Due
@@ -15,14 +17,19 @@ import java.time.ZoneId
 /** Whether each open task with a deadline fits. */
 fun ownedFits(
     tasks: List<OwnedTaskEntity>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan> = emptyList(),
-): Map<String, Fit> {
+): Map<String, Fit> = fits(owed(tasks), now, hours, zone, busy)
+
+/** What makes each short task short; see [shortLimits]. */
+fun ownedLimits(
+    tasks: List<OwnedTaskEntity>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan>,
+    verdicts: Map<String, Fit>,
+): Map<String, Limit> = shortLimits(owed(tasks), now, hours, zone, busy, verdicts)
+
+private fun owed(tasks: List<OwnedTaskEntity>): List<Due> {
     val waiting = ownedWaiting(tasks)
-    return fits(
-        tasks.filter { it.remainingDurationMillis > 0 }.map { task ->
-            task.toDue(task.deadlineEpochMillis?.let(Instant::ofEpochMilli) ?: Instant.MAX, waiting[task.id].orEmpty())
-        },
-        now, hours, zone, busy,
-    )
+    return tasks.filter { it.remainingDurationMillis > 0 }.map { task ->
+        task.toDue(task.deadlineEpochMillis?.let(Instant::ofEpochMilli) ?: Instant.MAX, waiting[task.id].orEmpty())
+    }
 }
 
 /** For each task on this phone that waits, the open tasks it waits for. */

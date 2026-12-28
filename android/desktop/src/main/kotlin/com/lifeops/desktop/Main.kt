@@ -63,7 +63,7 @@ fun main() = application {
         val store = remember {
             TaskStore().also {
                 it.importFolder(settings.oldSyncDir())
-                runCatching { moveDaysOff(settings, it) }
+                runCatching { moveLocalHours(settings, it) }
             }
         }
         val cloud = remember { DesktopCloud() }

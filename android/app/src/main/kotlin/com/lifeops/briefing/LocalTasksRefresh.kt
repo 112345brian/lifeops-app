@@ -16,6 +16,7 @@ import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.scheduling.daysOffChanges
 import com.lifeops.briefing.scheduling.hourSets
 import com.lifeops.briefing.scheduling.including
+import com.lifeops.briefing.scheduling.maxSeed
 import com.lifeops.briefing.scheduling.workHours
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -31,18 +32,20 @@ suspend fun localTasksChanged(context: Context) {
     LifeOpsComputeWorker.enqueueOnce(context, ExistingWorkPolicy.APPEND_OR_REPLACE)
 }
 
-/** The time tasks can have each day, and the named scheduling hours; set on the
- * Tasks screen and in Settings. */
+/** The time tasks can have each day, and the named scheduling hours; set in Settings. */
 fun planningHours(context: Context): WorkHours {
     val prefs = context.getSharedPreferences("planning", Context.MODE_PRIVATE)
     val local = localHours(context)
     val db = LifeOpsDatabase.getInstance(context)
     val sets = runBlocking {
-        // Days off were kept on this phone alone; they are synced now.
+        // Days off and the daily maximum were kept on this phone alone; they are synced now.
         if (local.daysOff.isNotEmpty()) {
             db.setHourSettings(daysOffChanges(emptySet(), local.daysOff))
             prefs.edit().putString("workHours", local.copy(daysOff = emptySet()).encode()).apply()
         }
+        // Stamped just above the computer's, so that the phone's wins the first time.
+        val seed = maxSeed(db.hourSettingDao().getAll().associate { it.key to it.value }, local)
+        if (seed.isNotEmpty()) db.setHourSettings(seed, now = 2)
         db.hourSets()
     }
     return local.copy(daysOff = emptySet()).including(sets)
@@ -65,14 +68,6 @@ fun rememberPlanningHours(): WorkHours {
     LaunchedEffect(context) { withContext(Dispatchers.IO) { planningHours(context) } }
     return localHours(context).copy(daysOff = emptySet())
         .including(hourSets(rows.associate { it.key to it.value }))
-}
-
-fun savePlanningHours(context: Context, hours: WorkHours) {
-    val before = planningHours(context)
-    saveHourSettings(context, daysOffChanges(before.daysOff, hours.daysOff))
-    context.getSharedPreferences("planning", Context.MODE_PRIVATE).edit()
-        .putInt("hoursPerDay", hours.perDay.toHours().toInt())
-        .putString("workHours", hours.copy(daysOff = emptySet()).encode()).apply()
 }
 
 /** A change to the named scheduling hours, such as [com.lifeops.briefing.scheduling.nameChange]. */

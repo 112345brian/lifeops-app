@@ -2,8 +2,6 @@ package com.lifeops.desktop
 
 import com.lifeops.briefing.scheduling.including
 import com.lifeops.briefing.scheduling.weekChange
-import com.lifeops.briefing.scheduling.availableStart
-import com.lifeops.briefing.scheduling.AVAILABLE
 import com.lifeops.briefing.TaskDetails
 import com.lifeops.briefing.sync.materialize
 import com.lifeops.briefing.data.nextInstance
@@ -69,7 +67,7 @@ class TaskStoreTest {
         val now = Instant.parse("2027-01-04T05:00:00Z")
         clock = now.toEpochMilli()
         val desk = store("plan")
-        desk.changeHours(availableStart() + weekChange(AVAILABLE, "mon 06:00-08:00; mon 09:00-12:00"))
+        desk.changeHours(nameChange("main", "Hours") + weekChange("main", "mon 06:00-08:00; mon 09:00-12:00") + defaultChange("main"))
         desk.add("Report", 180)
         val event = CalendarEvent("Class", TimeSpan(Instant.parse("2027-01-04T07:00:00Z"),
             Instant.parse("2027-01-04T10:00:00Z")), allDay = false, busy = true)
@@ -391,7 +389,7 @@ class TaskStoreTest {
             override fun decrypt(stored: String) = stored
         })
         settings.save(DesktopConfig(hoursByDay = ";2027-01-06"))
-        moveDaysOff(settings, desk)
+        moveLocalHours(settings, desk)
         assertEquals(";", settings.load().hoursByDay)
         assertEquals(listOf("2027-01-06"), desk.hourSets().daysOff.map { it.toString() })
     }

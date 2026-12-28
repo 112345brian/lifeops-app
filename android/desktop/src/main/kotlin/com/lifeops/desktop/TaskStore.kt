@@ -84,15 +84,20 @@ class TaskStore(
 
     fun hourSets(): HourSets = locked { setsOf(TaskSyncState.load(stateFile)) }
 
+    /** The stored keys, as [hourSets] reads them. */
+    fun storedHours(): Map<String, String> =
+        locked { hourValues(TaskSyncState.load(stateFile).log).mapValues { it.value.value } }
+
     private fun setsOf(state: TaskSyncState) = setsFromValues(hourValues(state.log).mapValues { it.value.value })
 
-    /** A change to the named scheduling hours; only what differs is written. */
-    fun changeHours(changes: Map<String, String>) {
+    /** A change to the named scheduling hours; only what differs is written. [at] stamps what was
+     * moved from elsewhere, so that any real change since wins over it. */
+    fun changeHours(changes: Map<String, String>, at: Long? = null) {
         locked {
             val state = TaskSyncState.load(stateFile)
             val known = hourValues(state.log)
             val ops = changes.filter { (key, value) -> (known[key]?.value ?: "") != value }.map { (key, value) ->
-                hourOp(state.device, maxOf(now(), (known[key]?.at ?: 0) + 1), key, value)
+                hourOp(state.device, maxOf(at ?: now(), (known[key]?.at ?: 0) + 1), key, value)
             }
             if (ops.isNotEmpty()) state.merge(ops).save(stateFile)
         }

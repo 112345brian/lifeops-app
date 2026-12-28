@@ -1,5 +1,8 @@
 package com.lifeops.briefing
 
+import java.time.DayOfWeek
+import com.lifeops.briefing.scheduling.maxChanges
+import com.lifeops.briefing.scheduling.daysOffChanges
 import org.junit.Assert.assertThrows
 import com.lifeops.briefing.ui.RoutineLog
 import com.lifeops.briefing.data.RoutineDefaults
@@ -88,6 +91,19 @@ class HourSettingsTest {
     }
 
     @Test
+    fun `the daily maximum kept on the phone moves into the shared hours once`() {
+        val prefs = context.getSharedPreferences("planning", android.content.Context.MODE_PRIVATE)
+        prefs.edit().putInt("hoursPerDay", 6).putString("workHours", "1=60;").commit()
+        assertEquals(Duration.ofHours(6), planningHours(context).perDay)
+        assertEquals(Duration.ofHours(1), planningHours(context).weekly[DayOfWeek.MONDAY])
+        // A change made since, here or on the computer, wins over what the phone once kept.
+        saveHourSettings(context, maxChanges(WorkHours(Duration.ofHours(4))))
+        assertEquals(Duration.ofHours(4), planningHours(context).perDay)
+        assertEquals(emptyMap<DayOfWeek, Duration>(), planningHours(context).weekly)
+        prefs.edit().remove("hoursPerDay").remove("workHours").commit()
+    }
+
+    @Test
     fun `days off kept on the phone move into the shared hours once`() {
         val day = LocalDate.parse("2027-01-06")
         val prefs = context.getSharedPreferences("planning", android.content.Context.MODE_PRIVATE)
@@ -95,7 +111,7 @@ class HourSettingsTest {
         assertEquals(setOf(day), planningHours(context).daysOff)
         assertEquals(";", prefs.getString("workHours", null))
         assertEquals(setOf(day), planningHours(context).daysOff)
-        savePlanningHours(context, planningHours(context).copy(daysOff = emptySet()))
+        saveHourSettings(context, daysOffChanges(setOf(day), emptySet()))
         assertEquals(emptySet<LocalDate>(), planningHours(context).daysOff)
         saveHourSettings(context, defaultChange(null))
     }

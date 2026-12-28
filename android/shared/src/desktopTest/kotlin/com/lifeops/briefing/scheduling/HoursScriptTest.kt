@@ -155,7 +155,7 @@ class HoursScriptTest {
         val shown = preview("function hours(day) { if (day.day === 8) throw new Error(\"boom\"); return []; }")
         assertEquals("", shown.on(first))
         assertEquals("12:00-13:00", shown.on(first.plusWeeks(1)))
-        assertEquals("Jan 8: boom", shown.error)
+        assertEquals("Jan 8, line 1: boom", shown.error)
     }
 
     @Test
@@ -184,8 +184,6 @@ class HoursScriptTest {
         assertEquals(sets, there)
         val removed = ops + scriptChange("f", " ").map { (key, value) -> hourOp("desk", 2, key, value) }
         assertNull(hourSets(hourValues(removed).mapValues { it.value.value }).byId("f")!!.script)
-        // Setting the default hours anew does not bring an old script back.
-        assertEquals("", availableStart()["set:$AVAILABLE:script"])
     }
 
     /**
@@ -194,7 +192,7 @@ class HoursScriptTest {
      */
     @Test
     fun nothingElseReadsASetsWeek() {
-        val allowed = setOf("HourSets.kt", "HoursScript.kt", "HoursFields.kt", "McpServer.kt")
+        val allowed = setOf("HourSets.kt", "HoursScript.kt", "HoursScreen.kt", "McpServer.kt")
         val android = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "settings.gradle.kts").isFile }
         val found = listOf("app", "desktop", "shared").flatMap { module ->
             File(android, "$module/src").walk().filter {

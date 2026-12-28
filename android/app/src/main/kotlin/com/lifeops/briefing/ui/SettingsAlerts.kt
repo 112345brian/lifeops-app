@@ -92,7 +92,7 @@ internal fun CalendarGroup(context: Context, onOpenCalendars: () -> Unit) {
         }
         if (showing) {
             val excluded = PhoneCalendar.excluded(context)
-            NavRow("Calendars", "${calendars.count { it.id !in excluded }} of ${calendars.size}", onOpenCalendars)
+            NavRow("Calendars", "${calendars.count { it.id !in excluded }} of ${calendars.size}", onClick = onOpenCalendars)
         }
         val writing = write && writeAllowed.value
         ToggleRow("Add reminders", writing, detail = if (writeDenied) "Blocked by Android" else "", granted = writeAllowed.value) {

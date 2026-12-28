@@ -66,7 +66,7 @@ class TaskEditScreenTest {
     @Test
     fun `tapping a task opens its form with its actions`() = runComposeUiTest {
         setContent {
-            LifeOpsTheme { Surface { TasksPage(listOf(task, other), commands, WorkHours(Duration.ofHours(3)), {}, now) } }
+            LifeOpsTheme { Surface { TasksPage(listOf(task, other), commands, WorkHours(Duration.ofHours(3)), now) } }
         }
         press("Laundry")
         onNodeWithText("Save").assertExists()

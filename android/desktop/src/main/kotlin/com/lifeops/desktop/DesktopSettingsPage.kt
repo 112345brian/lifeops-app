@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.ScriptDocs
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,11 +29,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.FlowSavvyClient
 import com.lifeops.briefing.ai.safeAiAddress
-import com.lifeops.briefing.scheduling.daysOffChanges
+import com.lifeops.briefing.scheduling.Limit
 import com.lifeops.briefing.scheduling.including
-import com.lifeops.briefing.ui.AvailabilityEditor
-import com.lifeops.briefing.ui.HourSetsEditor
-import com.lifeops.briefing.ui.WorkHoursEditor
+import com.lifeops.briefing.ui.HoursScreen
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -50,24 +50,43 @@ private fun Section(title: String) {
 internal fun SettingsPage(
     config: DesktopConfig, syncKey: String, onNewKey: () -> Unit, onSave: (DesktopConfig) -> Unit,
     shared: TaskList, onHours: (Map<String, String>) -> Unit,
+    /** Routine titles with their windows, to say what a set is used by. */
+    routines: List<Pair<String, String?>> = emptyList(),
+    openHours: String? = null, onOpenHours: (String?) -> Unit = {}, show: Limit? = null,
 ) {
-    Column(Modifier.verticalScroll(rememberScrollState()).widthIn(max = 560.dp)) {
+    var docs by remember { mutableStateOf(false) }
+    if (docs) {
+        Column(Modifier.verticalScroll(rememberScrollState()).widthIn(max = 720.dp)) {
+            TextButton(onClick = { docs = false }) { Text("‹ Settings") }
+            ScriptDocs()
+        }
+        return
+    }
+    Column(Modifier.verticalScroll(rememberScrollState()).widthIn(max = 1000.dp)) {
+        // Fields stay narrow; hours take the width, list left and set right.
+        Column(Modifier.widthIn(max = 560.dp)) {
         Section("Connections")
         if (syncKey.isNotEmpty()) PhoneRow(syncKey, onNewKey)
         FlowSavvyRows(config, onSave)
         Spacer(Modifier.height(16.dp))
         AiSettingsBlock(config.ai) { onSave(config.copy(ai = it)) }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = { docs = true }) { Text("Script docs") }
+        }
 
         Section("Hours")
-        val hours = config.workHours.including(shared.hourSets)
-        AvailabilityEditor(shared.hourSets, LocalDate.now(), onHours) { pick -> DayOffField("Date", pick) }
-        WorkHoursEditor(hours, LocalDate.now(), { changed ->
-            onHours(daysOffChanges(hours.daysOff, changed.daysOff))
-            onSave(config.copy(hoursPerDay = changed.perDay.toHours().toInt(),
-                hoursByDay = changed.copy(daysOff = emptySet()).encode()))
-        }) { pick -> DayOffField(onPick = pick) }
-        HourSetsEditor(shared.hourSets, shared.tasks.mapNotNull { it.listName }.distinct().sorted(), LocalDate.now(),
-            onHours) { pick -> DayOffField("Date", pick) }
+        HoursScreen(
+            hours = config.workHours.including(shared.hourSets),
+            lists = shared.tasks.mapNotNull { it.listName }.distinct().sorted(),
+            tasks = shared.tasks.filter { !it.completed }.map { it.title to it.hoursSpec },
+            routines = routines,
+            today = LocalDate.now(),
+            open = openHours,
+            onOpen = onOpenHours,
+            onChange = onHours,
+            pickScript = { ScriptButton(it) },
+            show = show,
+        )
     }
 }
 

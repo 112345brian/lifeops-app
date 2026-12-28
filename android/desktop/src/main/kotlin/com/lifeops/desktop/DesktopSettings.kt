@@ -4,6 +4,7 @@ import com.lifeops.briefing.ai.AiKind
 import com.lifeops.briefing.ai.AiSettings
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.scheduling.daysOffChanges
+import com.lifeops.briefing.scheduling.maxSeed
 import com.lifeops.briefing.scheduling.workHours
 import com.sun.jna.platform.win32.Crypt32Util
 import java.time.Duration
@@ -40,10 +41,12 @@ data class DesktopConfig(
     val canReachFlowSavvy: Boolean get() = flowSavvyUrl.isNotBlank() && flowSavvyToken.isNotBlank()
 }
 
-/** Days off were kept on this computer alone; they are synced now. */
-fun moveDaysOff(settings: DesktopSettings, store: TaskStore) {
+/** Days off and the daily maximum were kept on this computer alone; they are synced now. */
+fun moveLocalHours(settings: DesktopSettings, store: TaskStore) {
     val config = settings.load()
     val hours = config.workHours
+    // Stamped below the phone's, so that the phone's maximum wins the first time.
+    store.changeHours(maxSeed(store.storedHours(), hours), at = 1)
     if (hours.daysOff.isEmpty()) return
     store.changeHours(daysOffChanges(emptySet(), hours.daysOff))
     settings.save(config.copy(hoursByDay = hours.copy(daysOff = emptySet()).encode()))

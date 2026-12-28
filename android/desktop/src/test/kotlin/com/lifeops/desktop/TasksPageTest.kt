@@ -78,7 +78,7 @@ class TasksPageTest {
     }
 
     @Composable
-    private fun Page() = TasksPage(tasks, commands, WorkHours(java.time.Duration.ofHours(3)), {}, java.time.Instant.ofEpochMilli(millis))
+    private fun Page() = TasksPage(tasks, commands, WorkHours(java.time.Duration.ofHours(3)), java.time.Instant.ofEpochMilli(millis))
 
     @Test
     fun `the list and the add form render`() {
