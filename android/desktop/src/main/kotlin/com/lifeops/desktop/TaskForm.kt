@@ -1,0 +1,433 @@
+package com.lifeops.desktop
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TimeInput
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.lifeops.briefing.PastTask
+import com.lifeops.briefing.TASK_COLOURS
+import com.lifeops.briefing.TaskDetails
+import com.lifeops.briefing.data.Recurrence
+import com.lifeops.briefing.details
+import com.lifeops.briefing.durationWords
+import com.lifeops.briefing.learnedEstimate
+import com.lifeops.briefing.partsLabel
+import com.lifeops.briefing.scheduling.HourSets
+import com.lifeops.briefing.scheduling.label
+import com.lifeops.briefing.suggestKind
+import com.lifeops.briefing.sync.SyncTask
+import com.lifeops.briefing.tasks.parseQuickAdd
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
+/** What the form saves, in the words [TaskStore] reads. */
+data class TaskFormResult(
+    val title: String,
+    /** Null: not given, so learned. */
+    val minutes: Long?,
+    /** "2027-01-04 17:00", blank for none. */
+    val due: String,
+    val priority: Int,
+    /** Blank for none. */
+    val kind: String,
+    /** The repeat read from a new task's line. */
+    val recurrenceJson: String?,
+    /** Null: left alone. */
+    val availableFrom: String?,
+    val listName: String,
+    val extras: TaskExtras,
+)
+
+/** Add a task, or change [task]: the phone's form. Only the title is needed. A new
+ * task's line is read ("essay 2h friday"); what is picked below wins over it. */
+@Composable
+internal fun TaskForm(
+    task: SyncTask?,
+    past: List<PastTask>,
+    sets: HourSets,
+    /** Lists already in use, to pick from. */
+    lists: List<String>,
+    onClose: () -> Unit,
+    onSave: (TaskFormResult) -> Unit,
+) {
+    val zone = ZoneId.systemDefault()
+    fun local(at: Long) = LocalDateTime.ofInstant(Instant.ofEpochMilli(at), zone)
+    var problem by remember { mutableStateOf<String?>(null) }
+    var more by remember { mutableStateOf(false) }
+    var newList by remember { mutableStateOf(false) }
+    var customHours by remember { mutableStateOf(false) }
+    var pickingDuration by remember { mutableStateOf(false) }
+    var title by remember { mutableStateOf(task?.title.orEmpty()) }
+    var asTyped by remember { mutableStateOf(false) }
+    // Null until the user gives one; what is shown meanwhile is learned.
+    var pickedMinutes by remember {
+        mutableStateOf(task?.takeIf { !it.estimateGuessed }?.let { it.estimatedDurationMillis / 60_000 })
+    }
+    var typedKind by remember { mutableStateOf(task?.let { it.kind.orEmpty() }) }
+    var pickedDeadline by remember { mutableStateOf(task?.deadlineEpochMillis?.let(::local)) }
+    var deadlineCleared by remember { mutableStateOf(false) }
+    var pickedPriority by remember { mutableStateOf(task?.priority?.coerceIn(0, 2)) }
+    var pickedRepeat by remember { mutableStateOf(Recurrence.parse(task?.recurrenceJson)) }
+    var repeatPicked by remember { mutableStateOf(false) }
+    // Shown only while it is still ahead.
+    val shownFrom = remember {
+        task?.earliestStartEpochMillis?.takeIf { it > System.currentTimeMillis() }?.let { dueText(it) }.orEmpty()
+    }
+    var from by remember { mutableStateOf(task?.earliestStartEpochMillis?.takeIf { shownFrom.isNotEmpty() }?.let(::local)) }
+    var listName by remember { mutableStateOf(task?.listName.orEmpty()) }
+    var hours by remember { mutableStateOf(sets.label(task?.hoursSpec)) }
+    var block by remember {
+        mutableStateOf(if (task?.wholeBlock == true) 0L else (task?.minimumBlockMillis ?: (15 * 60_000L)) / 60_000)
+    }
+    var blockPicked by remember { mutableStateOf(false) }
+    var dropIfMissed by remember { mutableStateOf(task?.dropIfMissed ?: false) }
+    var details by remember { mutableStateOf(task?.details ?: TaskDetails()) }
+
+    // A new task's line is read; a picked field wins over it.
+    val found = if (task == null) parseQuickAdd(title, LocalDateTime.now()).takeIf { it.understoodSomething } else null
+    val read = found.takeUnless { asTyped }
+    val guess = if (typedKind == null) suggestKind(read?.title ?: title, past) else null
+    val kind = typedKind ?: guess?.kind.orEmpty()
+    val learned = learnedEstimate(kind, past)
+    val minutes = pickedMinutes ?: read?.minutes
+    val deadline = pickedDeadline ?: read?.deadline.takeUnless { deadlineCleared }
+    val priority = pickedPriority ?: read?.priority ?: 0
+    val readRepeat = read?.repeat?.toJson(read.deadline)
+    val repeat = if (repeatPicked) pickedRepeat else pickedRepeat ?: Recurrence.parse(readRepeat)
+
+    fun save() {
+        if (title.isBlank()) return
+        val count = minutes?.takeIf { it in 1..525_600 }
+        problem = when {
+            count == null && minutes != null -> "Check the minutes."
+            runCatching { sets.spec(hours) }.isFailure -> "Check the hours."
+            else -> null
+        }
+        if (problem != null) return
+        val fromText = from?.let(::dueInput).orEmpty()
+        val extras = TaskExtras(
+            hours = hours,
+            // An unusual length from elsewhere is left unless one is picked.
+            wholeBlock = (block == 0L).takeIf { blockPicked },
+            minimumBlockMillis = ((if (block == 0L) 15 else block) * 60_000).takeIf { blockPicked },
+            dropIfMissed = dropIfMissed,
+            repeat = if (repeatPicked) pickedRepeat?.toJson().orEmpty() else null,
+            details = details,
+        )
+        onSave(
+            TaskFormResult(
+                read?.title ?: title, count, deadline?.let(::dueInput).orEmpty(), priority, kind, readRepeat,
+                fromText.takeIf { task == null || it != shownFrom }, listName, extras,
+            ),
+        )
+    }
+
+    // Once there are named sets they replace the presets.
+    val hourChoices = if (sets.sets.isEmpty()) HOUR_PRESETS else {
+        listOf("" to "Default", "Any time" to "Any time") + sets.sets.map { it.name to it.name }
+    }
+
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "Close") }
+            Spacer(Modifier.weight(1f))
+            Button(enabled = title.isNotBlank(), onClick = ::save) { Text(if (task == null) "Add" else "Save") }
+        }
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            TextField(title, { title = it }, placeholder = { Text("Add title", style = MaterialTheme.typography.headlineSmall) },
+                textStyle = MaterialTheme.typography.headlineSmall, singleLine = true,
+                colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { save() }), modifier = Modifier.fillMaxWidth())
+            problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (found != null) {
+                read?.let {
+                    Text(it.title, style = MaterialTheme.typography.titleSmall)
+                    // What Add will save, picked fields included.
+                    val saved = it.copy(minutes = minutes, deadline = deadline, priority = priority.takeIf { value -> value > 0 })
+                    Text(saved.summary(), style = MaterialTheme.typography.bodySmall)
+                }
+                FilterChip(selected = asTyped, onClick = { asTyped = !asTyped }, label = { Text("As typed") })
+            }
+
+            FormCard {
+                FieldRow("List") {
+                    Pick(listName.ifBlank { "None" },
+                        listOf("" to "None") + lists.map { it to it } + (NEW to "New list")) {
+                        newList = it == NEW
+                        listName = if (it == NEW) "" else it
+                    }
+                }
+                if (newList) OutlinedTextField(listName, { listName = it }, label = { Text("New list") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+
+            FormCard {
+                FieldRow("I need") {
+                    TextButton(onClick = { pickingDuration = true }) {
+                        Text(durationWords((minutes?.takeIf { it > 0 } ?: (learned.millis / 60_000)) * 60_000))
+                    }
+                }
+                learned.why?.takeIf { pickedMinutes == null }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                FieldRow("during") {
+                    Pick(hourChoices.firstOrNull { it.first == hours }?.second ?: hours, hourChoices + (NEW to "Custom")) {
+                        customHours = it == NEW
+                        if (it != NEW) hours = it
+                    }
+                }
+                if (customHours) OutlinedTextField(hours, { hours = it }, label = { Text("mon-fri 09:00-17:00") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                FieldRow("Priority") {
+                    val names = listOf(0 to "Normal", 1 to "High", 2 to "ASAP")
+                    Pick(names.first { it.first == priority.coerceIn(0, 2) }.second, names) { pickedPriority = it }
+                }
+                FieldRow("Due by") {
+                    val due = deadline
+                    DateButton(due?.toLocalDate(), "No deadline") {
+                        pickedDeadline = it.atTime(due?.toLocalTime() ?: LocalTime.of(17, 0))
+                        deadlineCleared = false
+                    }
+                    if (due != null) {
+                        TimeButton(due.toLocalTime()) { pickedDeadline = due.toLocalDate().atTime(it) }
+                        IconButton(onClick = { pickedDeadline = null; deadlineCleared = true }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear deadline")
+                        }
+                    }
+                }
+                TextButton(onClick = { more = !more }) { Text(if (more) "Fewer options" else "More options") }
+                if (more) {
+                    FieldRow("Can be started") {
+                        val opens = from
+                        DateButton(opens?.toLocalDate(), "now") {
+                            from = it.atTime(opens?.toLocalTime() ?: LocalTime.MIDNIGHT)
+                        }
+                        if (opens != null) {
+                            TimeButton(opens.toLocalTime()) { from = opens.toLocalDate().atTime(it) }
+                            IconButton(onClick = { from = null }) { Icon(Icons.Default.Close, contentDescription = "Start now") }
+                        }
+                    }
+                    OutlinedTextField(kind, { typedKind = it }, label = { Text("Kind") }, singleLine = true,
+                        supportingText = guess?.let { { Text(it.why) } }, modifier = Modifier.fillMaxWidth())
+                    partsLabel(kind, past)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+
+            FormCard {
+                RepeatFields(repeat, deadline != null) { pickedRepeat = it; repeatPicked = true }
+                if (repeat != null) {
+                    FilterChip(selected = dropIfMissed, onClick = { dropIfMissed = !dropIfMissed },
+                        label = { Text("Drop if missed") })
+                }
+            }
+
+            FormCard {
+                Row(Modifier.fillMaxWidth().toggleable(value = block != 0L, role = Role.Switch) {
+                    block = if (it) 15L else 0L
+                    blockPicked = true
+                }, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Splittable", Modifier.weight(1f))
+                    Switch(checked = block != 0L, onCheckedChange = null)
+                }
+                if (block != 0L) FieldRow("Min duration") {
+                    Pick(durationWords(block * 60_000), listOf(15L, 30L, 60L).map { it to durationWords(it * 60_000) }) {
+                        block = it
+                        blockPicked = true
+                    }
+                }
+            }
+
+            FormCard {
+                listOf("Buffer before" to true, "Buffer after" to false).forEach { (label, before) ->
+                    val value = if (before) details.bufferBeforeMinutes else details.bufferAfterMinutes
+                    fun words(m: Int) = if (m == 0) "None" else durationWords(m * 60_000L)
+                    FieldRow(label) {
+                        Pick(words(value), listOf(0, 5, 15, 30, 60).map { it to words(it) }) {
+                            details = if (before) details.copy(bufferBeforeMinutes = it) else details.copy(bufferAfterMinutes = it)
+                        }
+                    }
+                }
+            }
+
+            FormCard {
+                FieldRow("Colour") {
+                    Pick(TASK_COLOURS.firstOrNull { it.second.equals(details.colour, ignoreCase = true) }?.first
+                        ?: details.colour ?: "None",
+                        listOf<Pair<String?, String>>(null to "None") + TASK_COLOURS.map { it.second to it.first }) {
+                        details = details.copy(colour = it)
+                    }
+                }
+            }
+
+            FormCard {
+                OutlinedTextField(details.notes.orEmpty(), { details = details.copy(notes = it) },
+                    label = { Text("Notes") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(details.location.orEmpty(), { details = details.copy(location = it) },
+                    label = { Text("Location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+    if (pickingDuration) {
+        DurationDialog(minutes ?: (learned.millis / 60_000), { pickingDuration = false }) {
+            pickedMinutes = it
+            pickingDuration = false
+        }
+    }
+}
+
+private const val NEW = "\u0001new"
+
+private val HOUR_PRESETS = listOf(
+    "" to "Default", "weekdays 09:00-17:00" to "Workdays 9–5", "daily 18:00-22:00" to "Evenings",
+    "weekends 09:00-21:00" to "Weekends",
+)
+
+@Composable
+private fun FormCard(content: @Composable ColumnScope.() -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
+    }
+}
+
+@Composable
+internal fun FieldRow(label: String, value: @Composable RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        value()
+    }
+}
+
+/** A value that opens its choices. */
+@Composable
+internal fun <T> Pick(shown: String, options: List<Pair<T, String>>, onPick: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }) { Text(shown) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { (value, label) ->
+                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; onPick(value) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun DurationDialog(minutes: Long, onDismiss: () -> Unit, onPick: (Long) -> Unit) {
+    var h by remember { mutableStateOf("${minutes / 60}") }
+    var m by remember { mutableStateOf("${minutes % 60}") }
+    val total = (h.trim().ifEmpty { "0" }.toLongOrNull() ?: -1) * 60 + (m.trim().ifEmpty { "0" }.toLongOrNull() ?: -1)
+    val number = KeyboardOptions(keyboardType = KeyboardType.Number)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Duration") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(h, { h = it }, label = { Text("h") }, singleLine = true,
+                        keyboardOptions = number, modifier = Modifier.weight(1f))
+                    OutlinedTextField(m, { m = it }, label = { Text("m") }, singleLine = true,
+                        keyboardOptions = number, modifier = Modifier.weight(1f))
+                }
+                listOf(15L, 30L, 45L, 60L, 90L, 120L, 180L).forEach {
+                    TextButton(onClick = { onPick(it) }, modifier = Modifier.fillMaxWidth()) { Text(durationWords(it * 60_000)) }
+                }
+            }
+        },
+        confirmButton = { TextButton(enabled = total in 1..525_600, onClick = { onPick(total) }) { Text("Done") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DateButton(value: LocalDate?, empty: String, onPick: (LocalDate) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    TextButton(onClick = { open = true }) { Text(value?.format(DateTimeFormatter.ofPattern("EEE MMM d")) ?: empty) }
+    if (open) {
+        // The picker works in UTC midnights, so convert both ways in UTC.
+        val state = rememberDatePickerState((value ?: LocalDate.now()).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+        DatePickerDialog(
+            onDismissRequest = { open = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { onPick(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
+                    open = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
+        ) { DatePicker(state) }
+    }
+}
+
+/** Typed rather than dialled, for a keyboard. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimeButton(value: LocalTime, onPick: (LocalTime) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    TextButton(onClick = { open = true }) { Text(value.format(DateTimeFormatter.ofPattern("h:mm a"))) }
+    if (open) {
+        val state = rememberTimePickerState(value.hour, value.minute)
+        AlertDialog(
+            onDismissRequest = { open = false },
+            confirmButton = {
+                TextButton(onClick = { onPick(LocalTime.of(state.hour, state.minute)); open = false }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
+            text = { TimeInput(state) },
+        )
+    }
+}
