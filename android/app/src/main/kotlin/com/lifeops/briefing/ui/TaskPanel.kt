@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.scheduling.Limit
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -60,6 +61,8 @@ internal fun TaskPanel(
     block: Pomodoro.Block?,
     busy: Boolean,
     actions: TaskPanelActions,
+    limit: Limit? = null,
+    onLimit: (Limit) -> Unit = {},
     extras: @Composable () -> Unit = {},
 ) {
     val zone = ZoneId.systemDefault()
@@ -103,6 +106,7 @@ internal fun TaskPanel(
             Text(it.label(task.id) { id -> tasks.find { t -> t.id == id }?.title }, style = MaterialTheme.typography.titleSmall,
                 color = if (it.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
         }
+        limit?.let { LimitLine(it, onLimit) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (!later) {
                 TextButton(enabled = !busy, onClick = { actions.setDone(!done) }) {

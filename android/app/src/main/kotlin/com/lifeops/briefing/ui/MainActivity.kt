@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.scheduling.Limit
 import com.lifeops.briefing.LifeOpsComputeWorker
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.WindowInsets
@@ -128,6 +129,16 @@ private enum class TopLevelDestination(val route: String, val label: String) {
 @Composable
 private fun LifeOpsApp() {
     val navController = rememberNavController()
+    // Where the setting behind a "short" verdict is.
+    val openLimit = { limit: Limit ->
+        navController.navigate(when (limit) {
+            Limit.Events -> TopLevelDestination.CALENDAR.route
+            Limit.DailyMax -> "hours/max"
+            Limit.DayOff -> "hours/off"
+            // A task's own typed hours have no set to open.
+            is Limit.Hours -> "hours/" + Uri.encode(limit.ids.firstOrNull() ?: "list")
+        })
+    }
 
     Scaffold(
         bottomBar = { LifeOpsBottomBar(navController) },
@@ -148,10 +159,17 @@ private fun LifeOpsApp() {
                     onOpenSystem = { navController.navigate("diagnostics") },
                 )
             }
-            composable("task/{taskId}", arguments = listOf(navArgument("taskId") { type = NavType.StringType })) { entry ->
-                LocalTasksScreen(open = entry.arguments?.getString("taskId"))
+            composable("hours/{at}", arguments = listOf(navArgument("at") { type = NavType.StringType })) { entry ->
+                val context = LocalContext.current
+                SettingsScreen(context,
+                    onOpenSystem = { navController.navigate("diagnostics") },
+                    onOpenRules = { navController.navigate("rules") },
+                    hoursAt = entry.arguments?.getString("at"))
             }
-            composable(TopLevelDestination.TASKS.route) { LocalTasksScreen() }
+            composable("task/{taskId}", arguments = listOf(navArgument("taskId") { type = NavType.StringType })) { entry ->
+                LocalTasksScreen(open = entry.arguments?.getString("taskId"), onOpenLimit = openLimit)
+            }
+            composable(TopLevelDestination.TASKS.route) { LocalTasksScreen(onOpenLimit = openLimit) }
             composable(TopLevelDestination.CALENDAR.route) {
                 CalendarScreen(onOpenTask = { id -> navController.navigate("task/${Uri.encode(id)}") })
             }

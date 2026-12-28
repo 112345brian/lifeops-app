@@ -1,12 +1,12 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.scheduling.defaultChange
+import com.lifeops.briefing.scheduling.nameChange
 import android.app.AlarmManager
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.ownedFits
-import com.lifeops.briefing.scheduling.AVAILABLE
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
-import com.lifeops.briefing.scheduling.availableStart
 import com.lifeops.briefing.scheduling.hourSets
 import com.lifeops.briefing.scheduling.including
 import com.lifeops.briefing.scheduling.weekChange
@@ -40,7 +40,7 @@ class WakeAlarmsTest {
     @Test
     fun `an event during the set hours makes a task short`() {
         val set = WorkHours(Duration.ofHours(8)).including(
-            hourSets(availableStart() + weekChange(AVAILABLE, "mon 09:00-12:00")),
+            hourSets(nameChange("main", "Hours") + weekChange("main", "mon 09:00-12:00") + defaultChange("main")),
         )
         val due = task(2, Instant.parse("2027-01-04T22:00:00Z"))
         val start = now.minusSeconds(3600)

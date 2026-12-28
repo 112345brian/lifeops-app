@@ -2,13 +2,19 @@ package com.lifeops.briefing.scheduling
 
 import com.lifeops.briefing.availability.Span
 import com.lifeops.briefing.availability.WeeklyWindows
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 import java.time.DayOfWeek
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /*
  * Named scheduling hours ("Work", "Evenings"), kept and synced as flat
@@ -17,10 +23,13 @@ import java.time.ZoneOffset
  *   default                 set id
  *   list:<list name>        set id, several as "a,b", or "any"
  *   off:<date>              "1": no time at all that day
+ *   max                     the most to work in a day, in minutes
+ *   max:<1..7>              the same for one weekday that differs
  *   set:<id>:name           blank once the set is deleted
  *   set:<id>:day:<1..7>     "09:00-12:00,13:00-17:00"
  *   set:<id>:date:<date>    a change on one date: ranges, or "off"
  *   set:<id>:script         works out each date's ranges; see HoursScript.kt
+ *   set:<id>:file           the name of the file the script came from
  *
  * A blank value removes what the key says. A task's hoursSpec is "@<id>",
  * several as "@<id>,@<id>", "@any", weekly text such as "mon 09:00-17:00", or
@@ -32,9 +41,6 @@ import java.time.ZoneOffset
  */
 
 const val ANY_TIME = "@any"
-
-/** The set Settings makes for the hours a task with none of its own follows. */
-const val AVAILABLE = "main"
 private const val ANY = "any"
 private const val OFF = "off"
 
@@ -45,6 +51,8 @@ data class HourSet(
     val dates: Map<LocalDate, List<DailyHours>> = emptyMap(),
     /** `function hours(day)`; null uses [week] as it is. */
     val script: String? = null,
+    /** The file [script] was picked from; null for one not picked from a file. */
+    val scriptName: String? = null,
 )
 
 /** One set's hours, or one task's own weekly text. */
@@ -96,11 +104,11 @@ data class HourSets(
     /** List name to set ids ("a" or "a,b"), or "any". */
     val lists: Map<String, String> = emptyMap(),
     val daysOff: Set<LocalDate> = emptySet(),
+    /** The synced daily maximum; null keeps what the device holds. */
+    val maxEveryDay: Duration? = null,
+    val maxByDay: Map<DayOfWeek, Duration> = emptyMap(),
 ) {
     fun byId(id: String?): HourSet? = sets.firstOrNull { it.id == id }
-
-    /** The sets there are to choose from; [AVAILABLE] is what "Default" means. */
-    val pools: List<HourSet> get() = sets.filter { it.id != AVAILABLE }
 
     fun named(name: String): HourSet? = sets.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }
 
@@ -200,6 +208,35 @@ fun parseRanges(text: String): List<DailyHours> = text.split(",").map { it.trim(
 fun rangesText(ranges: List<DailyHours>): String =
     ranges.sortedBy { it.start }.joinToString(", ") { "${it.start}-${it.end}" }
 
+/** A time as it is shown, "9 AM" or "9:30 AM". Stored hours keep the 24-hour form. */
+fun clockText(time: LocalTime): String =
+    time.format(DateTimeFormatter.ofPattern(if (time.minute == 0) "h a" else "h:mm a", Locale.US))
+
+/** [rangesText] as it is shown. */
+fun timesText(ranges: List<DailyHours>): String =
+    ranges.sortedBy { it.start }.joinToString(", ") { "${clockText(it.start)}-${clockText(it.end)}" }
+
+/** Ranges that overlap or touch, as one. */
+fun mergedRanges(ranges: List<DailyHours>): List<DailyHours> {
+    fun minutes(time: LocalTime) = time.hour * 60 + time.minute
+    val found = mutableListOf<IntRange>()
+    for (range in ranges.sortedBy { it.start }) {
+        val from = minutes(range.start)
+        // An overnight range runs into the next day.
+        val to = minutes(range.end) + if (range.end < range.start) 1440 else 0
+        val last = found.lastOrNull()
+        if (last != null && from <= last.last) found[found.lastIndex] = last.first..maxOf(last.last, to)
+        else found += from..to
+    }
+    return found.map {
+        val start = LocalTime.ofSecondOfDay(it.first * 60L)
+        if (it.last - it.first >= 1440) dailyHours(start, start)
+        else dailyHours(start, LocalTime.ofSecondOfDay(it.last % 1440 * 60L))
+    }
+}
+
+private fun saved(text: String) = rangesText(mergedRanges(parseRanges(text)))
+
 /** What cannot be read is left out, not fatal. */
 fun hourSets(values: Map<String, String>): HourSets {
     val names = mutableMapOf<String, String>()
@@ -209,12 +246,21 @@ fun hourSets(values: Map<String, String>): HourSets {
     val scripts = mutableMapOf<String, String>()
     val daysOff = mutableSetOf<LocalDate>()
     var default: String? = null
+    var maxEveryDay: Duration? = null
+    val maxByDay = mutableMapOf<DayOfWeek, Duration>()
+    val files = mutableMapOf<String, String>()
+    fun minutes(text: String) = text.toLongOrNull()?.takeIf { it in 0..1440 }?.let(Duration::ofMinutes)
     fun date(text: String) = runCatching { LocalDate.parse(text) }.getOrNull()
     fun ranges(text: String) = runCatching { parseRanges(text) }.getOrNull()?.takeIf { it.isNotEmpty() }
     for ((key, value) in values) {
         if (value.isBlank()) continue
         when {
             key == "default" -> default = value
+            key == "max" -> maxEveryDay = minutes(value)
+            key.startsWith("max:") -> {
+                val day = key.removePrefix("max:").toIntOrNull()?.takeIf { it in 1..7 } ?: continue
+                minutes(value)?.let { maxByDay[DayOfWeek.of(day)] = it }
+            }
             key.startsWith("list:") -> lists[key.removePrefix("list:")] = value
             key.startsWith("off:") -> date(key.removePrefix("off:"))?.let(daysOff::add)
             key.startsWith("set:") -> {
@@ -224,6 +270,7 @@ fun hourSets(values: Map<String, String>): HourSets {
                 when {
                     parts[2] == "name" -> names[id] = value
                     parts[2] == "script" && parts.size == 3 -> scripts[id] = value
+                    parts[2] == "file" && parts.size == 3 -> files[id] = value
                     parts[2] == "day" && parts.size == 4 -> {
                         val day = parts[3].toIntOrNull()?.takeIf { it in 1..7 } ?: continue
                         ranges(value)?.let { week.getOrPut(id) { mutableMapOf() }[DayOfWeek.of(day)] = it }
@@ -237,9 +284,11 @@ fun hourSets(values: Map<String, String>): HourSets {
             }
         }
     }
-    val sets = names.map { (id, name) -> HourSet(id, name, week[id].orEmpty(), dates[id].orEmpty(), scripts[id]) }
+    val sets = names.map { (id, name) ->
+        HourSet(id, name, week[id].orEmpty(), dates[id].orEmpty(), scripts[id], files[id].takeIf { id in scripts })
+    }
         .sortedWith(compareBy<HourSet> { it.name.lowercase() }.thenBy { it.id })
-    return HourSets(sets, default, lists, daysOff)
+    return HourSets(sets, default, lists, daysOff, maxEveryDay, maxByDay)
 }
 
 /* Changes, as the keys to write. */
@@ -251,26 +300,52 @@ fun deleteChange(id: String) = mapOf("set:$id:name" to "")
 
 /** [text] is ranges, or blank for no hours that weekday. Throws if unreadable. */
 fun dayChange(id: String, day: DayOfWeek, text: String) =
-    mapOf("set:$id:day:${day.value}" to rangesText(parseRanges(text)))
+    mapOf("set:$id:day:${day.value}" to saved(text))
 
 /** Replaces the whole week with weekly text such as "mon-fri 09:00-17:00". Throws if unreadable. */
 fun weekChange(id: String, text: String): Map<String, String> {
     val week = WeeklyWindows.parse(text)?.let(::weekOf).orEmpty()
-    return DayOfWeek.entries.associate { "set:$id:day:${it.value}" to rangesText(week[it].orEmpty()) }
+    return DayOfWeek.entries.associate { "set:$id:day:${it.value}" to rangesText(mergedRanges(week[it].orEmpty())) }
 }
 
 /** A change on one date: ranges, "off" or a blank to go back to the weekday's hours. */
 fun dateChange(id: String, date: LocalDate, text: String?): Map<String, String> {
     val typed = text?.trim().orEmpty()
-    val value = if (typed.isEmpty() || typed.equals(OFF, true)) typed.lowercase() else rangesText(parseRanges(typed))
+    val value = if (typed.isEmpty() || typed.equals(OFF, true)) typed.lowercase() else saved(typed)
     return mapOf("set:$id:date:$date" to value)
 }
 
 /** Blank removes the script. Throws for one too long to keep; a script that does not work is kept. */
-fun scriptChange(id: String, text: String): Map<String, String> {
+fun scriptChange(id: String, text: String, fileName: String = ""): Map<String, String> {
     val source = text.replace("\r\n", "\n").trim()
     require(source.length <= MAX_SCRIPT_LENGTH) { "Script is too long" }
-    return mapOf("set:$id:script" to source)
+    return mapOf("set:$id:script" to source, "set:$id:file" to if (source.isEmpty()) "" else fileName.trim().take(100))
+}
+
+/** The most bytes worth reading from a picked file: more cannot fit [MAX_SCRIPT_LENGTH]. */
+const val MAX_SCRIPT_BYTES = MAX_SCRIPT_LENGTH * 4
+
+/** At most one byte over [MAX_SCRIPT_BYTES], so that a large file is seen to be large and not read through. */
+fun InputStream.readScript(): ByteArray {
+    val buffer = ByteArray(MAX_SCRIPT_BYTES + 1)
+    var size = 0
+    while (size < buffer.size) {
+        val read = read(buffer, size, buffer.size - size)
+        if (read < 0) break
+        size += read
+    }
+    return buffer.copyOf(size)
+}
+
+/** The script file a person picked, as the keys to write. Throws with a short message for one that cannot be kept. */
+fun pickedScript(id: String, fileName: String, bytes: ByteArray): Map<String, String> {
+    require(bytes.size <= MAX_SCRIPT_BYTES) { "Script is too long" }
+    val decoder = Charsets.UTF_8.newDecoder()
+        .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
+    val text = runCatching { decoder.decode(ByteBuffer.wrap(bytes)).toString() }.getOrNull()?.removePrefix("\uFEFF")
+    require(text != null && '\u0000' !in text) { "Not a text file" }
+    require(text.isNotBlank()) { "Empty file" }
+    return scriptChange(id, text, fileName.ifBlank { "script.js" })
 }
 
 fun defaultChange(id: String?) = mapOf("default" to id.orEmpty())
@@ -283,15 +358,81 @@ fun listChange(list: String, id: String?) = mapOf(
 fun daysOffChanges(before: Set<LocalDate>, after: Set<LocalDate>): Map<String, String> =
     (before - after).associate { "off:$it" to "" } + (after - before).associate { "off:$it" to "1" }
 
-/** Starts the default hours off, to be changed from there. */
-fun availableStart(): Map<String, String> =
-    nameChange(AVAILABLE, "Hours") + weekChange(AVAILABLE, "weekdays 09:00-17:00") +
-        // One left from before would change the week just set.
-        scriptChange(AVAILABLE, "") + defaultChange(AVAILABLE)
+/** A new set, starting at Monday to Friday, 9 to 5. */
+fun newSetChange(id: String, name: String): Map<String, String> =
+    nameChange(id, name) + weekChange(id, "weekdays 09:00-17:00")
 
-/** Back to any time. A set the user named stays; [AVAILABLE] goes. */
-fun availableClear(id: String): Map<String, String> =
-    defaultChange(null) + if (id == AVAILABLE) deleteChange(id) else emptyMap()
+/** Why [name] cannot name a set, or null. [own] is the set being renamed. */
+fun HourSets.nameProblem(name: String, own: String? = null): String? {
+    val typed = name.replace(",", "").trim()
+    return when {
+        typed.isEmpty() -> "Name it"
+        typed.startsWith("@") || typed.lowercase() in setOf("any", "any time", "default") -> "Name is reserved"
+        sets.any { it.id != own && it.name.equals(typed, ignoreCase = true) } -> "Name is taken"
+        else -> null
+    }
+}
+
+/** One time on each weekday of [days]. */
+fun daysChange(id: String, days: Set<DayOfWeek>, ranges: List<DailyHours>): Map<String, String> =
+    days.fold(emptyMap()) { all, day -> all + dayChange(id, day, rangesText(ranges)) }
+
+/** The daily maximum as synced keys. */
+fun maxChanges(hours: WorkHours): Map<String, String> =
+    mapOf("max" to hours.perDay.toMinutes().toString()) +
+        DayOfWeek.entries.associate { "max:${it.value}" to (hours.weekly[it]?.toMinutes()?.toString() ?: "") }
+
+/**
+ * What a device that kept the daily maximum to itself writes, once: nothing when
+ * [values] already has one, or when the device never changed its own.
+ */
+fun maxSeed(values: Map<String, String>, local: WorkHours): Map<String, String> =
+    if (!values["max"].isNullOrBlank() || (local.perDay == DEFAULT_MAX && local.weekly.isEmpty())) emptyMap()
+    else maxChanges(local).filterValues { it.isNotEmpty() }
+
+val DEFAULT_MAX: Duration = Duration.ofHours(3)
+
+/** What names [id]: "Default", list names, then the given tasks and routines whose stored hours do. */
+fun HourSets.uses(
+    id: String, tasks: List<Pair<String, String?>> = emptyList(), routines: List<Pair<String, String?>> = emptyList(),
+): List<String> {
+    fun names(value: String?) = value != null && value.split(",").any { it.trim().removePrefix("@") == id }
+    return listOfNotNull("Default".takeIf { defaultId == id }) +
+        lists.filterValues(::names).keys.sorted() +
+        (tasks + routines).filter { namesSets(it.second) && names(it.second) }.map { it.first }
+}
+
+private val SHORT_DAYS = mapOf(
+    DayOfWeek.MONDAY to "Mon", DayOfWeek.TUESDAY to "Tue", DayOfWeek.WEDNESDAY to "Wed",
+    DayOfWeek.THURSDAY to "Thu", DayOfWeek.FRIDAY to "Fri", DayOfWeek.SATURDAY to "Sat", DayOfWeek.SUNDAY to "Sun",
+)
+
+/** One line on a set: "Mon-Fri 09:00-17:00 · Sat 10:00-12:00 · gym.js". */
+fun HourSet.summary(): String {
+    val runs = mutableListOf<Pair<MutableList<DayOfWeek>, String>>()
+    for (day in DayOfWeek.entries) {
+        val times = timesText(week[day].orEmpty())
+        val last = runs.lastOrNull()
+        if (last != null && last.second == times && last.first.last().value == day.value - 1) last.first += day
+        else runs += mutableListOf(day) to times
+    }
+    val parts = runs.filter { it.second.isNotEmpty() }.map { (days, times) ->
+        val span = if (days.size == 1) SHORT_DAYS[days[0]]
+            else "${SHORT_DAYS[days.first()]}-${SHORT_DAYS[days.last()]}"
+        "$span $times"
+    }
+    val script = script?.takeIf { it.isNotBlank() }?.let { scriptName ?: "Script" }
+    return (parts + listOfNotNull(script)).joinToString(" · ").ifEmpty { "No hours" }
+}
+
+/** One line for Settings: the default hours and the daily maximum. */
+fun WorkHours.summary(): String {
+    val max = DayOfWeek.entries.map { weekly[it] ?: perDay }
+    val usual = max.groupingBy { it }.eachCount().maxBy { it.value }.key
+    val others = DayOfWeek.entries.filter { max[it.value - 1] != usual }
+        .joinToString("") { ", ${SHORT_DAYS[it]} ${max[it.value - 1].words()}" }
+    return "${sets.byId(sets.defaultId)?.summary() ?: "Any time"} · max ${usual.words()}$others"
+}
 
 /** The range a "+" adds after [ranges]; null when the day has no room for one. */
 fun nextRange(ranges: List<DailyHours>): DailyHours? {
@@ -311,5 +452,10 @@ fun migratedSetName(weekly: String): String = when (weekly) {
     else -> weekly.take(60)
 }
 
-/** These hours with the named sets and their days off counted in. */
-fun WorkHours.including(sets: HourSets): WorkHours = copy(sets = sets, daysOff = daysOff + sets.daysOff)
+/** These hours with the named sets, their days off and the synced daily maximum counted in. */
+fun WorkHours.including(sets: HourSets): WorkHours = copy(
+    perDay = sets.maxEveryDay ?: perDay,
+    weekly = if (sets.maxEveryDay != null) sets.maxByDay else weekly,
+    sets = sets,
+    daysOff = daysOff + sets.daysOff,
+)

@@ -29,7 +29,6 @@ import com.lifeops.briefing.localTasksChanged
 import com.lifeops.briefing.rememberPlanningHours
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.toSync
-import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.coroutines.cancellation.CancellationException
@@ -69,10 +68,7 @@ fun CalendarScreen(onOpenTask: (String) -> Unit) {
     val repository = remember(db) { OwnedTaskRepository(db) }
     val rows by db.ownedTaskDao().observeAll().collectAsState(initial = emptyList())
     val tasks = remember(rows) { rows.map { it.toSync() } }
-    val hours = rememberPlanningHours().let { planning ->
-        val perDay = context.getSharedPreferences("planning", Context.MODE_PRIVATE).getInt("hoursPerDay", 3)
-        planning.copy(perDay = Duration.ofHours(perDay.toLong()))
-    }
+    val hours = rememberPlanningHours()
     var settings by remember { mutableStateOf(loadSettings(context)) }
     var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()

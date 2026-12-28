@@ -202,7 +202,7 @@ class HourSetsTest {
     }
 
     // Default hours: Monday and Tuesday 06:00 to 08:00, and 09:00 to 17:00.
-    private val mine = hourSets(availableStart() + weekChange(AVAILABLE, "mon,tue 06:00-08:00; mon,tue 09:00-17:00"))
+    private val mine = hourSets(nameChange("main", "Hours") + weekChange("main", "mon,tue 06:00-08:00; mon,tue 09:00-17:00") + defaultChange("main"))
     private val before = Instant.parse("2027-01-04T05:00:00Z")
 
     private fun span(from: String, to: String) =
@@ -253,14 +253,10 @@ class HourSetsTest {
     }
 
     @Test
-    fun defaultHoursStartAsWeekdaysAndCanBeTakenBack() {
-        val started = hourSets(availableStart())
-        assertEquals(AVAILABLE, started.defaultId)
-        assertEquals(emptyList<HourSet>(), started.pools)
-        assertEquals("@$AVAILABLE", started.windowsFor(null, null)?.key)
-        assertNull(hourSets(availableStart() + availableClear(AVAILABLE)).windowsFor(null, null))
-        // A set the user named is kept.
-        assertEquals("Work", hourSets(values + defaultChange("w") + availableClear("w")).sets.last().name)
+    fun aNewSetStartsAsWeekdaysNineToFive() {
+        val made = hourSets(newSetChange("n", "Work"))
+        assertEquals("Mon-Fri 9 AM-5 PM", made.byId("n")!!.summary())
+        assertNull(made.defaultId)
     }
 
     @Test

@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.LimitLine
+import com.lifeops.briefing.scheduling.Limit
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -115,7 +117,6 @@ fun TasksPage(
     tasks: List<SyncTask>,
     commands: TaskCommands?,
     hours: WorkHours,
-    onHoursPerDay: (Int) -> Unit,
     now: Instant,
     busy: List<TimeSpan> = emptyList(),
     /** Running timers, task id to start. */
@@ -124,11 +125,12 @@ fun TasksPage(
     breakdowns: DesktopBreakdownHost? = null,
     /** A task to show straight away. */
     open: String? = null,
+    /** Opens the setting behind a "short" verdict. */
+    onOpenLimit: (Limit) -> Unit = {},
 ) {
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(open) }
     var deleting by remember { mutableStateOf<SyncTask?>(null) }
-    var options by remember { mutableStateOf(false) }
     var showUpcoming by remember { mutableStateOf(false) }
     var showDone by remember { mutableStateOf(false) }
     var list by remember { mutableStateOf<String?>(null) }
@@ -138,6 +140,7 @@ fun TasksPage(
     val waiting = waitingOn(tasks)
     val (available, upcoming) = tasks.partition { it.completed || it.isAvailable(now.toEpochMilli(), waiting) }
     val verdicts = syncFits(tasks, hours, now, zone, busy)
+    val limits = remember(tasks, hours, busy, verdicts) { syncLimits(tasks, hours, now, zone, busy, verdicts) }
     val lists = tasks.mapNotNull { it.listName }.distinct().sorted()
     val inList = list?.takeIf { it in lists }
     val past = tasks.map { it.toPastTask() }
@@ -166,6 +169,7 @@ fun TasksPage(
                     "Lingering".takeIf { lingering(task, now) },
                 ).joinToString(" · "),
                 warning = fit?.takeIf { !task.completed && (it.short || it.tight) }?.let { fitLabel(it, task.id, tasks) },
+                limit = limits[task.id]?.takeIf { !task.completed }, onLimit = onOpenLimit,
                 enabled = !later,
                 onToggle = { commands?.setCompleted(task.id, !task.completed) },
                 onOpen = { editing = task.id },
@@ -177,18 +181,6 @@ fun TasksPage(
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Tasks", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                Box {
-                    IconButton(onClick = { options = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Options") }
-                    DropdownMenu(expanded = options, onDismissRequest = { options = false }) {
-                        Text("Hours a day", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp))
-                        listOf(1, 2, 3, 4, 6).forEach { count ->
-                            val picked = hours.perDay == Duration.ofHours(count.toLong())
-                            DropdownMenuItem(text = { Text("$count h") },
-                                leadingIcon = { if (picked) Icon(Icons.Default.Check, contentDescription = "Picked") },
-                                onClick = { options = false; onHoursPerDay(count) })
-                        }
-                    }
-                }
             }
             if (verdicts.isNotEmpty()) {
                 val short = verdicts.values.count { it.short }
@@ -326,7 +318,7 @@ private fun shortStamp(at: Instant, zone: ZoneId): String {
 @Composable
 private fun TaskRow(
     title: String, done: Boolean, due: String?, late: Boolean, rest: String, warning: String?,
-    enabled: Boolean, onToggle: () -> Unit, onOpen: () -> Unit,
+    enabled: Boolean, onToggle: () -> Unit, onOpen: () -> Unit, limit: Limit? = null, onLimit: (Limit) -> Unit = {},
 ) {
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).clickable(onClick = onOpen)
         .padding(vertical = 6.dp)) {
@@ -348,6 +340,7 @@ private fun TaskRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             warning?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            limit?.let { LimitLine(it, onLimit) }
         }
     }
 }

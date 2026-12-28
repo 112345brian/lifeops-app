@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.data.ownedLimits
+import com.lifeops.briefing.scheduling.Limit
 import com.lifeops.briefing.calendar.aroundPins
 import com.lifeops.briefing.calendar.withPins
 import androidx.compose.runtime.saveable.Saver
@@ -74,7 +76,7 @@ import kotlinx.coroutines.launch
 /** Local task commands are deliberately separate from the connected calendar until migration is reviewed. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun LocalTasksScreen(open: String? = null) {
+fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
     val context = LocalContext.current
     val db = remember(context) { LifeOpsDatabase.getInstance(context) }
     val repository = remember(db) { OwnedTaskRepository(db) }
@@ -85,7 +87,6 @@ fun LocalTasksScreen(open: String? = null) {
     var editing by rememberSaveable(stateSaver = TaskSaver) { mutableStateOf<OwnedTaskEntity?>(null) }
     var imported by remember { mutableStateOf<String?>(null) }
     val prefs = remember(context) { context.getSharedPreferences("planning", Context.MODE_PRIVATE) }
-    var hoursPerDay by remember { mutableStateOf(prefs.getInt("hoursPerDay", 3)) }
     var showSchedule by remember { mutableStateOf(prefs.getBoolean("daySchedule", false)) }
     var from by remember { mutableStateOf(LocalTime.ofSecondOfDay(prefs.getInt("dayFrom", 9 * 3600).toLong())) }
     var until by remember { mutableStateOf(LocalTime.ofSecondOfDay(prefs.getInt("dayUntil", 17 * 3600).toLong())) }
@@ -135,8 +136,9 @@ fun LocalTasksScreen(open: String? = null) {
             PhoneCalendar.busy(context, now, maxOf(endOfToday, lastDeadline?.let(Instant::ofEpochMilli) ?: endOfToday))
         }
     }
-    val hours = rememberPlanningHours().copy(perDay = Duration.ofHours(hoursPerDay.toLong()))
+    val hours = rememberPlanningHours()
     val verdicts = ownedFits(tasks, hours, now, zone, busyTime)
+    val limits = remember(tasks, hours, busyTime, verdicts) { ownedLimits(tasks, hours, now, zone, busyTime, verdicts) }
 
     Scaffold(
         modifier = Modifier.imePadding(),
@@ -242,6 +244,7 @@ fun LocalTasksScreen(open: String? = null) {
                         ).joinToString(" · "),
                         warning = fit?.takeIf { !task.completed && (it.short || it.tight) }
                             ?.label(task.id) { id -> tasks.find { it.id == id }?.title },
+                        limit = limits[task.id]?.takeIf { !task.completed }, onLimit = onOpenLimit,
                         enabled = !busy,
                         onToggle = { command { TaskCompletion.set(context, db, task.id, !task.completed) } },
                         onOpen = { editing = task },
@@ -269,6 +272,7 @@ fun LocalTasksScreen(open: String? = null) {
                             Text(fit.label(task.id) { id -> tasks.find { it.id == id }?.title },
                                 color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                         }
+                        limits[task.id]?.let { LimitLine(it, onOpenLimit) }
                         Row {
                             WaitsFor(task.toSync(), synced) { ids -> command { repository.setDependencies(task.id, ids) } }
                             TextButton(enabled = !busy, onClick = { deleting = task }) { Text("Delete") }
@@ -287,17 +291,6 @@ fun LocalTasksScreen(open: String? = null) {
         if (options) ModalBottomSheet(onDismissRequest = { options = false }) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Hours a day you can give these", style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(1, 2, 3, 4, 6).forEach { hours ->
-                    FilterChip(selected = hoursPerDay == hours, label = { Text("$hours h") }, onClick = {
-                        hoursPerDay = hours
-                        prefs.edit().putInt("hoursPerDay", hours).apply()
-                        // Alarms, reminders and the calendar all count these hours.
-                        scope.launch { localTasksChanged(context) }
-                    })
-                }
-            }
             PomodoroRow()
             Row(
                 modifier = Modifier.fillMaxWidth().toggleable(value = showSchedule, role = Role.Switch) {
@@ -347,6 +340,7 @@ fun LocalTasksScreen(open: String? = null) {
                     lists = tasks.mapNotNull { it.listName }.distinct().sorted(),
                     panel = live?.let { current -> @Composable {
                         TaskPanel(current, tasks, now, verdicts[current.id], timers[current.id], block, busy,
+                            limit = limits[current.id], onLimit = { adding = false; editing = null; onOpenLimit(it) },
                             actions = object : TaskPanelActions {
                                 override fun setDone(done: Boolean) = command {
                                     TaskCompletion.set(context, db, current.id, done)
@@ -463,7 +457,7 @@ private fun shortStamp(at: Instant, zone: ZoneId): String {
 @Composable
 private fun TaskRow(
     title: String, done: Boolean, due: String?, late: Boolean, rest: String, warning: String?,
-    enabled: Boolean, onToggle: () -> Unit, onOpen: () -> Unit,
+    enabled: Boolean, onToggle: () -> Unit, onOpen: () -> Unit, limit: Limit? = null, onLimit: (Limit) -> Unit = {},
 ) {
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).clickable(onClick = onOpen)
         .padding(vertical = 6.dp)) {
@@ -485,6 +479,7 @@ private fun TaskRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             warning?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            limit?.let { LimitLine(it, onLimit) }
         }
     }
 }

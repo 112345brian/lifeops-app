@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.lifeops.briefing.rememberPlanningHours
 import com.lifeops.briefing.data.OpenedForm
-import com.lifeops.briefing.scheduling.namesSets
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -86,7 +85,6 @@ fun TaskEditor(
     var problem by rememberSaveable { mutableStateOf<String?>(null) }
     var more by rememberSaveable(task?.id) { mutableStateOf(false) }
     var newList by rememberSaveable(task?.id) { mutableStateOf(false) }
-    var customHours by rememberSaveable(task?.id) { mutableStateOf(false) }
     var pickingDuration by rememberSaveable { mutableStateOf(false) }
     var title by rememberSaveable(task?.id) { mutableStateOf(task?.title ?: initialText.orEmpty()) }
     var asTyped by rememberSaveable(task?.id) { mutableStateOf(false) }
@@ -219,21 +217,7 @@ fun TaskEditor(
                 }
             }
             learned.why?.takeIf { pickedMinutes == null && (task == null || kind != task.kind.orEmpty()) }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            FieldRow("during") {
-                if (sets.pools.isEmpty()) {
-                    Pick(HOUR_PRESETS.firstOrNull { it.first == hours }?.second ?: hours, HOUR_PRESETS + (NEW to "Custom")) {
-                        customHours = it == NEW
-                        if (it != NEW) pickedHours = it
-                    }
-                } else {
-                    HoursPicker(sets, hours, { customHours = false; pickedHours = it }) {
-                        customHours = true
-                        if (namesSets(hours)) pickedHours = ""
-                    }
-                }
-            }
-            if (customHours) OutlinedTextField(hours, { pickedHours = it }, label = { Text("mon-fri 09:00-17:00") },
-                singleLine = true, modifier = Modifier.fillMaxWidth())
+            FieldRow("during") { HourChips(sets, hours, { pickedHours = it }) }
             FieldRow("Priority") {
                 val names = listOf(0 to "Normal", 1 to "High", 2 to "ASAP")
                 Pick(names.firstOrNull { it.first == priority }?.second ?: "Normal", names) { pickedPriority = it }
@@ -517,11 +501,6 @@ private fun <T> Choices(options: List<Pair<T, String>>, selected: T, onPick: (T)
         }
     }
 }
-
-private val HOUR_PRESETS = listOf(
-    "" to "Default", "weekdays 09:00-17:00" to "Workdays 9–5", "daily 18:00-22:00" to "Evenings",
-    "weekends 09:00-21:00" to "Weekends",
-)
 
 private fun shortDay(day: DayOfWeek) = day.getDisplayName(TextStyle.SHORT, Locale.US)
 

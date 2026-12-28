@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.HourChips
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,8 +61,6 @@ import com.lifeops.briefing.durationWords
 import com.lifeops.briefing.learnedEstimate
 import com.lifeops.briefing.partsLabel
 import com.lifeops.briefing.scheduling.HourSets
-import com.lifeops.briefing.scheduling.namesSets
-import com.lifeops.briefing.ui.HoursPicker
 import com.lifeops.briefing.scheduling.label
 import com.lifeops.briefing.suggestKind
 import com.lifeops.briefing.sync.SyncTask
@@ -111,7 +110,6 @@ internal fun TaskForm(
     var problem by remember { mutableStateOf<String?>(null) }
     var more by remember { mutableStateOf(false) }
     var newList by remember { mutableStateOf(false) }
-    var customHours by remember { mutableStateOf(false) }
     var pickingDuration by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf(task?.title.orEmpty()) }
     var asTyped by remember { mutableStateOf(false) }
@@ -230,21 +228,7 @@ internal fun TaskForm(
                     }
                 }
                 learned.why?.takeIf { pickedMinutes == null }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                FieldRow("during") {
-                    if (sets.pools.isEmpty()) {
-                        Pick(HOUR_PRESETS.firstOrNull { it.first == hours }?.second ?: hours, HOUR_PRESETS + (NEW to "Custom")) {
-                            customHours = it == NEW
-                            if (it != NEW) hours = it
-                        }
-                    } else {
-                        HoursPicker(sets, hours, { customHours = false; hours = it }) {
-                            customHours = true
-                            if (namesSets(hours)) hours = ""
-                        }
-                    }
-                }
-                if (customHours) OutlinedTextField(hours, { hours = it }, label = { Text("mon-fri 09:00-17:00") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                FieldRow("during") { HourChips(sets, hours, { hours = it }) }
                 FieldRow("Priority") {
                     val names = listOf(0 to "Normal", 1 to "High", 2 to "ASAP")
                     Pick(names.first { it.first == priority.coerceIn(0, 2) }.second, names) { pickedPriority = it }
@@ -344,11 +328,6 @@ internal fun TaskForm(
 }
 
 private const val NEW = "\u0001new"
-
-private val HOUR_PRESETS = listOf(
-    "" to "Default", "weekdays 09:00-17:00" to "Workdays 9–5", "daily 18:00-22:00" to "Evenings",
-    "weekends 09:00-21:00" to "Weekends",
-)
 
 @Composable
 private fun FormCard(content: @Composable ColumnScope.() -> Unit) {

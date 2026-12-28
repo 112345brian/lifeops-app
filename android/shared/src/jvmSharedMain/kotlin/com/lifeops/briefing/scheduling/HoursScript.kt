@@ -24,23 +24,19 @@ import java.util.concurrent.Executors
  * so every device works out the same hours whatever it asks for first.
  */
 
-/** Every Friday 7 to 10 as well as the normal hours, except the third. */
-val EXAMPLE_HOURS_SCRIPT = """
-function hours(day) {
-  if (day.weekday === "fri" && day.nth !== 3) {
-    return day.normal.concat("07:00-10:00");
-  }
-  return day.normal;
-}
-""".trimIndent()
-
 const val MAX_SCRIPT_LENGTH = 10_000
 private const val TIMEOUT_MILLIS = 500L
 private const val RETRY_NANOS = 60_000_000_000L
 private const val MAX_CACHED = 600
 
 /** [days] holds the dates the script gave hours; any other keeps the normal ones. */
-data class ScriptedMonth(val days: Map<LocalDate, List<DailyHours>>, val error: String? = null)
+data class ScriptedMonth(
+    val days: Map<LocalDate, List<DailyHours>>,
+    /** Why the script could not run at all. */
+    val error: String? = null,
+    /** Why single dates kept their normal hours. */
+    val errors: Map<LocalDate, String> = emptyMap(),
+)
 
 /** A set's script with the normal week it starts from. */
 data class HoursScript(val source: String, val week: Map<DayOfWeek, List<DailyHours>> = emptyMap()) {
@@ -62,7 +58,9 @@ data class HoursScript(val source: String, val week: Map<DayOfWeek, List<DailyHo
         } catch (e: kotlin.coroutines.cancellation.CancellationException) {
             throw e
         } catch (e: Exception) {
-            val error = short(e.message ?: e.javaClass.simpleName)
+            val message = e.message ?: e.javaClass.simpleName
+            val error = short(listOfNotNull(line(message + "\n" + e.stackTraceToString())?.let { "Line $it" }, message.lineSequence().first())
+                .joinToString(": "))
             broken[source] = error to System.nanoTime()
             ScriptedMonth(emptyMap(), error)
         }
@@ -83,9 +81,10 @@ data class HoursScript(val source: String, val week: Map<DayOfWeek, List<DailyHo
         })).toString()
         val answers = JSONObject(runBlocking { runtime.run(wrapped(source), input) }).getJSONArray("days")
         val days = mutableMapOf<LocalDate, List<DailyHours>>()
-        var error: String? = null
+        val errors = mutableMapOf<LocalDate, String>()
         dates.forEachIndexed { i, date ->
             val answer = answers.getJSONObject(i)
+            val at = if (answer.has("s")) line(answer.getString("s")) else null
             val problem = if (answer.has("e")) answer.getString("e") else if (!answer.has("r")) null else {
                 try {
                     days[date] = read(answer.get("r"))
@@ -94,9 +93,11 @@ data class HoursScript(val source: String, val week: Map<DayOfWeek, List<DailyHo
                     e.message
                 }
             }
-            if (problem != null && error == null) error = short("${date.format(SHORT_DATE)}: $problem")
+            if (problem != null) {
+                errors[date] = short(date.format(SHORT_DATE) + (at?.let { ", line $it" } ?: "") + ": " + problem)
+            }
         }
-        return ScriptedMonth(days, error)
+        return ScriptedMonth(days, errors = errors)
     }
 
     private fun read(value: Any): List<DailyHours> {
@@ -124,6 +125,13 @@ data class HoursScript(val source: String, val week: Map<DayOfWeek, List<DailyHo
 
         fun short(message: String) = message.lineSequence().first().trim().take(120)
 
+        /** The line of the person's file that [trace] names first. */
+        fun line(trace: String): Int? = Regex("""rules\.js:(\d+)""").findAll(trace)
+            .map { it.groupValues[1].toInt() - SOURCE_STARTS_AFTER }.firstOrNull { it > 0 }
+
+        /** The lines [wrapped] puts before the script. */
+        val SOURCE_STARTS_AFTER by lazy { wrapped("\u0001").substringBefore("\u0001").count { it == '\n' } }
+
         fun wrapped(source: String) = """
 const rules = (() => {
   const user = (function (Date, Math) {
@@ -137,7 +145,7 @@ $source
         const r = user(day);
         return r === undefined || r === null ? {} : { r };
       } catch (e) {
-        return { e: String((e && e.message) || e) };
+        return { e: String((e && e.message) || e), s: String((e && e.stack) || "") };
       }
     }) };
   };
@@ -160,10 +168,23 @@ fun hoursPreview(set: HourSet, daysOff: Set<LocalDate>, from: LocalDate, length:
     var error: String? = null
     val days = (0 until length).map { from.plusDays(it.toLong()) }.map { date ->
         val scripted = script?.month(YearMonth.from(date))
-        error = error ?: scripted?.error
+        error = error ?: scripted?.error ?: scripted?.errors?.get(date)
         val ranges = if (date in daysOff) emptyList()
         else set.dates[date] ?: scripted?.days?.get(date) ?: set.week[date.dayOfWeek].orEmpty()
         PreviewDay(date, ranges.sortedBy { it.start })
     }
     return HoursPreview(days, error)
+}
+
+/**
+ * A few dates to show for a script: every date of the weekdays it changes, so a
+ * skipped one is seen, or the first days with hours where it changes none.
+ */
+fun upcomingDates(set: HourSet, daysOff: Set<LocalDate>, from: LocalDate, count: Int = 6): HoursPreview {
+    val scripted = hoursPreview(set.copy(dates = emptyMap()), emptySet(), from, 90)
+    val changed = scripted.days.filter { it.ranges != set.week[it.date.dayOfWeek].orEmpty().sortedBy { r -> r.start } }
+        .mapTo(mutableSetOf()) { it.date.dayOfWeek }
+    val all = hoursPreview(set, daysOff, from, 90)
+    return all.copy(days = all.days
+        .filter { if (changed.isEmpty()) it.ranges.isNotEmpty() else it.date.dayOfWeek in changed }.take(count))
 }

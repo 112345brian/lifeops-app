@@ -1,5 +1,8 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.scheduling.Due
+import com.lifeops.briefing.scheduling.shortLimits
+import com.lifeops.briefing.scheduling.Limit
 import com.lifeops.briefing.Learning
 import com.lifeops.briefing.MAX_WHY
 import com.lifeops.briefing.NewStep
@@ -422,7 +425,7 @@ class McpServer(
                 val change = scriptChange(id, it)
                 val week = hourSets(args.text("weekly")?.let { typed -> weekChange(id, typed) + nameChange(id, name) }
                     .orEmpty()).byId(id)?.week ?: old?.week.orEmpty()
-                hoursPreview(HourSet(id, name, week, script = change.values.single()), emptySet(), LocalDate.now())
+                hoursPreview(HourSet(id, name, week, script = change.getValue("set:$id:script")), emptySet(), LocalDate.now())
                     .error?.let { error -> throw IllegalArgumentException("Script: $error") }
                 changes += change
             }
@@ -656,14 +659,18 @@ class McpServer(
 /** Whether each open task with a deadline fits. */
 fun syncFits(
     tasks: List<SyncTask>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan> = emptyList(),
-): Map<String, Fit> {
+): Map<String, Fit> = fits(owedTasks(tasks), now, hours, zone, busy)
+
+/** What makes each short task short; see [shortLimits]. */
+fun syncLimits(
+    tasks: List<SyncTask>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan>, verdicts: Map<String, Fit>,
+): Map<String, Limit> = shortLimits(owedTasks(tasks), now, hours, zone, busy, verdicts)
+
+private fun owedTasks(tasks: List<SyncTask>): List<Due> {
     val waiting = waitingOn(tasks)
-    return fits(
-        tasks.filter { it.remainingDurationMillis > 0 }.map { task ->
-            task.toDue(task.deadlineEpochMillis?.let(Instant::ofEpochMilli) ?: Instant.MAX, waiting[task.id].orEmpty())
-        },
-        now, hours, zone, busy,
-    )
+    return tasks.filter { it.remainingDurationMillis > 0 }.map { task ->
+        task.toDue(task.deadlineEpochMillis?.let(Instant::ofEpochMilli) ?: Instant.MAX, waiting[task.id].orEmpty())
+    }
 }
 
 fun syncTaskOrder(fits: Map<String, Fit>): Comparator<SyncTask> =
@@ -679,7 +686,7 @@ fun main(args: Array<String>) {
     val stateDir = options["--state-dir"]?.let(::File) ?: TaskStore.defaultStateDir()
     val store = TaskStore(stateDir)
     store.importFolder(settings.oldSyncDir())
-    moveDaysOff(settings, store)
+    moveLocalHours(settings, store)
     val cloud = DesktopCloud(stateDir)
     val server = McpServer(
         store,

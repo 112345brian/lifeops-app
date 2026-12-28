@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.scheduling.Limit
 import com.lifeops.briefing.ai.RefreshState
 import com.lifeops.briefing.ui.RefreshControl
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -43,8 +44,6 @@ import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.scheduling.WorkHours
-import com.lifeops.briefing.ui.WorkHoursEditor
-import com.lifeops.briefing.ui.HourSetsEditor
 import com.lifeops.briefing.scheduling.daysOffChanges
 import com.lifeops.briefing.scheduling.including
 import com.lifeops.briefing.scheduling.mergeTodayEvents
@@ -114,6 +113,9 @@ fun DesktopApp(
     val ticks = remember { Ticks(scope) }
     // The task tapped on Today, shown when the Tasks page opens.
     var opened by remember { mutableStateOf<String?>(null) }
+    // The set being edited in Settings, and the limit a "short" verdict sent there.
+    var openHours by remember { mutableStateOf<String?>(null) }
+    var showLimit by remember { mutableStateOf<Limit?>(null) }
     Surface(modifier = Modifier.fillMaxSize()) {
         Row {
             Column(Modifier.width(150.dp).fillMaxHeight().background(Signboard.Charcoal).padding(top = 24.dp)) {
@@ -122,7 +124,7 @@ fun DesktopApp(
                 Page.entries.forEach { destination ->
                     Text(destination.label, color = if (page == destination) Signboard.Yellow else Signboard.BoardMuted,
                         fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth()
-                            .clickable { opened = null; onPage(destination) }.padding(horizontal = 18.dp, vertical = 16.dp))
+                            .clickable { opened = null; openHours = null; showLimit = null; onPage(destination) }.padding(horizontal = 18.dp, vertical = 16.dp))
                 }
             }
             Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
@@ -139,13 +141,21 @@ fun DesktopApp(
                             onOpenTask = { opened = it; onPage(Page.TASKS) },
                             onOpenSettings = { onPage(Page.SETTINGS) }.takeUnless { config.canReachFlowSavvy })
                         Page.TASKS -> TasksPage(shared.tasks, commands, config.workHours.including(shared.hourSets),
-                            { onSaveConfig(config.copy(hoursPerDay = it)) },
                             Instant.ofEpochMilli(nowEpochMillis),
-                            state.snapshot?.busyTime().orEmpty(), shared.timers, breakdowns = breakdowns, open = opened)
+                            state.snapshot?.busyTime().orEmpty(), shared.timers, breakdowns = breakdowns, open = opened,
+                            onOpenLimit = { limit ->
+                                if (limit == Limit.Events) onPage(Page.CALENDAR) else {
+                                    openHours = (limit as? Limit.Hours)?.ids?.firstOrNull()
+                                    showLimit = limit
+                                    onPage(Page.SETTINGS)
+                                }
+                            })
                         Page.CALENDAR -> CalendarPage(shared.tasks, state.snapshot, config.workHours.including(shared.hourSets),
                             commands, onOpenTask = { opened = it; onPage(Page.TASKS) })
                         Page.ROUTINES -> state.snapshot?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit) } ?: NothingYet()
-                        Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours)
+                        Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours,
+                            routines = state.snapshot?.routines.orEmpty().map { it.title to it.window },
+                            openHours = openHours, onOpenHours = { openHours = it }, show = showLimit)
                     }
                 }
             }
@@ -362,16 +372,5 @@ private fun RoutinesPage(
                 ) { window, notBefore -> onEdit(routine.id, window, notBefore) }
             }
         }
-    }
-}
-
-@Composable
-internal fun DayOffField(label: String = "Day off", onPick: (LocalDate) -> Unit) {
-    var text by remember { mutableStateOf("") }
-    val date = runCatching { LocalDate.parse(text.trim()) }.getOrNull()
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(text, { text = it }, label = { Text("$label (2027-01-04)") }, singleLine = true,
-            modifier = Modifier.weight(1f))
-        TextButton(enabled = date != null, onClick = { date?.let(onPick); text = "" }) { Text("Add") }
     }
 }

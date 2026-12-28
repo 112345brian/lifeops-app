@@ -1,5 +1,9 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.scheduling.Limit
+import com.lifeops.briefing.availability.RoutineGate
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.compose.BackHandler
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,7 +43,6 @@ import com.lifeops.briefing.parseCategoryNames
 import com.lifeops.briefing.planningHours
 import com.lifeops.briefing.refreshYnabCategoriesIfConfigured
 import com.lifeops.briefing.saveHourSettings
-import com.lifeops.briefing.savePlanningHours
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -312,27 +315,33 @@ internal fun FlowSavvyPage(context: Context) {
     }
 }
 
+/** [start] is "max", "off" or a set's id, to open there. */
 @Composable
-internal fun HoursPage(context: Context) {
+internal fun HoursPage(context: Context, start: String? = null) {
     var hours by remember { mutableStateOf(planningHours(context)) }
+    var open by rememberSaveable { mutableStateOf(start) }
     val scope = rememberCoroutineScope()
+    val db = remember(context) { LifeOpsDatabase.getInstance(context) }
+    val tasks by remember(db) { db.ownedTaskDao().observeAll() }.collectAsState(emptyList())
+    val routines by remember(db) { db.routineDao().observeAll() }.collectAsState(emptyList())
+    if (open != null && hours.sets.byId(open) != null) BackHandler { open = null }
     Column(Modifier.padding(horizontal = 16.dp)) {
-        fun named(changes: Map<String, String>) {
-            saveHourSettings(context, changes)
-            hours = planningHours(context)
-            scope.launch { localTasksChanged(context) }
-        }
-        AvailabilityEditor(hours.sets, LocalDate.now(), ::named) { pick -> DateButton(null, "Change a date", onPick = pick) }
-        WorkHoursEditor(hours, LocalDate.now(), { changed ->
-            hours = changed
-            savePlanningHours(context, changed)
-            scope.launch { localTasksChanged(context) }
-        }) { pick -> DateButton(null, "Add day off", onPick = pick) }
-        val tasks by remember { LifeOpsDatabase.getInstance(context).ownedTaskDao().observeAll() }
-            .collectAsState(emptyList())
-        HourSetsEditor(hours.sets, tasks.mapNotNull { it.listName }.distinct().sorted(), LocalDate.now(), ::named) { pick ->
-            DateButton(null, "Change a date", onPick = pick)
-        }
+        HoursScreen(
+            hours = hours,
+            lists = tasks.mapNotNull { it.listName }.distinct().sorted(),
+            tasks = tasks.filter { !it.completed }.map { it.title to it.hoursSpec },
+            routines = routines.map { it.title to RoutineGate.of(it.constraintsJson, hours.sets).window },
+            today = LocalDate.now(),
+            open = open,
+            onOpen = { open = it },
+            onChange = { changes ->
+                saveHourSettings(context, changes)
+                hours = planningHours(context)
+                scope.launch { localTasksChanged(context) }
+            },
+            pickScript = { ScriptButton(it) },
+            show = when (start) { "max" -> Limit.DailyMax; "off" -> Limit.DayOff; else -> null },
+        )
     }
 }
 
@@ -341,7 +350,7 @@ internal fun TroubleshootingPage(context: Context, onOpenSystem: (() -> Unit)?) 
     var address by remember { mutableStateOf(WidgetConfigStore.getBaseUrl(context).orEmpty()) }
     var token by remember { mutableStateOf(WidgetConfigStore.getToken(context).orEmpty()) }
     var result by remember { mutableStateOf<String?>(null) }
-    onOpenSystem?.let { Group { NavRow("Diagnostics", "", it) } }
+    onOpenSystem?.let { Group { NavRow("Diagnostics", "", onClick = it) } }
     Group("Web panel") {
         Fields {
             Field("Address", address, { address = it; result = null }, keyboard = KeyboardType.Uri)

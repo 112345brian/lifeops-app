@@ -63,9 +63,9 @@ private fun Titled(title: String, detail: String, modifier: Modifier) {
 
 /** A row that opens something: its value on the right, then an arrow. */
 @Composable
-internal fun NavRow(title: String, value: String, onClick: () -> Unit) {
+internal fun NavRow(title: String, value: String, detail: String = "", onClick: () -> Unit) {
     Row(ROW.clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Titled(title, "", Modifier.weight(1f))
+        Titled(title, detail, Modifier.weight(1f))
         Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
