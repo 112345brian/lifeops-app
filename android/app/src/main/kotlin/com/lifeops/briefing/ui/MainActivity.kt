@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.LifeOpsComputeWorker
 import com.lifeops.briefing.rules.RoutineRules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -99,6 +100,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Background sync and reminders need no widget; a repeat call changes nothing.
+        LifeOpsComputeWorker.schedulePeriodic(applicationContext)
         // Match system icons to the same system appearance used by LifeOpsTheme.
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),

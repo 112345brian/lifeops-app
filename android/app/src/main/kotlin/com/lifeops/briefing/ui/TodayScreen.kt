@@ -186,7 +186,7 @@ fun TodayScreen(modifier: Modifier = Modifier) {
                     nextTasks = withLocalTasks(data.nextTasks.copy(events = phoneDay), owned,
                         planningHours(LocalContext.current)),
                     loading = loading,
-                    notice = "Add the LifeOps widget to start syncing."
+                    notice = "Add the LifeOps widget to see the summary."
                         .takeIf { data.noWidgetPlaced && !loading },
                     emptyTasksText = if (loading) "" else "Nothing outstanding.",
                     completingTaskId = completingTaskId,
