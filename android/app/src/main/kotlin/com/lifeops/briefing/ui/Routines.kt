@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.data.hourSets
 import com.lifeops.briefing.data.activeRoutines
 import android.content.Context
 import com.lifeops.briefing.RoutineStatus
@@ -78,10 +79,11 @@ object RoutineLog {
 
     suspend fun load(db: LifeOpsDatabase, now: LocalDateTime = LocalDateTime.now()): List<RoutineView> {
         db.routineDao().insertIfAbsent(RoutineDefaults.ALL)
+        val sets = db.hourSets()
         return db.routineDao().activeRoutines().map { routine ->
             val done = db.historyEventDao().getTimestampsIsoForDomain(routine.id)
             val skips = db.historyEventDao().getForDomain(skipDomain(routine.id)).map { it.toIsoLocalDateTime() }
-            val gate = RoutineGate.of(routine.constraintsJson)
+            val gate = RoutineGate.of(routine.constraintsJson, sets)
             val span = gate.span(now)
             // A window starts over each time it opens, whatever the count says.
             val skippedOn = if (gate.windowed) {
@@ -128,7 +130,7 @@ object RoutineLog {
         gate: RoutineGate? = null,
     ): Long {
         val routine = db.routineDao().getById(routineId)
-        (gate ?: RoutineGate.of(routine?.constraintsJson)).require(
+        (gate ?: RoutineGate.of(routine?.constraintsJson, db.hourSets())).require(
             routine?.title ?: routineId,
             LocalDateTime.ofInstant(Instant.ofEpochMilli(atEpochMillis), ZoneId.systemDefault()),
         )

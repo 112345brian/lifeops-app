@@ -28,7 +28,6 @@ import com.lifeops.briefing.availability.dependencyIds
 import com.lifeops.briefing.availability.waitingOn
 import com.lifeops.briefing.availability.waitingWords
 import com.lifeops.briefing.scheduling.toDue
-import com.lifeops.briefing.scheduling.busySpans
 import com.lifeops.briefing.scheduling.fits
 import com.lifeops.briefing.scheduling.Fit
 import com.lifeops.briefing.scheduling.TimeSpan
@@ -329,7 +328,7 @@ class McpServer(
             .toString()
     }
 
-    private fun busy() = busySpans(phone()?.calendar.orEmpty())
+    private fun busy() = phone()?.busyTime().orEmpty()
 
     /** [every] is that many hours on every day that is not off, instead of the set hours. */
     private fun deadlineFit(every: Int?): String {
@@ -341,7 +340,7 @@ class McpServer(
         val calendar = phone()?.calendar.orEmpty()
         // Includes work not yet available (see available_from): its deadline still counts.
         val open = list.tasks.filter { it.remainingDurationMillis > 0 }
-        val verdicts = syncFits(open, used, now(), zone, busySpans(calendar))
+        val verdicts = syncFits(open, used, now(), zone, busy())
         val titles = open.associate { it.id to it.title }
         val learning = Learning(list.tasks)
         val rows = open.filter { it.id in verdicts }.sortedWith(syncTaskOrder(verdicts)).map { task ->
@@ -383,7 +382,9 @@ class McpServer(
             }))
             .putOpt("default", all.byId(all.defaultId)?.name)
             .put("lists", JSONObject().also { json ->
-                all.lists.forEach { (list, id) -> json.put(list, all.byId(id)?.name ?: "Any time") }
+                all.lists.forEach { (list, ids) ->
+                    json.put(list, all.picked(ids).joinToString(", ") { it.name }.ifEmpty { "Any time" })
+                }
             })
             .put("days_off", JSONArray(all.daysOff.sorted().map { it.toString() }))
     }
@@ -545,7 +546,8 @@ class McpServer(
             "Hidden and cannot be finished before this: 2027-01-04 or 2027-01-04 18:00. Empty removes it")
         val inList = "list" to field("string", "List name; empty removes it")
         val hours = "hours" to field("string",
-            "A set name from list_hours, any, or weekly hours such as mon-fri 09:00-17:00; empty follows the list and default")
+            "Set names from list_hours (several separated by commas allow any of their hours), any, or weekly hours " +
+                "such as mon-fri 09:00-17:00; empty follows the list and default")
         val oneSitting = "one_sitting" to field("boolean", "Never split in a day schedule")
         val shortest = "shortest_block_minutes" to field("integer", "Shortest piece in a day schedule")
         val dropMissed = "drop_if_missed" to field("boolean", "A missed repeat moves to the next one")

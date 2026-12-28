@@ -42,7 +42,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.NextTasksState
-import com.lifeops.briefing.scheduling.busySpans
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.ui.WorkHoursEditor
 import com.lifeops.briefing.ui.HourSetsEditor
@@ -60,6 +59,7 @@ import com.lifeops.briefing.withDue
 import java.time.LocalDate
 import com.lifeops.briefing.ui.RoutineCard
 import com.lifeops.briefing.sync.RoutineEdit
+import com.lifeops.briefing.scheduling.HourSets
 import com.lifeops.briefing.ui.TodaySummary
 import com.lifeops.briefing.ui.MissingSource
 import com.lifeops.briefing.ui.RowActions
@@ -75,6 +75,7 @@ import java.time.LocalDateTime
 enum class Page(val label: String, val icon: ImageVector) {
     TODAY("Today", Icons.Default.DateRange),
     TASKS("Tasks", Icons.Default.DateRange),
+    CALENDAR("Calendar", Icons.Default.DateRange),
     ROUTINES("Routines", Icons.Default.Refresh),
     SETTINGS("Settings", Icons.Default.Settings),
 }
@@ -125,7 +126,8 @@ fun DesktopApp(
                 }
             }
             Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
-                Column(modifier = Modifier.widthIn(max = 1100.dp)) {
+                // The calendar takes the whole window, as a week needs the width.
+                Column(modifier = if (page == Page.CALENDAR) Modifier else Modifier.widthIn(max = 1100.dp)) {
                     SyncLine(state, syncStatus, onRefresh, refreshState.takeIf { config.ai.ready }, nowEpochMillis)
                     shared.problem?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -139,8 +141,10 @@ fun DesktopApp(
                         Page.TASKS -> TasksPage(shared.tasks, commands, config.workHours.including(shared.hourSets),
                             { onSaveConfig(config.copy(hoursPerDay = it)) },
                             Instant.ofEpochMilli(nowEpochMillis),
-                            busySpans(state.snapshot?.calendar.orEmpty()), shared.timers, breakdowns = breakdowns, open = opened)
-                        Page.ROUTINES -> state.snapshot?.let { RoutinesPage(it, now, routineEdits, onRoutineEdit) } ?: NothingYet()
+                            state.snapshot?.busyTime().orEmpty(), shared.timers, breakdowns = breakdowns, open = opened)
+                        Page.CALENDAR -> CalendarPage(shared.tasks, state.snapshot, config.workHours.including(shared.hourSets),
+                            commands, onOpenTask = { opened = it; onPage(Page.TASKS) })
+                        Page.ROUTINES -> state.snapshot?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit) } ?: NothingYet()
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours)
                     }
                 }
@@ -187,7 +191,7 @@ private fun TodayPage(
     val remote = onComplete ?: if (shared.isEmpty()) null else { _: String -> note = "Connect FlowSavvy to tick that off." }
     val zone = ZoneId.systemDefault()
     val next = withPhoneEvents(
-        withSharedTasks(state.tasks, shared, hours, now.atZone(zone).toInstant(), busySpans(state.snapshot?.calendar.orEmpty())),
+        withSharedTasks(state.tasks, shared, hours, now.atZone(zone).toInstant(), state.snapshot?.busyTime().orEmpty()),
         state.snapshot, now)
     val shown = next.copy(tasks = next.tasks.filterNot { it.id in ticks.sending })
     val open = shared.filterNot { it.completed }.map { it.id to it.title } + shown.tasks.map { it.id to it.title }
@@ -206,7 +210,7 @@ private fun TodayPage(
     fun openTask(id: String) {
         if (shared.any { it.id == id }) onOpenTask(id) else note = open.firstOrNull { it.first == id }?.let { "${it.second} \u00b7 FlowSavvy" }
     }
-    val briefing = state.snapshot?.quietBriefing(now) ?: BriefingState.empty()
+    val briefing = state.snapshot?.quietBriefing(now, hours.sets) ?: BriefingState.empty()
     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         ticks.title?.let { title ->
@@ -321,7 +325,7 @@ internal fun completer(
 
 @Composable
 private fun RoutinesPage(
-    snapshot: PhoneSnapshot, now: LocalDateTime,
+    snapshot: PhoneSnapshot, now: LocalDateTime, hours: HourSets,
     edits: Map<String, RoutineEdit>, onEdit: ((String, String, String) -> Unit)?,
 ) {
     // The rule script runs on the phone; its answer only holds for the day it was given.
@@ -329,9 +333,9 @@ private fun RoutinesPage(
         isoLocalDateTime(snapshot.exportedAtEpochMillis).take(10) == now.toLocalDate().toString()
     }.orEmpty()
     LazyColumn {
-        items(snapshot.openRoutines(now).sortedByDescending { rules[it.id]?.priority ?: 0 }, key = { it.id }) { routine ->
+        items(snapshot.openRoutines(now, hours).sortedByDescending { rules[it.id]?.priority ?: 0 }, key = { it.id }) { routine ->
             val rule = rules[routine.id]
-            val day = snapshot.routineDay(routine, now)
+            val day = snapshot.routineDay(routine, now, hours)
             RoutineCard(
                 title = routine.title,
                 cadence = cadenceLabel(routine.anchor, routine.timesPerWindow, routine.perDays),
@@ -352,7 +356,7 @@ private fun RoutinesPage(
             items(snapshot.routines, key = { "window:${it.id}" }) { routine ->
                 val edit = edits[routine.id]?.takeIf { it.at > snapshot.exportedAtEpochMillis }
                 RoutineWindowRow(
-                    routine.title,
+                    routine.title, hours,
                     edit?.window ?: routine.window.orEmpty(),
                     edit?.notBefore ?: routine.notBefore.orEmpty(),
                 ) { window, notBefore -> onEdit(routine.id, window, notBefore) }

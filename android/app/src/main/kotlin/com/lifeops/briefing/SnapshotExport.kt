@@ -1,5 +1,7 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.scheduling.TimeSpan
+import com.lifeops.briefing.data.hourSets
 import com.lifeops.briefing.data.offIds
 import android.content.Context
 import android.util.Log
@@ -36,6 +38,14 @@ object SnapshotExport {
         )
     }
 
+    /** Busy time after [events], as far ahead as deadlines are usually set. */
+    internal fun later(context: Context, today: LocalDate = LocalDate.now()): List<TimeSpan> {
+        val zone = ZoneId.systemDefault()
+        return PhoneCalendar.busy(
+            context, today.plusDays(14).atStartOfDay(zone).toInstant(), today.plusDays(180).atStartOfDay(zone).toInstant(),
+        )
+    }
+
     private fun upcoming(next: NextTasksState, day: LocalDate = LocalDate.now()): List<CalendarEvent> {
         val zone = ZoneId.systemDefault()
         val from = day.atStartOfDay(zone).toInstant()
@@ -60,19 +70,21 @@ object SnapshotExport {
             val db = LifeOpsDatabase.getInstance(context)
             val ruled = RoutineRules.current(context, db, LocalDateTime.now())
             val off = db.routineDao().offIds()
+            val sets = db.hourSets()
             val snapshot = PhoneSnapshot(
                 exportedAtEpochMillis = System.currentTimeMillis(),
                 briefing = today.briefing,
                 nextTasks = today.nextTasks,
                 routines = db.routineDao().getAll().filterNot { it.off }.map {
                     // A script's window or start date wins over the stored one.
-                    val gate = ruled.states[it.id]?.gate ?: RoutineGate.of(it.constraintsJson)
+                    val gate = ruled.states[it.id]?.gate(sets) ?: RoutineGate.of(it.constraintsJson, sets)
                     SnapshotRoutine(it.id, it.title, it.timesPerWindow, it.perDays, it.anchor, gate.window, gate.notBefore?.toString())
                 },
                 history = db.historyEventDao().getAll().filterNot { it.domain.removeSuffix("_skip") in off }.map { SnapshotEvent(it.domain, it.timestampEpochMillis) },
                 rules = ruled.forSnapshot(),
                 calendar = events,
                 calendarOn = on,
+                later = later(context),
             )
             send(context, remote, snapshot)
         } catch (e: CancellationException) {
@@ -92,6 +104,6 @@ object SnapshotExport {
     private fun clearEvents(context: Context, remote: Firestore) {
         if (!prefs(context).getBoolean("sent_events", false)) return
         val there = remote.getSnapshot() ?: return
-        send(context, remote, PhoneSnapshot.fromJson(there).copy(calendar = emptyList()))
+        send(context, remote, PhoneSnapshot.fromJson(there).copy(calendar = emptyList(), later = emptyList()))
     }
 }

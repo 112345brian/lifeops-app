@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.data.hourSets
 import com.lifeops.briefing.data.activeRoutines
 import android.content.Context
 import android.util.Log
@@ -90,7 +91,7 @@ internal suspend fun runRoutineOnDue(
     // Defaults are only written when the Routines screen is first opened.
     for (entity in db.routineDao().activeRoutines()) {
         try {
-            val gate = gates[entity.id] ?: RoutineGate.of(entity.constraintsJson)
+            val gate = gates[entity.id] ?: RoutineGate.of(entity.constraintsJson, db.hourSets())
             runOnDue(context, db, entity, now, gymPlanned, flowSavvy, entity.id in silenced || !gate.openAt(now), gate)
         } catch (e: CancellationException) {
             throw e

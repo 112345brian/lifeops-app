@@ -1,0 +1,422 @@
+package com.lifeops.briefing.ui
+
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.lifeops.briefing.calendar.*
+import com.lifeops.briefing.scheduling.TimeSpan
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.TextStyle as NameStyle
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private val GUTTER = 48.dp
+internal val MIN_HOUR = 32.dp
+internal val MAX_HOUR = 144.dp
+
+/** Green, orange and red of FlowSavvy's smart colouring. */
+private val ON_TIME_COLOUR = Color(0xFF3FAE6A)
+private val SOON_COLOUR = Color(0xFFF08C2E)
+private val LATE_COLOUR = Color(0xFFE5484D)
+private val EVENT_COLOUR = Color(0xFF4C8DFF)
+
+internal fun hexColour(text: String?): Color? =
+    text?.removePrefix("#")?.takeIf { it.length == 6 }?.toLongOrNull(16)?.let { Color(0xFF000000 or it) }
+
+internal fun itemColour(item: CalItem): Color {
+    val task = item.task
+    return when {
+        task != null -> hexColour(task.colour) ?: when (item.urgency) {
+            Urgency.ON_TIME -> ON_TIME_COLOUR
+            Urgency.SOON -> SOON_COLOUR
+            Urgency.LATE -> LATE_COLOUR
+        }
+        else -> item.event?.colour?.let { Color(it) } ?: EVENT_COLOUR
+    }
+}
+
+private fun clock(at: Instant, zone: ZoneId, suffix: Boolean = true): String {
+    val time = at.atZone(zone).toLocalTime()
+    val hour = (time.hour + 11) % 12 + 1
+    val minutes = if (time.minute == 0) "" else ":%02d".format(time.minute)
+    return "$hour$minutes" + if (suffix) if (time.hour < 12) "am" else "pm" else ""
+}
+
+/** "9 - 10:30am", or both halves of the day when they differ. */
+internal fun timeRange(span: TimeSpan, zone: ZoneId): String {
+    val same = (span.start.atZone(zone).hour < 12) == (span.end.atZone(zone).hour < 12)
+    return "${clock(span.start, zone, !same)} - ${clock(span.end, zone)}"
+}
+
+private data class Dragging(val item: CalItem, val span: TimeSpan)
+
+/** What the grid reports; it changes nothing itself. */
+internal class GridActions(
+    val open: (CalItem) -> Unit,
+    val tick: (CalItem) -> Unit,
+    /** A block dragged or resized to a new time. */
+    val drop: (CalItem, TimeSpan) -> Unit,
+    val create: (TimeSpan) -> Unit,
+    val page: (forward: Boolean, far: Boolean) -> Unit,
+    val zoom: (Float) -> Unit,
+    val canDrag: (CalItem) -> Boolean,
+)
+
+@Composable
+internal fun DayHeaders(days: List<LocalDate>, today: LocalDate, onDay: (LocalDate) -> Unit) {
+    Row(Modifier.fillMaxWidth()) {
+        Spacer(Modifier.width(GUTTER))
+        days.forEach { day ->
+            Column(Modifier.weight(1f).clickable { onDay(day) }.padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                val here = day == today
+                Text(day.dayOfWeek.getDisplayName(NameStyle.SHORT, Locale.US), style = MaterialTheme.typography.labelSmall,
+                    color = if (here) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                Box(Modifier.size(28.dp).clip(CircleShape)
+                    .background(if (here) MaterialTheme.colorScheme.primary else Color.Transparent),
+                    contentAlignment = Alignment.Center) {
+                    Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.labelLarge,
+                        color = if (here) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AllDayRow(days: List<LocalDate>, items: List<CalItem>, zone: ZoneId, onOpen: (CalItem) -> Unit) {
+    val bars = remember(items, days) { allDayBars(items, days, zone) }
+    if (bars.isEmpty()) return
+    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 90.dp)) {
+        val width = (maxWidth - GUTTER) / days.size
+        Box(Modifier.fillMaxWidth().height(22.dp * (bars.maxOf { it.row } + 1).coerceAtMost(4))) {
+            bars.filter { it.row < 4 }.forEach { bar ->
+                val colour = itemColour(bar.item)
+                Box(Modifier.offset(x = GUTTER + width * bar.first, y = 22.dp * bar.row)
+                    .width(width * (bar.last - bar.first + 1)).height(21.dp).padding(horizontal = 1.dp)
+                    .clip(RoundedCornerShape(4.dp)).background(colour.copy(alpha = 0.3f))
+                    .clickable { onOpen(bar.item) }.padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.CenterStart) {
+                    Text(bar.item.title, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+/** Two fingers spread or pinched vertically. One finger is left to scrolling. */
+private suspend fun PointerInputScope.pinch(onZoom: (Float) -> Unit) = awaitEachGesture {
+    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+    var last = 0f
+    do {
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        val down = event.changes.filter { it.pressed }
+        if (down.size >= 2) {
+            val gap = abs(down[0].position.y - down[1].position.y)
+            if (last > 40f && gap > 40f) onZoom(gap / last)
+            last = gap
+            down.forEach { it.consume() }
+        } else last = 0f
+    } while (event.changes.any { it.pressed })
+}
+
+/** Sideways scrolling moves by days; with ctrl or cmd the wheel zooms. */
+private suspend fun PointerInputScope.wheel(onPage: (Boolean, Boolean) -> Unit, onZoom: (Float) -> Unit): Unit =
+    awaitPointerEventScope {
+        var sideways = 0f
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.type != PointerEventType.Scroll) continue
+            val delta = event.changes.fold(Offset.Zero) { sum, it -> sum + it.scrollDelta }
+            val keys = event.keyboardModifiers
+            if (keys.isCtrlPressed || keys.isMetaPressed) {
+                if (delta.y != 0f) onZoom(if (delta.y < 0) 1.1f else 1 / 1.1f)
+                event.changes.forEach { it.consume() }
+                continue
+            }
+            val x = if (keys.isShiftPressed && delta.x == 0f) delta.y else delta.x
+            if (x == 0f || (!keys.isShiftPressed && abs(x) < abs(delta.y))) continue
+            sideways += x
+            if (abs(sideways) >= 1f) {
+                onPage(sideways > 0, false)
+                sideways = 0f
+            }
+            event.changes.forEach { it.consume() }
+        }
+    }
+
+/** A drag that on a touch screen starts with a long press, so that a swipe still scrolls. */
+private suspend fun PointerInputScope.drag(
+    touch: Boolean, start: (Offset) -> Unit, move: (Offset) -> Unit, end: (dropped: Boolean) -> Unit,
+) {
+    if (touch) {
+        detectDragGesturesAfterLongPress(start, { end(true) }, { end(false) }) { change, amount ->
+            change.consume(); move(amount)
+        }
+    } else {
+        detectDragGestures(start, { end(true) }, { end(false) }) { change, amount -> change.consume(); move(amount) }
+    }
+}
+
+/**
+ * The hours of [days] with their blocks. [open] is when tasks may be scheduled
+ * on each day (null: not shaded), [touch] picks long press to drag and swipe to
+ * change days.
+ */
+@Composable
+internal fun HourGrid(
+    days: List<LocalDate>,
+    items: List<CalItem>,
+    now: Instant,
+    zone: ZoneId,
+    open: Map<LocalDate, List<TimeSpan>>?,
+    hourHeight: Dp,
+    scroll: ScrollState,
+    touch: Boolean,
+    actions: GridActions,
+    modifier: Modifier = Modifier,
+) {
+    val act by rememberUpdatedState(actions)
+    var dragging by remember { mutableStateOf<Dragging?>(null) }
+    var drawing by remember { mutableStateOf<TimeSpan?>(null) }
+    val timed = remember(items) { timed(items) }
+    val line = MaterialTheme.colorScheme.outlineVariant
+    val shade = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
+    val accent = MaterialTheme.colorScheme.primary
+    val today = now.atZone(zone).toLocalDate()
+    val nowMinute = now.atZone(zone).toLocalTime().toSecondOfDay() / 60
+
+    BoxWithConstraints(modifier.fillMaxWidth().pointerInput(Unit) {
+        wheel({ forward, far -> act.page(forward, far) }, { act.zoom(it) })
+    }) {
+        val density = LocalDensity.current
+        val width = (maxWidth - GUTTER) / days.size
+        val widthPx = with(density) { width.toPx() }
+        val hourPx = with(density) { hourHeight.toPx() }
+        val viewPx = with(density) { maxHeight.toPx() }
+        fun minuteAt(y: Float) = (y / hourPx * 60).roundToInt()
+        fun dp(minutes: Int) = hourHeight * (minutes / 60f)
+
+        var swipe = 0f
+        val swiping = if (!touch) Modifier else Modifier.pointerInput(Unit) {
+            detectHorizontalDragGestures(
+                onDragStart = { swipe = 0f },
+                onDragEnd = { if (abs(swipe) > size.width / 6) act.page(swipe < 0, false) },
+            ) { change, amount -> change.consume(); swipe += amount }
+        }.pointerInput(Unit) { pinch { act.zoom(it) } }
+
+        Box(Modifier.fillMaxSize().then(swiping).verticalScroll(scroll)) {
+            Box(Modifier.fillMaxWidth().height(hourHeight * 24)) {
+                for (hour in 1..23) {
+                    Text("${(hour + 11) % 12 + 1} ${if (hour < 12) "AM" else "PM"}", fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.offset(y = hourHeight * hour.toFloat() - 8.dp).padding(start = 4.dp))
+                }
+                days.forEachIndexed { column, day ->
+                    val dayStart = day.atStartOfDay(zone).toInstant()
+                    Box(Modifier.offset(x = GUTTER + width * column).width(width).fillMaxHeight()
+                        .drawBehind {
+                            open?.let { all ->
+                                // Shade what is outside the scheduling hours.
+                                var from = 0
+                                fun minute(at: Instant) =
+                                    ((at.epochSecond - dayStart.epochSecond) / 60).toInt().coerceIn(0, DAY_MINUTES)
+                                for (span in all[day].orEmpty()) {
+                                    val to = minute(span.start)
+                                    if (to > from) drawRect(shade, Offset(0f, from / 60f * hourPx), Size(size.width, (to - from) / 60f * hourPx))
+                                    from = maxOf(from, minute(span.end))
+                                }
+                                if (from < DAY_MINUTES) drawRect(shade, Offset(0f, from / 60f * hourPx), Size(size.width, (DAY_MINUTES - from) / 60f * hourPx))
+                            }
+                            for (hour in 0..24) drawLine(line, Offset(0f, hour * hourPx), Offset(size.width, hour * hourPx))
+                            drawLine(line, Offset.Zero, Offset(0f, size.height))
+                        }
+                        .pointerInput(day, hourPx) {
+                            detectTapGestures { act.create(drawn(day, minuteAt(it.y) / 30 * 30, minuteAt(it.y) / 30 * 30, zone)) }
+                        }
+                        .pointerInput(day, hourPx, touch) {
+                            var first = 0
+                            var y = 0f
+                            drag(
+                                touch,
+                                start = { y = it.y; first = minuteAt(y); drawing = drawn(day, first, first, zone) },
+                                move = { y += it.y; drawing = drawn(day, first, minuteAt(y), zone) },
+                                end = { dropped -> drawing?.takeIf { dropped }?.let { act.create(it) }; drawing = null },
+                            )
+                        })
+                }
+
+                days.forEachIndexed { column, day ->
+                    val placed = remember(timed, day) { dayLayout(timed, day, zone) }
+                    placed.forEach { piece ->
+                        key(piece.item.key, day) {
+                            val slot = width / piece.columns
+                            Block(
+                                piece, zone, hourHeight, touch,
+                                faded = dragging?.item?.key == piece.item.key,
+                                draggable = act.canDrag(piece.item),
+                                modifier = Modifier.offset(x = GUTTER + width * column + slot * piece.column, y = dp(piece.start))
+                                    .width(slot * piece.span).height(dp(piece.end - piece.start)),
+                                onOpen = { act.open(piece.item) },
+                                onTick = { act.tick(piece.item) },
+                                onMove = { total ->
+                                    val across = (total.x / widthPx).roundToInt()
+                                    dragging = Dragging(piece.item, moved(piece.item.span, across, minuteAt(total.y), zone))
+                                },
+                                onResize = { total -> dragging = Dragging(piece.item, resized(piece.item.span, minuteAt(total), zone)) },
+                                onEnd = { dropped ->
+                                    dragging?.takeIf { dropped }?.let { act.drop(it.item, it.span) }
+                                    dragging = null
+                                },
+                            )
+                        }
+                    }
+                }
+
+                val ghost = dragging?.span ?: drawing
+                if (ghost != null) {
+                    val ghostItem = CalItem("ghost", dragging?.item?.title ?: "", ghost)
+                    days.forEachIndexed { column, day ->
+                        dayLayout(listOf(ghostItem), day, zone).forEach { piece ->
+                            Box(Modifier.offset(x = GUTTER + width * column, y = dp(piece.start))
+                                .width(width).height(dp(piece.end - piece.start)).padding(1.dp)
+                                .clip(RoundedCornerShape(6.dp)).background(accent.copy(alpha = 0.25f))
+                                .border(1.dp, accent, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp)) {
+                                Text(timeRange(ghost, zone), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+
+                val todayColumn = days.indexOf(today)
+                if (todayColumn >= 0) {
+                    Box(Modifier.offset(x = GUTTER + width * todayColumn - 4.dp, y = dp(nowMinute) - 4.dp)
+                        .size(8.dp).clip(CircleShape).background(accent))
+                    Box(Modifier.offset(x = GUTTER + width * todayColumn, y = dp(nowMinute) - 1.dp)
+                        .width(width).height(2.dp).background(accent))
+                }
+            }
+        }
+
+        // What is scrolled out of sight, per day.
+        days.forEachIndexed { column, day ->
+            val placed = remember(timed, day) { dayLayout(timed, day, zone) }
+            val top = scroll.value / hourPx * 60
+            val bottom = (scroll.value + viewPx) / hourPx * 60
+            val above = placed.count { it.end <= top }
+            val below = placed.count { it.start >= bottom }
+            @Composable
+            fun hint(text: String, y: Dp) = Box(Modifier.offset(x = GUTTER + width * column, y = y).width(width),
+                contentAlignment = Alignment.Center) {
+                Text(text, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(accent).padding(horizontal = 6.dp))
+            }
+            if (above > 0) hint("↑ $above", 2.dp)
+            if (below > 0) hint("↓ $below", maxHeight - 20.dp)
+        }
+    }
+}
+
+@Composable
+private fun Block(
+    piece: Placed,
+    zone: ZoneId,
+    hourHeight: Dp,
+    touch: Boolean,
+    faded: Boolean,
+    draggable: Boolean,
+    modifier: Modifier,
+    onOpen: () -> Unit,
+    onTick: () -> Unit,
+    onMove: (Offset) -> Unit,
+    onResize: (Float) -> Unit,
+    onEnd: (Boolean) -> Unit,
+) {
+    val item = piece.item
+    val colour = itemColour(item)
+    val move by rememberUpdatedState(onMove)
+    val resize by rememberUpdatedState(onResize)
+    val end by rememberUpdatedState(onEnd)
+    val alpha = when {
+        faded -> 0.1f
+        item.done || item.preview -> 0.14f
+        else -> 0.28f
+    }
+    val height = hourHeight * ((piece.end - piece.start) / 60f)
+    Box(modifier.padding(horizontal = 1.dp, vertical = 0.5.dp).clip(RoundedCornerShape(6.dp))
+        .background(MaterialTheme.colorScheme.surface).background(colour.copy(alpha = alpha))
+        .drawBehind { drawRect(colour, size = Size(3.dp.toPx(), size.height)) }
+        .clickable(onClick = onOpen)
+        .then(if (!draggable) Modifier else Modifier.pointerInput(item.key, item.span, touch, hourHeight) {
+            var total = Offset.Zero
+            drag(touch, { total = Offset.Zero }, { total += it; move(total) }, { end(it) })
+        })) {
+        val short = height < 34.dp
+        Column(Modifier.padding(start = 7.dp, end = 3.dp, top = if (short) 0.dp else 3.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                if (item.task != null) {
+                    Box(Modifier.padding(top = 2.dp, end = 4.dp).size(13.dp).clip(CircleShape)
+                        .background(if (item.done) colour else Color.Transparent).border(1.5.dp, colour, CircleShape)
+                        .then(if (item.preview) Modifier else Modifier.clickable(onClick = onTick)),
+                        contentAlignment = Alignment.Center) {
+                        if (item.done) Text("✓", fontSize = 8.sp, lineHeight = 9.sp, color = MaterialTheme.colorScheme.surface)
+                    }
+                }
+                Text(item.title, style = MaterialTheme.typography.labelMedium, lineHeight = 15.sp,
+                    maxLines = if (short) 1 else ((height - 20.dp) / 15.dp).toInt().coerceAtLeast(1),
+                    overflow = TextOverflow.Ellipsis,
+                    textDecoration = if (item.done) TextDecoration.LineThrough else null)
+            }
+            if (!short) Text(timeRange(item.span, zone), fontSize = 10.sp, maxLines = 1,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        // A locked task is marked.
+        if (item.pinned && !item.done) Box(Modifier.align(Alignment.TopEnd).padding(3.dp).size(5.dp).clip(CircleShape).background(colour))
+        if (draggable && !piece.after) {
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(if (touch) 12.dp else 7.dp)
+                .pointerInput(item.key, item.span, touch, hourHeight) {
+                    var total = 0f
+                    drag(touch, { total = 0f }, { total += it.y; resize(total) }, { end(it) })
+                })
+        }
+    }
+}

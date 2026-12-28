@@ -47,7 +47,7 @@ class AvailabilityCallersTest {
     fun `setCompleted is only reached from these`() {
         assertEquals(
             listOf(
-                "DesktopApp.kt", "Main.kt", "McpServer.kt", "OwnedTaskRepository.kt", "TaskCompletion.kt",
+                "CalendarPage.kt", "DesktopApp.kt", "Main.kt", "McpServer.kt", "OwnedTaskRepository.kt", "TaskCompletion.kt",
                 "TaskStore.kt", "TasksPage.kt",
             ),
             using("""setCompleted\("""),
@@ -68,6 +68,41 @@ class AvailabilityCallersTest {
             ),
             using("""(?<!\.)\bisAvailable\((it\.|task\.)?(earliestStartEpochMillis\b|it,)"""),
         )
+    }
+
+    /** A window may name scheduling hours; a gate or a rule run built without them
+     * would read it as no window at all, and nothing would fail. */
+    @Test
+    fun `every routine gate is given the scheduling hours`() {
+        for (source in sources) {
+            val text = source.readText()
+            Regex("""(?<!class )\bRoutineGate\(([^()]*(\([^()]*\))?[^()]*)\)""").findAll(text)
+                .filter { it.groupValues[1].isNotBlank() && source.name != "Availability.kt" }
+                .forEach { assertTrue("${source.name}: ${it.value}", "sets" in it.value || "hours" in it.value) }
+        }
+        val rules = sources.single { it.name == "RoutineRules.kt" }.readText()
+        assertTrue("hours = sets," in rules)
+    }
+
+    /** A day schedule without the daily maximum fills the whole day, and nothing fails. */
+    @Test
+    fun `every day schedule is given the daily maximum`() {
+        val callers = using("""(?<!fun )\bdayPlan\(""")
+        assertEquals(listOf("CalendarPlan.kt", "LocalTasksScreen.kt", "Watcher.kt"), callers)
+        for (source in sources.filter { it.name in callers }) {
+            // aroundPins also keeps the times locked on the calendar, and takes them off the maximum.
+            val text = source.readText()
+            assertTrue(source.name, "limit = around.limit" in text)
+            assertTrue(source.name, Regex("""aroundPins\([^\n]*hours\.on\(""").containsMatchIn(text))
+        }
+    }
+
+    /** The phone's snapshot holds busy time beyond its calendar entries. */
+    @Test
+    fun `the computer counts all the busy time it was sent`() {
+        for (source in sources.filter { "desktop" in it.canonicalPath }) {
+            assertTrue(source.name, !Regex("""busySpans\([^)]*snapshot""").containsMatchIn(source.readText()))
+        }
     }
 
     @Test

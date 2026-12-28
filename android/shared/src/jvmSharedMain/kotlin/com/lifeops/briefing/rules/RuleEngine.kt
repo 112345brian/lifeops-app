@@ -6,6 +6,8 @@ import com.lifeops.briefing.RoutineStatus
 import com.lifeops.briefing.availability.RoutineGate
 import com.lifeops.briefing.availability.WeeklyWindows
 import com.lifeops.briefing.isSkipped
+import com.lifeops.briefing.scheduling.HourSets
+import com.lifeops.briefing.scheduling.namesSets
 import com.lifeops.briefing.status
 import org.json.JSONArray
 import org.json.JSONObject
@@ -36,6 +38,8 @@ data class RuleInput(
     val state: JSONObject = JSONObject(),
     /** Routines that no longer exist, so a script naming one does not fail. */
     val removed: List<RuleRoutine> = emptyList(),
+    /** The scheduling hours a routine's window may name. */
+    val hours: HourSets = HourSets(),
 )
 
 /** [priority] is 0 unless a script sets it; higher sorts first. */
@@ -50,7 +54,7 @@ data class RuleState(
     /** False while it cannot be seen or ticked; [due] is then false too. */
     val open: Boolean = true,
 ) {
-    val gate: RoutineGate get() = RoutineGate(window, notBefore)
+    fun gate(sets: HourSets): RoutineGate = RoutineGate(window, notBefore, sets)
 }
 
 data class RuleNudge(val key: String, val text: String)
@@ -91,7 +95,7 @@ class RuleEngine(private val runtime: ScriptRuntime) {
     }
 
     private fun builtinStates(input: RuleInput): Map<String, RuleState> = input.routines.associate { r ->
-        val gate = RoutineGate(r.window, r.notBefore)
+        val gate = RoutineGate(r.window, r.notBefore, input.hours)
         r.id to gated(input, r, gate, RuleState(due = false, skipped = false, window = r.window, notBefore = r.notBefore))
     }
 
@@ -155,7 +159,7 @@ class RuleEngine(private val runtime: ScriptRuntime) {
             var window = base.window
             var notBefore = base.notBefore
             if (o.has("window")) {
-                window = changed("window")?.also { WeeklyWindows.parse(it) }
+                window = changed("window")?.also { if (!namesSets(it)) WeeklyWindows.parse(it) }
             }
             if (o.has("notBefore")) {
                 notBefore = changed("notBefore")?.let {
@@ -165,7 +169,7 @@ class RuleEngine(private val runtime: ScriptRuntime) {
             var next = base.copy(window = window, notBefore = notBefore)
             // A new window or date changes what the history means.
             if (window != base.window || notBefore != base.notBefore) {
-                next = gated(input, input.routines.first { it.id == id }, next.gate, next)
+                next = gated(input, input.routines.first { it.id == id }, next.gate(input.hours), next)
             }
             next = next.copy(
                 due = if (o.has("due")) o.getBoolean("due") else next.due,

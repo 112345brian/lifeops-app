@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.calendar.encodePins
+import com.lifeops.briefing.scheduling.TimeSpan
 import androidx.compose.runtime.collectAsState
 import com.lifeops.briefing.ai.Refresher
 import com.lifeops.briefing.ai.judgePrompt
@@ -115,6 +117,10 @@ fun main() = application {
                 override fun fixLast(id: String, minutes: Long) = run { fixLast(id, minutes) }
                 override fun change(id: String, edit: (SyncTask) -> SyncTask) = run { update(id, edit) }
                 override fun finishItem(id: String, item: String) = run { finishItem(id, item) }
+                override fun addAt(title: String, minutes: Long, locked: TimeSpan?) = run {
+                    val task = add(title, minutes)
+                    if (locked != null) update(task.id) { it.copy(pinnedBlocksJson = encodePins(listOf(locked))) }
+                }
             }
         }
         LaunchedEffect(store) {

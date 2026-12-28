@@ -1,5 +1,9 @@
 package com.lifeops.briefing
 
+import org.junit.Assert.assertThrows
+import com.lifeops.briefing.ui.RoutineLog
+import com.lifeops.briefing.data.RoutineDefaults
+import com.lifeops.briefing.availability.NotAvailableException
 import androidx.room.Room
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskRepository
@@ -63,6 +67,24 @@ class HourSettingsTest {
             LocalDateTime.parse("2027-01-04T08:00"))
         assertTrue(shortOfTime(assignments, LocalDateTime.parse("2027-01-04T08:00"), hours, ZoneOffset.UTC)
             .any { it.title == "Report" })
+    }
+
+    @Test
+    fun `several sets are stored on a task and limit a routine`() = runBlocking {
+        db.setHourSettings(nameChange("w", "Work") + weekChange("w", "mon 09:00-10:00") +
+            nameChange("s", "School") + weekChange("s", "mon 10:00-11:00"))
+        val repository = OwnedTaskRepository(db)
+        val due = Instant.parse("2027-01-05T00:00:00Z").toEpochMilli()
+        val task = repository.create("Report", 7_200_000, 0, due, options = TaskOptions(hours = "@s,@w"))
+        assertEquals("@s,@w", task.hoursSpec)
+        db.routineDao().insertIfAbsent(listOf(RoutineDefaults.ALL.first().copy(constraintsJson = """{"window":"@s,@w"}""")))
+        val id = RoutineDefaults.ALL.first().id
+        fun millis(text: String) = LocalDateTime.parse(text).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        RoutineLog.record(db, id, skipped = false, atEpochMillis = millis("2027-01-04T10:30"))
+        assertThrows(NotAvailableException::class.java) {
+            runBlocking { RoutineLog.record(db, id, skipped = false, atEpochMillis = millis("2027-01-04T12:00")) }
+        }
+        Unit
     }
 
     @Test

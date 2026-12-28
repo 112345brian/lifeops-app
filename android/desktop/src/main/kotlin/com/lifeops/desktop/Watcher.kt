@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.calendar.aroundPins
+import com.lifeops.briefing.calendar.withPins
 import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.cleanKind
 import com.lifeops.briefing.isDone
@@ -13,6 +15,8 @@ import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.scheduling.busySpans
 import com.lifeops.briefing.scheduling.dayPlan
+import com.lifeops.briefing.scheduling.planningDay
+import com.lifeops.briefing.scheduling.mergedSpans
 import com.lifeops.briefing.scheduling.howShort
 import com.lifeops.briefing.availability.isAvailable
 import com.lifeops.briefing.availability.waitingOn
@@ -26,6 +30,7 @@ import java.io.File
 import java.security.SecureRandom
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
 
 /**
@@ -239,9 +244,11 @@ fun evaluate(
     now: Instant,
     zone: ZoneId,
     hooks: JudgmentHooks = JudgmentHooks.None,
+    /** Busy time beyond [calendar]. */
+    later: List<TimeSpan> = emptyList(),
 ): Evaluation {
     val nowMillis = now.toEpochMilli()
-    val busy = busySpans(calendar)
+    val busy = mergedSpans(busySpans(calendar) + later)
     val verdicts = syncFits(tasks, hours, now, zone, busy)
     // Lateness is raised for any open task; other questions wait until it is available.
     val open = tasks.filter { it.remainingDurationMillis > 0 }
@@ -322,20 +329,18 @@ fun evaluate(
     return Evaluation(state, changes, verdicts, todayPlan(open, verdicts, busy, hours, now, zone))
 }
 
-/** Today from 08:00 to 22:00 around the calendar, and no more than the day's hours. */
+/** Today around the calendar in each task's hours (08:00 to 22:00 with none), up to the day's maximum. */
 private fun todayPlan(
     open: List<SyncTask>, verdicts: Map<String, Fit>, busy: List<TimeSpan>, hours: WorkHours, now: Instant, zone: ZoneId,
 ): List<Pair<String, TimeSpan>> {
     val today = now.atZone(zone).toLocalDate()
-    val window = TimeSpan(today.atTime(8, 0).atZone(zone).toInstant(), today.atTime(22, 0).atZone(zone).toInstant())
     val waiting = waitingOn(open)
     val ordered = open.sortedWith(syncTaskOrder(verdicts)).map { it.toDue(Instant.MAX, waiting[it.id].orEmpty()) }
-    var left = hours.on(today)
-    return dayPlan(ordered, window, now, busy, zone, hours.sets).mapNotNull { (id, span) ->
-        val length = minOf(left, span.duration)
-        left -= length
-        if (length <= Duration.ZERO) null else id to TimeSpan(span.start, span.start + length)
-    }
+    val (due, window) = planningDay(ordered, hours.sets, today, zone, LocalTime.of(8, 0), LocalTime.of(22, 0))
+    // Times locked on the calendar are kept, and the rest is planned around them.
+    val around = aroundPins(due, open, busy, hours.on(today), today, zone)
+    val plan = dayPlan(around.due, window, now, around.busy, zone, hours.sets, limit = around.limit)
+    return withPins(plan, open, today, now, zone)
 }
 
 /** What the last poll worked out, for anything that wants to read it. */

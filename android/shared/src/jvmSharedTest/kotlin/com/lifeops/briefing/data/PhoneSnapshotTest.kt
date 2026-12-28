@@ -1,10 +1,12 @@
 package com.lifeops.briefing.data
 
+import com.lifeops.briefing.scheduling.HourSets
+import com.lifeops.briefing.scheduling.TimeSpan
+import java.time.Instant
+
 import com.lifeops.briefing.PlatformTest
 import com.lifeops.briefing.RoutineStatus
 import com.lifeops.briefing.scheduling.CalendarEvent
-import com.lifeops.briefing.scheduling.TimeSpan
-import java.time.Instant
 import org.json.JSONObject
 import org.json.JSONException
 import org.junit.Assert.assertEquals
@@ -52,15 +54,23 @@ class PhoneSnapshotTest : PlatformTest() {
     }
 
     @Test
+    fun `busy time further ahead travels and counts`() {
+        val far = TimeSpan(Instant.parse("2027-03-01T09:00:00Z"), Instant.parse("2027-03-01T10:00:00Z"))
+        val read = PhoneSnapshot.fromJson(snapshot.copy(later = listOf(far)).toJson())
+        assertEquals(listOf(far), read.later)
+        assertEquals(true, far in read.busyTime())
+    }
+
+    @Test
     fun `a skip or a session today quiets the reason for it`() {
         val reasons = listOf("gym", "meal", "coursework").map { AttentionReason(it, "watch", it, null, null) }
         val asked = snapshot.copy(briefing = snapshot.briefing.copy(reasons = reasons))
         fun left(vararg extra: SnapshotEvent) = asked.copy(history = asked.history + extra)
-            .quietBriefing(now).reasons.map { it.domain }
+            .quietBriefing(now, HourSets()).reasons.map { it.domain }
         assertEquals(listOf("gym", "meal", "coursework"), left())
         val skip = SnapshotEvent("meal_skip", millis(now.minusDays(2)))
         assertEquals(listOf("gym", "coursework"), left(skip))
-        assertEquals(now.minusDays(2).toLocalDate(), asked.copy(history = asked.history + skip).routineDay(meal, now).skippedOn)
+        assertEquals(now.minusDays(2).toLocalDate(), asked.copy(history = asked.history + skip).routineDay(meal, now, HourSets()).skippedOn)
         assertEquals(listOf("meal", "coursework"), left(SnapshotEvent("gym_skip", millis(now.minusHours(1)))))
         assertEquals(listOf("meal", "coursework"), left(SnapshotEvent("gym", millis(now.minusHours(1)))))
         assertEquals(listOf("gym", "meal", "coursework"), left(SnapshotEvent("gym_skip", millis(now.minusDays(1)))))

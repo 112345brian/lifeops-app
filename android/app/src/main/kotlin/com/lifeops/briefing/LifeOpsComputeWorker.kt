@@ -584,7 +584,7 @@ internal suspend fun runRoutinesOnDue(context: Context) {
         gymPlanned = url != null && token != null,
         flowSavvy = routineTaskCreator(context, url, token),
         silenced = rules.silenced,
-        gates = rules.states.mapValues { it.value.gate },
+        gates = rules.states.mapValues { it.value.gate(rules.hours) },
     )
 }
 

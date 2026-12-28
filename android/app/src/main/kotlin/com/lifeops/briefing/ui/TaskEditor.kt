@@ -20,7 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.lifeops.briefing.rememberPlanningHours
 import com.lifeops.briefing.data.OpenedForm
-import com.lifeops.briefing.scheduling.HourSets
+import com.lifeops.briefing.scheduling.namesSets
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -113,7 +113,8 @@ fun TaskEditor(
     val sets = rememberPlanningHours().sets
     // Null until picked: the named hours may arrive after the form does.
     var pickedHours by rememberSaveable(task?.id) { mutableStateOf<String?>(null) }
-    val hours = pickedHours ?: sets.label(task?.hoursSpec)
+    // The stored form, so that several sets keep apart.
+    val hours = pickedHours ?: task?.hoursSpec.orEmpty()
     var block by rememberSaveable(task?.id) { mutableStateOf(if (task?.wholeBlock == true) 0L else blockMinutes(task)) }
     var dropIfMissed by rememberSaveable(task?.id) { mutableStateOf(task?.dropIfMissed ?: false) }
     var details by rememberSaveable(task?.id, stateSaver = DetailsSaver) {
@@ -164,10 +165,6 @@ fun TaskEditor(
         onSave(TaskDraft(read?.title ?: title, estimate, due, priority, rule, kind, guessed, options))
     }
 
-    // Once there are named sets they replace the presets.
-    val hourChoices = if (sets.sets.isEmpty()) HOUR_PRESETS else {
-        listOf("" to "Default", "Any time" to "Any time") + sets.sets.map { it.name to it.name }
-    }
     val units = listOf(
         null to "Does not repeat", (Recurrence.Unit.DAY to false) to "Daily", (Recurrence.Unit.DAY to true) to "Weekdays",
         (Recurrence.Unit.WEEK to false) to "Weekly", (Recurrence.Unit.MONTH to false) to "Monthly",
@@ -223,9 +220,16 @@ fun TaskEditor(
             }
             learned.why?.takeIf { pickedMinutes == null && (task == null || kind != task.kind.orEmpty()) }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             FieldRow("during") {
-                Pick(hourChoices.firstOrNull { it.first == hours }?.second ?: hours, hourChoices + (NEW to "Custom")) {
-                    customHours = it == NEW
-                    if (it != NEW) pickedHours = it
+                if (sets.pools.isEmpty()) {
+                    Pick(HOUR_PRESETS.firstOrNull { it.first == hours }?.second ?: hours, HOUR_PRESETS + (NEW to "Custom")) {
+                        customHours = it == NEW
+                        if (it != NEW) pickedHours = it
+                    }
+                } else {
+                    HoursPicker(sets, hours, { customHours = false; pickedHours = it }) {
+                        customHours = true
+                        if (namesSets(hours)) pickedHours = ""
+                    }
                 }
             }
             if (customHours) OutlinedTextField(hours, { pickedHours = it }, label = { Text("mon-fri 09:00-17:00") },
@@ -415,7 +419,7 @@ private val DetailsSaver = listSaver<TaskDetails, Any>(
 )
 
 /** What the edit form would save for [task] with nothing touched. */
-internal fun openedForm(task: OwnedTaskEntity, sets: HourSets, zone: ZoneId): OpenedForm {
+internal fun openedForm(task: OwnedTaskEntity, zone: ZoneId): OpenedForm {
     val deadline = task.deadlineEpochMillis?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it), zone) }
     val rule = savedRule(Recurrence.parse(task.recurrenceJson), deadline, task, zone)
     val from = task.earliestStartEpochMillis.takeIf {
@@ -426,7 +430,7 @@ internal fun openedForm(task: OwnedTaskEntity, sets: HourSets, zone: ZoneId): Op
         task, task.title, startingMinutes(task, kind, 0) * 60_000,
         deadline?.atZone(zone)?.toInstant()?.toEpochMilli(), task.priority, rule, kind, task.estimateGuessed,
         TaskOptions(
-            availableFrom = from, listName = task.listName.orEmpty(), hours = sets.label(task.hoursSpec),
+            availableFrom = from, listName = task.listName.orEmpty(), hours = task.hoursSpec.orEmpty(),
             wholeBlock = task.wholeBlock, dropIfMissed = task.dropIfMissed && keepsRule(rule, task),
             minimumBlockMillis = minimumBlockMillis(if (task.wholeBlock) 0 else blockMinutes(task), task),
             details = TaskDetails(task.notes, task.location, task.colour, task.bufferBeforeMinutes, task.bufferAfterMinutes),

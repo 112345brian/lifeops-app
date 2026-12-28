@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.calendar.aroundPins
+import com.lifeops.briefing.calendar.withPins
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.lifeops.briefing.rememberPlanningHours
@@ -10,6 +12,7 @@ import com.lifeops.briefing.toEntity
 import com.lifeops.briefing.TaskSync
 import java.time.LocalTime
 import com.lifeops.briefing.scheduling.dayPlan
+import com.lifeops.briefing.scheduling.planningDay
 import com.lifeops.briefing.scheduling.TimeSpan
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Switch
@@ -172,26 +175,36 @@ fun LocalTasksScreen(open: String? = null) {
             fun lingering(task: OwnedTaskEntity) = isLingering(task.deadlineEpochMillis,
                 task.earliestStartEpochMillis, task.completed, now.toEpochMilli())
             if (showSchedule) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Set hours say when; the from and until here are for when there are none.
+                val available = hours.sets.byId(hours.sets.defaultId) != null
+                if (!available) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TimeButton(from) { from = it; prefs.edit().putInt("dayFrom", it.toSecondOfDay()).apply() }
                     TimeButton(until) { until = it; prefs.edit().putInt("dayUntil", it.toSecondOfDay()).apply() }
                 }
-                if (from >= until) {
+                if (!available && from >= until) {
                     Text("The end of the day must be after its start.", color = MaterialTheme.colorScheme.error)
                 } else {
                     val today = LocalDate.now()
                     // Waiting work is included: it can follow what it waits for the same day.
-                    val blocks = dayPlan(
+                    val (due, window) = planningDay(
                         tasks.filter { isAvailable(it.earliestStartEpochMillis, now.toEpochMilli()) }
                             .sortedWith(ownedTaskOrder(verdicts))
                             .filter { !it.completed && it.remainingDurationMillis > 0 && (!lingering(it) || it.id in verdicts) }
                             .map { it.toDue(Instant.MAX, waiting[it.id].orEmpty()) },
-                        TimeSpan(today.atTime(from).atZone(zone).toInstant(), today.atTime(until).atZone(zone).toInstant()),
+                        hours.sets, today, zone,
+                        if (available) LocalTime.of(8, 0) else from, if (available) LocalTime.of(22, 0) else until,
+                    )
+                    // Times locked on the calendar are kept, and the rest is planned around them.
+                    val around = aroundPins(due, synced, busyTime, hours.on(today), today, zone)
+                    val blocks = withPins(dayPlan(
+                        around.due,
+                        window,
                         now,
-                        busyTime,
+                        around.busy,
                         zone,
                         hours.sets,
-                    )
+                        limit = around.limit,
+                    ), synced, today, now, zone)
                     if (blocks.isEmpty()) Text("Nothing to schedule in the rest of today.")
                     val names = tasks.associate { it.id to it.title }
                     val clock = DateTimeFormatter.ofPattern("h:mm a")
@@ -382,7 +395,7 @@ fun LocalTasksScreen(open: String? = null) {
                         } else {
                             repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
                                 draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, draft.options,
-                                opened = openedForm(task, hours.sets, zone))
+                                opened = openedForm(task, zone))
                         }
                         close()
                     }

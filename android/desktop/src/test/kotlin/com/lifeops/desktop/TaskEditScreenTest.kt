@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.scheduling.TimeSpan
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -43,6 +44,7 @@ class TaskEditScreenTest {
         override fun fixLast(id: String, minutes: Long) { calls += "fix $id" }
         override fun change(id: String, edit: (SyncTask) -> SyncTask) { calls += "change $id" }
         override fun finishItem(id: String, item: String) { calls += "item $id" }
+        override fun addAt(title: String, minutes: Long, locked: TimeSpan?) { calls += "add $title" }
     }
 
     @Composable

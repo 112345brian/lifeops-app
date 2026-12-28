@@ -97,7 +97,7 @@ internal enum class SettingsPage(val title: String) {
     FLOWSAVVY("FlowSavvy"),
     AI("AI"),
     CALENDARS("Calendars"),
-    HOURS("Work hours"),
+    HOURS("Hours"),
     ROUTINES("Built-in routines"),
     TROUBLESHOOTING("Troubleshooting"),
 }
@@ -163,7 +163,7 @@ private fun SettingsHome(
     Group("Planning") {
         val hours = remember { planningHours(context) }
         val days = DayOfWeek.entries.map { hours.weekly[it] ?: hours.perDay }.distinct()
-        NavRow("Work hours", if (days.size == 1) "${days[0].toMinutes() / 60.0}".removeSuffix(".0") + " h a day" else "Varies") {
+        NavRow("Hours", if (days.size == 1) "Max " + "${days[0].toMinutes() / 60.0}".removeSuffix(".0") + " h a day" else "Varies") {
             open(SettingsPage.HOURS)
         }
         val db = remember(context) { LifeOpsDatabase.getInstance(context) }

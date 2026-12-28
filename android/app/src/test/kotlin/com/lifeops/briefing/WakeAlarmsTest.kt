@@ -3,7 +3,13 @@ package com.lifeops.briefing
 import android.app.AlarmManager
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.ownedFits
+import com.lifeops.briefing.scheduling.AVAILABLE
+import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
+import com.lifeops.briefing.scheduling.availableStart
+import com.lifeops.briefing.scheduling.hourSets
+import com.lifeops.briefing.scheduling.including
+import com.lifeops.briefing.scheduling.weekChange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -29,6 +35,21 @@ class WakeAlarmsTest {
     )
 
     private fun short(task: OwnedTaskEntity, at: Instant) = ownedFits(listOf(task), hours, at, zone).getValue("t").let { it.short || it.tight }
+
+    /** Reminders and LifeOps calendar entries both come from these moments. */
+    @Test
+    fun `an event during the set hours makes a task short`() {
+        val set = WorkHours(Duration.ofHours(8)).including(
+            hourSets(availableStart() + weekChange(AVAILABLE, "mon 09:00-12:00")),
+        )
+        val due = task(2, Instant.parse("2027-01-04T22:00:00Z"))
+        val start = now.minusSeconds(3600)
+        val event = listOf(TimeSpan(Instant.parse("2027-01-04T10:00:00Z"), Instant.parse("2027-01-04T12:00:00Z")))
+        fun keys(busy: List<TimeSpan>) = taskMoments(listOf(due), set, start, zone, busy).map { it.key }
+        assertEquals(listOf("due:t"), keys(emptyList()))
+        assertEquals(listOf("due:t", "short:t"), keys(event))
+        assertTrue(ownedFits(listOf(due), set, start, zone, event).getValue("t").short)
+    }
 
     @Test
     fun `with nothing coming the alarm is the next morning`() {
