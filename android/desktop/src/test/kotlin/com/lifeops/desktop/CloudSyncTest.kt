@@ -33,6 +33,9 @@ import java.io.File
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.time.Instant
+import java.util.Base64
+import java.util.zip.GZIPOutputStream
+import java.io.ByteArrayOutputStream
 
 /** Enough of the Firestore REST API and of firestore.rules, on loopback. */
 private class FakeFirestore {
@@ -165,6 +168,31 @@ class CloudSyncTest {
     fun tearDown() {
         fake.stop()
         root.deleteRecursively()
+    }
+
+    @Test
+    fun `a snapshot that unpacks to too much is refused, not loaded`() {
+        val phone = remote()
+        // 64 MiB of zeros is about 64 KiB packed.
+        val bomb = ByteArrayOutputStream().also { out ->
+            GZIPOutputStream(out).use { gzip -> repeat(1024) { gzip.write(ByteArray(64 * 1024)) } }
+        }.toByteArray()
+        phone.putSnapshot("{}")
+        val name = fake.docs.keys.single { it.endsWith("/snapshot/latest") }
+        fake.docs.getValue(name).put("gz", JSONObject().put("bytesValue", Base64.getEncoder().encodeToString(bomb)))
+        assertEquals("Sync failed: data too large", runCatching { phone.getSnapshot() }.exceptionOrNull()?.message)
+        // Nor is one sent that the other side would refuse.
+        assertEquals(
+            "Phone data is too large to sync",
+            runCatching { phone.putSnapshot(" ".repeat(33 * 1024 * 1024)) }.exceptionOrNull()?.message,
+        )
+    }
+
+    @Test
+    fun `the rules allow what the app may send and no more`() {
+        val rules = File("../firestore.rules").readText()
+        assertTrue("request.resource.data.line.size() <= 900000" in rules)
+        assertTrue("request.resource.data.gz.size() <= 716800" in rules)
     }
 
     @Test

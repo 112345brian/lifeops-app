@@ -6,11 +6,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
 import android.os.Bundle
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.launch
 
 /** Settings screen: panel base URL (used by [OpenPanelAction]'s tap-to-open
  * deep link, and as the target for FCM-token registration/next-tasks calls)
@@ -26,15 +23,6 @@ class SettingsActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
         )
         actionBar?.hide()
-        if (intent.getBooleanExtra(EXTRA_FORCE_YNAB_REFRESH, false)) {
-            lifecycleScope.launch {
-                WidgetConfigStore.importYnabConfigFileIfPresent(this@SettingsActivity)
-                refreshYnabCategoriesIfConfigured(this@SettingsActivity, force = true)
-                Toast.makeText(this@SettingsActivity, "Refreshed YNAB", Toast.LENGTH_SHORT).show()
-                finish()
-            }
-            return
-        }
         com.lifeops.briefing.ui.ThemePref.load(this)
         setContent {
             LifeOpsTheme(darkTheme = com.lifeops.briefing.ui.ThemePref.isDark()) {
@@ -43,5 +31,3 @@ class SettingsActivity : ComponentActivity() {
         }
     }
 }
-
-private const val EXTRA_FORCE_YNAB_REFRESH = "forceYnabRefresh"

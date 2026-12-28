@@ -139,6 +139,39 @@ class BackgroundFixesTest {
     }
 
     @Test
+    fun aRoutineDueAtMidnightWaitsForTheMorning() = runBlocking {
+        only("meal", routine("meal", perDays = 7))
+        // Done at 21:00, so due from the first minute of the 8th day.
+        log("meal", now.minusDays(7).withHour(21))
+        val midnight = now.toLocalDate().atStartOfDay()
+        runRoutineOnDue(context, db, midnight.plusMinutes(1), false)
+        runRoutineOnDue(context, db, midnight.withHour(7).withMinute(59), false)
+        assertTrue(posted().isEmpty())
+        runRoutineOnDue(context, db, midnight.withHour(8), false)
+        assertEquals(listOf("Meal"), posted())
+        // One already showing stays through the next night.
+        runRoutineOnDue(context, db, midnight.plusDays(1).plusMinutes(1), false)
+        assertEquals(listOf("Meal"), posted())
+    }
+
+    @Test
+    fun anAllDayWindowWaitsForTheMorningButAChosenTimeDoesNot() = runBlocking {
+        val day = now.dayOfWeek.name.take(3).lowercase()
+        fun windowed(hours: String) = routine("meal").copy(constraintsJson = """{"window":"$day $hours"}""")
+        only("meal", windowed("00:00-00:00"))
+        val midnight = now.toLocalDate().atStartOfDay()
+        runRoutineOnDue(context, db, midnight.plusMinutes(5), false)
+        assertTrue(posted().isEmpty())
+        runRoutineOnDue(context, db, midnight.withHour(8), false)
+        assertEquals(listOf("Meal"), posted())
+
+        manager.cancelAll()
+        db.routineDao().upsert(windowed("06:00-07:00"))
+        runRoutineOnDue(context, db, midnight.withHour(6), false)
+        assertEquals(listOf("Meal"), posted())
+    }
+
+    @Test
     fun blockedNotificationsArePostedOnceAllowed() = runBlocking {
         only("meal", routine("meal"))
         shadowOf(manager).setNotificationsEnabled(false)

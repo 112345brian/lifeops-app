@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpServer
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -71,6 +72,32 @@ class PushTest {
         keyFile.writeText("{")
         assertEquals(Push.Outcome.FAILED, push().send("device", true))
         assertEquals(0, tokens)
+    }
+
+    @Test
+    fun `the key is stored encrypted from the first push, and still works`() {
+        writeKey()
+        val plain = keyFile.readText()
+        assertEquals(Push.Outcome.SENT, push().send("device", true))
+        val stored = keyFile.readText()
+        assertFalse("PRIVATE KEY" in stored || "push@example.test" in stored)
+        assertEquals(plain.trim(), DpapiCipher.decrypt(stored))
+        // A new process reads the encrypted file.
+        assertEquals(Push.Outcome.SENT, push().send("device", true))
+        assertEquals(stored, keyFile.readText())
+        assertEquals(listOf("key.json"), dir.list()!!.toList())
+    }
+
+    @Test
+    fun `a key that cannot be encrypted is left as it was and still works`() {
+        writeKey()
+        val plain = keyFile.readText()
+        val broken = object : SecretCipher {
+            override fun encrypt(plain: String): String = error("no DPAPI")
+            override fun decrypt(stored: String): String = error("no DPAPI")
+        }
+        assertEquals(Push.Outcome.SENT, Push(keyFile, "$url/token", url, cipher = broken).send("device", true))
+        assertEquals(plain, keyFile.readText())
     }
 
     @Test

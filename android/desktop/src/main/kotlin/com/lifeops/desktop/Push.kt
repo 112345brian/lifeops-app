@@ -7,6 +7,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.KeyFactory
 import java.security.PrivateKey
 import java.security.Signature
@@ -30,6 +31,7 @@ class Push(
     private val tokenEndpoint: String = "https://oauth2.googleapis.com/token",
     private val sendEndpoint: String = "https://fcm.googleapis.com",
     private val now: () -> Long = System::currentTimeMillis,
+    private val cipher: SecretCipher = DpapiCipher,
 ) : Pusher {
     private var access: String? = null
     private var accessUntil = 0L
@@ -50,7 +52,7 @@ class Push(
     override fun send(deviceToken: String, urgent: Boolean): Outcome {
         if (!configured) return Outcome.OFF
         return try {
-            val key = JSONObject(keyFile.readText().removePrefix("\uFEFF"))
+            val key = readKey(keyFile)
             val project = key.getString("project_id")
             require(project.matches(Regex("[a-z0-9-]+"))) { "Bad project id" }
             val message = JSONObject().put("token", deviceToken)
@@ -69,6 +71,33 @@ class Push(
             }
         } catch (e: Exception) {
             Outcome.FAILED
+        }
+    }
+
+    /**
+     * The key as downloaded is plain JSON. The first push stores it encrypted for
+     * this Windows user, in the same file.
+     */
+    private fun readKey(file: File): JSONObject {
+        val text = file.readText().removePrefix("\uFEFF").trim()
+        if (!text.startsWith("{")) return JSONObject(cipher.decrypt(text))
+        val key = JSONObject(text)
+        if (key.has("private_key")) protect(file, text)
+        return key
+    }
+
+    /** Leaves the plain file, which still works, if anything here fails. */
+    private fun protect(file: File, plain: String) {
+        var part: File? = null
+        try {
+            val stored = cipher.encrypt(plain)
+            if (cipher.decrypt(stored) != plain) return
+            part = File.createTempFile("fcm", ".tmp", file.absoluteFile.parentFile).apply { writeText(stored) }
+            Files.move(part.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (e: Exception) {
+            // Tried again at the next push.
+        } finally {
+            part?.delete()
         }
     }
 

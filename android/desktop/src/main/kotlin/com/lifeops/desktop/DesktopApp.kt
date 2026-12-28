@@ -45,8 +45,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.scheduling.busySpans
@@ -287,12 +285,12 @@ private fun SettingsPage(
     var saved by remember { mutableStateOf(false) }
     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
         if (syncKey.isNotEmpty()) {
-            val clipboard = LocalClipboardManager.current
             var shown by remember { mutableStateOf(false) }
+            var copyFailed by remember { mutableStateOf(false) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Phone sync key", Modifier.weight(1f), fontWeight = FontWeight.Bold)
                 TextButton(onClick = { shown = !shown }) { Text(if (shown) "Hide" else "Show") }
-                TextButton(onClick = { clipboard.setText(AnnotatedString(syncKey)) }) { Text("Copy") }
+                TextButton(onClick = { copyFailed = !copySecret(syncKey) }) { Text(if (copyFailed) "Copy failed" else "Copy") }
                 var replacing by remember(syncKey) { mutableStateOf(false) }
                 TextButton(onClick = {
                     if (replacing) onNewKey()

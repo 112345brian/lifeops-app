@@ -11,6 +11,7 @@ import org.json.JSONTokener
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -372,6 +373,7 @@ class Firestore(
 
     /** Text as the one compressed field the rules allow. */
     private fun packed(content: String): JSONObject {
+        if (content.toByteArray().size > MAX_UNPACKED) throw SyncException("Phone data is too large to sync")
         val packed = ByteArrayOutputStream().also { out ->
             GZIPOutputStream(out).use { it.write(content.toByteArray()) }
         }.toByteArray()
@@ -382,7 +384,19 @@ class Firestore(
 
     private fun unpacked(doc: JSONObject): String = parsing {
         val packed = Base64.getDecoder().decode(doc.getJSONObject("fields").getJSONObject("gz").getString("bytesValue"))
-        GZIPInputStream(ByteArrayInputStream(packed)).use { it.readBytes().decodeToString() }
+        GZIPInputStream(ByteArrayInputStream(packed)).use { readCapped(it).decodeToString() }
+    }
+
+    /** A few hundred bytes can unpack to gigabytes, so the size is checked while reading. */
+    private fun readCapped(input: InputStream): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) return out.toByteArray()
+            if (out.size() + read > MAX_UNPACKED) throw SyncException("Sync failed: data too large")
+            out.write(buffer, 0, read)
+        }
     }
 
     private fun overwrite(name: String, fields: JSONObject) {
@@ -474,5 +488,7 @@ class Firestore(
         const val BATCH_BYTES = 4_000_000
         /** Under Firestore's 1 MiB a document. */
         const val MAX_FIELD = 900_000
+        /** The most a snapshot may unpack to. Packed it is under 700 KB. */
+        const val MAX_UNPACKED = 32 * 1024 * 1024
     }
 }

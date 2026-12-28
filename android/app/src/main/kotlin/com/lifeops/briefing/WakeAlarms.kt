@@ -29,7 +29,7 @@ import java.time.ZoneId
 import kotlin.coroutines.cancellation.CancellationException
 
 /** Routines come due by date, and snoozed deadlines return: both are looked at then. */
-private const val MORNING = 8
+internal const val MORNING = 8
 private val SOON = Duration.ofDays(1)
 /** Verdicts are not looked for further ahead than this; the daily alarm gets there. */
 private val HORIZON = Duration.ofDays(60)

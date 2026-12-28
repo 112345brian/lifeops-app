@@ -56,7 +56,7 @@ A request that could not be answered says what to do in one line; details are in
 Without this the phone catches up when opened, every 30 seconds while on screen, and at its background tick. With it, the computer wakes the closed app after it changes a task or has an answer.
 
 1. [Firebase console](https://console.firebase.google.com), the app's project, gear, **Project settings**, **Service accounts**, **Generate new private key**. It downloads a JSON file.
-2. Save it as `%LOCALAPPDATA%\LifeOps\assistant-keys\fcm-service-account.json` (with `LIFEOPS_ASSISTANT_DIR` set, that folder's name plus `-keys`). A key saved in the old place, beside `watcher.json`, is moved there when the watcher starts. That key can administer the whole Firebase project: keep it there only, never in the repository or a synced folder. To revoke it, delete the key in the same console page (or Google Cloud, IAM, Service accounts).
+2. Save it as `%LOCALAPPDATA%\LifeOps\assistant-keys\fcm-service-account.json` (with `LIFEOPS_ASSISTANT_DIR` set, that folder's name plus `-keys`). A key saved in the old place, beside `watcher.json`, is moved there when the watcher starts. The first push encrypts that file for this Windows user; to change keys, save a newly downloaded file over it. That key can administer the whole Firebase project: keep it there only, never in the repository or a synced folder. To revoke it, delete the key in the same console page (or Google Cloud, IAM, Service accounts).
 3. If pushes do not arrive, in the Google Cloud console enable **Firebase Cloud Messaging API** for the project.
 4. Restart the watcher, the desktop window and Claude. Open the app on the phone once, so it can tell the computer where to push.
 

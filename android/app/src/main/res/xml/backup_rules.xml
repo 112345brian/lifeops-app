@@ -6,5 +6,12 @@
     <exclude domain="file" path="flowsavvy_local_import.properties" />
     <exclude domain="file" path="ynab_local_import.properties" />
     <exclude domain="root" path="app_webview" />
+    <exclude domain="sharedpref" path="cloud_sync.xml" />
+    <exclude domain="sharedpref" path="phone_asks.xml" />
+    <exclude domain="sharedpref" path="breakdowns.xml" />
+    <exclude domain="sharedpref" path="lifeops_sticky_nudges.xml" />
+    <exclude domain="sharedpref" path="lifeops_location_gate.xml" />
+    <exclude domain="sharedpref" path="lifeops_phone_weather.xml" />
+    <exclude domain="file" path="datastore" />
     <exclude domain="database" path="lifeops.db-shm" />
 </full-backup-content>
