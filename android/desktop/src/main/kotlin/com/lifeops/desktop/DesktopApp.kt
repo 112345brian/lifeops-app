@@ -3,8 +3,6 @@ package com.lifeops.desktop
 import androidx.compose.foundation.layout.Arrangement
 import com.lifeops.briefing.ui.markdownText
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material3.Icon
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.DateRange
@@ -29,8 +27,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -63,7 +59,6 @@ import com.lifeops.briefing.sync.SyncTask
 import java.time.Instant
 import com.lifeops.briefing.withDue
 import java.time.LocalDate
-import com.lifeops.briefing.ui.AttentionScreen
 import com.lifeops.briefing.ui.RoutineCard
 import com.lifeops.briefing.sync.RoutineEdit
 import com.lifeops.briefing.ui.TodaySummary
@@ -72,7 +67,6 @@ import java.time.LocalDateTime
 enum class Page(val label: String, val icon: ImageVector) {
     TODAY("Today", Icons.Default.DateRange),
     TASKS("Tasks", Icons.Default.DateRange),
-    ATTENTION("Attention", Icons.Default.Warning),
     ROUTINES("Routines", Icons.Default.Refresh),
     SETTINGS("Settings", Icons.Default.Settings),
 }
@@ -148,7 +142,6 @@ fun DesktopApp(
                             { onSaveConfig(config.copy(hoursPerDay = it)) },
                             Instant.ofEpochMilli(nowEpochMillis),
                             busySpans(state.snapshot?.calendar.orEmpty()), shared.timers, asks = asks, breakdowns = breakdowns)
-                        Page.ATTENTION -> state.snapshot?.let { AttentionScreen(it.quietBriefing(now)) } ?: NothingYet()
                         Page.ROUTINES -> state.snapshot?.let { RoutinesPage(it, now, routineEdits, onRoutineEdit) } ?: NothingYet()
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours)
                     }

@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,7 +29,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
@@ -54,8 +52,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -107,9 +103,9 @@ private enum class Section { YNAB, FLOWSAVVY, ANTHROPIC, ADVANCED }
  * only appear for the one being edited. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(context: Context, onClose: () -> Unit, onOpenAttention: (() -> Unit)? = null,
+fun SettingsScreen(context: Context, onClose: () -> Unit,
     onOpenHistory: (() -> Unit)? = null, onOpenSystem: (() -> Unit)? = null,
-    onOpenRoutine: ((String) -> Unit)? = null, onOpenRules: (() -> Unit)? = null) {
+    onOpenRules: (() -> Unit)? = null) {
     var baseUrl by remember { mutableStateOf(WidgetConfigStore.getBaseUrl(context) ?: "") }
     var token by remember { mutableStateOf(WidgetConfigStore.getToken(context) ?: "") }
     var ynabToken by remember { mutableStateOf(WidgetConfigStore.getYnabToken(context) ?: "") }
@@ -123,12 +119,6 @@ fun SettingsScreen(context: Context, onClose: () -> Unit, onOpenAttention: (() -
     var expanded by remember { mutableStateOf<Section?>(null) }
     val scope = rememberCoroutineScope()
     var showCategories by remember { mutableStateOf(false) }
-    var routines by remember { mutableStateOf(emptyList<RoutineView>()) }
-    LaunchedEffect(Unit) {
-        routines = withContext(Dispatchers.IO) {
-            RoutineLog.load(com.lifeops.briefing.data.LifeOpsDatabase.getInstance(context)).sortedBy { it.routine.id }
-        }
-    }
     // Save only appears once something differs from what is stored.
     fun values() = listOf(baseUrl, token, ynabToken, ynabBudget, formatCategoryNames(categories), anthropicKey, flowSavvyUrl, flowSavvyToken)
     val stored = remember { values() }
@@ -213,16 +203,11 @@ fun SettingsScreen(context: Context, onClose: () -> Unit, onOpenAttention: (() -
             }
             Rule()
 
-            SectionLabel("Money and routines")
+            SectionLabel("Planning")
             ValueRow(
                 "Spending categories",
                 if (categories.isEmpty()) "Default categories" else "${categories.size} ticked: ${categories.joinToString(", ")}",
             ) { showCategories = true }
-            routines.forEach { view ->
-                val routine = view.routine
-                ValueRow(routine.title, view.summary().line, onOpenRoutine?.let { open -> { open(routine.id) } })
-            }
-
             onOpenRules?.let { ValueRow("Rules", "", it) }
             HoursSetting(context)
             if (flowSavvyUrl.isNotBlank() && flowSavvyToken.isNotBlank()) {
@@ -260,7 +245,6 @@ fun SettingsScreen(context: Context, onClose: () -> Unit, onOpenAttention: (() -
             CalendarRow(context)
             ReminderRows(context)
             Rule()
-            onOpenAttention?.let { ValueRow("Attention", "", it) }
             onOpenHistory?.let { ValueRow("History", "", it) }
             onOpenSystem?.let { ValueRow("Diagnostics", "", it) }
 

@@ -1,6 +1,7 @@
 package com.lifeops.briefing.ui
 
 import kotlinx.coroutines.withContext
+import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarDuration
@@ -93,6 +94,7 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var routines by remember { mutableStateOf(emptyList<RoutineView>()) }
+    var deleting by remember { mutableStateOf<RoutineEntity?>(null) }
     suspend fun reload() {
         withContext(Dispatchers.IO) {
             // The queued tick clears FlowSavvy.
@@ -135,6 +137,16 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
         }
     }
 
+    deleting?.let { routine ->
+        DeleteRoutineDialog(routine.title, onDismiss = { deleting = null }) {
+            deleting = null
+            scope.launch {
+                removeRoutine(context, routine.id)
+                reload()
+            }
+        }
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
@@ -158,6 +170,7 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
                     perDays = routine.perDays,
                     status = view.status,
                     onEdit = { onOpenRoutine(routine.id) },
+                    onDelete = if (RoutineLog.canDelete(routine.id)) ({ deleting = routine }) else null,
                     skipped = view.skipped,
                     doneDays = view.doneDays,
                     onDone = { log(routine, false) },
@@ -420,27 +433,34 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                 }
             }
             if (confirmDelete && routineId != null) {
-                AlertDialog(
-                    onDismissRequest = { confirmDelete = false },
-                    title = { Text("Delete ${title.ifBlank { routineId }}?") },
-                    confirmButton = {
-                        TextButton(onClick = {
-                            confirmDelete = false
-                            scope.launch {
-                                // Leaving the screen must not stop it halfway.
-                                withContext(NonCancellable + Dispatchers.IO) {
-                                    RoutineRemoval.remove(context, LifeOpsDatabase.getInstance(context), routineId)
-                                    // Redraws, and queues the tick that clears FlowSavvy.
-                                    localTasksChanged(context)
-                                }
-                                onSaved()
-                            }
-                        }) { Text("Delete") }
-                    },
-                    dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
-                )
+                DeleteRoutineDialog(title.ifBlank { routineId }, onDismiss = { confirmDelete = false }) {
+                    confirmDelete = false
+                    scope.launch {
+                        removeRoutine(context, routineId)
+                        onSaved()
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun DeleteRoutineDialog(title: String, onDismiss: () -> Unit, onDelete: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete $title?") },
+        confirmButton = { TextButton(onClick = onDelete) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+private suspend fun removeRoutine(context: Context, id: String) {
+    // Leaving the screen must not stop it halfway.
+    withContext(NonCancellable + Dispatchers.IO) {
+        RoutineRemoval.remove(context, LifeOpsDatabase.getInstance(context), id)
+        // Redraws, and queues the tick that clears FlowSavvy.
+        localTasksChanged(context)
     }
 }
 

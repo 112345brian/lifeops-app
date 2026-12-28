@@ -1,8 +1,6 @@
 package com.lifeops.briefing.ui
 
 import com.lifeops.briefing.LifeOpsComputeWorker
-import com.lifeops.briefing.rules.RoutineRules
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.semantics.Role
@@ -13,9 +11,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.Icon
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.DateRange
@@ -30,15 +25,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -61,7 +52,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import com.lifeops.briefing.data.BriefingState
 
 private const val WHILE_VISIBLE_MS = 30_000L
 
@@ -127,7 +117,6 @@ class MainActivity : ComponentActivity() {
 private enum class TopLevelDestination(val route: String, val label: String) {
     TODAY("today", "Today"),
     TASKS("tasks", "Tasks"),
-    ATTENTION("attention", "Attention"),
     ROUTINES("routines", "Routines"),
     HISTORY("history", "History"),
     SYSTEM("system", "Settings"),
@@ -154,22 +143,6 @@ private fun LifeOpsApp() {
             }
             composable(TopLevelDestination.TASKS.route) { LocalTasksScreen() }
             composable("diagnostics") { SystemScreen() }
-            composable(TopLevelDestination.ATTENTION.route) {
-                // Reuses the same on-disk BriefingState the Today screen
-                // reads (see TodayRepository) -- one load per screen visit
-                // is cheap (a single SharedPreferences/DataStore read), so
-                // no shared ViewModel/ok to keep these two screens
-                // independent rather than wiring cross-screen state.
-                var briefing by remember { mutableStateOf(BriefingState.empty()) }
-                val context = LocalContext.current
-                LaunchedEffect(Unit) {
-                    val loaded = TodayRepository.load(context).briefing
-                    briefing = loaded.quietFor(withContext(Dispatchers.IO) { RoutineRules.load(context).first })
-                }
-                Scaffold(topBar = { TopAppBar(title = { Text("Attention") }) }) { inner ->
-                    AttentionScreen(briefing = briefing, modifier = Modifier.padding(inner))
-                }
-            }
             composable(TopLevelDestination.ROUTINES.route) {
                 RoutineListScreen(
                     onOpenRoutine = { id -> navController.navigate("routines/edit/$id") },
@@ -192,8 +165,6 @@ private fun LifeOpsApp() {
             composable(TopLevelDestination.SYSTEM.route) {
                 val context = LocalContext.current
                 SettingsScreen(context, onClose = { navController.navigate("today") },
-                    onOpenRoutine = { id -> navController.navigate("routines/edit/$id") },
-                    onOpenAttention = { navController.navigate("attention") },
                     onOpenHistory = { navController.navigate("history") },
                     onOpenSystem = { navController.navigate("diagnostics") },
                     onOpenRules = { navController.navigate("rules") })
@@ -212,10 +183,10 @@ private fun LifeOpsBottomBar(navController: NavHostController) {
         TopLevelDestination.entries.filter { it in listOf(TopLevelDestination.TODAY, TopLevelDestination.TASKS, TopLevelDestination.ROUTINES, TopLevelDestination.SYSTEM) }.forEach { destination ->
             val selected = currentRoute?.hierarchy?.any { it.route == destination.route } == true
             Column(Modifier.weight(1f).selectable(selected = selected, role = Role.Tab) {
+                // A tab always opens at its top level, never where it was left.
                 navController.navigate(destination.route) {
-                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    popUpTo(navController.graph.findStartDestination().id)
                     launchSingleTop = true
-                    restoreState = true
                 }
             }, horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.fillMaxWidth().height(4.dp).background(if (selected) Signboard.Yellow else Signboard.Charcoal))
@@ -229,7 +200,6 @@ private fun LifeOpsBottomBar(navController: NavHostController) {
 private fun iconFor(destination: TopLevelDestination): ImageVector = when (destination) {
     TopLevelDestination.TASKS -> Icons.AutoMirrored.Filled.List
     TopLevelDestination.TODAY -> Icons.Default.DateRange
-    TopLevelDestination.ATTENTION -> Icons.Default.Warning
     TopLevelDestination.ROUTINES -> Icons.Default.Refresh
     TopLevelDestination.HISTORY -> Icons.AutoMirrored.Filled.List
     TopLevelDestination.SYSTEM -> Icons.Default.Settings

@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +50,8 @@ fun RoutineCard(
     /** From the rule script, when it says something of its own. */
     label: String? = null,
     next: LocalDate? = null,
+    /** Null for a routine that cannot be removed. */
+    onDelete: (() -> Unit)? = null,
 ) {
     val summary = routineSummary(timesPerWindow, perDays, status, skipped, doneDays, today, skippedOn)
         .withRule(label, next, today)
@@ -58,12 +61,14 @@ fun RoutineCard(
         RoutineFlag.DUE -> colors.secondaryContainer to colors.onSecondaryContainer
         else -> colors.outlineVariant to colors.onSurface
     }
+    val shape = RoundedCornerShape(6.dp)
     SwipeRow(
+        shape = shape,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp),
         onDone = onDone,
         onSkip = onSkip,
     ) {
-        Surface(shape = RoundedCornerShape(6.dp), color = colors.surfaceContainer) {
+        Surface(shape = shape, color = colors.surfaceContainer) {
             Column(
                 Modifier.fillMaxWidth()
                     .then(if (onEdit != null) Modifier.clickable(onClickLabel = "Edit $title", onClick = onEdit) else Modifier),
@@ -104,6 +109,12 @@ fun RoutineCard(
                         }.coerceIn(0f, 1f)
                         Box(Modifier.padding(top = 9.dp).fillMaxWidth().height(8.dp).background(colors.outlineVariant, RoundedCornerShape(4.dp))) {
                             Box(Modifier.fillMaxWidth(used).fillMaxHeight().background(colors.onSurface, RoundedCornerShape(4.dp)))
+                        }
+                    }
+                    if (onEdit != null || onDelete != null) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            onEdit?.let { TextButton(onClick = it) { Text("Edit") } }
+                            onDelete?.let { TextButton(onClick = it) { Text("Delete", color = colors.error) } }
                         }
                     }
                 }
