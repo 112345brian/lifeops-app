@@ -31,22 +31,24 @@ import kotlin.random.Random
 object TaskSync {
     private val mutex = Mutex()
 
+    // Not backed up: a restored copy would disagree with the restored table.
+    private fun stateFile(context: Context) = File(context.noBackupFilesDir, "task-sync.jsonl")
+
     /** Never throws: a failed sync is shown in Settings and retried the next time. */
     suspend fun syncIfConfigured(context: Context) {
-        val remote = PhoneCloud.remote(context) ?: return
+        val remote = PhoneCloud.remote(context)
+        if (remote == null) {
+            // Sync switched off keeps its memory, so later edits are stamped when made.
+            recordQuietly(context)
+            return
+        }
         try {
-            val changed = withContext(Dispatchers.IO) {
-                // Not backed up: a restored copy would disagree with the restored table.
-                sync(
-                    LifeOpsDatabase.getInstance(context),
-                    remote,
-                    File(context.noBackupFilesDir, "task-sync.jsonl"),
-                )
+            // Tasks from the computer reach widgets and alerts now, not at the next tick.
+            syncAndTell(LifeOpsDatabase.getInstance(context), remote, stateFile(context)) {
+                localTasksChanged(context)
             }
             PhoneCloud.succeeded(context)
             withContext(Dispatchers.IO) { PushToken.share(context, remote) }
-            // Tasks from the computer reach widgets and alerts now, not at the next tick.
-            if (changed) localTasksChanged(context)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -55,12 +57,55 @@ object TaskSync {
         }
     }
 
-    /** True when the sync changed the phone's tasks or routine windows. */
+    /** [tell] is called when the phone's side changed, also when the upload then failed. */
+    internal suspend fun syncAndTell(
+        db: LifeOpsDatabase,
+        remote: OpsRemote,
+        stateFile: File,
+        now: Long = System.currentTimeMillis(),
+        tell: suspend () -> Unit,
+    ) {
+        var changed = false
+        try {
+            withContext(Dispatchers.IO) { sync(db, remote, stateFile, now) { changed = true } }
+        } finally {
+            if (changed) tell()
+        }
+    }
+
+    /** Ids of tasks deleted here or on another device, which nothing should bring back. */
+    suspend fun deletedIds(context: Context, db: LifeOpsDatabase): Set<String> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val file = stateFile(context)
+            if (!file.exists()) return@withLock emptySet()
+            record(db, file, System.currentTimeMillis())
+            TaskSyncState.load(file).log.filter { it.set == null }.mapTo(mutableSetOf()) { it.id }
+        }
+    }
+
+    private suspend fun recordQuietly(context: Context) {
+        try {
+            withContext(Dispatchers.IO) {
+                val file = stateFile(context)
+                if (file.exists()) {
+                    mutex.withLock { record(LifeOpsDatabase.getInstance(context), file, System.currentTimeMillis()) }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("TaskSync", "could not note local changes", e)
+        }
+    }
+
+    /** True when the sync changed the phone's tasks or routine windows; [onChange] says
+     * so as soon as it does, which an upload failing afterwards cannot lose. */
     internal suspend fun sync(
         db: LifeOpsDatabase,
         remote: OpsRemote,
         stateFile: File,
         now: Long = System.currentTimeMillis(),
+        onChange: () -> Unit = {},
     ): Boolean = mutex.withLock {
         var changed = false
         val table = tableStamp(db)
@@ -124,6 +169,7 @@ object TaskSync {
             merged.copy(base = tasks)
         }
         state.save(stateFile)
+        if (changed) onChange()
         val unsent = state.unsent(remote.id)
         if (unsent.isNotEmpty()) {
             remote.create(unsent)

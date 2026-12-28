@@ -11,6 +11,7 @@ import com.lifeops.briefing.cleanPart
 import com.lifeops.briefing.Learning
 import com.lifeops.briefing.TaskDetails
 import com.lifeops.briefing.sync.SyncTask
+import com.lifeops.briefing.sync.withChanges
 import com.lifeops.briefing.toEntity
 import com.lifeops.briefing.toSync
 import com.lifeops.briefing.logEntries
@@ -38,6 +39,8 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
         applyLearned()
         return database.ownedTaskDao().getById(task.id) ?: task
     }
+
+    suspend fun exists(id: String): Boolean = database.ownedTaskDao().getById(id) != null
 
     /** Real time is added as its own session, past the estimate too. Only the user
      * says when a task is done. */
@@ -107,9 +110,15 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
                      priority: Int, recurrence: Recurrence?, kind: String? = null,
                      estimateGuessed: Boolean? = null,
                      /** Null leaves what [TaskOptions] covers. */
-                     options: TaskOptions? = null): OwnedTaskEntity = database.withTransaction {
-        val task = requireNotNull(database.ownedTaskDao().getById(id)) { "Unknown task: $id" }
-        task.copy(
+                     options: TaskOptions? = null,
+                     /** What the form held when it opened. Only what differs from it is written,
+                      * so what arrived while the form was open stays. */
+                     opened: OpenedForm? = null): OwnedTaskEntity = database.withTransaction {
+        val current = requireNotNull(database.ownedTaskDao().getById(id)) { "Unknown task: $id" }
+        val now = System.currentTimeMillis()
+        suspend fun OwnedTaskEntity.saving(title: String, durationMillis: Long, deadlineEpochMillis: Long?,
+                                           priority: Int, recurrence: Recurrence?, kind: String?,
+                                           estimateGuessed: Boolean?, options: TaskOptions?) = let { task -> task.copy(
             title = cleanTitle(title), estimatedDurationMillis = durationMillis,
             deadlineEpochMillis = deadlineEpochMillis, priority = priority,
             // Null leaves the kind; blank removes it.
@@ -117,8 +126,20 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
             estimateGuessed = estimateGuessed ?: (task.estimateGuessed && durationMillis == task.estimatedDurationMillis),
             // A rule this form cannot show is left alone.
             recurrenceJson = recurrence?.toJson() ?: task.recurrenceJson.takeIf { Recurrence.parse(it) == null },
-        ).let { if (options == null) it else it.with(options, System.currentTimeMillis()) }
-            .also { database.ownedTaskDao().update(it) }
+        ).let { if (options == null) it else it.with(options, now) } }
+
+        val saved = if (opened == null) {
+            current.saving(title, durationMillis, deadlineEpochMillis, priority, recurrence, kind, estimateGuessed, options)
+        } else {
+            val was = opened.task
+            val untouched = was.saving(
+                opened.title, opened.durationMillis, opened.deadlineEpochMillis, opened.priority, opened.recurrence,
+                opened.kind, opened.estimateGuessed, opened.options,
+            )
+            val mine = was.saving(title, durationMillis, deadlineEpochMillis, priority, recurrence, kind, estimateGuessed, options)
+            current.toSync().withChanges(untouched.toSync(), mine.toSync()).toEntity()
+        }
+        saved.also { database.ownedTaskDao().update(it) }
     }
 
     private suspend fun OwnedTaskEntity.with(options: TaskOptions, now: Long): OwnedTaskEntity {
@@ -185,6 +206,13 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
 
     private fun cleanTitle(title: String) = title.replace("\u0000", "").trim().take(500)
 }
+
+/** The task an edit form opened with, and what it would have saved untouched. */
+data class OpenedForm(
+    val task: OwnedTaskEntity, val title: String, val durationMillis: Long, val deadlineEpochMillis: Long?,
+    val priority: Int, val recurrence: Recurrence?, val kind: String?, val estimateGuessed: Boolean?,
+    val options: TaskOptions?,
+)
 
 /** The scheduling choices the edit form holds beyond title, time and repeat. */
 data class TaskOptions(

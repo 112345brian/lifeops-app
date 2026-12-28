@@ -37,6 +37,8 @@ import com.lifeops.briefing.sync.hourValues
 import com.lifeops.briefing.scheduling.HourSets
 import com.lifeops.briefing.scheduling.hourSets as setsFromValues
 import com.lifeops.briefing.sync.materialize
+import com.lifeops.briefing.sync.sessionOp
+import com.lifeops.briefing.sync.wasRolled
 import com.lifeops.briefing.sync.parseOps
 import com.lifeops.briefing.sync.writeAtomically
 import org.json.JSONException
@@ -115,6 +117,7 @@ class TaskStore(
             state.save(stateFile)
             state.unsent(remote.id)
         }
+        stopRolled()
         if (unsent.isEmpty()) return 0
         remote.create(unsent)
         locked { TaskSyncState.load(stateFile).sent(remote.id, unsent).save(stateFile) }
@@ -159,7 +162,7 @@ class TaskStore(
         val id = "local:${UUID.randomUUID()}"
         val from = parseAvailable(availableFrom, zone)
         val deadline = parseDue(due, zone)
-        val repeat = extras.repeat.let { if (it == null) recurrenceJson else repeatFor(it, null, deadline, zone) }
+        val repeat = extras.repeat.let { if (it == null) recurrenceJson else repeatFor(it, null, null, deadline, zone) }
         val task = SyncTask(
             id = id,
             title = name,
@@ -187,6 +190,16 @@ class TaskStore(
         kind: String? = null, availableFrom: String? = null, listName: String? = null, hours: String? = null,
         extras: TaskExtras = TaskExtras(), waitsFor: List<String>? = null,
     ): SyncTask {
+        // A form hands back every field. Only what differs from what it opened with is
+        // written, so what arrived while it was open stays.
+        extras.opened?.let { was ->
+            return edit(
+                id, title.takeIf { it != was.title }, minutes.takeIf { it != was.minutes }, due.takeIf { it != was.due },
+                priority.takeIf { it != was.priority }, kind.takeIf { it != was.kind }, availableFrom,
+                listName.takeIf { it != was.listName }, hours,
+                extras.changedFrom(was.extras, list().tasks.find { it.id == id }), waitsFor,
+            )
+        }
         val sets = hourSets()
         return editOne(id) { task, all ->
         val deadline = if (due == null) task.deadlineEpochMillis else parseDue(due, zone)
@@ -194,7 +207,7 @@ class TaskStore(
         val from = availableFrom?.let { parseAvailable(it, zone) ?: minOf(now(), task.earliestStartEpochMillis) }
         val rule = extras.repeat.let {
             if (it == null) reanchored(task.recurrenceJson, task.deadlineEpochMillis, deadline, zone)
-            else repeatFor(it, task.recurrenceJson, deadline, zone)
+            else repeatFor(it, task.recurrenceJson, task.deadlineEpochMillis, deadline, zone)
         }
         val newHours = extras.hours ?: hours
         task.copy(
@@ -274,9 +287,18 @@ class TaskStore(
      * clock says, for a timer left running. */
     fun stopTimer(id: String, part: String? = null, minutes: Long? = null) {
         val started = timers()[id] ?: return
-        val elapsed = minutes?.let(::millisFor) ?: (now() - started)
+        // 0 throws the session away.
+        val elapsed = minutes?.let { if (it == 0L) 0 else millisFor(it) } ?: (now() - started)
         if (elapsed > 0) {
             val entry = "timer:$started"
+            // The phone may have rolled a missed repeat on while this ran: the time brings it back.
+            locked {
+                val state = TaskSyncState.load(stateFile)
+                if (wasRolled(state.log, id)) {
+                    val at = maxOf(now(), state.log.maxOf { it.at } + 1)
+                    state.merge(listOf(sessionOp(state.device, at, id, entry, elapsed, part?.let(::cleanPart)))).save(stateFile)
+                }
+            }
             change { tasks ->
                 tasks.map {
                     if (it.id != id) {
@@ -292,6 +314,14 @@ class TaskStore(
             }
         }
         locked { saveTimers(timersUnlocked() - id) }
+    }
+
+    /** A timer whose task is no longer listed could never be stopped by hand. */
+    private fun stopRolled() {
+        val running = timers()
+        if (running.isEmpty()) return
+        val log = locked { TaskSyncState.load(stateFile).log }
+        running.keys.filter { wasRolled(log, it) }.forEach { stopTimer(it) }
     }
 
     /** Corrects the session recorded last; 0 takes it back. */
@@ -343,6 +373,7 @@ class TaskStore(
     fun finishItem(id: String, item: String, minutes: Long? = null): SyncTask {
         val task = requireNotNull(list().tasks.find { it.id == id }) { "No such task" }
         require(items(task).any { it.id == item }) { "No such item" }
+        require(minutes == null || minutes > 0) { "Minutes must be between 1 and 525600" }
         val running = id in timers()
         if (running) {
             stopTimer(id, "#$item", minutes)

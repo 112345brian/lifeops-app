@@ -29,10 +29,11 @@ internal object TaskCompletion {
         return task
     }
 
-    /** For tasks that arrived already done, from the computer or an import: whatever
-     * still runs for them stops. Part of [ReminderOutputs.sync]. */
+    /** For tasks that arrived already done, or were deleted on the computer or by a
+     * rule: whatever still runs for them stops. Part of [ReminderOutputs.sync]. */
     suspend fun settle(context: Context, db: LifeOpsDatabase) {
-        val done = TaskTimers.all(context).keys.filter { db.ownedTaskDao().getById(it)?.completed == true }
+        // Stopping the timer of a task that is gone just drops it.
+        val done = TaskTimers.all(context).keys.filter { db.ownedTaskDao().getById(it)?.completed != false }
         if (done.isEmpty()) return
         val repository = OwnedTaskRepository(db)
         done.forEach {

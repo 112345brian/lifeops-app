@@ -1,6 +1,13 @@
 package com.lifeops.briefing
 
 import android.app.Application
+import java.time.ZoneId
+import org.junit.Assert.assertThrows
+import org.json.JSONArray
+import com.lifeops.briefing.ui.openedForm
+import com.lifeops.briefing.sync.SyncTask
+import com.lifeops.briefing.scheduling.HourSets
+import com.lifeops.briefing.data.importFromFlowSavvy
 import androidx.room.Room
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
@@ -78,7 +85,7 @@ class DataReviewTest {
     private fun task(id: String) = runBlocking { db.ownedTaskDao().getById(id) }
 
     /** What the computer does with the shared log. */
-    private fun desktop(now: Long, change: (List<com.lifeops.briefing.sync.SyncTask>) -> List<com.lifeops.briefing.sync.SyncTask>) {
+    private fun desktop(now: Long, change: (List<SyncTask>) -> List<SyncTask>) {
         val log = cloud.fetch(null).ops
         val tasks = materialize(log)
         cloud.create(changes(log, tasks, change(tasks), "desk", now))
@@ -174,5 +181,92 @@ class DataReviewTest {
 
         assertTrue(TaskTimers.all(context).isEmpty())
         assertNull(Pomodoro.current(context))
+    }
+
+    @Test fun `no break is announced for a task deleted under the pomodoro`() = runBlocking {
+        val repository = OwnedTaskRepository(db)
+        val gone = repository.create("Essay", 3_600_000, 0)
+        Pomodoro.save(context, PomodoroSettings(on = true))
+        TaskTimers.start(context, gone.id, 1_000)
+        Pomodoro.started(context, repository, gone.id, 1_000)
+        db.ownedTaskDao().deleteById(gone.id)
+
+        Pomodoro.end(context, repository, 1_000 + 24 * 3_600_000)
+
+        assertNull(Pomodoro.current(context))
+        assertTrue(TaskTimers.all(context).isEmpty())
+    }
+
+    @Test fun `a failed upload still says the phone's tasks changed`() = runBlocking {
+        val now = System.currentTimeMillis()
+        sync(now)
+        desktop(now + 10) { listOf(SyncTask("local:desk", "From the computer", 600_000, earliestStartEpochMillis = 0)) }
+        OwnedTaskRepository(db).create("Mine", 600_000, 0)
+        cloud.refuseSends = true
+        var told = 0
+
+        assertThrows(SyncException::class.java) {
+            runBlocking { TaskSync.syncAndTell(db, cloud, stateFile, now + 20) { told++ } }
+        }
+
+        assertEquals(1, told)
+        assertEquals("From the computer", task("local:desk")!!.title)
+    }
+
+    private fun realState() = File(context.noBackupFilesDir, "task-sync.jsonl")
+
+    @Test fun `an edit made while sync is off is stamped when noticed then`() = runBlocking {
+        realState().delete()
+        val data = LifeOpsDatabase.getInstance(context)
+        data.ownedTaskDao().insert(OwnedTaskEntity("local:off", "Before", 600_000, earliestStartEpochMillis = 0))
+        TaskSync.sync(data, cloud, realState(), 1_000)
+        data.ownedTaskDao().update(data.ownedTaskDao().getById("local:off")!!.copy(title = "Phone"))
+
+        TaskSync.syncIfConfigured(context)
+
+        val op = TaskSyncState.load(realState()).log.single { it.set?.get("title") == "Phone" }
+        assertTrue(op.at <= System.currentTimeMillis())
+        // The computer's later word is later than that, and wins.
+        desktop(System.currentTimeMillis() + 1_000) { tasks -> tasks.map { it.copy(title = "Computer") } }
+        TaskSync.sync(data, cloud, realState(), System.currentTimeMillis() + 5_000)
+        assertEquals("Computer", data.ownedTaskDao().getById("local:off")!!.title)
+        data.ownedTaskDao().deleteById("local:off")
+        realState().delete()
+        Unit
+    }
+
+    @Test fun `a deleted FlowSavvy task is not reported as imported again`() = runBlocking {
+        realState().delete()
+        val list = { done: Boolean ->
+            JSONObject().put("items", JSONArray(if (done) emptyList() else listOf(JSONObject("""{"id":"1","title":"A"}"""))))
+        }
+        assertEquals(1, importFromFlowSavvy(db, list).added)
+        TaskSync.sync(db, cloud, realState(), 1_000)
+        db.ownedTaskDao().deleteById("flowsavvy:1")
+
+        val again = importFromFlowSavvy(db, list, deleted = TaskSync.deletedIds(context, db))
+
+        assertEquals(0, again.added)
+        assertNull(task("flowsavvy:1"))
+        realState().delete()
+        Unit
+    }
+
+    @Test fun `saving the phone form keeps what synced in while it was open`() = runBlocking {
+        val repository = OwnedTaskRepository(db)
+        val opened = repository.create("Essay", 3_600_000, 0, 5_000_000_000_000, priority = 1)
+        val untouched = openedForm(opened, HourSets(), ZoneId.systemDefault())
+        // The computer moves it while the form is open.
+        db.ownedTaskDao().update(opened.copy(deadlineEpochMillis = 6_000_000_000_000, priority = 2, listName = "Home"))
+
+        // Only the title is typed into.
+        val saved = repository.edit(opened.id, "Essay draft", untouched.durationMillis, untouched.deadlineEpochMillis,
+            untouched.priority, untouched.recurrence, untouched.kind, untouched.estimateGuessed, untouched.options,
+            opened = untouched)
+
+        assertEquals("Essay draft", saved.title)
+        assertEquals(6_000_000_000_000, saved.deadlineEpochMillis)
+        assertEquals(2, saved.priority)
+        assertEquals("Home", saved.listName)
     }
 }

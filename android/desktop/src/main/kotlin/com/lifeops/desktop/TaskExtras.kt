@@ -9,6 +9,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.TaskDetails
 import com.lifeops.briefing.data.Recurrence
+import com.lifeops.briefing.details
+import com.lifeops.briefing.sync.SyncTask
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
@@ -24,16 +26,43 @@ data class TaskExtras(
     /** A repeat rule; blank for none. */
     val repeat: String? = null,
     val details: TaskDetails? = null,
-)
+    /** What an edit form held when it opened; null writes every field given. */
+    val opened: TaskFormResult? = null,
+) {
+    /** What differs from [was]; details are taken one by one onto those of [current]. */
+    internal fun changedFrom(was: TaskExtras, current: SyncTask?): TaskExtras {
+        fun <T> picked(old: T, new: T, there: T) = if (old != new) new else there
+        val old = was.details
+        val new = details
+        val merged = if (old == null || new == null || current == null) new else current.details.let { now ->
+            if (old == new) null else TaskDetails(
+                picked(old.notes, new.notes, now.notes), picked(old.location, new.location, now.location),
+                picked(old.colour, new.colour, now.colour),
+                picked(old.bufferBeforeMinutes, new.bufferBeforeMinutes, now.bufferBeforeMinutes),
+                picked(old.bufferAfterMinutes, new.bufferAfterMinutes, now.bufferAfterMinutes),
+            )
+        }
+        return TaskExtras(
+            hours.takeIf { it != was.hours }, wholeBlock, minimumBlockMillis,
+            dropIfMissed.takeIf { it != was.dropIfMissed }, repeat.takeIf { it != was.repeat }, merged,
+        )
+    }
+}
 
-/** [picked] for a task due at [deadline], keeping how early the [old] rule opened each one. */
-internal fun repeatFor(picked: String, old: String?, deadline: Long?, zone: ZoneId): String? {
+/** [picked] for a task due at [deadline], keeping how early the [old] rule opened each one.
+ * A monthly rule keeps its day while the due date does not move: the 31st stays the
+ * 31st when changed in a short month. */
+internal fun repeatFor(picked: String, old: String?, oldDeadline: Long?, deadline: Long?, zone: ZoneId): String? {
     if (picked.isBlank()) return null
     val rule = requireNotNull(Recurrence.parse(picked)) { "Unreadable repeat" }
-    val day = deadline?.let { Instant.ofEpochMilli(it).atZone(zone).dayOfMonth }
+    fun date(at: Long) = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+    val before = Recurrence.parse(old)
+    val kept = before?.takeIf {
+        it.unit == Recurrence.Unit.MONTH && oldDeadline != null && deadline != null && date(oldDeadline) == date(deadline)
+    }?.dayOfMonth
     return rule.copy(
-        dayOfMonth = if (rule.unit == Recurrence.Unit.MONTH) day ?: rule.dayOfMonth else null,
-        leadMinutes = rule.leadMinutes ?: Recurrence.parse(old)?.leadMinutes,
+        dayOfMonth = if (rule.unit == Recurrence.Unit.MONTH) kept ?: deadline?.let { date(it).dayOfMonth } ?: rule.dayOfMonth else null,
+        leadMinutes = rule.leadMinutes ?: before?.leadMinutes,
     ).toJson()
 }
 
@@ -57,8 +86,10 @@ internal fun RepeatFields(repeat: Recurrence?, hasDeadline: Boolean, onPick: (Re
         (Recurrence.Unit.YEAR to false) to "Yearly",
     )
     FieldRow("Repeat") {
-        Pick(units.firstOrNull { it.first == repeat?.let { r -> r.unit to r.weekdays } }?.second ?: "Custom", units) { picked ->
-            onPick(picked?.let { (unit, weekdays) -> Recurrence(1, unit, afterDone = repeat?.afterDone == true, weekdays = weekdays) })
+        val current = repeat?.let { r -> r.unit to r.weekdays }
+        Pick(units.firstOrNull { it.first == current }?.second ?: "Custom", units) { picked ->
+            // Picking what is already there keeps its interval, days and end.
+            if (picked != current) onPick(picked?.let { (unit, weekdays) -> Recurrence(1, unit, afterDone = repeat?.afterDone == true, weekdays = weekdays) })
         }
     }
     val rule = repeat ?: return

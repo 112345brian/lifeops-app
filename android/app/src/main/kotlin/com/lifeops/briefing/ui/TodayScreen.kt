@@ -1,7 +1,7 @@
 package com.lifeops.briefing.ui
 
 import androidx.compose.ui.platform.LocalContext
-import com.lifeops.briefing.planningHours
+import com.lifeops.briefing.rememberPlanningHours
 import com.lifeops.briefing.data.PhoneCalendar
 import com.lifeops.briefing.data.TodayEvent
 import kotlinx.coroutines.withContext
@@ -184,7 +184,7 @@ fun TodayScreen(modifier: Modifier = Modifier) {
                     // refresh recomputes the rest.
                     briefing = data.briefing.quietFor(routines),
                     nextTasks = withLocalTasks(data.nextTasks.copy(events = phoneDay), owned,
-                        planningHours(LocalContext.current)),
+                        rememberPlanningHours()),
                     loading = loading,
                     notice = "No summary yet.".takeIf { !data.computed && !loading },
                     emptyTasksText = if (loading || !data.computed) "" else "Nothing outstanding.",

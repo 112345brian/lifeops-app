@@ -50,6 +50,8 @@ suspend fun importFromFlowSavvy(
     listHours: Map<String, String> = emptyMap(),
     /** What FlowSavvy calls its scheduling hours, by id. */
     hourNames: Map<String, String> = emptyMap(),
+    /** Tasks deleted here: they stay deleted. */
+    deleted: Set<String> = emptySet(),
 ): FlowSavvyImportResult {
     // Both reads finish before anything is written, so a failed one changes nothing.
     fun items(completed: Boolean): List<JSONObject> {
@@ -90,7 +92,7 @@ suspend fun importFromFlowSavvy(
             }
         }
         val here = dao.getAll()
-        val known = supersededRemoteIds(here)
+        val known = supersededRemoteIds(here) + deleted.mapNotNull(::flowSavvyOrigin)
         // A series FlowSavvy gave a new id is still the one already here.
         val replaced = here.filter { !it.completed && flowSavvyOrigin(it.id).let { id -> id != null && id !in remote } }
             .mapNotNull { task -> Recurrence.parse(task.recurrenceJson)?.let { task.title to it.pattern() } }.toSet()

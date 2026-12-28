@@ -14,6 +14,7 @@ import com.lifeops.briefing.data.isUntouchedSuccessor
 import com.lifeops.briefing.data.previousInstanceId
 import com.lifeops.briefing.remainingMillis
 import com.lifeops.briefing.spentMillis
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -22,7 +23,8 @@ import org.json.JSONTokener
  * Phone-local tasks shared between devices as an append-only set of operations.
  * Every device merges all of them.
  *
- * Merge rule: a delete is final. Otherwise each field takes the value with the
+ * Merge rule: a delete is final, except one made by rolling a missed repeat (see
+ * [TaskOp.seen]). Otherwise each field takes the value with the
  * highest (time, device, value). Merging is a set union, so file order,
  * duplicates and late arrivals do not change the result.
  */
@@ -128,7 +130,12 @@ private const val ITEM = "item:"
 private const val REVIVE = "revive"
 
 /** One device's change to one task. [set] is null for a delete. */
-data class TaskOp(val device: String, val at: Long, val id: String, val set: Map<String, Any?>?) {
+data class TaskOp(
+    val device: String, val at: Long, val id: String, val set: Map<String, Any?>?,
+    /** Only on the delete of a missed repeat: the work its device knew of. Work it did
+     * not know of brings the task back, so that dropping it cannot erase it. */
+    val seen: Set<String>? = null,
+) {
     fun toLine(): String = JSONObject().apply {
         put("v", 1)
         put("d", device)
@@ -136,6 +143,7 @@ data class TaskOp(val device: String, val at: Long, val id: String, val set: Map
         put("id", id)
         if (set == null) {
             put("del", true)
+            seen?.let { put("missed", JSONArray(it.sorted())) }
         } else {
             put("set", JSONObject().also { json -> set.forEach { (k, v) -> json.put(k, v ?: JSONObject.NULL) } })
         }
@@ -155,7 +163,11 @@ data class TaskOp(val device: String, val at: Long, val id: String, val set: Map
                 val device = (json.opt("d") as? String)?.takeIf { it.isNotBlank() } ?: return null
                 val id = (json.opt("id") as? String)?.takeIf { it.isNotBlank() } ?: return null
                 val at = json.opt("t").asLong()?.takeIf { it in 1..MAX_AT } ?: return null
-                if (json.opt("del") == true) return TaskOp(device, at, id, null)
+                if (json.opt("del") == true) {
+                    val missed = json.optJSONArray("missed")
+                    val seen = missed?.let { list -> (0 until list.length()).mapTo(mutableSetOf()) { list.getString(it) } }
+                    return TaskOp(device, at, id, null, seen)
+                }
                 val set = json.optJSONObject("set") ?: return null
                 val fields = linkedMapOf<String, Any?>()
                 set.keys().forEach { key ->
@@ -218,10 +230,7 @@ fun parseOps(content: String): List<TaskOp> = content.lineSequence().mapNotNull(
 /** The tasks that exist after [ops]. Ordered by ID. */
 fun materialize(ops: Collection<TaskOp>): List<SyncTask> =
     ops.groupBy { it.id }.toSortedMap().mapNotNull { (id, forTask) ->
-        val deletedAt = forTask.filter { it.set == null }.maxOfOrNull { it.at }
-        if (deletedAt != null && forTask.none { it.at > deletedAt && it.set?.get(REVIVE) == true }) {
-            return@mapNotNull null
-        }
+        if (isDeleted(forTask)) return@mapNotNull null
         val fields = mutableMapOf<String, Any?>()
         forTask.filter { it.set != null }.sortedWith(compareBy<TaskOp> { it.at }.thenBy { it.device }.thenBy { it.set.toSortedString() })
             .forEach { fields.putAll(it.set!!) }
@@ -279,6 +288,52 @@ fun materialize(ops: Collection<TaskOp>): List<SyncTask> =
         )
     }
 
+private fun isDeleted(forTask: List<TaskOp>): Boolean {
+    val deletes = forTask.filter { it.set == null }
+    val at = deletes.maxOfOrNull { it.at } ?: return false
+    if (forTask.any { it.at > at && it.set?.get(REVIVE) == true }) return false
+    if (deletes.any { it.seen == null }) return true
+    val seen = deletes.flatMapTo(mutableSetOf()) { it.seen.orEmpty() }
+    return work(forTask).all { it in seen }
+}
+
+/** Time logged and finishes, each named so that devices can tell which they know of. */
+private fun work(forTask: Collection<TaskOp>): Set<String> = buildSet {
+    forTask.forEach { op ->
+        op.set?.forEach { (key, value) ->
+            if (key.startsWith(SPENT) && value is Long && value > 0) add(key)
+            if (key == "completed" && value == true) add("done@${op.device}:${op.at}")
+        }
+    }
+}
+
+/** A timer's session written straight into the log, for a task that is no longer listed. */
+fun sessionOp(device: String, at: Long, id: String, entry: String, millis: Long, part: String?) =
+    TaskOp(device, at, id, buildMap {
+        put(SPENT + entry, millis)
+        if (part != null) put(PART + entry, part)
+    })
+
+/** True when [id] is gone only because its missed repeat was rolled on. */
+fun wasRolled(log: Collection<TaskOp>, id: String): Boolean {
+    val forTask = log.filter { it.id == id }
+    val deletes = forTask.filter { it.set == null }
+    return deletes.isNotEmpty() && deletes.all { it.seen != null } && isDeleted(forTask)
+}
+
+/** This task with what was changed between [base] and [edited]; the rest is kept, so a
+ * form saved late does not undo what arrived while it was open. */
+fun SyncTask.withChanges(base: SyncTask, edited: SyncTask): SyncTask {
+    val before = base.fields()
+    val changed = edited.fields().filter { (key, value) -> before[key] != value }
+    return materialize(listOf(TaskOp("edit", 1, id, fields() + changed))).single()
+}
+
+/** One line holding the whole task. */
+fun SyncTask.encode(): String = TaskOp("task", 1, id, fields()).toLine()
+
+fun decodeTask(line: String): SyncTask? = TaskOp.parse(line)?.let { materialize(listOf(it)).singleOrNull() }
+
 private fun Map<String, Any?>?.toSortedString() = this?.toSortedMap()?.toString().orEmpty()
 
 /**
@@ -296,7 +351,9 @@ fun changes(
     device: String,
     now: Long,
 ): List<TaskOp> {
-    var clock = maxOf(now - 1, log.maxOfOrNull { it.at } ?: 0)
+    val latest = log.maxOfOrNull { it.at } ?: 0
+    var clock = maxOf(now - 1, latest)
+    val derived = mutableListOf<TaskOp>()
     val old = before.associateBy { it.id }
     val said = materialize(log).associateBy { it.id }
     val deleted = log.filter { it.set == null }.mapTo(mutableSetOf()) { it.id }
@@ -329,9 +386,24 @@ fun changes(
                 task.fields()
             }
         }
-        if (set.isEmpty()) null else TaskOp(device, seed ?: ++clock, task.id, set)
+        // A figure the app worked out is stamped just past what was seen, not with the
+        // time, so a number the user gave on a device not yet heard from still wins.
+        val estimate = "estimatedDurationMillis"
+        val own = if (previous != null && task.estimateGuessed && estimate in set && "estimateGuessed" !in set) {
+            derived += TaskOp(device, latest + 1, task.id, mapOf(estimate to set[estimate]))
+            set - estimate
+        } else {
+            set
+        }
+        if (own.isEmpty()) null else TaskOp(device, seed ?: ++clock, task.id, own)
     }
     val kept = after.mapTo(mutableSetOf()) { it.id }
-    val deletes = before.filter { it.id !in kept && (it.id in said || it.id !in deleted) }.map { TaskOp(device, ++clock, it.id, null) }
-    return puts + deletes
+    val deletes = before.filter { it.id !in kept && (it.id in said || it.id !in deleted) }.map { gone ->
+        // Missed, and a later one of its series is here: rolled on, not deleted by the user.
+        val due = gone.deadlineEpochMillis
+        val rolled = gone.dropIfMissed && !gone.completed && due != null && due < now &&
+            after.any { later -> generateSequence(previousInstanceId(later.id), ::previousInstanceId).any { it == gone.id } }
+        TaskOp(device, ++clock, gone.id, null, if (rolled) work(log.filter { it.id == gone.id }) else null)
+    }
+    return puts + derived + deletes
 }

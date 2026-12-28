@@ -128,16 +128,13 @@ class TaskSyncTest {
         assertEquals(true, sync())
     }
 
-    /** The result is easy to drop, and dropping it leaves widgets stale. */
+    /** The result is easy to drop, and dropping it leaves widgets stale, so the app
+     * syncs only through syncAndTell, which cannot drop it. */
     @Test
-    fun `every caller of sync uses its result`() {
-        val calls = File("src/main/kotlin").walkTopDown().filter { it.extension == "kt" }.flatMap { file ->
-            val text = file.readText()
-            Regex("(TaskSync\\.sync|(?<![\\w.])sync)\\(\\s*LifeOpsDatabase").findAll(text)
-                .map { text.substring(0, it.range.first) }.toList()
-        }.toList()
-        assertEquals(1, calls.size)
-        assertTrue(calls.all { "val changed = withContext" in it })
+    fun `the app syncs only in the way that tells the widgets`() {
+        val sources = File("src/main/kotlin").walkTopDown().filter { it.extension == "kt" }.map { it.readText() }.toList()
+        assertEquals(1, sources.sumOf { Regex("TaskSync\\.sync\\(|(?<![\\w.])sync\\(db,").findAll(it).count() })
+        assertTrue(sources.any { Regex("syncAndTell\\(LifeOpsDatabase[^{]*\\{\\s*localTasksChanged").containsMatchIn(it) })
     }
 
     @Test

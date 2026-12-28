@@ -18,7 +18,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import com.lifeops.briefing.planningHours
+import com.lifeops.briefing.rememberPlanningHours
+import com.lifeops.briefing.data.OpenedForm
+import com.lifeops.briefing.scheduling.HourSets
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -75,37 +80,41 @@ fun TaskEditor(
     onSave: (TaskDraft) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
-    var problem by remember { mutableStateOf<String?>(null) }
-    var more by remember(task?.id) { mutableStateOf(false) }
-    var newList by remember(task?.id) { mutableStateOf(false) }
-    var customHours by remember(task?.id) { mutableStateOf(false) }
-    var pickingDuration by remember { mutableStateOf(false) }
-    var title by remember(task?.id) { mutableStateOf(task?.title ?: initialText.orEmpty()) }
-    var asTyped by remember(task?.id) { mutableStateOf(false) }
+    // Everything typed or picked is saveable, so rotating the phone keeps it.
+    var problem by rememberSaveable { mutableStateOf<String?>(null) }
+    var more by rememberSaveable(task?.id) { mutableStateOf(false) }
+    var newList by rememberSaveable(task?.id) { mutableStateOf(false) }
+    var customHours by rememberSaveable(task?.id) { mutableStateOf(false) }
+    var pickingDuration by rememberSaveable { mutableStateOf(false) }
+    var title by rememberSaveable(task?.id) { mutableStateOf(task?.title ?: initialText.orEmpty()) }
+    var asTyped by rememberSaveable(task?.id) { mutableStateOf(false) }
     // Null until the user gives one; what is shown meanwhile is learned.
-    var pickedMinutes by remember(task?.id) {
+    var pickedMinutes by rememberSaveable(task?.id) {
         mutableStateOf(task?.takeIf { !it.estimateGuessed }?.let { "${startingMinutes(it, it.kind.orEmpty(), 0)}" })
     }
-    var typedKind by remember(task?.id) { mutableStateOf(task?.let { it.kind.orEmpty() }) }
-    var pickedDeadline by remember(task?.id) {
+    var typedKind by rememberSaveable(task?.id) { mutableStateOf(task?.let { it.kind.orEmpty() }) }
+    var pickedDeadline by rememberSaveable(task?.id) {
         mutableStateOf(task?.deadlineEpochMillis?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it), zone) })
     }
-    var pickedPriority by remember(task?.id) { mutableStateOf(task?.priority) }
-    var pickedRepeat by remember(task?.id) { mutableStateOf(Recurrence.parse(task?.recurrenceJson)) }
-    var repeatPicked by remember(task?.id) { mutableStateOf(task != null) }
+    var pickedPriority by rememberSaveable(task?.id) { mutableStateOf(task?.priority) }
+    var pickedRepeat by rememberSaveable(task?.id, stateSaver = RepeatSaver) {
+        mutableStateOf(Recurrence.parse(task?.recurrenceJson))
+    }
+    var repeatPicked by rememberSaveable(task?.id) { mutableStateOf(task != null) }
     // Shown only while it means something: still ahead, or carried on to repeats.
-    var from by remember(task?.id) {
+    var from by rememberSaveable(task?.id) {
         mutableStateOf(task?.takeIf {
             it.earliestStartEpochMillis > System.currentTimeMillis() || Recurrence.parse(it.recurrenceJson)?.leadMinutes != null
         }?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it.earliestStartEpochMillis), zone) })
     }
-    var listName by remember(task?.id) { mutableStateOf(task?.listName.orEmpty()) }
-    val context = LocalContext.current
-    val sets = remember(task?.id) { planningHours(context).sets }
-    var hours by remember(task?.id) { mutableStateOf(sets.label(task?.hoursSpec)) }
-    var block by remember(task?.id) { mutableStateOf(if (task?.wholeBlock == true) 0L else blockMinutes(task)) }
-    var dropIfMissed by remember(task?.id) { mutableStateOf(task?.dropIfMissed ?: false) }
-    var details by remember(task?.id) {
+    var listName by rememberSaveable(task?.id) { mutableStateOf(task?.listName.orEmpty()) }
+    val sets = rememberPlanningHours().sets
+    // Null until picked: the named hours may arrive after the form does.
+    var pickedHours by rememberSaveable(task?.id) { mutableStateOf<String?>(null) }
+    val hours = pickedHours ?: sets.label(task?.hoursSpec)
+    var block by rememberSaveable(task?.id) { mutableStateOf(if (task?.wholeBlock == true) 0L else blockMinutes(task)) }
+    var dropIfMissed by rememberSaveable(task?.id) { mutableStateOf(task?.dropIfMissed ?: false) }
+    var details by rememberSaveable(task?.id, stateSaver = DetailsSaver) {
         mutableStateOf(task?.let {
             TaskDetails(it.notes, it.location, it.colour, it.bufferBeforeMinutes, it.bufferAfterMinutes)
         } ?: TaskDetails())
@@ -213,10 +222,10 @@ fun TaskEditor(
             FieldRow("during") {
                 Pick(hourChoices.firstOrNull { it.first == hours }?.second ?: hours, hourChoices + (NEW to "Custom")) {
                     customHours = it == NEW
-                    if (it != NEW) hours = it
+                    if (it != NEW) pickedHours = it
                 }
             }
-            if (customHours) OutlinedTextField(hours, { hours = it }, label = { Text("mon-fri 09:00-17:00") },
+            if (customHours) OutlinedTextField(hours, { pickedHours = it }, label = { Text("mon-fri 09:00-17:00") },
                 singleLine = true, modifier = Modifier.fillMaxWidth())
             FieldRow("Priority") {
                 val names = listOf(0 to "Normal", 1 to "High", 2 to "ASAP")
@@ -390,6 +399,36 @@ internal fun minimumBlockMillis(block: Long, task: OwnedTaskEntity?): Long = whe
     task != null && (block == 0L || block == blockMinutes(task)) -> task.minimumBlockMillis
     block == 0L -> 15 * 60_000L
     else -> block * 60_000
+}
+
+private val RepeatSaver = Saver<Recurrence?, String>(save = { it?.toJson().orEmpty() }, restore = { Recurrence.parse(it) })
+
+private val DetailsSaver = listSaver<TaskDetails, Any>(
+    save = { listOf(it.notes.orEmpty(), it.location.orEmpty(), it.colour.orEmpty(), it.bufferBeforeMinutes, it.bufferAfterMinutes) },
+    restore = {
+        fun text(at: Int) = (it[at] as String).takeIf { value -> value.isNotEmpty() }
+        TaskDetails(text(0), text(1), text(2), it[3] as Int, it[4] as Int)
+    },
+)
+
+/** What the edit form would save for [task] with nothing touched. */
+internal fun openedForm(task: OwnedTaskEntity, sets: HourSets, zone: ZoneId): OpenedForm {
+    val deadline = task.deadlineEpochMillis?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it), zone) }
+    val rule = savedRule(Recurrence.parse(task.recurrenceJson), deadline, task, zone)
+    val from = task.earliestStartEpochMillis.takeIf {
+        it > System.currentTimeMillis() || Recurrence.parse(task.recurrenceJson)?.leadMinutes != null
+    }
+    val kind = task.kind.orEmpty()
+    return OpenedForm(
+        task, task.title, startingMinutes(task, kind, 0) * 60_000,
+        deadline?.atZone(zone)?.toInstant()?.toEpochMilli(), task.priority, rule, kind, task.estimateGuessed,
+        TaskOptions(
+            availableFrom = from, listName = task.listName.orEmpty(), hours = sets.label(task.hoursSpec),
+            wholeBlock = task.wholeBlock, dropIfMissed = task.dropIfMissed && keepsRule(rule, task),
+            minimumBlockMillis = minimumBlockMillis(if (task.wholeBlock) 0 else blockMinutes(task), task),
+            details = TaskDetails(task.notes, task.location, task.colour, task.bufferBeforeMinutes, task.bufferAfterMinutes),
+        ),
+    )
 }
 
 /** A monthly rule follows its due date to another day, and otherwise keeps its day:

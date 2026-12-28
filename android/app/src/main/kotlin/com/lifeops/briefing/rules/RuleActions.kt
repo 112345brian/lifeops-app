@@ -1,6 +1,9 @@
 package com.lifeops.briefing.rules
 
+import androidx.room.withTransaction
 import com.lifeops.briefing.availability.RoutineGate
+import com.lifeops.briefing.availability.requireCanFinish
+import com.lifeops.briefing.toSync
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.withLead
 import com.lifeops.briefing.data.OwnedTaskEntity
@@ -79,6 +82,9 @@ internal class RuleActions(
                 db.ownedTaskDao().insertIfAbsent(listOf(task))
             }
             "update_task" -> {
+                val done = if (args.has("done")) args.getBoolean("done") else null
+                // Read and written in one go, so a sync in between is not undone.
+                val id = db.withTransaction {
                 val task = requireNotNull(localTask(args)) { "No such task" }
                 val estimate = args.minutes()?.times(60_000) ?: task.estimatedDurationMillis
                 val due = when {
@@ -92,17 +98,24 @@ internal class RuleActions(
                     null
                 }
                 val rule = reanchored(task.recurrenceJson, task.deadlineEpochMillis, due)
-                db.ownedTaskDao().update(
-                    task.copy(
-                        earliestStartEpochMillis = from ?: task.earliestStartEpochMillis,
-                        title = args.text("title") ?: task.title,
-                        estimatedDurationMillis = estimate,
-                        deadlineEpochMillis = due,
-                        recurrenceJson = if (from == null) rule else withLead(rule, from.takeIf { args.text("available_from") != null }, due),
-                        priority = if (args.has("priority")) args.getInt("priority") else task.priority,
-                    ),
+                val next = task.copy(
+                    earliestStartEpochMillis = from ?: task.earliestStartEpochMillis,
+                    title = args.text("title") ?: task.title,
+                    estimatedDurationMillis = estimate,
+                    deadlineEpochMillis = due,
+                    recurrenceJson = if (from == null) rule else withLead(rule, from.takeIf { args.text("available_from") != null }, due),
+                    priority = if (args.has("priority")) args.getInt("priority") else task.priority,
                 )
-                if (args.has("done")) complete(task.id, args.getBoolean("done"))
+                // A done that would be refused is refused before anything is written, or
+                // the retries on later ticks would keep writing over the user's edits.
+                if (done == true) {
+                    val all = db.ownedTaskDao().getAll().map { if (it.id == next.id) next.toSync() else it.toSync() }
+                    requireCanFinish(next.toSync(), System.currentTimeMillis(), all)
+                }
+                db.ownedTaskDao().update(next)
+                next.id
+                }
+                if (done != null) complete(id, done)
             }
             // A task already gone is what was asked for.
             "delete_task" -> localTask(args)?.let { db.ownedTaskDao().deleteById(it.id) }

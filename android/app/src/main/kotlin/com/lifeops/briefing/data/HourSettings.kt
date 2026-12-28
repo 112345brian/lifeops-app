@@ -1,5 +1,6 @@
 package com.lifeops.briefing.data
 
+import kotlinx.coroutines.flow.Flow
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Insert
@@ -24,6 +25,9 @@ data class HourSettingEntity(
 interface HourSettingDao {
     @Query("SELECT * FROM hour_settings")
     suspend fun getAll(): List<HourSettingEntity>
+
+    @Query("SELECT * FROM hour_settings")
+    fun observeAll(): Flow<List<HourSettingEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(rows: List<HourSettingEntity>)

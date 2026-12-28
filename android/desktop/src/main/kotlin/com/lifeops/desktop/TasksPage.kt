@@ -285,7 +285,7 @@ fun TasksPage(
             confirmButton = {
                 TextButton(enabled = value != null, onClick = {
                     if (running) {
-                        commands?.stopTimer(task.id, name, value?.takeIf { minutes != "$initial" && it > 0 })
+                        commands?.stopTimer(task.id, name, value?.takeIf { minutes != "$initial" })
                     } else {
                         commands?.fixLast(task.id, value!!)
                     }

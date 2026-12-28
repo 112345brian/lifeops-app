@@ -147,15 +147,8 @@ internal fun TaskForm(
     val readRepeat = read?.repeat?.toJson(read.deadline)
     val repeat = if (repeatPicked) pickedRepeat else pickedRepeat ?: Recurrence.parse(readRepeat)
 
-    fun save() {
-        if (title.isBlank()) return
+    fun result(): TaskFormResult {
         val count = minutes?.takeIf { it in 1..525_600 }
-        problem = when {
-            count == null && minutes != null -> "Check the minutes."
-            runCatching { sets.spec(hours) }.isFailure -> "Check the hours."
-            else -> null
-        }
-        if (problem != null) return
         val fromText = from?.let(::dueInput).orEmpty()
         val extras = TaskExtras(
             hours = hours,
@@ -166,12 +159,25 @@ internal fun TaskForm(
             repeat = if (repeatPicked) pickedRepeat?.toJson().orEmpty() else null,
             details = details,
         )
-        onSave(
-            TaskFormResult(
-                read?.title ?: title, count, deadline?.let(::dueInput).orEmpty(), priority, kind, readRepeat,
-                fromText.takeIf { task == null || it != shownFrom }, listName, extras,
-            ),
+        return TaskFormResult(
+            read?.title ?: title, count, deadline?.let(::dueInput).orEmpty(), priority, kind, readRepeat,
+            fromText.takeIf { task == null || it != shownFrom }, listName, extras,
         )
+    }
+
+    // The fields as the form opened, before anything was touched.
+    val opened = remember { task?.let { result() } }
+
+    fun save() {
+        if (title.isBlank()) return
+        problem = when {
+            minutes != null && minutes !in 1..525_600 -> "Check the minutes."
+            runCatching { sets.spec(hours) }.isFailure -> "Check the hours."
+            else -> null
+        }
+        if (problem != null) return
+        val saved = result()
+        onSave(saved.copy(extras = saved.extras.copy(opened = opened)))
     }
 
     // Once there are named sets they replace the presets.

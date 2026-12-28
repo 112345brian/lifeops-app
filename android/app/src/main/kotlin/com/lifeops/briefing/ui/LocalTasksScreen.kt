@@ -1,5 +1,12 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.lifeops.briefing.rememberPlanningHours
+import com.lifeops.briefing.sync.decodeTask
+import com.lifeops.briefing.sync.encode
+import com.lifeops.briefing.toEntity
+import com.lifeops.briefing.TaskSync
 import java.time.LocalTime
 import com.lifeops.briefing.scheduling.dayPlan
 import com.lifeops.briefing.scheduling.TimeSpan
@@ -41,7 +48,6 @@ import com.lifeops.briefing.data.*
 import com.lifeops.briefing.FlowSavvyClient
 import com.lifeops.briefing.WidgetConfigStore
 import com.lifeops.briefing.localTasksChanged
-import com.lifeops.briefing.planningHours
 import com.lifeops.briefing.TaskCompletion
 import com.lifeops.briefing.TaskTimers
 import com.lifeops.briefing.Pomodoro
@@ -74,14 +80,15 @@ fun LocalTasksScreen() {
     val tasks by db.ownedTaskDao().observeAll().collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
     var deleting by remember { mutableStateOf<OwnedTaskEntity?>(null) }
-    var editing by remember { mutableStateOf<OwnedTaskEntity?>(null) }
+    // The task as the form opened it; kept across a rotation with what was typed.
+    var editing by rememberSaveable(stateSaver = TaskSaver) { mutableStateOf<OwnedTaskEntity?>(null) }
     var imported by remember { mutableStateOf<String?>(null) }
     val prefs = remember(context) { context.getSharedPreferences("planning", Context.MODE_PRIVATE) }
     var hoursPerDay by remember { mutableStateOf(prefs.getInt("hoursPerDay", 3)) }
     var showSchedule by remember { mutableStateOf(prefs.getBoolean("daySchedule", false)) }
     var from by remember { mutableStateOf(LocalTime.ofSecondOfDay(prefs.getInt("dayFrom", 9 * 3600).toLong())) }
     var until by remember { mutableStateOf(LocalTime.ofSecondOfDay(prefs.getInt("dayUntil", 17 * 3600).toLong())) }
-    var adding by remember { mutableStateOf(false) }
+    var adding by rememberSaveable { mutableStateOf(false) }
     var options by remember { mutableStateOf(false) }
     var openId by remember { mutableStateOf<String?>(null) }
     var showDone by remember { mutableStateOf(false) }
@@ -121,7 +128,7 @@ fun LocalTasksScreen() {
             PhoneCalendar.busy(context, now, maxOf(endOfToday, lastDeadline?.let(Instant::ofEpochMilli) ?: endOfToday))
         }
     }
-    val hours = planningHours(context).copy(perDay = Duration.ofHours(hoursPerDay.toLong()))
+    val hours = rememberPlanningHours().copy(perDay = Duration.ofHours(hoursPerDay.toLong()))
     val verdicts = ownedFits(tasks, hours, now, zone, busyTime)
 
     Scaffold(
@@ -297,7 +304,7 @@ fun LocalTasksScreen() {
                             val lists = runCatching { client.listLists() }.getOrDefault(org.json.JSONObject())
                             val hoursAnswer = runCatching { client.listSchedulingHours() }.getOrDefault(org.json.JSONObject())
                             val hourSets = runCatching { flowSavvyHours(hoursAnswer) }.getOrDefault(emptyMap())
-                            importFromFlowSavvy(db, flowSavvyList(client), listNames = flowSavvyListNames(lists),
+                            importFromFlowSavvy(db, flowSavvyList(client), deleted = TaskSync.deletedIds(context, db), listNames = flowSavvyListNames(lists),
                                 hoursById = hourSets, listHours = flowSavvyListHours(lists),
                                 hourNames = flowSavvyHourNames(hoursAnswer))
                         }
@@ -430,7 +437,8 @@ fun LocalTasksScreen() {
                                 draft.options)
                         } else {
                             repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
-                                draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, draft.options)
+                                draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, draft.options,
+                                opened = openedForm(task, hours.sets, zone))
                         }
                         close()
                     }
@@ -462,6 +470,11 @@ fun LocalTasksScreen() {
         )
     }
 }
+
+private val TaskSaver = Saver<OwnedTaskEntity?, String>(
+    save = { it?.toSync()?.encode().orEmpty() },
+    restore = { decodeTask(it)?.toEntity() },
+)
 
 /** "Dec 17, 10 PM". */
 private fun shortStamp(at: Instant, zone: ZoneId): String {

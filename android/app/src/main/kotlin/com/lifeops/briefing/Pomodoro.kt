@@ -77,6 +77,12 @@ object Pomodoro {
     suspend fun end(context: Context, repository: OwnedTaskRepository, now: Long = System.currentTimeMillis()) {
         val block = current(context) ?: return
         if (now < block.endsAt || prefs(context).getBoolean("over", false)) return
+        // Deleted elsewhere while it ran: no break to take for it.
+        if (!repository.exists(block.task)) {
+            TaskTimers.discard(context, block.task)
+            clear(context)
+            return
+        }
         val s = settings(context)
         if (block.working) {
             TaskTimers.stop(context, repository, block.task, block.endsAt)
