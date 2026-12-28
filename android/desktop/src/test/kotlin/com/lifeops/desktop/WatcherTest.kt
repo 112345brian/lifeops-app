@@ -106,6 +106,47 @@ class WatcherTest {
     }
 
     @Test
+    fun `a suggestion goes when the tasks it is about are deleted or done`() {
+        twoTasks()
+        poll()
+        busy()
+        poll()
+        val written = Suggestion.load(dir)!!
+        val ids = store.list().tasks.map { it.id }.toSet()
+        assertTrue(written.tasks.isNotEmpty() && ids.containsAll(written.tasks))
+        assertTrue(written.stillApplies(ids))
+        assertTrue(written.stillApplies(setOf(written.tasks.first())))
+        assertFalse(written.stillApplies(emptySet()))
+        assertFalse(written.stillApplies(setOf("another task")))
+    }
+
+    @Test
+    fun `an answer to a request is about the task asked about, or the plan`() {
+        twoTasks()
+        poll()
+        val id = store.list().tasks.first().id
+        File(dir, "asks.jsonl").writeText(Ask("a1", now.toEpochMilli(), id).toLine() + "\n")
+        poll()
+        assertEquals(listOf(id), Suggestion.load(dir)!!.tasks)
+        File(dir, "asks.jsonl").appendText(Ask("a2", now.toEpochMilli()).toLine() + "\n")
+        poll()
+        assertEquals(emptyList<String>(), Suggestion.load(dir)!!.tasks)
+    }
+
+    @Test
+    fun `a suggestion keeps its tasks through the file, and one without them is about the plan`() {
+        val file = File(dir, SUGGESTION_FILE_NAME)
+        listOf(Suggestion("s1", 7, "**Move** it.", listOf("a", "b")), Suggestion("s2", 8, "Plan.")).forEach {
+            file.writeText(it.toJson())
+            assertEquals(it, Suggestion.load(dir))
+        }
+        // As written before suggestions named their tasks.
+        file.writeText("""{"id":"old","at":1,"text":"Move it."}""")
+        assertEquals(emptyList<String>(), Suggestion.load(dir)!!.tasks)
+        assertTrue(Suggestion.load(dir)!!.stillApplies(emptySet()))
+    }
+
+    @Test
     fun `one task to move is arithmetic, not a question`() {
         store.add("Essay", 240, "2027-01-05 22:00", priority = 1)
         store.add("Laundry", 30, "2027-01-05 22:00")

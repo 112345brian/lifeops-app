@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import androidx.compose.foundation.layout.Arrangement
+import com.lifeops.briefing.ui.markdownText
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.filled.Warning
@@ -133,8 +135,13 @@ fun DesktopApp(
                                 asks[null]?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                             }
                             suggestion?.let {
-                                Text("Suggestion", style = MaterialTheme.typography.titleSmall)
-                                SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                                Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer,
+                                    shape = MaterialTheme.shapes.medium) {
+                                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("Suggestion", style = MaterialTheme.typography.titleSmall)
+                                        SelectionContainer { Text(markdownText(it), style = MaterialTheme.typography.bodyMedium) }
+                                    }
+                                }
                                 Spacer(Modifier.height(12.dp))
                             }
                             TodayPage(state, shared.tasks, config.workHours.including(shared.hourSets), completingTaskId, commands, onComplete, now)

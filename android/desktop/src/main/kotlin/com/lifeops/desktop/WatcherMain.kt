@@ -155,13 +155,24 @@ private const val NO_ANSWER = "No answer. Ask again."
 const val SUGGESTION_FILE_NAME = "suggestion.json"
 private const val MAX_SUGGESTION = 1500
 
-data class Suggestion(val id: String, val at: Long, val text: String) {
-    fun toJson(): String = JSONObject().put("id", id).put("at", at).put("text", text).toString()
+data class Suggestion(
+    val id: String,
+    val at: Long,
+    val text: String,
+    /** The tasks it is about; empty when it is about the plan. */
+    val tasks: List<String> = emptyList(),
+) {
+    fun toJson(): String = JSONObject().put("id", id).put("at", at).put("text", text).put("tasks", JSONArray(tasks)).toString()
+
+    /** False once everything it talks about has been deleted or done. */
+    fun stillApplies(open: Set<String>): Boolean = tasks.isEmpty() || tasks.any { it in open }
 
     companion object {
         fun load(dir: File): Suggestion? = runCatching {
             val o = JSONObject(File(dir, SUGGESTION_FILE_NAME).readText())
-            Suggestion(o.getString("id"), o.getLong("at"), o.getString("text"))
+            val tasks = o.optJSONArray("tasks")
+            Suggestion(o.getString("id"), o.getLong("at"), o.getString("text"),
+                List(tasks?.length() ?: 0) { tasks!!.getString(it) })
         }.getOrNull()
     }
 }
@@ -234,17 +245,21 @@ class Watcher(
             is Reply.Answered -> {
                 val text = reply.text.take(MAX_SUGGESTION)
                 record(at, sent, "answered", text)
-                suggest(at, text)
+                suggest(at, text, sent)
                 return Poll(evaluation, reply, publish() ?: problem)
             }
         }
         return Poll(evaluation, reply, problem)
     }
 
-    private fun suggest(at: Instant, text: String) = writeAtomically(
-        File(stateDir, SUGGESTION_FILE_NAME),
-        Suggestion(UUID.randomUUID().toString(), at.toEpochMilli(), text).toJson(),
-    )
+    private fun suggest(at: Instant, text: String, about: List<Trigger>) {
+        // One about the plan as a whole stays; one about tasks goes when they do.
+        val tasks = if (about.any { it.taskId.isBlank() }) emptyList() else about.map { it.taskId }.distinct()
+        writeAtomically(
+            File(stateDir, SUGGESTION_FILE_NAME),
+            Suggestion(UUID.randomUUID().toString(), at.toEpochMilli(), text, tasks).toJson(),
+        )
+    }
 
     /**
      * The oldest request nothing has come of yet. Asking again is the point, so
@@ -320,7 +335,7 @@ class Watcher(
             is Reply.Answered -> {
                 val text = reply.text.take(MAX_SUGGESTION)
                 record(at, listOf(trigger), "answered", text)
-                suggest(at, text)
+                suggest(at, text, listOf(trigger))
                 set(AskState.ANSWERED, text)
             }
         }

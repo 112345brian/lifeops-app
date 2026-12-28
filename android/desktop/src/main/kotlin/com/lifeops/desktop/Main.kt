@@ -211,7 +211,10 @@ fun main() = application {
                         syncNow()
                     }
                 },
-                suggestion = suggestion?.takeIf { System.currentTimeMillis() - it.at < SUGGESTION_SHOWN_MS }?.text,
+                suggestion = suggestion?.takeIf { note ->
+                    System.currentTimeMillis() - note.at < SUGGESTION_SHOWN_MS &&
+                        note.stillApplies(shared.tasks.filterNot { it.completed }.map { it.id }.toSet())
+                }?.text,
                 asks = asks,
                 commands = commands,
                 breakdowns = DesktopBreakdownHost(breakdowns, ::actions, ::addFiles, attachProblem),
