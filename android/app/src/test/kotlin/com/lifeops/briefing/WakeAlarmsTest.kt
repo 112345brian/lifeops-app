@@ -45,9 +45,12 @@ class WakeAlarmsTest {
         val due = task(2, Instant.parse("2027-01-04T22:00:00Z"))
         val start = now.minusSeconds(3600)
         val event = listOf(TimeSpan(Instant.parse("2027-01-04T10:00:00Z"), Instant.parse("2027-01-04T12:00:00Z")))
-        fun keys(busy: List<TimeSpan>) = taskMoments(listOf(due), set, start, zone, busy).map { it.key }
-        assertEquals(listOf("due:t"), keys(emptyList()))
-        assertEquals(listOf("due:t", "short:t"), keys(event))
+        // Without the event the warning lies ahead. With it too little is left already, so it has no later time.
+        fun shortAt(busy: List<TimeSpan>) =
+            taskMoments(listOf(due), set, start, zone, busy).single { it.key == "short:t" }.start
+        assertFalse(ownedFits(listOf(due), set, start, zone).getValue("t").short)
+        assertTrue(shortAt(emptyList())!! > start)
+        assertEquals(null, shortAt(event))
         assertTrue(ownedFits(listOf(due), set, start, zone, event).getValue("t").short)
     }
 
