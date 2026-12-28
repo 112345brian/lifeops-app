@@ -39,6 +39,7 @@ fun main() = application {
         title = "LifeOps",
         state = rememberWindowState(size = DpSize(960.dp, 720.dp)),
     ) {
+        LaunchedEffect(Unit) { window.iconImages = windowIcons() }
         val settings = remember { DesktopSettings() }
         var config by remember { mutableStateOf(settings.load()) }
         var state by remember { mutableStateOf(DesktopState()) }
