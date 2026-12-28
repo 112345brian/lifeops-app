@@ -171,7 +171,19 @@ class RoutineRulesTest {
         assertTrue(without.nudges.any { "Partner" in it })
     }
 
+    @Test fun `an old Lua script stays stored, and Today says it is not running`() = runBlocking {
+        val lua = "function gym.check() gym.skip() end"
+        RuleStore(context).script = lua
+        val engine = RuleEngine { _, _ -> error(NOT_JAVASCRIPT) }
+        val (views, nudges) = RoutineRules.load(context, db, now, engine)
+        assertEquals(RoutineLog.load(db, now), views)
+        assertTrue(nudges.single().contains("not running"))
+        assertEquals(NOT_JAVASCRIPT, RuleStore(context).error)
+        assertEquals(lua, RuleStore(context).script)
+    }
+
     @Test fun `a failing script leaves the built-in rules and records why`() = runBlocking {
+        RuleStore(context).script = "function rules(input) {}"
         val engine = RuleEngine { _, _ -> error("boom") }
         val (views, nudges) = RoutineRules.load(context, db, now, engine)
         assertEquals(RoutineLog.load(db, now), views)
@@ -193,7 +205,7 @@ class RoutineRulesTest {
         val sources = main.walk().filter { it.extension == "kt" }.toList()
         val runners = sources.filter { file ->
             val code = file.readText()
-            "RuleEngine" in code || "RuleOutput" in code || "JavaScriptRuntime" in code || "LuaRuntime" in code || "RoutineScripts" in code
+            "RuleEngine" in code || "RuleOutput" in code || "JavaScriptRuntime" in code
         }.map { it.name }
         assertEquals(listOf("RoutineRules.kt"), runners)
         val desktop = File("../desktop/src/main/kotlin").walk().filter { it.extension == "kt" }

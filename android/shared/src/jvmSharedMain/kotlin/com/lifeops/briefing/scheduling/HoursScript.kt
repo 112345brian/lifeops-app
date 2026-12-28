@@ -20,12 +20,13 @@ import java.util.concurrent.Executors
  * for the weekday). It returns ranges such as ["07:00-10:00"], [] or "off" for
  * none, or nothing for the normal hours.
  *
- * It gets no clock and no randomness, and runs a whole calendar month at a time,
+ * It has rrule.js for calendar rules. It gets no clock and no randomness, and runs a whole calendar month at a time,
  * so every device works out the same hours whatever it asks for first.
  */
 
 const val MAX_SCRIPT_LENGTH = 10_000
-private const val TIMEOUT_MILLIS = 500L
+/** For a whole month; calendar rules count every date from their start. */
+private const val TIMEOUT_MILLIS = 2_000L
 private const val RETRY_NANOS = 60_000_000_000L
 private const val MAX_CACHED = 600
 
@@ -134,10 +135,10 @@ data class HoursScript(val source: String, val week: Map<DayOfWeek, List<DailyHo
 
         fun wrapped(source: String) = """
 const rules = (() => {
-  const user = (function (Date, Math) {
+  const user = (function (Math) {
 $source
 ;return typeof hours === "function" ? hours : null;
-  })(undefined, Object.create(globalThis.Math, { random: { value: undefined } }));
+  })(Object.create(globalThis.Math, { random: { value: undefined } }));
   return (input) => {
     if (!user) throw new Error("Define function hours(day)");
     return { days: input.days.map((day) => {

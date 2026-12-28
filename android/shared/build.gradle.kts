@@ -46,10 +46,9 @@ kotlin {
             // Refresh runs off the screen and reports through a StateFlow.
             api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
         }
-        // Runs the user's routine scripts: Lua (LuaJ), and older JavaScript ones (QuickJS).
+        // Runs the user's routine and hours scripts, all JavaScript.
         jvmSharedMain.dependencies {
             implementation("io.github.dokar3:quickjs-kt:1.1.4")
-            implementation("org.luaj:luaj-jse:3.0.1")
         }
         getByName("desktopMain").resources.srcDir("src/androidMain/res")
         getByName("desktopMain").dependencies {

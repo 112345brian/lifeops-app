@@ -154,7 +154,7 @@ class RuleEngine(private val runtime: ScriptRuntime) {
         overrides?.keys()?.forEach { id ->
             val base = states[id] ?: return@forEach
             val o = overrides.getJSONObject(id)
-            // JavaScript clears with null, Lua with false.
+            // null clears.
             fun changed(name: String): String? = (o.opt(name) as? String)?.takeIf { it.isNotBlank() }
             var window = base.window
             var notBefore = base.notBefore

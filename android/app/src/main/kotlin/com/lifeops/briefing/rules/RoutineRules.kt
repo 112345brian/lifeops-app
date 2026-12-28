@@ -98,12 +98,14 @@ data class RulePreview(
     val error: String?,
 )
 
+private const val NOT_RUNNING = "Your rule script is not JavaScript, so it is not running: see Settings > Rules"
+
 /**
  * Runs the stored script against this phone's data. Script actions never leave
  * this object: [tick] carries them out, and everything else only reads.
  */
 object RoutineRules {
-    private val engine = RuleEngine(RoutineScripts())
+    private val engine = RuleEngine(JavaScriptRuntime())
     private val actionLock = Mutex()
 
     /** Keeps a tick from acting while [block] changes what it reads. */
@@ -193,15 +195,7 @@ object RoutineRules {
                 r.title to words.joinToString(" · ")
             },
             nudges = out.nudges.map { it.text },
-            // Lua keys are bookkeeping: show what would be done instead.
-            actions = out.actions.filterNot { it.key.startsWith("lua:state:") }.map { a ->
-                val what = if (a.key.startsWith("lua:")) {
-                    a.args.optString("title").ifBlank { a.args.optString("text") }
-                } else {
-                    a.key
-                }
-                "${a.type} $what"
-            },
+            actions = out.actions.map { "${it.type} ${it.key}" },
             error = out.error,
         )
     }
@@ -219,8 +213,10 @@ object RoutineRules {
             val builtin = engine.evaluate(input).states
             val out = engine.evaluate(input, script)
             store.error = out.error
+            // A script left from before JavaScript must not just stop: Today says so.
+            val broken = listOfNotNull(NOT_RUNNING.takeIf { out.error != null && !isJavaScript(script) })
             RuledRoutines(
-                out.states, builtin, out.nudges.map { it.text },
+                out.states, builtin, broken + out.nudges.map { it.text },
                 closed = input.routines.filterNot { out.states[it.id]?.gate(input.hours)?.openAt(now) ?: true }
                     .map { it.id }.toSet(),
                 hours = input.hours,

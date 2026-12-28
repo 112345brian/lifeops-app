@@ -254,11 +254,6 @@ internal object RoutineRemoval {
     private fun forgetScriptValues(context: Context, id: String) {
         val store = RuleStore(context)
         val state = store.state
-        state.optJSONObject("lua")?.let { lua ->
-            lua.optJSONObject("values")?.remove(id)
-            lua.optJSONObject("seen")?.remove(id)
-            store.state = state
-        }
         store.labels = store.labels - id
     }
 }

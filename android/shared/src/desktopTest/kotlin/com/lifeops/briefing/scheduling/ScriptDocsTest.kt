@@ -2,7 +2,6 @@ package com.lifeops.briefing.scheduling
 
 import com.lifeops.briefing.Anchor
 import com.lifeops.briefing.rules.JavaScriptRuntime
-import com.lifeops.briefing.rules.LuaRuntime
 import com.lifeops.briefing.rules.RuleEngine
 import com.lifeops.briefing.rules.RuleInput
 import com.lifeops.briefing.rules.RuleRoutine
@@ -60,21 +59,6 @@ class ScriptDocsTest {
         assertEquals("Line 2", broken.substringBefore(":"))
     }
 
-    private val engine = RuleEngine(LuaRuntime())
-
-    @Test
-    fun everyDocumentedLuaNameExists() = runBlocking {
-        val fields = RULE_FIELDS.map { "local _ = gym.${it.first}" }
-        val methods = RULE_METHODS.map { "assert(gym.${it.first.substringBefore("(")}, \"${it.first}\")" }
-        val helpers = (RULE_HELPERS + RULE_VALUES).map { it.first.substringBefore("(") }
-            .filter { it !in RULE_VALUES.map { value -> value.first } }
-            .map { "assert($it, \"$it\")" }
-        val values = RULE_VALUES.map { "assert(${it.first} ~= nil, \"${it.first}\")" }
-        val script = "function gym.check()\n" + (fields + methods + helpers + values).joinToString("\n") + "\nend"
-        assertNull(engine.evaluate(input, script).error)
-        assertNull(engine.evaluate(input, EXAMPLE_LUA_RULE).error)
-    }
-
     @Test
     fun everyDocumentedJavaScriptInputExists() = runBlocking {
         val js = RuleEngine(JavaScriptRuntime())
@@ -88,5 +72,18 @@ class ScriptDocsTest {
         }"""
         assertNull(js.evaluate(input, script).error)
         assertNull(js.evaluate(input, EXAMPLE_JS_RULE).error)
+    }
+
+    @Test
+    fun theCalendarExamplesPickTheDatesTheySay() {
+        fun changed(script: String, from: String, length: Int) =
+            hoursPreview(HourSet("s", "S", week = emptyMap(), script = script), emptySet(), LocalDate.parse(from), length)
+                .also { assertNull(it.error) }
+        val last = changed(EXAMPLE_LAST_WEEKDAY_SCRIPT, "2027-01-01", 120).days.filter { it.ranges.isNotEmpty() }
+        assertEquals(listOf("2027-01-29", "2027-02-26", "2027-03-31", "2027-04-30"), last.map { it.date.toString() })
+        // [] on a day with no normal hours looks the same as nothing, so mark the other days.
+        val marked = EXAMPLE_EVERY_OTHER_WEEK_SCRIPT.replace("return [];", "return [\"01:00-02:00\"];")
+        val off = changed(marked, "2027-01-01", 75).days.filter { it.ranges.isNotEmpty() }
+        assertEquals(listOf("2027-01-04", "2027-01-18", "2027-02-15", "2027-03-01", "2027-03-15"), off.map { it.date.toString() })
     }
 }

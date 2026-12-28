@@ -11,6 +11,7 @@ import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.data.RoutineEntity
 import com.lifeops.briefing.rules.RoutineRules
+import com.lifeops.briefing.rules.RuleEngine
 import com.lifeops.briefing.rules.RuleStore
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -241,10 +242,12 @@ class RoutineSwitchTest {
         val input = RoutineRules.input(context, db, now)
         assertTrue(input.routines.isEmpty())
         assertEquals(builtIns, input.removed.map { it.id }.toSet())
-        RuleStore(context).script = "function partner.check() nudge(\"Call\") end\ngym.skip()"
-        val ruled = RoutineRules.current(context, db, now)
+        RuleStore(context).script = "function rules(input) {}"
+        // The script itself runs in shared's tests; QuickJS does not load in these.
+        val engine = RuleEngine { _, _ -> """{"routines":{"partner":{"due":true}}}""" }
+        val ruled = RoutineRules.current(context, db, now, engine)
         assertNull(RuleStore(context).error)
-        assertTrue(ruled.nudges.isEmpty())
+        assertTrue(ruled.states.isEmpty())
     }
 
     @Test fun theDigestSaysNothingAboutAnOffRoutine() = runBlocking {
