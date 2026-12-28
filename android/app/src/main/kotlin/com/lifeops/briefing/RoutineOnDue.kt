@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.data.activeRoutines
 import android.content.Context
 import android.util.Log
 import com.lifeops.briefing.availability.RoutineGate
@@ -7,7 +8,6 @@ import com.lifeops.briefing.availability.Span
 import com.lifeops.briefing.ui.windowTime
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
-import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.data.RoutineEntity
 import com.lifeops.briefing.data.toRoutine
 import org.json.JSONArray
@@ -88,9 +88,7 @@ internal suspend fun runRoutineOnDue(
     gates: Map<String, RoutineGate> = emptyMap(),
 ) = RoutineRemoval.lock.withLock {
     // Defaults are only written when the Routines screen is first opened.
-    val saved = db.routineDao().getAll()
-    val routines = saved + RoutineDefaults.ALL.filter { d -> saved.none { it.id == d.id } }
-    for (entity in routines) {
+    for (entity in db.routineDao().activeRoutines()) {
         try {
             val gate = gates[entity.id] ?: RoutineGate.of(entity.constraintsJson)
             runOnDue(context, db, entity, now, gymPlanned, flowSavvy, entity.id in silenced || !gate.openAt(now), gate)

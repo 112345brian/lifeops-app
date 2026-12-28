@@ -241,7 +241,10 @@ fun TodayScreen(modifier: Modifier = Modifier) {
                             }
                             Unit
                         },
-                        "Skip gym today" to { runAction("Skip gym") { PanelActionsClient.skipGym(context) } },
+                        *listOfNotNull(
+                            ("Skip gym today" to { runAction("Skip gym") { PanelActionsClient.skipGym(context); Unit } })
+                                .takeIf { routines.any { it.routine.id == "gym" } },
+                        ).toTypedArray(),
                         "Block today" to {
                             runAction("Block today") { PanelActionsClient.blockDay(context, LocalDate.now().toString()) }
                         },

@@ -212,6 +212,10 @@ internal class RealGymPlanFetch(private val client: FlowSavvyClient) : GymPlanFe
     }
 }
 
+/** Mark the blocks the planner made, so switching the gym off takes out only those. */
+internal const val GYM_PLANNER_NOTE = "Auto-scheduled by LifeOps."
+internal const val WIND_DOWN_TITLE = "Wind down — early gym"
+
 /** Real network-backed [GymTaskCreator]/[GymTaskDeleter]. Port
  * `_logged_create`'s `fs.create_task(**kwargs)` / `fs.delete_item(id)`. See
  * `ChoreCycle.kt`'s own kdoc on `RealChoreTaskCreator` for why
@@ -368,6 +372,8 @@ internal suspend fun runGymPlanCycle(
     val horizon = (0 until 7).map { today.plusDays(it.toLong()) }.toSet() // matches gym_input's own 7-day scheduling horizon for `scheduled`
 
     val persistedGym = db.routineDao().getById("gym")
+    // Off: books, deletes and warns about nothing. RoutineSwitch takes out what was booked.
+    if (persistedGym?.off == true) return GymPlan()
     val rules = gymRulesFrom(persistedGym)
 
     val fetched = fetch.fetch()
@@ -423,7 +429,7 @@ internal suspend fun runGymPlanCycle(
                         "endDateTime" to "${action.date}T${action.end}:00",
                         "bufferBeforeMinutes" to action.bufferBefore,
                         "bufferAfterMinutes" to action.bufferAfter,
-                        "notes" to "Auto-scheduled by LifeOps.",
+                        "notes" to GYM_PLANNER_NOTE,
                     ),
                 )
                 booked.addGym(action.date)
@@ -440,7 +446,7 @@ internal suspend fun runGymPlanCycle(
         if (!LocalDateTime.parse("${w.date}T${w.start}:00").isAfter(now)) continue
         creator.create(
             mapOf(
-                "title" to "Wind down — early gym",
+                "title" to WIND_DOWN_TITLE,
                 "isAutoScheduled" to false,
                 "startDateTime" to "${w.date}T${w.start}:00",
                 "endDateTime" to "${w.date}T${w.end}:00",

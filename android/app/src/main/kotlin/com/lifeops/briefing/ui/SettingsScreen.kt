@@ -1,5 +1,9 @@
 package com.lifeops.briefing.ui
 
+import android.os.Build
+import kotlinx.coroutines.CoroutineScope
+import com.lifeops.briefing.data.RoutineDefaults
+import com.lifeops.briefing.RoutineSwitch
 import com.lifeops.briefing.formatMoney
 import androidx.activity.compose.BackHandler
 import android.Manifest
@@ -203,6 +207,10 @@ fun SettingsScreen(context: Context, onClose: () -> Unit,
             }
             Rule()
 
+            SectionLabel("Routines")
+            BuiltInRoutines(context)
+            Rule()
+
             SectionLabel("Planning")
             ValueRow(
                 "Spending categories",
@@ -242,6 +250,7 @@ fun SettingsScreen(context: Context, onClose: () -> Unit,
             Rule()
             DesktopSyncRow(context)
             Rule()
+            SectionLabel("Calendar")
             CalendarRow(context)
             ReminderRows(context)
             Rule()
@@ -443,35 +452,58 @@ private fun CategoryPicker(
     }
 }
 
+/** One checkbox for each built-in routine; unticked is switched off. */
+@Composable
+internal fun BuiltInRoutines(context: Context) {
+    val db = remember(context) { LifeOpsDatabase.getInstance(context) }
+    val saved by remember(db) { db.routineDao().observeAll() }.collectAsState(emptyList())
+    RoutineDefaults.ALL.forEach { default ->
+        val routine = saved.firstOrNull { it.id == default.id } ?: default
+        val on = !routine.off
+        Row(
+            Modifier.fillMaxWidth().toggleable(value = on, role = Role.Checkbox) { value ->
+                val app = context.applicationContext
+                // Outlives the screen: leaving Settings must not leave it half switched.
+                CoroutineScope(Dispatchers.IO).launch { RoutineSwitch.set(app, db, default.id, value) }
+            }.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TickBox(on, MaterialTheme.colorScheme.onSurface)
+            Text(routine.title, Modifier.padding(start = 12.dp), fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+/** Weather reports run in the background, so only "all the time" counts as allowed. */
 @Composable
 private fun LocationRow(context: Context) {
-    var granted by remember { mutableStateOf(hasLocation(context)) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        granted = result.values.any { it }
+    val foreground = rememberOnResume { hasLocation(context) }
+    val all = rememberOnResume { hasBackgroundLocation(context) }
+    var refused by remember { mutableStateOf(false) }
+    val background = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        all.value = hasBackgroundLocation(context)
+        // Android stops asking after two refusals.
+        if (!ok) refused = true
     }
-    // Background location cannot be requested together with foreground on
-    // API 30+, so "All the time" is set in the system's app settings.
-    Column(Modifier.fillMaxWidth().padding(16.dp)) {
-        RowText(
-            "Location for weather",
-            if (granted) {
-                "Allowed. For background reports, choose \"All the time\" in system settings."
-            } else {
-                "Off"
-            },
-        )
-        TextButton(onClick = {
-            if (granted) {
-                context.startActivity(
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                        .setData(Uri.fromParts("package", context.packageName, null)),
-                )
-            } else {
-                launcher.launch(
-                    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
-                )
-            }
-        }) { Text(if (granted) "Open location settings" else "Allow location") }
+    val first = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        foreground.value = hasLocation(context)
+        all.value = hasBackgroundLocation(context)
+        if (!foreground.value) refused = true
+    }
+    PermissionRow("Location", all.value, if (foreground.value) "Allow all the time" else "Allow",
+        Modifier.padding(16.dp)) {
+        when {
+            refused -> context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(Uri.fromParts("package", context.packageName, null)),
+            )
+            !foreground.value -> first.launch(
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+            )
+            // Android 11+ answers this with its own settings page.
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+                background.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        }
     }
 }
 
@@ -532,6 +564,11 @@ private fun DesktopSyncRow(context: Context) {
         }
     }
 }
+
+private fun hasBackgroundLocation(context: Context): Boolean = hasLocation(context) &&
+    (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED)
 
 private fun hasLocation(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==

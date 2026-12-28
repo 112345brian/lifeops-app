@@ -26,14 +26,23 @@ internal interface RoutineTaskRemover {
     /** Unfinished tasks whose notes carry [marker]. */
     fun openTaskIds(marker: String): List<String>
     fun delete(id: String)
+    /** Unfinished blocks the gym planner booked. */
+    fun plannedGymIds(): List<String> = emptyList()
 }
 
 internal class RealRoutineTaskRemover(private val client: FlowSavvyClient) : RoutineTaskRemover {
-    override fun openTaskIds(marker: String): List<String> {
+    override fun openTaskIds(marker: String): List<String> = openIds { it.optString("notes").contains(marker) }
+
+    override fun plannedGymIds(): List<String> = openIds {
+        val title = it.optString("title")
+        title == WIND_DOWN_TITLE || (title == "Gym" && it.optString("notes").contains(GYM_PLANNER_NOTE))
+    }
+
+    private fun openIds(match: (JSONObject) -> Boolean): List<String> {
         val items = client.listItems(mapOf("itemType" to "task", "completed" to false))
             .optJSONArray("items") ?: JSONArray()
         return (0 until items.length()).map { items.getJSONObject(it) }
-            .filter { !it.optBoolean("completed") && it.optString("notes").contains(marker) }
+            .filter { !it.optBoolean("completed") && match(it) }
             .mapNotNull { it.optString("id").takeIf(String::isNotEmpty) }
     }
 
@@ -123,21 +132,50 @@ internal object RoutineRemoval {
         zone: ZoneId = ZoneId.systemDefault(),
     ) {
         require(RoutineLog.canDelete(id)) { "$id cannot be deleted" }
-        // A task finished on the computer must arrive as finished before anything is deleted.
+        syncBeforeDeleting(context, db, id)
+        takeBack(context, db, id, now, zone) { entity ->
+            remember(context, entity)
+            forgetScriptValues(context, id)
+            RoutineLog.delete(db, id)
+        }
+    }
+
+    /** For a built-in switched off: what it left pending goes; its row, history and script values stay. */
+    suspend fun clearPending(
+        context: Context, db: LifeOpsDatabase, id: String, now: Instant = Instant.now(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ) {
+        if (id == "gym") {
+            PrefsGymBookedStore(context).clear()
+            StickyNudges.publish(context, StickyNudges.GYM, null, now.atZone(zone).toLocalDate())
+            Reminders.cancel(context, StickyNudges.GYM)
+        }
+        takeBack(context, db, id, now, zone) {
+            val store = RuleStore(context)
+            store.labels = store.labels - id
+        }
+    }
+
+    /** A task finished on the computer must arrive as finished before anything is deleted. */
+    suspend fun syncBeforeDeleting(context: Context, db: LifeOpsDatabase, id: String) {
         if (db.ownedTaskDao().getAll().any { !it.completed && isFrom(it, id) }) TaskSync.syncIfConfigured(context)
+    }
+
+    private suspend fun takeBack(
+        context: Context, db: LifeOpsDatabase, id: String, now: Instant, zone: ZoneId,
+        last: suspend (RoutineEntity) -> Unit,
+    ) {
         val gone = mutableSetOf<String>()
         lock.withLock {
             RoutineRules.withoutActions {
                 val entity = db.routineDao().getById(id) ?: return@withoutActions
-                remember(context, entity)
                 pending(context).edit().putBoolean(id, true).commit()
                 db.ownedTaskDao().getAll().filter { !it.completed && isFrom(it, id) }.forEach {
                     removeTask(context, db, it.id)
                     gone += it.id
                 }
                 forgetNotices(context, id)
-                forgetScriptValues(context, id)
-                RoutineLog.delete(db, id)
+                last(entity)
             }
         }
         // Waits for a calendar update under way, then takes out what is still ahead.
@@ -159,7 +197,8 @@ internal object RoutineRemoval {
     suspend fun cleanFlowSavvy(context: Context, db: LifeOpsDatabase, remote: RoutineTaskRemover) = lock.withLock {
         for (id in pending(context).all.keys.toList()) {
             try {
-                remote.openTaskIds(marker(id)).forEach {
+                val planned = if (id == "gym") remote.plannedGymIds() else emptyList()
+                (remote.openTaskIds(marker(id)) + planned).distinct().forEach {
                     remote.delete(it)
                     db.taskCacheDao().deleteById(it)
                 }

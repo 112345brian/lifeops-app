@@ -94,11 +94,11 @@ internal object BriefingStore {
         }
 
     /** Changes the gym figures only; the task list is not a fresh one, so it confirms nothing. */
-    suspend fun setGym(context: Context, ring: GymRing) = change(context) { prefs ->
+    suspend fun setGym(context: Context, ring: GymRing?) = change(context) { prefs ->
         val next = nextTasksIn(prefs) ?: NextTasksState(tasks = emptyList())
         prefs[WidgetKeys.NEXT_TASKS_JSON] = next.copy(gymRing = ring).toJson()
         val briefing = briefingIn(prefs) ?: BriefingState.empty()
-        putBriefing(prefs, briefing.copy(gymLast7d = ring.gymLast7d, gymTarget = ring.gymTarget))
+        putBriefing(prefs, briefing.copy(gymLast7d = ring?.gymLast7d, gymTarget = ring?.gymTarget))
     }
 
     /** Hides a ticked task until the completion is confirmed -- see PendingRemovals. */

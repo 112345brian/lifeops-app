@@ -1,5 +1,9 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.material3.HorizontalDivider
+import androidx.core.app.NotificationManagerCompat
+import android.os.Build
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -42,6 +46,13 @@ fun ReminderRows(context: Context) {
     }
     var removeFinished by remember { mutableStateOf(ReminderSettings.removeFinished(context)) }
     var denied by remember { mutableStateOf(false) }
+    val calendarAllowed = rememberOnResume { LifeOpsCalendar.hasPermission(context) }
+    val notifyAllowed = rememberOnResume { NotificationManagerCompat.from(context).areNotificationsEnabled() }
+    var refused by remember { mutableStateOf(false) }
+    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        notifyAllowed.value = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        if (!it) refused = true
+    }
     fun apply() {
         val app = context.applicationContext
         // Outlives the screen: leaving Settings must not leave the calendar half done.
@@ -56,15 +67,11 @@ fun ReminderRows(context: Context) {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         val granted = LifeOpsCalendar.hasPermission(context)
         denied = !granted
+        calendarAllowed.value = granted
         if (granted) setCalendar(true)
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        SwitchRow("Notifications", notify) {
-            notify = it
-            ReminderSettings.setNotify(context, it)
-            apply()
-        }
-        SwitchRow("Add to calendar", calendar) {
+        SwitchRow("Put deadlines and routines in calendar", calendar, granted = calendarAllowed.value) {
             if (it && !LifeOpsCalendar.hasPermission(context)) launcher.launch(LifeOpsCalendar.PERMISSIONS)
             else setCalendar(it)
         }
@@ -84,16 +91,34 @@ fun ReminderRows(context: Context) {
                 )
             }) { Text("Open settings") }
         }
+        HorizontalDivider(thickness = 2.dp, color = MaterialTheme.colorScheme.outlineVariant)
+        if (!notifyAllowed.value) PermissionRow("Allow notifications", false, "Allow") {
+            // Before Android 13, or once refused, only system settings can turn them on.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !refused) {
+                askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                context.startActivity(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+                )
+            }
+        }
+        SwitchRow("Notifications", notify, granted = notifyAllowed.value) {
+            notify = it
+            ReminderSettings.setNotify(context, it)
+            apply()
+        }
     }
 }
 
 @Composable
-private fun SwitchRow(title: String, on: Boolean, set: (Boolean) -> Unit) {
+private fun SwitchRow(title: String, on: Boolean, granted: Boolean = false, set: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().toggleable(value = on, role = Role.Switch, onValueChange = set).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, Modifier.weight(1f), fontWeight = FontWeight.ExtraBold)
+        if (granted) GrantedMark(Modifier.padding(end = 12.dp))
         Switch(checked = on, onCheckedChange = null)
     }
 }

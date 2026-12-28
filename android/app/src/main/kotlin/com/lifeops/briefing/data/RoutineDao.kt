@@ -49,4 +49,20 @@ interface RoutineDao {
 
     @Query("SELECT * FROM routines ORDER BY id")
     fun observeAll(): Flow<List<RoutineEntity>>
+
+    @Query("UPDATE routines SET off = :off WHERE id = :id")
+    suspend fun setOff(id: String, off: Boolean)
 }
+
+/** Every routine, saved or still only a default, off ones included. */
+suspend fun RoutineDao.everyRoutine(): List<RoutineEntity> {
+    val saved = getAll()
+    return saved + RoutineDefaults.ALL.filter { d -> saved.none { it.id == d.id } }
+}
+
+/** The routines that are on. Whatever acts on or shows routines starts here. */
+suspend fun RoutineDao.activeRoutines(): List<RoutineEntity> = everyRoutine().filterNot { it.off }
+
+suspend fun RoutineDao.offIds(): Set<String> = getAll().filter { it.off }.map { it.id }.toSet()
+
+suspend fun RoutineDao.isOff(id: String): Boolean = getById(id)?.off == true

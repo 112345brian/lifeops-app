@@ -1,5 +1,7 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.data.offIds
+import com.lifeops.briefing.data.isOff
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.data.PhoneCalendar
 import java.time.LocalDate
@@ -260,10 +262,18 @@ internal suspend fun computeGymRing(db: LifeOpsDatabase, now: LocalDateTime): Gy
     )
 }
 
+/** [computeGymRing], or null while the gym routine is off. */
+internal suspend fun gymRingIfOn(db: LifeOpsDatabase, now: LocalDateTime): GymRing? =
+    if (db.routineDao().isOff("gym")) null else computeGymRing(db, now)
+
+/** Days since [id] was last logged; null if never, or while it is off. */
+private suspend fun socialDays(db: LifeOpsDatabase, id: String, now: LocalDateTime): Int? =
+    if (db.routineDao().isOff(id)) null else daysSince(db.historyEventDao().getLastTimestampForDomain(id), now)
+
 /** Updates today's partner and friends counts as soon as one is logged. */
 internal suspend fun refreshSocialStateForAllWidgets(context: Context, db: LifeOpsDatabase, now: LocalDateTime) {
-    val partner = daysSince(db.historyEventDao().getLastTimestampForDomain("partner"), now)
-    val friends = daysSince(db.historyEventDao().getLastTimestampForDomain("friends"), now)
+    val partner = socialDays(db, "partner", now)
+    val friends = socialDays(db, "friends", now)
     BriefingStore.updateBriefing(context) { it.copy(partnerDaysSince = partner, friendDaysSince = friends) }
 }
 
@@ -292,7 +302,7 @@ internal suspend fun refreshSocialStateForAllWidgets(context: Context, db: LifeO
  * between ticks (e.g. weather/temperature).
  */
 internal suspend fun refreshGymStateForAllWidgets(context: Context, db: LifeOpsDatabase, now: LocalDateTime) {
-    val gymRing = RoutineRules.current(context, db, now).apply(computeGymRing(db, now))
+    val gymRing = gymRingIfOn(db, now)?.let { RoutineRules.current(context, db, now).apply(it) }
     BriefingStore.setGym(context, gymRing)
 }
 
@@ -310,6 +320,8 @@ internal suspend fun computeGymPlanRespectingBlocks(
     db: LifeOpsDatabase, now: LocalDateTime, busyEvenings: Set<LocalDate> = emptySet(),
 ): GymPlan {
     val persistedGym = db.routineDao().getById("gym")
+    // Off: nothing to plan and no alert.
+    if (persistedGym?.off == true) return GymPlan()
     val rules = gymRulesFrom(persistedGym)
     val today = now.toLocalDate()
     val completedDates = gymCompletedInTrailingWindow(db, today)
@@ -351,9 +363,11 @@ internal suspend fun applyGymPlanAlertToNudges(context: Context, alertText: Stri
 private fun daysSince(lastEpochMillis: Long?, now: LocalDateTime): Int? =
     lastEpochMillis?.let { Duration.between(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDateTime(), now).toDays().toInt() }
 
-/** The saved routine for [id], or [default] when none is saved or it is unreadable. */
-private suspend fun persistedRoutine(db: LifeOpsDatabase, id: String, default: Routine): Routine =
-    db.routineDao().getById(id)?.let { runCatching { it.toRoutine() }.getOrNull() } ?: default
+/** The saved routine for [id], or [default] when none is saved or it is unreadable; null while it is off. */
+private suspend fun persistedRoutine(db: LifeOpsDatabase, id: String, default: Routine): Routine? {
+    val saved = db.routineDao().getById(id) ?: return default
+    return if (saved.off) null else runCatching { saved.toRoutine() }.getOrNull() ?: default
+}
 
 private suspend fun isRoutineSkipped(db: LifeOpsDatabase, routine: Routine, done: List<String>, now: LocalDateTime): Boolean =
     isSkipped(routine.times, routine.perDays, db.historyEventDao().getTimestampsIsoForDomain("${routine.id}_skip"), done, now)
@@ -368,21 +382,24 @@ internal suspend fun computeSocialNudges(
     now: LocalDateTime,
     silenced: Set<String> = emptySet(),
 ): List<String> {
-    val partnerRoutine = persistedRoutine(db, "partner", partnerRoutine())
-    val friendsRoutine = persistedRoutine(db, "friends", friendsRoutine())
-    suspend fun days(routine: Routine): Int? {
-        if (routine.id in silenced) return null
+    val partner = persistedRoutine(db, "partner", partnerRoutine())
+    val friends = persistedRoutine(db, "friends", friendsRoutine())
+    suspend fun days(routine: Routine?): Int? {
+        if (routine == null || routine.id in silenced) return null
         val done = db.historyEventDao().getTimestampsIsoForDomain(routine.id)
         if (isRoutineSkipped(db, routine, done, now)) return null
         return daysSince(db.historyEventDao().getLastTimestampForDomain(routine.id), now)
     }
-    return plan(days(partnerRoutine), days(friendsRoutine), partnerRoutine, friendsRoutine).nudges
+    return plan(
+        days(partner), days(friends),
+        partner ?: partnerRoutine(), friends ?: friendsRoutine(),
+    ).nudges
 }
 
 /** Meal-due nudge: the "meal" history against the saved meal routine
  * (`MealSchedule.kt`'s default otherwise). A skip silences it. */
 internal suspend fun computeMealNudge(db: LifeOpsDatabase, now: LocalDateTime): String? {
-    val routine = persistedRoutine(db, "meal", mealRoutine())
+    val routine = persistedRoutine(db, "meal", mealRoutine()) ?: return null
     val done = db.historyEventDao().getTimestampsIsoForDomain("meal")
     if (isRoutineSkipped(db, routine, done, now)) return null
     return if (status(routine, done, now).due) "Meal prep is due -- plan groceries and cook." else null
@@ -394,14 +411,17 @@ internal suspend fun computeMealNudge(db: LifeOpsDatabase, now: LocalDateTime): 
 internal data class ComputeTickResult(
     val nextTasks: NextTasksState,
     val attention: AttentionResult,
-    val gymLast7d: Int,
-    val gymTarget: Int,
+    /** Null, with [gymTarget], while the gym routine is off. */
+    val gymLast7d: Int?,
+    val gymTarget: Int?,
     val discretionaryDollars: Int?,
     val courseworkHoursNext7d: Double,
     val nudges: List<String>,
     val partnerDaysSince: Int? = null,
     val friendDaysSince: Int? = null,
     val hasLocalTasks: Boolean = false,
+    /** Built-in routines switched off; their stored figures are cleared. */
+    val off: Set<String> = emptySet(),
 )
 
 /**
@@ -457,7 +477,7 @@ internal suspend fun runComputeTick(
         short.map { it.reason }).distinct()
     val hoursNext7d = courseworkHoursNext7d(assignments)
 
-    val gymRing = computeGymRing(db, now).let { rules?.apply(it) ?: it }
+    val gymRing = gymRingIfOn(db, now)?.let { rules?.apply(it) ?: it }
     val silenced = rules?.silenced.orEmpty()
     val nudges = computedNudges(db, now, rules)
 
@@ -466,8 +486,8 @@ internal suspend fun runComputeTick(
         courseworkAtRisk = courseworkAtRisk,
         dueToday = dueToday,
         discretionaryDollars = discretionaryDollars?.toDouble(),
-        gymLast7d = gymRing.gymLast7d.takeUnless { gymRing.color == GYM_SKIPPED || "gym" in silenced },
-        gymTarget = gymRing.gymTarget,
+        gymLast7d = gymRing?.takeUnless { it.color == GYM_SKIPPED || "gym" in silenced }?.gymLast7d,
+        gymTarget = gymRing?.gymTarget,
     )
     // See this file's top-level kdoc + OnDeviceSystemHealth.kt for the
     // real on-device SystemHealth design [systemHealth] now carries.
@@ -484,13 +504,14 @@ internal suspend fun runComputeTick(
     return ComputeTickResult(
         nextTasks = nextTasksState,
         attention = attention,
-        gymLast7d = gymRing.gymLast7d,
-        gymTarget = gymRing.gymTarget,
+        gymLast7d = gymRing?.gymLast7d,
+        gymTarget = gymRing?.gymTarget,
         discretionaryDollars = discretionaryDollars,
         courseworkHoursNext7d = hoursNext7d,
         nudges = nudges,
-        partnerDaysSince = daysSince(db.historyEventDao().getLastTimestampForDomain("partner"), now),
-        friendDaysSince = daysSince(db.historyEventDao().getLastTimestampForDomain("friends"), now),
+        partnerDaysSince = socialDays(db, "partner", now),
+        friendDaysSince = socialDays(db, "friends", now),
+        off = db.routineDao().offIds(),
         hasLocalTasks = owned.any { it.remainingDurationMillis > 0 },
     )
 }
@@ -537,8 +558,8 @@ internal suspend fun applyComputeTickResult(context: Context, result: ComputeTic
                 )
             },
             nudges = result.nudges + StickyNudges.active(context, java.time.LocalDate.now()),
-            partnerDaysSince = result.partnerDaysSince ?: current.partnerDaysSince,
-            friendDaysSince = result.friendDaysSince ?: current.friendDaysSince,
+            partnerDaysSince = result.partnerDaysSince ?: current.partnerDaysSince.takeUnless { "partner" in result.off },
+            friendDaysSince = result.friendDaysSince ?: current.friendDaysSince.takeUnless { "friends" in result.off },
             fetchedAtEpochMillis = System.currentTimeMillis(),
         )
     }

@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.data.offIds
 import android.content.Context
 import android.util.Log
 import com.lifeops.briefing.data.LifeOpsDatabase
@@ -83,12 +84,15 @@ internal suspend fun buildDigestFacts(db: LifeOpsDatabase, now: LocalDateTime): 
             .distinct()
             .count()
 
+    val off = db.routineDao().offIds()
     return JSONObject().apply {
-        put("gym_done", daysWith("gym"))
-        put("gym_target", db.routineDao().getById("gym")?.timesPerWindow ?: GYM_DEFAULT_TARGET)
+        if ("gym" !in off) {
+            put("gym_done", daysWith("gym"))
+            put("gym_target", db.routineDao().getById("gym")?.timesPerWindow ?: GYM_DEFAULT_TARGET)
+        }
         put("chores_done", daysWith("laundry") + daysWith("clean_room") + daysWith("clean_bathroom"))
-        put("saw_partner", daysWith("partner"))
-        put("saw_friends", daysWith("friends"))
+        if ("partner" !in off) put("saw_partner", daysWith("partner"))
+        if ("friends" !in off) put("saw_friends", daysWith("friends"))
     }
 }
 

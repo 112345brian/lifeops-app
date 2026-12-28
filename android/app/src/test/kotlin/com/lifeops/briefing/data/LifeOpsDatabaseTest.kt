@@ -408,7 +408,7 @@ class LifeOpsDatabaseTest {
         fun open() = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
             .allowMainThreadQueries()
             .addMigrations(LifeOpsDatabase.MIGRATION_6_7, LifeOpsDatabase.MIGRATION_7_8, LifeOpsDatabase.MIGRATION_8_9,
-                LifeOpsDatabase.MIGRATION_9_10).build()
+                LifeOpsDatabase.MIGRATION_9_10, LifeOpsDatabase.MIGRATION_10_11).build()
         // Only `routines` (7) and `owned_tasks` (8) changed since 6, so those are put back.
         open().apply { openHelper.writableDatabase }.close()
         SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use {
@@ -457,7 +457,7 @@ class LifeOpsDatabaseTest {
         val name = "migration-8-9.db"
         context.deleteDatabase(name)
         fun open() = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
-            .allowMainThreadQueries().addMigrations(LifeOpsDatabase.MIGRATION_8_9, LifeOpsDatabase.MIGRATION_9_10).build()
+            .allowMainThreadQueries().addMigrations(LifeOpsDatabase.MIGRATION_8_9, LifeOpsDatabase.MIGRATION_9_10, LifeOpsDatabase.MIGRATION_10_11).build()
         open().apply { openHelper.writableDatabase }.close()
         SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use {
             it.execSQL("DROP TABLE hour_settings")
@@ -503,7 +503,7 @@ class LifeOpsDatabaseTest {
         val name = "migration-9-10.db"
         context.deleteDatabase(name)
         fun open() = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
-            .allowMainThreadQueries().addMigrations(LifeOpsDatabase.MIGRATION_9_10).build()
+            .allowMainThreadQueries().addMigrations(LifeOpsDatabase.MIGRATION_9_10, LifeOpsDatabase.MIGRATION_10_11).build()
         open().apply { openHelper.writableDatabase }.close()
         SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use {
             ownedTasksBeforeEight(it)

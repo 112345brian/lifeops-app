@@ -23,6 +23,11 @@ internal class PrefsGymBookedStore(context: Context) : GymBookedStore {
         prefs.edit().putStringSet(key, kept).commit()
     }
 
+    /** Forgets every booking, so a day taken out with the gym switched off is booked again. */
+    fun clear() {
+        prefs.edit().clear().commit()
+    }
+
     override fun gymDates() = read("gym")
     override fun windDownDates() = read("wind_down")
     override fun addGym(date: LocalDate) = add("gym", date)

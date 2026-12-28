@@ -1,0 +1,1 @@
+Android: deleting a built-in routine switches it off; Settings has a checkbox to turn it back on. Granted permissions show a green tick, and the two calendar switches are now "Show my events" and "Put deadlines and routines in calendar".

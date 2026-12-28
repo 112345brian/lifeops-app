@@ -108,6 +108,8 @@ class BriefingWidget : GlanceAppWidget() {
                 PhoneCalendar.addToday(context, synced)
             }
             val configJson = prefs[WidgetKeys.DISPLAY_CONFIG_JSON]
+            // Drawn without what is switched off, even before the figures are worked out again.
+            val off = routines.filter { it.off }.map { it.id }.toSet()
             val config = try {
                 if (configJson != null) WidgetDisplayConfig.fromJson(configJson) else fallbackConfig
             } catch (e: org.json.JSONException) {
@@ -121,7 +123,8 @@ class BriefingWidget : GlanceAppWidget() {
             val ruleLabels = RuleStore(context).labels
 
             GlanceTheme {
-                BriefingContent(briefing, withLocalTasks(nextTasks, owned, planningHours(context)), config, phoneWeather = phoneWeather, ruleLabels = ruleLabels,
+                BriefingContent(briefing.withoutRoutines(off),
+                    withLocalTasks(nextTasks.withoutRoutines(off), owned, planningHours(context)), config, phoneWeather = phoneWeather, ruleLabels = ruleLabels,
                     cadence = socialCadence(routines))
             }
         }

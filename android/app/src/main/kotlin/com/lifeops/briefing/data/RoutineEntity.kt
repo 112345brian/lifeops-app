@@ -1,5 +1,6 @@
 package com.lifeops.briefing.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.lifeops.briefing.Anchor
@@ -77,6 +78,8 @@ data class RoutineEntity(
     val endAfter: Int? = null,
     /** When [endAfter] was set; earlier history does not count. */
     val endCountFrom: Long? = null,
+    /** A built-in switched off: kept with its settings and history, used by nothing. */
+    @ColumnInfo(defaultValue = "0") val off: Boolean = false,
 ) {
     companion object {
         const val ANCHOR_WINDOW = "window"

@@ -125,7 +125,7 @@ internal class RuleActions(
 
     /** The routine whose check or done asked for this, if it exists. */
     private suspend fun madeBy(args: JSONObject): String? =
-        args.text("routine")?.takeIf { db.routineDao().getById(it) != null }
+        args.text("routine")?.takeIf { db.routineDao().getById(it)?.off == false }
 
     private suspend fun localTask(args: JSONObject): OwnedTaskEntity? {
         val id = requireNotNull(args.text("id")) { "A task id is needed" }

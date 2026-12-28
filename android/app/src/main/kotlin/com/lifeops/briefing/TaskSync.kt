@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.data.everyRoutine
 import android.content.Context
 import android.util.Log
 import androidx.room.withTransaction
@@ -122,7 +123,8 @@ object TaskSync {
         }
         // Before the cursor is saved, so a crash fetches them again; applying twice does nothing.
         fetched.routineEdits.sortedBy { it.at }.forEach { edit ->
-            val routine = routinesWithDefaults(db).find { it.id == edit.routine } ?: return@forEach
+            // Off ones too: the edit is kept for when it is on again.
+            val routine = db.routineDao().everyRoutine().find { it.id == edit.routine } ?: return@forEach
             val constraints = edit.applyTo(routine.constraintsJson) ?: return@forEach
             db.routineDao().upsert(routine.copy(constraintsJson = constraints))
             changed = true

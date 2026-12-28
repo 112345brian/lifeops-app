@@ -225,7 +225,7 @@ object RoutineRules {
 
     internal suspend fun input(context: Context, db: LifeOpsDatabase, now: LocalDateTime): RuleInput {
         db.routineDao().insertIfAbsent(RoutineDefaults.ALL)
-        val routines = db.routineDao().getAll()
+        val (off, routines) = db.routineDao().getAll().partition { it.off }
         val since = now.minusDays(HISTORY_DAYS).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val history = db.historyEventDao().getSince(since).map {
             RuleEvent(it.domain.removeSuffix("_skip"), it.toIsoLocalDateTime(), skipped = it.domain.endsWith("_skip"))
@@ -239,7 +239,11 @@ object RoutineRules {
                 RuleRoutine(it.id, it.title, it.timesPerWindow, it.perDays, anchor, gate.window, gate.notBefore)
             },
             history = history,
-            removed = store.removed.filter { gone -> routines.none { it.id == gone.id } },
+            // A switched-off routine answers to its name like a removed one, so a script naming it still runs.
+            removed = store.removed.filter { gone -> (routines + off).none { it.id == gone.id } } + off.map {
+                val anchor = if (it.anchor == RoutineEntity.ANCHOR_SINCE_LAST) Anchor.SINCE_LAST else Anchor.WINDOW
+                RuleRoutine(it.id, it.title, it.timesPerWindow, it.perDays, anchor)
+            },
             facts = facts(context, db, now, routines, store),
             state = store.state,
         )

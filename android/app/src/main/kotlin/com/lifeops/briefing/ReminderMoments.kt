@@ -1,8 +1,8 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.data.activeRoutines
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
-import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.data.RoutineEntity
 import com.lifeops.briefing.data.ownedFits
 import com.lifeops.briefing.availability.RoutineGate
@@ -77,11 +77,8 @@ internal fun taskMoments(
     }
 }
 
-/** Saved routines plus the defaults not saved yet. */
-internal suspend fun routinesWithDefaults(db: LifeOpsDatabase): List<RoutineEntity> {
-    val saved = db.routineDao().getAll()
-    return saved + RoutineDefaults.ALL.filter { d -> saved.none { it.id == d.id } }
-}
+/** Saved routines plus the defaults not saved yet, less those switched off. */
+internal suspend fun routinesWithDefaults(db: LifeOpsDatabase): List<RoutineEntity> = db.routineDao().activeRoutines()
 
 /**
  * The morning a routine that notifies next comes due. Only those counted from

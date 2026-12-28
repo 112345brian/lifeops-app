@@ -190,8 +190,12 @@ class WidgetConfigActivity : ComponentActivity() {
             fallback
         }
         val stored = BriefingStore.read(this)
-        val cadence = socialCadence(LifeOpsDatabase.getInstance(this).routineDao().getAll())
-        return ConfigScreenData(config, stored.briefing, stored.nextTasks, cadence, RuleStore(this).labels)
+        val routines = LifeOpsDatabase.getInstance(this).routineDao().getAll()
+        val off = routines.filter { it.off }.map { it.id }.toSet()
+        return ConfigScreenData(
+            config, stored.briefing?.withoutRoutines(off), stored.nextTasks?.withoutRoutines(off),
+            socialCadence(routines), RuleStore(this).labels,
+        )
     }
 
     private suspend fun saveAndFinish(appWidgetId: Int, glanceId: GlanceId, config: WidgetDisplayConfig) {

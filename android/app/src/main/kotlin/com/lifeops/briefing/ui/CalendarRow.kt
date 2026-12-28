@@ -38,6 +38,7 @@ import kotlinx.coroutines.withContext
 /** The calendar switch and which calendars count. Permission is asked here only. */
 @Composable
 fun CalendarRow(context: Context) {
+    val allowed = rememberOnResume { PhoneCalendar.hasPermission(context) }
     var on by remember { mutableStateOf(PhoneCalendar.isOn(context) && PhoneCalendar.hasPermission(context)) }
     var denied by remember { mutableStateOf(false) }
     var calendars by remember { mutableStateOf(emptyList<DeviceCalendar>()) }
@@ -53,6 +54,7 @@ fun CalendarRow(context: Context) {
     }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         denied = !granted
+        allowed.value = granted
         if (granted) set(true)
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -66,7 +68,8 @@ fun CalendarRow(context: Context) {
             },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Calendar", Modifier.weight(1f), fontWeight = FontWeight.ExtraBold)
+            Text("Show my events", Modifier.weight(1f), fontWeight = FontWeight.ExtraBold)
+            if (allowed.value) GrantedMark(Modifier.padding(end = 12.dp))
             Switch(checked = on, onCheckedChange = null)
         }
         if (denied) {

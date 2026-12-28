@@ -24,6 +24,8 @@ import com.lifeops.briefing.partnerRoutine
  * to read instead of relying on their own separate inline fallback.
  */
 object RoutineDefaults {
+    fun isBuiltIn(id: String): Boolean = ALL.any { it.id == id }
+
     val ALL: List<RoutineEntity> = listOf(
         RoutineEntity(
             id = "gym", title = "Gym",

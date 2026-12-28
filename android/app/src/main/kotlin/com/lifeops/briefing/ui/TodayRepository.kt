@@ -1,5 +1,8 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.withoutRoutines
+import com.lifeops.briefing.data.LifeOpsDatabase
+import com.lifeops.briefing.data.offIds
 import android.content.Context
 import com.lifeops.briefing.data.ownedFits
 import com.lifeops.briefing.data.isAvailable
@@ -70,9 +73,10 @@ fun withLocalTasks(
 object TodayRepository {
     suspend fun load(context: Context): TodayData = withContext(Dispatchers.IO) {
         val stored = BriefingStore.read(context)
+        val off = LifeOpsDatabase.getInstance(context).routineDao().offIds()
         TodayData(
-            stored.briefing ?: BriefingState.empty(),
-            stored.nextTasks ?: NextTasksState(tasks = emptyList()),
+            (stored.briefing ?: BriefingState.empty()).withoutRoutines(off),
+            (stored.nextTasks ?: NextTasksState(tasks = emptyList())).withoutRoutines(off),
             stored.computed,
         )
     }

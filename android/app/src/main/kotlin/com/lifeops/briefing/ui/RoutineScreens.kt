@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.RoutineSwitch
 import kotlinx.coroutines.withContext
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
@@ -170,7 +171,7 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
                     perDays = routine.perDays,
                     status = view.status,
                     onEdit = { onOpenRoutine(routine.id) },
-                    onDelete = if (RoutineLog.canDelete(routine.id)) ({ deleting = routine }) else null,
+                    onDelete = { deleting = routine },
                     skipped = view.skipped,
                     doneDays = view.doneDays,
                     onDone = { log(routine, false) },
@@ -212,6 +213,7 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
     var endsOn by remember { mutableStateOf("") }
     var endAfter by remember { mutableStateOf("") }
     var countFrom by remember { mutableStateOf<Long?>(null) }
+    var off by remember { mutableStateOf(false) }
     var savedEndAfter by remember { mutableStateOf<Int?>(null) }
     var constraintsJson by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf("") }
@@ -233,6 +235,7 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                 endAfter = existing.endAfter?.toString().orEmpty()
                 savedEndAfter = existing.endAfter
                 countFrom = existing.endCountFrom
+                off = existing.off
                 constraintsJson = existing.constraintsJson ?: ""
                 tags = tagsOf(constraintsJson)
             }
@@ -342,7 +345,7 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                         label = { Text("Schedule a task") },
                     )
                 }
-                // Built-in routines stay.
+                // Built-in routines never end.
                 if (RoutineLog.canDelete(id.trim())) {
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -421,13 +424,14 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                                 endCountFrom = count?.toInt()?.let {
                                     countFrom.takeIf { _ -> it == savedEndAfter } ?: System.currentTimeMillis()
                                 },
+                                off = off,
                             ),
                         )
                         onSaved()
                     }
                 },
             ) { Text("Save") }
-            if (routineId != null && RoutineLog.canDelete(routineId)) {
+            if (routineId != null) {
                 TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
                     Text("Delete", color = MaterialTheme.colorScheme.error)
                 }
@@ -458,9 +462,14 @@ private fun DeleteRoutineDialog(title: String, onDismiss: () -> Unit, onDelete: 
 private suspend fun removeRoutine(context: Context, id: String) {
     // Leaving the screen must not stop it halfway.
     withContext(NonCancellable + Dispatchers.IO) {
-        RoutineRemoval.remove(context, LifeOpsDatabase.getInstance(context), id)
-        // Redraws, and queues the tick that clears FlowSavvy.
-        localTasksChanged(context)
+        val db = LifeOpsDatabase.getInstance(context)
+        if (RoutineLog.canDelete(id)) {
+            RoutineRemoval.remove(context, db, id)
+            // Redraws, and queues the tick that clears FlowSavvy.
+            localTasksChanged(context)
+        } else {
+            RoutineSwitch.set(context, db, id, on = false)
+        }
     }
 }
 

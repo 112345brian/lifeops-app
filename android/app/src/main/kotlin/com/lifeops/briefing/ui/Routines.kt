@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.data.activeRoutines
 import android.content.Context
 import com.lifeops.briefing.RoutineStatus
 import com.lifeops.briefing.data.HistoryEventEntity
@@ -77,7 +78,7 @@ object RoutineLog {
 
     suspend fun load(db: LifeOpsDatabase, now: LocalDateTime = LocalDateTime.now()): List<RoutineView> {
         db.routineDao().insertIfAbsent(RoutineDefaults.ALL)
-        return db.routineDao().getAll().map { routine ->
+        return db.routineDao().activeRoutines().map { routine ->
             val done = db.historyEventDao().getTimestampsIsoForDomain(routine.id)
             val skips = db.historyEventDao().getForDomain(skipDomain(routine.id)).map { it.toIsoLocalDateTime() }
             val gate = RoutineGate.of(routine.constraintsJson)
@@ -107,8 +108,8 @@ object RoutineLog {
         }.sortedWith(order(now.toLocalDate()))
     }
 
-    /** The built-ins are read by name (widget, nudges, gym plan) and seeded again on load. */
-    fun canDelete(routineId: String): Boolean = RoutineDefaults.ALL.none { it.id == routineId }
+    /** Whether deleting really removes it. A built-in is only switched off (see RoutineSwitch). */
+    fun canDelete(routineId: String): Boolean = !RoutineDefaults.isBuiltIn(routineId)
 
     /** Removes the routine and keeps its history. Throws for a built-in. */
     suspend fun delete(db: LifeOpsDatabase, routineId: String) {
