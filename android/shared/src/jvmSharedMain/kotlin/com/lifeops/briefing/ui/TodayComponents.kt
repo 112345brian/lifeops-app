@@ -137,6 +137,12 @@ private fun headline(count: Int): String = when (count) {
  * The yellow sign. With an update from the model it has two pages, the update
  * first; a swipe that no row takes turns them, and so do the dots.
  */
+/** A suggestion's first line, and everything after it. */
+internal fun leadAndRest(text: String): Pair<String, String> {
+    val lines = text.trim().lines()
+    return lines.first().trim() to lines.drop(1).joinToString("\n").trim()
+}
+
 @Composable
 private fun AttentionSign(
     briefing: BriefingState,
@@ -174,7 +180,12 @@ private fun AttentionSign(
             }
             if (shown == 0) {
                 Column(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    update?.let { Text(markdownText(it), fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold) }
+                    update?.let {
+                        // The first line leads; the rest reads as ordinary text.
+                        val (lead, rest) = leadAndRest(it)
+                        Text(markdownText(lead), fontSize = 22.sp, lineHeight = 27.sp, fontWeight = FontWeight.Black)
+                        if (rest.isNotEmpty()) Text(markdownText(rest), fontSize = 15.sp, lineHeight = 21.sp)
+                    }
                 }
             } else {
                 Mechanical(briefing, nextTasks, notice, actionsFor, allSeen)
@@ -399,9 +410,9 @@ private fun Gates(briefing: BriefingState, gymActions: RowActions) {
             val days = today.lengthOfMonth() - today.dayOfMonth + 1
             val note = if (money > 0) "${formatMoney(money / days)} a day for the $days ${if (days == 1) "day" else "days"} left" else "Nothing left this month"
             val age = briefing.moneyAsOfEpochMillis?.let { " · ${moneyAge(it, System.currentTimeMillis())} ago" }.orEmpty()
-            Gate("Left to spend$age", formatMoney(money), note, half)
+            Gate("Left to spend", formatMoney(money), note + age, half)
         }
-        if (gym != null && target != null) Gate("Gym, last 7 days", "$gym/$target", if (gym >= target) "Target met" else "${target - gym} to go", half, gymActions)
+        if (gym != null && target != null) Gate("Gym, 7 days", "$gym/$target", if (gym >= target) "Target met" else "${target - gym} to go", half, gymActions)
     }
 }
 
