@@ -1,11 +1,13 @@
 package com.lifeops.briefing.attach
 
+import com.lifeops.briefing.MAX_WHY
 import com.lifeops.briefing.NewStep
 import com.lifeops.briefing.STEPS
 import com.lifeops.briefing.UNITS
 import com.lifeops.briefing.asSteps
 import com.lifeops.briefing.asUnits
 import com.lifeops.briefing.cleanPart
+import com.lifeops.briefing.clipWords
 import com.lifeops.briefing.items
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.withItem
@@ -65,10 +67,10 @@ data class Proposal(
 
 private fun proposedSteps(array: JSONArray?): List<ProposedStep> = (0 until (array?.length() ?: 0)).mapNotNull { i ->
     val o = array!!.optJSONObject(i) ?: return@mapNotNull null
-    val name = cleanPart(cleanLine(o.optString("name"), 40))
+    val name = cleanPart(clipWords(cleanLine(o.optString("name"), Int.MAX_VALUE), 40))
     val minutes = o.optLong("minutes")
     if (name.isEmpty() || minutes <= 0) null
-    else ProposedStep(name, minutes.coerceAtMost(MAX_MINUTES), cleanLine(o.optString("why"), 80))
+    else ProposedStep(name, minutes.coerceAtMost(MAX_MINUTES), clipWords(cleanLine(o.optString("why"), Int.MAX_VALUE), MAX_WHY))
 }.take(MAX_PROPOSED)
 
 private fun questions(array: JSONArray?): List<String> =
@@ -106,7 +108,7 @@ fun acceptProposal(task: SyncTask, shape: String, kept: List<ProposedStep>): Syn
         var units = asUnits(task, steps.size)
         steps.forEachIndexed { index, step ->
             units = units.withItem(
-                "${index + 1}", "name" to cleanPart(step.name), "claude" to step.claude * 60_000, "why" to step.why.take(80),
+                "${index + 1}", "name" to cleanPart(step.name), "claude" to step.claude * 60_000, "why" to clipWords(step.why, MAX_WHY),
             )
         }
         units

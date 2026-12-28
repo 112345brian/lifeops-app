@@ -43,6 +43,22 @@ fun partsJson(marks: Map<String, String>): String =
 
 fun cleanPart(name: String): String = name.replace("\u0000", "").trim().take(40)
 
+/** Longest reason kept for a proposed number. */
+const val MAX_WHY = 200
+
+/** [text] in at most [max] characters, cut between words and marked, not mid-word. */
+fun clipWords(text: String, max: Int): String {
+    if (text.length <= max) return text
+    var head = text.take(max - 1)
+    // A word ending exactly at the cut is whole.
+    if (!text[max - 1].isWhitespace()) {
+        val space = head.indexOfLast { it.isWhitespace() }
+        if (space > 0) head = head.take(space)
+    }
+    if (head.lastOrNull()?.isHighSurrogate() == true) head = head.dropLast(1)
+    return head.trimEnd() + "…"
+}
+
 fun cleanKind(name: String?): String? = name?.replace("\u0000", "")?.trim()?.take(40)?.takeIf { it.isNotEmpty() }
 
 /** Session ids are "timer:<start>" or "log:<time>:<random>". */

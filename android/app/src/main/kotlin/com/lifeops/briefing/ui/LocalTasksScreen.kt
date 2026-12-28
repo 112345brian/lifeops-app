@@ -111,6 +111,19 @@ fun LocalTasksScreen() {
         }
     }
 
+    // One set of verdicts, so the list and a task's sheet cannot disagree.
+    val now = Instant.now()
+    val lastDeadline = tasks.filter { !it.completed }.mapNotNull { it.deadlineEpochMillis }.maxOrNull()
+    // Up to a year of calendar: read off the main thread.
+    val busyTime by produceState(emptyList<TimeSpan>(), lastDeadline, showSchedule) {
+        value = withContext(Dispatchers.IO) {
+            val endOfToday = LocalDate.now().plusDays(1).atStartOfDay(zone).toInstant()
+            PhoneCalendar.busy(context, now, maxOf(endOfToday, lastDeadline?.let(Instant::ofEpochMilli) ?: endOfToday))
+        }
+    }
+    val hours = planningHours(context).copy(perDay = Duration.ofHours(hoursPerDay.toLong()))
+    val verdicts = ownedFits(tasks, hours, now, zone, busyTime)
+
     Scaffold(
         modifier = Modifier.imePadding(),
         topBar = {
@@ -119,27 +132,16 @@ fun LocalTasksScreen() {
             })
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { adding = true }) { Icon(Icons.Default.Add, contentDescription = "Add a task") }
+            FloatingActionButton(onClick = { adding = true }, containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary) { Icon(Icons.Default.Add, contentDescription = "Add a task") }
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            val now = Instant.now()
-            val lastDeadline = tasks.filter { !it.completed }.mapNotNull { it.deadlineEpochMillis }.maxOrNull()
-            // Up to a year of calendar: read off the main thread.
-            val busyTime by produceState(emptyList<TimeSpan>(), lastDeadline, showSchedule) {
-                value = withContext(Dispatchers.IO) {
-                    val endOfToday = LocalDate.now().plusDays(1).atStartOfDay(zone).toInstant()
-                    PhoneCalendar.busy(context, now, maxOf(endOfToday, lastDeadline?.let(Instant::ofEpochMilli) ?: endOfToday))
-                }
-            }
-            val hours = planningHours(context).copy(perDay = Duration.ofHours(hoursPerDay.toLong()))
             // Work not yet available or waiting is listed apart, but a deadline it cannot meet is still counted.
             val waiting = ownedWaiting(tasks)
             val synced = tasks.map { it.toSync() }
             val (available, upcoming) = tasks.partition { it.completed || it.isAvailable(now.toEpochMilli(), waiting) }
-            val verdicts = ownedFits(tasks, hours, now, zone, busyTime)
             if (verdicts.isNotEmpty()) {
                 val short = verdicts.values.count { it.short }
                 Text(
@@ -310,15 +312,12 @@ fun LocalTasksScreen() {
             }
         }
         tasks.find { it.id == openId }?.let { task ->
-            val now = Instant.now()
-            val verdicts = ownedFits(tasks, planningHours(context).copy(perDay = Duration.ofHours(hoursPerDay.toLong())), now, zone, emptyList())
             val synced = tasks.map { it.toSync() }
             fun lingering(task: OwnedTaskEntity) = isLingering(task.deadlineEpochMillis,
                 task.earliestStartEpochMillis, task.completed, now.toEpochMilli())
             ModalBottomSheet(onDismissRequest = { openId = null }) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         Text(task.title, style = MaterialTheme.typography.titleMedium)
                         Text(if (task.completed) "Done" else leftLabel(task.estimatedDurationMillis, task.spentDurationMillis, task.remainingDurationMillis),
                             style = MaterialTheme.typography.bodySmall)
@@ -423,7 +422,7 @@ fun LocalTasksScreen() {
             Surface(Modifier.fillMaxSize()) {
                 TaskEditor(task, busy, past = past, onBadInput = {}, onClose = close,
                     lists = tasks.mapNotNull { it.listName }.distinct().sorted()) { draft ->
-                    close()
+                    // The form stays, with what was typed, until the save has worked.
                     command {
                         if (task == null) {
                             repository.create(draft.title, draft.minutes * 60_000, System.currentTimeMillis(),
@@ -433,6 +432,7 @@ fun LocalTasksScreen() {
                             repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
                                 draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, draft.options)
                         }
+                        close()
                     }
                 }
             }
@@ -451,6 +451,14 @@ fun LocalTasksScreen() {
                 } }) { Text("Delete") }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } },
+        )
+    }
+    // Last, and a window of its own: an error cannot end up behind a sheet or the form.
+    message?.let { text ->
+        AlertDialog(
+            onDismissRequest = { message = null },
+            text = { Text(text, color = MaterialTheme.colorScheme.error) },
+            confirmButton = { TextButton(onClick = { message = null }) { Text("OK") } },
         )
     }
 }

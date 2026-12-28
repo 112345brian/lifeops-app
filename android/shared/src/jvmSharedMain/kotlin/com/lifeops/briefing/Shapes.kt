@@ -138,7 +138,7 @@ fun asSteps(task: SyncTask, steps: List<NewStep>, byClaude: Boolean): SyncTask {
         out = out.withItem(id, "name" to name, "order" to index + 1, "gone" to false)
         val millis = step.minutes * 60_000
         if (byClaude) {
-            out = out.withItem(id, "claude" to millis, "why" to step.why.take(80))
+            out = out.withItem(id, "claude" to millis, "why" to clipWords(step.why, MAX_WHY))
         } else if (millis > 0) {
             out = out.withItem(id, "user" to millis)
         }

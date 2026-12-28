@@ -3,6 +3,8 @@ package com.lifeops.briefing.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -119,11 +121,13 @@ private fun ProposalReview(proposal: Proposal, actions: BreakdownActions) {
             Text("Proposed · ${durationWords(kept.sumOf { it.minutes } * 60_000)}", style = MaterialTheme.typography.titleSmall)
         }
         lines.forEachIndexed { index, line ->
+            // The name has its own row and wraps, so all of it can be read.
+            OutlinedTextField(line.name, { change(index, line.copy(name = it.replace("\n", " "))) },
+                modifier = Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                OutlinedTextField(line.name, { change(index, line.copy(name = it)) }, singleLine = true,
-                    modifier = Modifier.weight(3f))
                 OutlinedTextField(line.minutes, { change(index, line.copy(minutes = it)) }, singleLine = true,
-                    label = { Text("Min") }, modifier = Modifier.weight(1.2f))
+                    label = { Text("Min") }, modifier = Modifier.width(112.dp))
+                Spacer(Modifier.weight(1f))
                 TextButton(onClick = { lines = lines.filterIndexed { i, _ -> i != index } }) { Text("✕") }
             }
             if (line.why.isNotEmpty()) Text(line.why, style = MaterialTheme.typography.bodySmall)
