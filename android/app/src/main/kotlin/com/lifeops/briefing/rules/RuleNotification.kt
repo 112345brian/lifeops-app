@@ -1,5 +1,6 @@
 package com.lifeops.briefing.rules
 
+import com.lifeops.briefing.R
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -31,7 +32,7 @@ internal fun postRuleNotification(context: Context, key: String, title: String, 
         context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
     )
     val notification = NotificationCompat.Builder(context, CHANNEL)
-        .setSmallIcon(android.R.drawable.ic_popup_reminder)
+        .setSmallIcon(R.drawable.ic_notification)
         .setContentTitle(title)
         .setContentText(text)
         .setStyle(NotificationCompat.BigTextStyle().bigText(text))

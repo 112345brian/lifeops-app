@@ -46,7 +46,7 @@ object TimerNotice {
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
                 manager.notify(id, 0, NotificationCompat.Builder(context, CHANNEL)
-                    .setSmallIcon(android.R.drawable.ic_popup_reminder)
+                    .setSmallIcon(R.drawable.ic_notification)
                     .setContentTitle(title).setContentText("Timing")
                     .setWhen(at).setShowWhen(true).setUsesChronometer(true)
                     .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open)
