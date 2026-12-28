@@ -49,7 +49,7 @@ class InvalidDateException(message: String) : IllegalArgumentException(message)
  * dependency the user's own decision is to retire -- for zero functional
  * gain: every one of these 4 actions has a full on-device equivalent with no
  * capability gap versus the server path (unlike, say,
- * [TodayRepository.completeTask]'s ntfy-signal fallback, which covers a
+ * [com.lifeops.briefing.completeRemoteTask]'s ntfy-signal fallback, which covers a
  * genuine "server unreachable, no on-device equivalent yet" gap that
  * doesn't apply here). If a real gap shows up later (e.g. multi-device sync
  * of blocked days), that is a reason to design a real sync mechanism, not to
@@ -62,7 +62,7 @@ class InvalidDateException(message: String) : IllegalArgumentException(message)
  * gating applies to user-initiated writes that are financial (YNAB) or spend
  * LLM API credit -- never to routine/schedule/task actions like these. Gym
  * log/skip, block-day, and run-catchup are all in the latter category (same
- * as `TodayRepository.completeTask`'s task-completion write), so they are
+ * as `completeRemoteTask`'s write), so they are
  * intentionally left ungated, matching the actual criterion rather than
  * wiring the gate onto every write just because the primitive now exists.
  */

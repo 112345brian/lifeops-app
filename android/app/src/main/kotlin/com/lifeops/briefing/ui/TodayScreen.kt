@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.completeRemoteTask
 import androidx.compose.ui.platform.LocalContext
 import com.lifeops.briefing.rememberPlanningHours
 import com.lifeops.briefing.data.PhoneCalendar
@@ -196,7 +197,7 @@ fun TodayScreen(
                 if (!undone) {
                     withContext(NonCancellable) {
                         try {
-                            TodayRepository.completeTask(context, taskId)
+                            completeRemoteTask(context, taskId)
                         } catch (e: Exception) {
                             failure = e
                         }
