@@ -61,7 +61,7 @@ internal suspend fun refreshYnabCategoriesIfConfigured(context: Context, force: 
 private suspend fun applyMoney(context: Context, reading: MoneyReading) {
     val discretionaryNames = WidgetConfigStore.getYnabDiscretionaryCategories(context)
     BriefingStore.updateBriefing(context) { current ->
-        current.withMoney(reading, discretionaryNames)
+        current.withMoney(reading, discretionaryNames.toSet())
             .copy(fetchedAtEpochMillis = System.currentTimeMillis())
     }
 }
@@ -94,7 +94,7 @@ private suspend fun refreshFromComputer(context: Context, gatePrefs: SharedPrefe
         val reading = source.read()
         val names = WidgetConfigStore.getYnabDiscretionaryCategories(context)
         // Redraws the widgets, so only when something differs.
-        if (current == null || current.withMoney(reading, names) != current) applyMoney(context, reading)
+        if (current == null || current.withMoney(reading, names.toSet()) != current) applyMoney(context, reading)
     } else if (current != null && current.withoutMoney() != current) {
         BriefingStore.updateBriefing(context) { it.withoutMoney() }
     }

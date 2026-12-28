@@ -32,7 +32,7 @@ import java.time.format.DateTimeFormatter
 
 /** What can be done with a task from its edit screen. */
 internal interface TaskPanelActions {
-    fun setCompleted(completed: Boolean)
+    fun setDone(done: Boolean)
     fun start()
     fun stop()
     fun partDone()
@@ -47,7 +47,7 @@ internal interface TaskPanelActions {
 }
 
 /** Where a task stands and what can be done with it, above its form.
- * [extras] is what needs the phone: asking Claude and attachments. */
+ * [extras] is what needs the phone: attachments. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TaskPanel(
@@ -105,7 +105,7 @@ internal fun TaskPanel(
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (!later) {
-                TextButton(enabled = !busy, onClick = { actions.setCompleted(!done) }) {
+                TextButton(enabled = !busy, onClick = { actions.setDone(!done) }) {
                     Text(if (done) "Undo done" else "Mark done")
                 }
                 if (started != null) {

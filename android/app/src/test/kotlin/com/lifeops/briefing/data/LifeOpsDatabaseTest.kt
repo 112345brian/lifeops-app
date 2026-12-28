@@ -407,8 +407,7 @@ class LifeOpsDatabaseTest {
         context.deleteDatabase(name)
         fun open() = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
             .allowMainThreadQueries()
-            .addMigrations(LifeOpsDatabase.MIGRATION_6_7, LifeOpsDatabase.MIGRATION_7_8, LifeOpsDatabase.MIGRATION_8_9,
-                LifeOpsDatabase.MIGRATION_9_10, LifeOpsDatabase.MIGRATION_10_11).build()
+            .addMigrations(*LifeOpsDatabase.MIGRATIONS).build()
         // Only `routines` (7) and `owned_tasks` (8) changed since 6, so those are put back.
         open().apply { openHelper.writableDatabase }.close()
         SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use {
@@ -457,10 +456,12 @@ class LifeOpsDatabaseTest {
         val name = "migration-8-9.db"
         context.deleteDatabase(name)
         fun open() = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
-            .allowMainThreadQueries().addMigrations(LifeOpsDatabase.MIGRATION_8_9, LifeOpsDatabase.MIGRATION_9_10, LifeOpsDatabase.MIGRATION_10_11).build()
+            .allowMainThreadQueries().addMigrations(*LifeOpsDatabase.MIGRATIONS).build()
         open().apply { openHelper.writableDatabase }.close()
         SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use {
             it.execSQL("DROP TABLE hour_settings")
+            routinesBeforeEleven(it)
+            it.execSQL("INSERT INTO routines VALUES ('plants','Plants',1,7,'since_last','notify',NULL,'2027-02-01',3,5)")
             ownedTasksBeforeEight(it)
             ownedTasksAtEight(it)
             fun task(id: String, hours: String?) = it.execSQL(
@@ -478,6 +479,9 @@ class LifeOpsDatabaseTest {
         }
         val upgraded = open()
         try {
+            val routine = upgraded.routineDao().getById("plants")!!
+            assertEquals(listOf("Plants", "2027-02-01", 3, 5L, false),
+                listOf(routine.title, routine.endsOn, routine.endAfter, routine.endCountFrom, routine.off))
             val sets = upgraded.hourSets()
             val tasks = upgraded.ownedTaskDao().getAll().associate { it.id to it.hoursSpec }
             assertEquals(listOf("sat 10:00-12:00", "Work"), sets.sets.map { it.name })
@@ -503,9 +507,10 @@ class LifeOpsDatabaseTest {
         val name = "migration-9-10.db"
         context.deleteDatabase(name)
         fun open() = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
-            .allowMainThreadQueries().addMigrations(LifeOpsDatabase.MIGRATION_9_10, LifeOpsDatabase.MIGRATION_10_11).build()
+            .allowMainThreadQueries().addMigrations(*LifeOpsDatabase.MIGRATIONS).build()
         open().apply { openHelper.writableDatabase }.close()
         SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use {
+            routinesBeforeEleven(it)
             ownedTasksBeforeEight(it)
             ownedTasksAtEight(it)
             it.execSQL(

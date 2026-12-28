@@ -38,7 +38,7 @@ class TaskPanelTest {
 
     private val calls = mutableListOf<String>()
     private val actions = object : TaskPanelActions {
-        override fun setCompleted(completed: Boolean) { calls += "completed $completed" }
+        override fun setDone(done: Boolean) { calls += "completed $done" }
         override fun start() { calls += "start" }
         override fun stop() { calls += "stop" }
         override fun partDone() { calls += "part" }

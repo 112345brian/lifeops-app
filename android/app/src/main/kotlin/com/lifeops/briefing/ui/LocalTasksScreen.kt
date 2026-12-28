@@ -335,8 +335,8 @@ fun LocalTasksScreen(open: String? = null) {
                     panel = live?.let { current -> @Composable {
                         TaskPanel(current, tasks, now, verdicts[current.id], timers[current.id], block, busy,
                             actions = object : TaskPanelActions {
-                                override fun setCompleted(completed: Boolean) = command {
-                                    TaskCompletion.set(context, db, current.id, completed)
+                                override fun setDone(done: Boolean) = command {
+                                    TaskCompletion.set(context, db, current.id, done)
                                 }
                                 override fun start() = command {
                                     TaskTimers.start(context, current.id)

@@ -12,6 +12,14 @@ fun routinesBeforeSeven(db: SQLiteDatabase) {
     )
 }
 
+/** Puts `routines` back to what it was in versions 7 to 10, without rows. */
+fun routinesBeforeEleven(db: SQLiteDatabase) {
+    routinesBeforeSeven(db)
+    db.execSQL("ALTER TABLE `routines` ADD COLUMN `endsOn` TEXT")
+    db.execSQL("ALTER TABLE `routines` ADD COLUMN `endAfter` INTEGER")
+    db.execSQL("ALTER TABLE `routines` ADD COLUMN `endCountFrom` INTEGER")
+}
+
 /** Puts `owned_tasks` back to what it was in versions 6 and 7. */
 fun ownedTasksBeforeEight(db: SQLiteDatabase) {
     db.execSQL("DROP TABLE owned_tasks")
