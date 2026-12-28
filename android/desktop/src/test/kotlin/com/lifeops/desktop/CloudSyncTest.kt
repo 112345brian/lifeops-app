@@ -44,6 +44,7 @@ private class FakeFirestore {
     var loseReply = false
     var cutNextReply = false
     var failDeletes = false
+    var noDatabase = false
     var duplicateStatus = 409
 
     private val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
@@ -65,8 +66,9 @@ private class FakeFirestore {
         when {
             path.endsWith(":commit") -> commit(exchange, JSONObject(body).getJSONArray("writes"))
             path.endsWith(":runQuery") -> query(exchange, path.removeSuffix(":runQuery"), JSONObject(body))
+            noDatabase -> reply(exchange, 404, """{"error":{"message":"The database (default) does not exist for project p","status":"NOT_FOUND"}}""")
             else -> docs[path]?.let { reply(exchange, 200, JSONObject().put("name", path).put("fields", it).toString()) }
-                ?: reply(exchange, 404, """{"error":{"status":"NOT_FOUND"}}""")
+                ?: reply(exchange, 404, """{"error":{"message":"Document \\"projects/p/databases/(default)/documents/$path\\" not found.","status":"NOT_FOUND"}}""")
         }
     }
 
@@ -394,6 +396,12 @@ class CloudSyncTest {
         assertEquals(setOf("Mine", "Unread"), fresh.titles())
         assertTrue(remote(syncKey = second).paired())
         assertEquals("Sync key revoked", runCatching { phone.sync(remote(syncKey = first)) }.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun `a missing database is not read as a missing document`() {
+        fake.noDatabase = true
+        assertTrue(runCatching { remote().paired() }.isFailure)
     }
 
     @Test

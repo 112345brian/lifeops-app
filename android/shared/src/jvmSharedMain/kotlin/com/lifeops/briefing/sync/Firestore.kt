@@ -403,8 +403,8 @@ class Firestore(
 
     private fun get(name: String): JSONObject? {
         val reply = request("GET", name, null)
-        // A missing database is also a 404, and must not read as a missing document.
-        if (reply.code == 404 && "database" !in reply.body) return null
+        // A missing database is also a 404, and must not read as a missing document. Both messages say "database".
+        if (reply.code == 404 && "The database " !in reply.body) return null
         if (reply.code != 200) throw failure(reply)
         return parsing { JSONObject(reply.body) }
     }
