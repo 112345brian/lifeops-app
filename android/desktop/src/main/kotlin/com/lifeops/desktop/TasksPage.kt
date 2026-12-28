@@ -95,8 +95,6 @@ interface TaskCommands {
     fun fixLast(id: String, minutes: Long)
     fun change(id: String, edit: (SyncTask) -> SyncTask)
     fun finishItem(id: String, item: String)
-    /** Ask Claude about one task, or the whole plan. */
-    fun ask(id: String?)
 }
 
 /** Today's board with the shared tasks on it, as the phone shows them. */
@@ -123,8 +121,6 @@ fun TasksPage(
     busy: List<TimeSpan> = emptyList(),
     /** Running timers, task id to start. */
     timers: Map<String, Long> = emptyMap(),
-    /** What became of the last request about each task. */
-    asks: Map<String?, String> = emptyMap(),
     /** Attachments and proposals; null where there is nothing to attach to. */
     breakdowns: DesktopBreakdownHost? = null,
 ) {
@@ -240,7 +236,7 @@ fun TasksPage(
     tasks.find { it.id == openId }?.let { task ->
         Card(onDismiss = { openId = null }) {
             TaskPanel(
-                task, tasks, commands, hours, now, verdicts[task.id], timers[task.id], asks[task.id], breakdowns,
+                task, tasks, commands, hours, now, verdicts[task.id], timers[task.id], breakdowns,
                 onClose = { openId = null },
                 onSession = { running -> session = task to running },
                 onEdit = { editing = task.id; openId = null },
@@ -361,7 +357,7 @@ private fun TaskRow(
 @Composable
 internal fun TaskPanel(
     task: SyncTask, tasks: List<SyncTask>, commands: TaskCommands?, hours: WorkHours, now: Instant,
-    fit: Fit?, started: Long?, asked: String?, breakdowns: DesktopBreakdownHost?,
+    fit: Fit?, started: Long?, breakdowns: DesktopBreakdownHost?,
     onClose: () -> Unit,
     /** Opens "Part done" when true, else "Fix time". */
     onSession: (Boolean) -> Unit,
@@ -410,7 +406,6 @@ internal fun TaskPanel(
         task.deadlineEpochMillis?.let {
             Text("Due ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall)
         }
-        asked?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         HoursChoice(task.hoursSpec, hours.sets) { picked -> commands?.change(task.id) { it.copy(hoursSpec = picked) } }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (later) {
@@ -438,7 +433,6 @@ internal fun TaskPanel(
             TextButton(onClick = onDelete) { Text("Delete") }
         }
         if (!done && !later) {
-            TextButton(onClick = { commands?.ask(task.id) }) { Text("Ask Claude") }
             breakdowns?.let { DesktopBreakdown(task.id, it) }
         }
     }

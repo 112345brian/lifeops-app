@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ai.SUGGESTION_FILE_NAME
 import com.lifeops.briefing.attach.Attachment
 import com.lifeops.briefing.attach.CHUNK_BYTES
 import com.lifeops.briefing.attach.Kind

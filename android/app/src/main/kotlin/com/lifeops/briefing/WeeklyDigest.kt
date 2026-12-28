@@ -3,7 +3,10 @@ package com.lifeops.briefing
 import com.lifeops.briefing.data.offIds
 import android.content.Context
 import android.util.Log
+import com.lifeops.briefing.ai.provider
 import com.lifeops.briefing.data.LifeOpsDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.time.DayOfWeek
 import java.time.Instant
@@ -100,7 +103,7 @@ internal suspend fun buildDigestFacts(db: LifeOpsDatabase, now: LocalDateTime): 
  * Self-gated weekly-digest tick, called from [LifeOpsComputeWorker.doWork]
  * every 15 minutes. No-ops silently (matching `run_digest`'s own early
  * returns) if it isn't Sunday, if today's digest was already sent, or if no
- * Anthropic API key is configured (`not config.ANTHROPIC_API_KEY`'s
+ * API key is set for the chosen model (`not config.ANTHROPIC_API_KEY`'s
  * on-device equivalent).
  *
  * Surfaces the digest text through [publishDigest] (widget nudge and notification).
@@ -110,15 +113,15 @@ internal suspend fun runWeeklyDigestIfDue(context: Context, db: LifeOpsDatabase,
     val lastSent = gatePrefs.getString(KEY_LAST_DIGEST_SENT_DATE, null)
     if (!isDigestDue(now, lastSent)) return
 
-    val apiKey = WidgetConfigStore.getAnthropicApiKey(context)
-    if (apiKey == null) {
-        Log.i("WeeklyDigest", "skipping weekly digest: no Anthropic API key configured")
+    val ai = WidgetConfigStore.getAiSettings(context)
+    if (!ai.ready) {
+        Log.i("WeeklyDigest", "skipping weekly digest: no API key configured")
         return
     }
 
     val facts = buildDigestFacts(db, now)
     val digestText = try {
-        AnthropicClient(apiKey).weeklyDigest(facts)
+        withContext(Dispatchers.IO) { ai.provider().complete(digestPrompt(facts), 220) }
     } catch (e: Exception) {
         Log.e("WeeklyDigest", "weekly digest LLM call failed", e)
         return

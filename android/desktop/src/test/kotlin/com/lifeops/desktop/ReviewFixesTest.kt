@@ -105,15 +105,6 @@ class ReviewFixesTest {
     }
 
     @Test
-    fun `an answer is not shown both as the request line and as the suggestion`() {
-        val lines = mapOf<String?, String>(null to "Move **Laundry**.", "task" to "Move **Laundry**.")
-        assertEquals(mapOf<String?, String>("task" to "Move **Laundry**."), lines.withoutShown("Move **Laundry**."))
-        // Anything else the line says, and a line with no suggestion shown, stays.
-        assertEquals(lines, lines.withoutShown("Something newer."))
-        assertEquals(lines, lines.withoutShown(null))
-    }
-
-    @Test
     fun `a watcher starting while the window looks for one still starts`() {
         val window = java.io.RandomAccessFile(File(dir, "watcher.lock"), "rw")
         val held = window.channel.lock()

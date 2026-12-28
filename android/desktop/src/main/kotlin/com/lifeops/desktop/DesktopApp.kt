@@ -1,6 +1,8 @@
 package com.lifeops.desktop
 
 import androidx.compose.foundation.layout.Arrangement
+import com.lifeops.briefing.ai.RefreshState
+import com.lifeops.briefing.ui.RefreshControl
 import com.lifeops.briefing.ui.markdownText
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.filled.Settings
@@ -95,12 +97,11 @@ fun DesktopApp(
     onHours: (Map<String, String>) -> Unit = {},
     /** The watcher's latest suggestion, shown on Today. Plain text, nothing acts on it. */
     suggestion: String? = null,
-    /** The last request per task, null for the whole plan, as a line to show. */
-    asks: Map<String?, String> = emptyMap(),
     /** Routine windows changed here, by routine; shown until the phone's data is newer. */
     routineEdits: Map<String, RoutineEdit> = emptyMap(),
     onRoutineEdit: ((String, String, String) -> Unit)? = null,
     breakdowns: DesktopBreakdownHost? = null,
+    refreshState: RefreshState = RefreshState.Idle,
 ) {
     Surface(modifier = Modifier.fillMaxSize()) {
         Row {
@@ -115,17 +116,13 @@ fun DesktopApp(
             }
             Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
                 Column(modifier = Modifier.widthIn(max = 1100.dp)) {
-                    SyncLine(state, syncStatus, onRefresh, nowEpochMillis)
+                    SyncLine(state, syncStatus, onRefresh, refreshState.takeIf { config.ai.ready }, nowEpochMillis)
                     shared.problem?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                     Spacer(Modifier.height(12.dp))
                     when (page) {
                         Page.TODAY -> Column {
-                            if (commands != null) {
-                                TextButton(onClick = { commands.ask(null) }) { Text("Ask Claude") }
-                                asks[null]?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                            }
                             suggestion?.let {
                                 Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer,
                                     shape = MaterialTheme.shapes.medium) {
@@ -141,7 +138,7 @@ fun DesktopApp(
                         Page.TASKS -> TasksPage(shared.tasks, commands, config.workHours.including(shared.hourSets),
                             { onSaveConfig(config.copy(hoursPerDay = it)) },
                             Instant.ofEpochMilli(nowEpochMillis),
-                            busySpans(state.snapshot?.calendar.orEmpty()), shared.timers, asks = asks, breakdowns = breakdowns)
+                            busySpans(state.snapshot?.calendar.orEmpty()), shared.timers, breakdowns = breakdowns)
                         Page.ROUTINES -> state.snapshot?.let { RoutinesPage(it, now, routineEdits, onRoutineEdit) } ?: NothingYet()
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours)
                     }
@@ -151,8 +148,9 @@ fun DesktopApp(
     }
 }
 
+/** [refresh] is null without a model key: the data reloads by itself, and there is no button. */
 @Composable
-private fun SyncLine(state: DesktopState, syncStatus: String, onRefresh: () -> Unit, nowEpochMillis: Long) {
+private fun SyncLine(state: DesktopState, syncStatus: String, onRefresh: () -> Unit, refresh: RefreshState?, nowEpochMillis: Long) {
     val phone = state.snapshot?.let { "Phone data ${ageText(it.exportedAtEpochMillis, nowEpochMillis)}" }
         ?: "No phone data yet"
     val tasks = if (state.live) "tasks live from FlowSavvy" else "tasks from the phone"
@@ -163,7 +161,7 @@ private fun SyncLine(state: DesktopState, syncStatus: String, onRefresh: () -> U
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
-        TextButton(onClick = onRefresh) { Text("Refresh") }
+        refresh?.let { RefreshControl(it, onRefresh) }
     }
     listOfNotNull(state.snapshotProblem, state.tasksProblem).forEach {
         Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -308,6 +306,8 @@ private fun SettingsPage(
             saved = true
         }) { Text("Save") }
         if (saved) Text("Saved.", style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(24.dp))
+        AiSettingsBlock(config.ai) { onSave(config.copy(ai = it)) }
         Spacer(Modifier.height(24.dp))
         Text("Hours", style = MaterialTheme.typography.titleMedium)
         Column(Modifier.widthIn(max = 420.dp)) {

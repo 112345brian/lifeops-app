@@ -8,6 +8,7 @@
     <exclude domain="root" path="app_webview" />
     <exclude domain="sharedpref" path="cloud_sync.xml" />
     <exclude domain="sharedpref" path="phone_asks.xml" />
+    <exclude domain="file" path="suggestion.json" />
     <exclude domain="sharedpref" path="breakdowns.xml" />
     <exclude domain="sharedpref" path="lifeops_sticky_nudges.xml" />
     <exclude domain="sharedpref" path="lifeops_location_gate.xml" />

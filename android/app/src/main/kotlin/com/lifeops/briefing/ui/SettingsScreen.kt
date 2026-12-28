@@ -117,14 +117,13 @@ fun SettingsScreen(context: Context, onClose: () -> Unit,
     var categories by remember {
         mutableStateOf(parseCategoryNames(WidgetConfigStore.getYnabDiscretionaryCategoriesRaw(context)))
     }
-    var anthropicKey by remember { mutableStateOf(WidgetConfigStore.getAnthropicApiKey(context) ?: "") }
     var flowSavvyUrl by remember { mutableStateOf(WidgetConfigStore.getFlowSavvyBaseUrl(context) ?: "") }
     var flowSavvyToken by remember { mutableStateOf(WidgetConfigStore.getFlowSavvyToken(context) ?: "") }
     var expanded by remember { mutableStateOf<Section?>(null) }
     val scope = rememberCoroutineScope()
     var showCategories by remember { mutableStateOf(false) }
     // Save only appears once something differs from what is stored.
-    fun values() = listOf(baseUrl, token, ynabToken, ynabBudget, formatCategoryNames(categories), anthropicKey, flowSavvyUrl, flowSavvyToken)
+    fun values() = listOf(baseUrl, token, ynabToken, ynabBudget, formatCategoryNames(categories), flowSavvyUrl, flowSavvyToken)
     val stored = remember { values() }
 
     fun save() {
@@ -138,7 +137,7 @@ fun SettingsScreen(context: Context, onClose: () -> Unit,
         }
         WidgetConfigStore.save(
             context, panel, token.trim(), ynabToken.trim(), ynabBudget.trim(),
-            formatCategoryNames(categories), anthropicKey.trim(),
+            formatCategoryNames(categories),
         )
         WidgetConfigStore.saveFlowSavvyConfig(context, flowSavvy, flowSavvyToken.trim())
         LifeOpsComputeWorker.enqueueOnce(context)
@@ -202,9 +201,7 @@ fun SettingsScreen(context: Context, onClose: () -> Unit,
                 Field("Address", flowSavvyUrl, { flowSavvyUrl = it }, keyboard = KeyboardType.Uri)
             }
             Rule()
-            Connection("Weekly digest (Anthropic)", anthropicKey.isNotBlank(), expanded == Section.ANTHROPIC, { toggle(Section.ANTHROPIC) }) {
-                Field("API key", anthropicKey, { anthropicKey = it }, secret = true)
-            }
+            AiConnection(expanded == Section.ANTHROPIC) { toggle(Section.ANTHROPIC) }
             Rule()
 
             SectionLabel("Routines")
@@ -317,7 +314,7 @@ private fun RowText(title: String, detail: String, modifier: Modifier = Modifier
 }
 
 @Composable
-private fun Connection(
+internal fun Connection(
     title: String,
     setUp: Boolean?,
     expanded: Boolean,
@@ -353,7 +350,7 @@ private fun Connection(
 }
 
 @Composable
-private fun Field(
+internal fun Field(
     label: String,
     value: String,
     onChange: (String) -> Unit,

@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ai.SUGGESTION_FILE_NAME
 import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.attach.parseProposal
 import com.lifeops.briefing.attach.signature
@@ -153,30 +154,10 @@ private const val RERUN_SETTLE_MS = 2 * 60_000L
 
 private const val NO_ANSWER = "No answer. Ask again."
 
-const val SUGGESTION_FILE_NAME = "suggestion.json"
 private const val MAX_SUGGESTION = 1500
 
-data class Suggestion(
-    val id: String,
-    val at: Long,
-    val text: String,
-    /** The tasks it is about; empty when it is about the plan. */
-    val tasks: List<String> = emptyList(),
-) {
-    fun toJson(): String = JSONObject().put("id", id).put("at", at).put("text", text).put("tasks", JSONArray(tasks)).toString()
-
-    /** False once everything it talks about has been deleted or done. */
-    fun stillApplies(open: Set<String>): Boolean = tasks.isEmpty() || tasks.any { it in open }
-
-    companion object {
-        fun load(dir: File): Suggestion? = runCatching {
-            val o = JSONObject(File(dir, SUGGESTION_FILE_NAME).readText())
-            val tasks = o.optJSONArray("tasks")
-            Suggestion(o.getString("id"), o.getLong("at"), o.getString("text"),
-                List(tasks?.length() ?: 0) { tasks!!.getString(it) })
-        }.getOrNull()
-    }
-}
+/** Shared with the phone and with Refresh. */
+typealias Suggestion = com.lifeops.briefing.ai.Suggestion
 
 /** What one poll did, for the log and for tests. */
 data class Poll(val evaluation: Evaluation?, val asked: Reply? = null, val problem: String? = null)

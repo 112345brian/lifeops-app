@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ai.AiKind
+import com.lifeops.briefing.ai.AiSettings
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.NextTasksState
@@ -84,6 +86,18 @@ class DesktopDataTest {
         DesktopSettings(file, reverse).save(config)
         assertTrue("secret-token" !in file.readText())
         assertEquals(config, DesktopSettings(file, reverse).load())
+    }
+
+    @Test
+    fun `model keys are stored encrypted and round trip`() {
+        val file = File(folder.root, "desktop.properties")
+        val ai = AiSettings(AiKind.OPENAI, "anthropic-secret", "m1", "openai-secret", "http://localhost:11434/v1", "m2")
+        DesktopSettings(file, reverse).save(DesktopConfig(ai = ai))
+        val stored = file.readText()
+        assertTrue("anthropic-secret" !in stored && "openai-secret" !in stored)
+        assertEquals(ai, DesktopSettings(file, reverse).load().ai)
+        DesktopSettings(file, reverse).save(DesktopConfig())
+        assertEquals(AiSettings(), DesktopSettings(file, reverse).load().ai)
     }
 
     @Test
