@@ -1,11 +1,13 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.tasks.cleanTitle
+import com.lifeops.briefing.tasks.completedWithRepeat
+import com.lifeops.briefing.tasks.parseDueAt
 import com.lifeops.briefing.DEFAULT_ESTIMATE_MILLIS
 import com.lifeops.briefing.MAX_LOG_MILLIS
 import com.lifeops.briefing.availability.RoutineGate
 import com.lifeops.briefing.availability.checkedDependencies
 import com.lifeops.briefing.availability.dependencyLinks
-import com.lifeops.briefing.availability.completedAs
 import com.lifeops.briefing.availability.requireCanFinish
 import com.lifeops.briefing.data.withLead
 import com.lifeops.briefing.addLogEntry
@@ -22,9 +24,6 @@ import com.lifeops.briefing.logJson
 import com.lifeops.briefing.partMarks
 import com.lifeops.briefing.partsJson
 import com.lifeops.briefing.suggestKind
-import com.lifeops.briefing.data.isUntouchedSuccessor
-import com.lifeops.briefing.data.nextInstance
-import com.lifeops.briefing.data.nextInstanceId
 import com.lifeops.briefing.data.reanchored
 import com.lifeops.briefing.data.SNAPSHOT_FILE_NAME
 import com.lifeops.briefing.sync.Ask
@@ -50,7 +49,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.format.DateTimeParseException
 import java.util.UUID
 
 /** The tasks shared with the phone. [problem] says why the last change may be missing. */
@@ -253,16 +251,7 @@ class TaskStore(
         if (completed) stopTimer(id)
         var result: SyncTask? = null
         change { tasks ->
-            val task = requireNotNull(tasks.find { it.id == id }) { "No such task" }
-            val changed = task.completedAs(completed, now(), tasks).also { result = it }
-            val all = tasks.map { if (it.id == id) changed else it }
-            val next = all.find { it.id == nextInstanceId(id) }
-            when {
-                completed && !task.completed && next == null -> all + listOfNotNull(nextInstance(changed, now(), zone))
-                !completed && task.completed && next != null && isUntouchedSuccessor(changed, next) ->
-                    all.filter { it.id != next.id }
-                else -> all
-            }
+            completedWithRepeat(tasks, id, completed, now(), zone).also { after -> result = after.first { it.id == id } }
         }
         return result!!
     }
@@ -412,9 +401,6 @@ class TaskStore(
     }
 }
 
-private fun cleanTitle(title: String) =
-    title.trim().also { require(it.isNotEmpty()) { "A title is needed" } }
-
 private fun millisFor(minutes: Long): Long {
     require(minutes in 1..525_600) { "Minutes must be between 1 and 525600" }
     return minutes * 60_000
@@ -423,16 +409,8 @@ private fun millisFor(minutes: Long): Long {
 private fun checkedPriority(priority: Int) =
     priority.also { require(it in 0..2) { "Priority is 0 (normal), 1 (high) or 2 (ASAP)" } }
 
-fun parseDue(due: String?, zone: ZoneId = ZoneId.systemDefault()): Long? {
-    val text = due?.trim().orEmpty()
-    if (text.isEmpty()) return null
-    val at = try {
-        if (text.length == 10) LocalDate.parse(text).atTime(23, 59) else LocalDateTime.parse(text.replace(' ', 'T'))
-    } catch (e: DateTimeParseException) {
-        throw IllegalArgumentException("Due must look like 2027-01-04 or 2027-01-04 17:00")
-    }
-    return at.atZone(zone).toInstant().toEpochMilli()
-}
+fun parseDue(due: String?, zone: ZoneId = ZoneId.systemDefault()): Long? =
+    due?.trim().orEmpty().takeIf { it.isNotEmpty() }?.let { parseDueAt(it).atZone(zone).toInstant().toEpochMilli() }
 
 /** "2027-01-04" (start of that day) or "2027-01-04 18:00"; null when blank. */
 fun parseAvailable(text: String?, zone: ZoneId = ZoneId.systemDefault()): Long? {

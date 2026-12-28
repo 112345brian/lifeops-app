@@ -39,8 +39,9 @@ class AvailabilityCallersTest {
             using("""\bcompleted\s*=\s*(true|completed|done|args)\b"""),
         )
         for (name in listOf("OwnedTaskRepository.kt", "TaskStore.kt")) {
-            assertTrue(name, "completedAs(" in sources.single { it.name == name }.readText())
+            assertTrue(name, "completedWithRepeat(" in sources.single { it.name == name }.readText())
         }
+        assertTrue("completedAs(" in sources.single { it.name == "TaskRules.kt" }.readText())
     }
 
     @Test

@@ -1,5 +1,8 @@
 package com.lifeops.briefing.rules
 
+import com.lifeops.briefing.data.OwnedTaskRepository
+import com.lifeops.briefing.tasks.cleanTitle
+import com.lifeops.briefing.tasks.parseDueAt
 import androidx.room.withTransaction
 import com.lifeops.briefing.availability.RoutineGate
 import com.lifeops.briefing.availability.requireCanFinish
@@ -9,7 +12,6 @@ import com.lifeops.briefing.data.withLead
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.reanchored
 import org.json.JSONObject
-import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.coroutines.cancellation.CancellationException
@@ -71,7 +73,7 @@ internal class RuleActions(
             "create_task" -> {
                 val task = OwnedTaskEntity(
                     id = "rule:${action.key}",
-                    title = requireNotNull(args.text("title")) { "create_task needs a title" },
+                    title = cleanTitle(requireNotNull(args.text("title")) { "create_task needs a title" }),
                     estimatedDurationMillis = (args.minutes() ?: 30) * 60_000,
                     earliestStartEpochMillis = args.text("available_from")?.let(::opening) ?: now.epochMillis(),
                     deadlineEpochMillis = args.text("due")?.let(::deadline),
@@ -79,7 +81,7 @@ internal class RuleActions(
                     // Removing the routine removes the task.
                     sourceJson = madeBy(args)?.let { JSONObject().put(MADE_BY, it).toString() },
                 )
-                db.ownedTaskDao().insertIfAbsent(listOf(task))
+                OwnedTaskRepository(db).insertIfAbsent(listOf(task))
             }
             "update_task" -> {
                 val done = if (args.has("done")) args.getBoolean("done") else null
@@ -100,8 +102,10 @@ internal class RuleActions(
                 val rule = reanchored(task.recurrenceJson, task.deadlineEpochMillis, due)
                 val next = task.copy(
                     earliestStartEpochMillis = from ?: task.earliestStartEpochMillis,
-                    title = args.text("title") ?: task.title,
+                    title = args.text("title")?.let(::cleanTitle) ?: task.title,
                     estimatedDurationMillis = estimate,
+                    // A number a rule gives is not ours to learn over.
+                    estimateGuessed = task.estimateGuessed && args.minutes() == null,
                     deadlineEpochMillis = due,
                     recurrenceJson = if (from == null) rule else withLead(rule, from.takeIf { args.text("available_from") != null }, due),
                     priority = if (args.has("priority")) args.getInt("priority") else task.priority,
@@ -112,13 +116,13 @@ internal class RuleActions(
                     val all = db.ownedTaskDao().getAll().map { if (it.id == next.id) next.toSync() else it.toSync() }
                     requireCanFinish(next.toSync(), System.currentTimeMillis(), all)
                 }
-                db.ownedTaskDao().update(next)
+                OwnedTaskRepository(db).save(next)
                 next.id
                 }
                 if (done != null) complete(id, done)
             }
             // A task already gone is what was asked for.
-            "delete_task" -> localTask(args)?.let { db.ownedTaskDao().deleteById(it.id) }
+            "delete_task" -> localTask(args)?.let { OwnedTaskRepository(db).delete(it.id) }
             else -> error("Unknown action ${action.type}")
         }
     }
@@ -144,9 +148,7 @@ internal class RuleActions(
     private fun opening(value: String): Long =
         requireNotNull(RoutineGate.parseTime(value)) { "Bad available_from: $value" }.epochMillis()
 
-    /** "2027-01-04" means by the end of that day; a full date-time means then. */
-    private fun deadline(value: String): Long =
-        (if (value.length == 10) LocalDate.parse(value).atTime(23, 59) else LocalDateTime.parse(value)).epochMillis()
+    private fun deadline(value: String): Long = parseDueAt(value).epochMillis()
 
     private fun LocalDateTime.epochMillis() = atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 }

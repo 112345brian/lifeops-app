@@ -1,0 +1,48 @@
+package com.lifeops.briefing.tasks
+
+import com.lifeops.briefing.availability.completedAs
+import com.lifeops.briefing.data.isUntouchedSuccessor
+import com.lifeops.briefing.data.nextInstance
+import com.lifeops.briefing.data.nextInstanceId
+import com.lifeops.briefing.sync.SyncTask
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeParseException
+
+/* The rules every device writes a task by. */
+
+private const val MAX_TITLE = 500
+
+/** A title as it is stored: no NULs, trimmed, not overlong. Throws for a blank one. */
+fun cleanTitle(title: String): String = title.replace("\u0000", "").trim().take(MAX_TITLE)
+    .also { require(it.isNotEmpty()) { "A title is needed" } }
+
+/** "2027-01-04" means by the end of that day; "2027-01-04 17:00" or with a T, then.
+ * Throws for anything else. */
+fun parseDueAt(text: String): LocalDateTime = try {
+    val value = text.trim()
+    if (value.length == 10) LocalDate.parse(value).atTime(23, 59) else LocalDateTime.parse(value.replace(' ', 'T'))
+} catch (e: DateTimeParseException) {
+    throw IllegalArgumentException("Due must look like 2027-01-04 or 2027-01-04 17:00")
+}
+
+/**
+ * [all] with task [id] finished or reopened: finishing a repeating task makes the
+ * next one, and reopening takes back a next one nobody touched. Throws for an
+ * unknown task, and for one that may not be finished yet.
+ */
+fun completedWithRepeat(
+    all: List<SyncTask>, id: String, completed: Boolean, now: Long, zone: ZoneId = ZoneId.systemDefault(),
+): List<SyncTask> {
+    val task = requireNotNull(all.find { it.id == id }) { "No such task" }
+    val changed = task.completedAs(completed, now, all)
+    val after = all.map { if (it.id == id) changed else it }
+    val next = after.find { it.id == nextInstanceId(id) }
+    return when {
+        completed && !task.completed && next == null -> after + listOfNotNull(nextInstance(changed, now, zone))
+        !completed && task.completed && next != null && isUntouchedSuccessor(changed, next) ->
+            after.filter { it.id != next.id }
+        else -> after
+    }
+}

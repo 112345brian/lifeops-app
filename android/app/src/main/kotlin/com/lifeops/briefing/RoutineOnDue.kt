@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.data.OwnedTaskRepository
 import com.lifeops.briefing.data.hourSets
 import com.lifeops.briefing.data.activeRoutines
 import android.content.Context
@@ -159,7 +160,7 @@ private suspend fun runOnDue(
                 } else {
                     val open = db.ownedTaskDao().getAll()
                         .any { !it.completed && it.sourceProvider == TASK_SOURCE && it.sourceId == entity.id }
-                    if (!open) db.ownedTaskDao().insert(routineTask(entity, now, span))
+                    if (!open) OwnedTaskRepository(db).insert(routineTask(entity, now, span))
                 }
             } catch (e: Exception) {
                 notifyDue()

@@ -1,8 +1,9 @@
 package com.lifeops.briefing.data
 
+import com.lifeops.briefing.tasks.cleanTitle
+import com.lifeops.briefing.tasks.completedWithRepeat
 import androidx.room.withTransaction
 import com.lifeops.briefing.MAX_LOG_MILLIS
-import com.lifeops.briefing.availability.completedAs
 import com.lifeops.briefing.availability.dependencyIds
 import com.lifeops.briefing.availability.withDependencies
 import com.lifeops.briefing.addLogEntry
@@ -184,27 +185,40 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
     /** Mark done without fabricating elapsed effort; undo keeps what was spent. */
     suspend fun setCompleted(id: String, completed: Boolean, now: Long = System.currentTimeMillis()): OwnedTaskEntity =
         database.withTransaction {
-        val task = requireNotNull(database.ownedTaskDao().getById(id)) { "Unknown task: $id" }
-        val all = database.ownedTaskDao().getAll().map { it.toSync() }
-        task.toSync().completedAs(completed, now, all).toEntity()
-            .also { database.ownedTaskDao().update(it) }
-            .also {
-                if (completed && !task.completed) repeat(it)
-                if (!completed && task.completed) unrepeat(it)
-                applyLearned()
-            }
+            val before = database.ownedTaskDao().getAll().map { it.toSync() }
+            require(before.any { it.id == id }) { "Unknown task: $id" }
+            val after = completedWithRepeat(before, id, completed, now)
+            write(before, after)
+            applyLearned()
+            requireNotNull(database.ownedTaskDao().getById(id))
+        }
+
+    /** Writes the difference between [before], as read in this transaction, and [after]. */
+    private suspend fun write(before: List<SyncTask>, after: List<SyncTask>) {
+        val old = before.associateBy { it.id }
+        for (task in after) {
+            val was = old[task.id]
+            if (was == null) database.ownedTaskDao().insert(task.toEntity())
+            else if (was != task) database.ownedTaskDao().update(task.toEntity())
+        }
+        val kept = after.mapTo(mutableSetOf()) { it.id }
+        before.filter { it.id !in kept }.forEach { database.ownedTaskDao().deleteById(it.id) }
     }
 
-    private suspend fun repeat(done: OwnedTaskEntity) {
-        nextInstance(done, System.currentTimeMillis())?.let { database.ownedTaskDao().insertIfAbsent(listOf(it)) }
+    /* Whole rows, for what arrives made: a sync, an import, a routine or a rule. */
+
+    suspend fun insert(task: OwnedTaskEntity) = database.ownedTaskDao().insert(task)
+
+    /** Leaves a task that is already there alone; -1 for each such one. */
+    suspend fun insertIfAbsent(tasks: List<OwnedTaskEntity>): List<Long> = database.ownedTaskDao().insertIfAbsent(tasks)
+
+    suspend fun save(task: OwnedTaskEntity) {
+        database.ownedTaskDao().update(task)
     }
 
-    private suspend fun unrepeat(reopened: OwnedTaskEntity) {
-        val next = database.ownedTaskDao().getById(nextInstanceId(reopened.id)) ?: return
-        if (isUntouchedSuccessor(reopened, next)) database.ownedTaskDao().deleteById(next.id)
+    suspend fun delete(id: String) {
+        database.ownedTaskDao().deleteById(id)
     }
-
-    private fun cleanTitle(title: String) = title.replace("\u0000", "").trim().take(500)
 }
 
 /** The task an edit form opened with, and what it would have saved untouched. */

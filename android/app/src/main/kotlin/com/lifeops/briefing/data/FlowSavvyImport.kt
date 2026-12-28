@@ -1,5 +1,6 @@
 package com.lifeops.briefing.data
 
+import com.lifeops.briefing.tasks.parseDueAt
 import com.lifeops.briefing.tasks.flowSavvyOrigin
 import androidx.room.withTransaction
 import com.lifeops.briefing.FlowSavvyClient
@@ -71,6 +72,7 @@ suspend fun importFromFlowSavvy(
     }.toMap()
     return db.withTransaction {
         val dao = db.ownedTaskDao()
+        val repository = OwnedTaskRepository(db)
         var finished = 0
         var filled = 0
         val filledIds = mutableSetOf<String>()
@@ -79,14 +81,14 @@ suspend fun importFromFlowSavvy(
             val source = runCatching { JSONObject(task.sourceJson.orEmpty()) }.getOrDefault(JSONObject())
             if (task.sourceId in done) {
                 if (source.optBoolean("remoteDone")) continue
-                dao.update(task.copy(completed = true, sourceJson = source.put("remoteDone", true).toString()))
+                repository.save(task.copy(completed = true, sourceJson = source.put("remoteDone", true).toString()))
                 finished++
                 continue
             }
             val there = remote[task.sourceId] ?: continue
             val merged = task.filledFrom(there, source, now, zone)
             if (merged == task) continue
-            dao.update(merged)
+            repository.save(merged)
             if (merged.copy(sourceJson = task.sourceJson) != task) {
                 filled++
                 filledIds += task.id
@@ -132,10 +134,10 @@ suspend fun importFromFlowSavvy(
                 sourceProvider = FLOWSAVVY_SOURCE, sourceId = id, sourceJson = source.toString(),
             )
         }
-        val added = dao.insertIfAbsent(fresh).count { it != -1L }
+        val added = repository.insertIfAbsent(fresh).count { it != -1L }
         // After the insert, so that a task can wait for one that just came over.
         val freshIds = fresh.mapTo(mutableSetOf()) { it.id }
-        filled += (linkDependencies(dao, open) - freshIds - filledIds).size
+        filled += (linkDependencies(dao, repository, open) - freshIds - filledIds).size
         createHourSets(db, hoursById, hourNames)
         FlowSavvyImportResult(added = added, finished = finished, filled = filled, unreadRepeats = unread)
     }
@@ -194,7 +196,7 @@ private fun remoteTask(
     listNames: Map<String, String>, hoursById: Map<String, String>, listHours: Map<String, String>,
 ): RemoteTask {
     fun millis(name: String): Long? = item.text(name)?.let { value ->
-        runCatching { LocalDateTime.parse(value) }.recoverCatching { LocalDate.parse(value).atTime(23, 59) }.getOrNull()
+        runCatching { parseDueAt(value) }.getOrNull()
             ?.atZone(zone)?.toInstant()?.toEpochMilli()
     }
     // A fixed-time task has a start and an end instead of a due date and a duration.
@@ -275,7 +277,7 @@ private fun weeklyText(spec: String): String? = WeeklyWindows.read(spec)?.text()
 /** Gives open copies what they wait for in FlowSavvy, once, like any other field.
  * Links already set here are left alone, and one that would make a loop is skipped.
  * Returns the ids that changed. */
-private suspend fun linkDependencies(dao: OwnedTaskDao, open: List<JSONObject>): Set<String> {
+private suspend fun linkDependencies(dao: OwnedTaskDao, repository: OwnedTaskRepository, open: List<JSONObject>): Set<String> {
     fun JSONObject.ids(name: String): List<String> = optJSONArray(name)
         ?.let { array -> (0 until array.length()).map { array.optString(it) } }.orEmpty()
     val before = mutableMapOf<String, MutableSet<String>>()
@@ -307,7 +309,7 @@ private suspend fun linkDependencies(dao: OwnedTaskDao, open: List<JSONObject>):
             }
             links[task.id] = taken
         }
-        dao.update(task.copy(dependenciesJson = json, sourceJson = source.put("filled", offered.put("after")).toString()))
+        repository.save(task.copy(dependenciesJson = json, sourceJson = source.put("filled", offered.put("after")).toString()))
         if (json != task.dependenciesJson) changed += task.id
     }
     return changed

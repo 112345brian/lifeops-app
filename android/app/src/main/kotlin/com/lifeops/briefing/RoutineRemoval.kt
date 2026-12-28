@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.data.OwnedTaskRepository
 import android.content.Context
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
@@ -227,7 +228,7 @@ internal object RoutineRemoval {
     private suspend fun removeTask(context: Context, db: LifeOpsDatabase, task: String) {
         TaskTimers.discard(context, task)
         Pomodoro.stopped(context, task)
-        db.ownedTaskDao().deleteById(task)
+        OwnedTaskRepository(db).delete(task)
         Reminders.cancel(context, "deadline:$task")
         Reminders.forget(context, "deadline:$task")
     }

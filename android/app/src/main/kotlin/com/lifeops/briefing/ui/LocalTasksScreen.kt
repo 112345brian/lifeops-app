@@ -415,7 +415,7 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
                 TextButton(onClick = { deleting = null; command {
                     TaskTimers.discard(context, task.id)
                     Pomodoro.stopped(context, task.id)
-                    db.ownedTaskDao().deleteById(task.id)
+                    repository.delete(task.id)
                     if (editing?.id == task.id) editing = null
                 } }) { Text("Delete") }
             },

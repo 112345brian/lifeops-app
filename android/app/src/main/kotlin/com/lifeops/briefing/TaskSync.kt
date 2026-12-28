@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.data.OwnedTaskRepository
 import com.lifeops.briefing.data.everyRoutine
 import android.content.Context
 import android.util.Log
@@ -131,8 +132,8 @@ object TaskSync {
         }
         // In one transaction, so an edit made meanwhile cannot be written over.
         val state = db.withTransaction {
-            val dao = db.ownedTaskDao()
-            val current = dao.getAll().associateBy { it.id }
+            val repository = OwnedTaskRepository(db)
+            val current = db.ownedTaskDao().getAll().associateBy { it.id }
             val before = TaskSyncState.load(stateFile).against(table)
             // With nothing remembered, the other side says what is already known.
             val seen = if (before.log.isEmpty()) before.merge(fetched.ops).log else before.log
@@ -151,7 +152,7 @@ object TaskSync {
                 val entity = task.toEntity()
                 val old = current[task.id]
                 if (old != entity) {
-                    if (old == null) dao.insert(entity) else dao.update(entity)
+                    if (old == null) repository.insert(entity) else repository.save(entity)
                     changed = true
                 }
             }
@@ -159,7 +160,7 @@ object TaskSync {
             // Only what a delete names: a half-arrived task stays where it is.
             val deleted = merged.log.filter { it.set == null }.mapTo(mutableSetOf()) { it.id }
             current.keys.filter { it !in kept && it in deleted }.forEach {
-                dao.deleteById(it)
+                repository.delete(it)
                 changed = true
             }
             val newHours = hourValues(merged.log).map { (key, it) -> HourSettingEntity(key, it.value, it.at) }
