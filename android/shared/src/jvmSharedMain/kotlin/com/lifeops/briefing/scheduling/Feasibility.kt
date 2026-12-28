@@ -77,6 +77,7 @@ fun fits(
     val needed = starts.toSortedSet().plus(now).associateWith { Duration.ZERO }.toMutableMap()
     val windows = ordered.map { hours.sets.windowsFor(it.hours, it.list) }
     val unions = unionsOf(windows.filterNotNull())
+    calendar.anyHours = windows.filterNotNull().reduceOrNull { all, next -> all + next }
     val verdicts = ordered.withIndex().associate { (index, task) ->
         val own = starts[index]
         for (entry in needed) if (entry.key <= own) entry.setValue(entry.value + task.remaining)
@@ -224,11 +225,19 @@ private class Capacity(
     private val first: LocalDate = now.atZone(zone).toLocalDate()
     /** Entry k is the time on offer in the k whole days from [first]. */
     private val totals = mutableListOf(Duration.ZERO)
+    /** Every task's hours together; set before anything is asked. */
+    var anyHours: TaskWindows? = null
 
     private fun midnight(date: LocalDate): Instant = date.atStartOfDay(zone).toInstant()
 
     /** The time on offer in one stretch that does not cross midnight. */
     private fun part(from: Instant, to: Instant): Duration {
+        // Hours outside 08:00 to 22:00 are still there when a busy calendar fills that.
+        val byDay = waking(from, to)
+        return anyHours?.let { maxOf(byDay, inside(it, from, to)) } ?: byDay
+    }
+
+    private fun waking(from: Instant, to: Instant): Duration {
         val date = from.atZone(zone).toLocalDate()
         val offered = minOf(hours.on(date), Duration.between(from, to))
         val open = maxOf(from, date.atTime(DAY_START).atZone(zone).toInstant())

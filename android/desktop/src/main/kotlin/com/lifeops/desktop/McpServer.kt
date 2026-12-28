@@ -28,7 +28,6 @@ import com.lifeops.briefing.availability.dependencyIds
 import com.lifeops.briefing.availability.waitingOn
 import com.lifeops.briefing.availability.waitingWords
 import com.lifeops.briefing.scheduling.toDue
-import com.lifeops.briefing.scheduling.busySpans
 import com.lifeops.briefing.scheduling.fits
 import com.lifeops.briefing.scheduling.Fit
 import com.lifeops.briefing.scheduling.TimeSpan
@@ -329,7 +328,7 @@ class McpServer(
             .toString()
     }
 
-    private fun busy() = busySpans(phone()?.calendar.orEmpty())
+    private fun busy() = phone()?.busyTime().orEmpty()
 
     /** [every] is that many hours on every day that is not off, instead of the set hours. */
     private fun deadlineFit(every: Int?): String {
@@ -341,7 +340,7 @@ class McpServer(
         val calendar = phone()?.calendar.orEmpty()
         // Includes work not yet available (see available_from): its deadline still counts.
         val open = list.tasks.filter { it.remainingDurationMillis > 0 }
-        val verdicts = syncFits(open, used, now(), zone, busySpans(calendar))
+        val verdicts = syncFits(open, used, now(), zone, busy())
         val titles = open.associate { it.id to it.title }
         val learning = Learning(list.tasks)
         val rows = open.filter { it.id in verdicts }.sortedWith(syncTaskOrder(verdicts)).map { task ->

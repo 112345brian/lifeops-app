@@ -39,9 +39,12 @@ fun calendarEvent(
 }
 
 /** The merged, sorted time the busy events take. */
-fun busySpans(events: List<CalendarEvent>): List<TimeSpan> {
+fun busySpans(events: List<CalendarEvent>): List<TimeSpan> = mergedSpans(events.filter { it.busy }.map { it.span })
+
+/** [spans] sorted, none overlapping or touching. */
+fun mergedSpans(spans: List<TimeSpan>): List<TimeSpan> {
     val merged = mutableListOf<TimeSpan>()
-    for (span in events.filter { it.busy }.map { it.span }.sortedBy { it.start }) {
+    for (span in spans.sortedBy { it.start }) {
         val last = merged.lastOrNull()
         if (last != null && span.start <= last.end) {
             merged[merged.lastIndex] = TimeSpan(last.start, maxOf(last.end, span.end))

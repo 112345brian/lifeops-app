@@ -46,9 +46,9 @@ internal fun RoutineWindowRow(
         }
         if (editing) {
             val picked = if (namesSets(typedWindow)) sets.picked(typedWindow).map { it.id } else emptyList()
-            if (sets.sets.isNotEmpty()) {
+            if (sets.pools.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    sets.sets.forEach { set ->
+                    sets.pools.forEach { set ->
                         FilterChip(selected = set.id in picked, onClick = { typedWindow = sets.toggled(typedWindow, set.id) },
                             label = { Text(set.name) })
                     }

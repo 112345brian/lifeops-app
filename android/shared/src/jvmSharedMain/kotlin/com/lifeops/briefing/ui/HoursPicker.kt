@@ -38,7 +38,7 @@ fun HoursPicker(sets: HourSets, value: String, onPick: (String) -> Unit, onCusto
             )
             item("Default", shown == "Default") { open = false; onPick("") }
             item("Any time", value == ANY_TIME) { open = false; onPick(ANY_TIME) }
-            sets.sets.forEach { set -> item(set.name, set.id in picked) { onPick(sets.toggled(value, set.id)) } }
+            sets.pools.forEach { set -> item(set.name, set.id in picked) { onPick(sets.toggled(value, set.id)) } }
             if (onCustom != null) item("Custom", false) { open = false; onCustom() }
         }
     }

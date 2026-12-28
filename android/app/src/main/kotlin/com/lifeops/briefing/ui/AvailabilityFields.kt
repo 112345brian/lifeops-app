@@ -49,9 +49,9 @@ internal fun AvailabilityFields(constraintsJson: String, sets: HourSets, onChang
         Text("Window", style = MaterialTheme.typography.labelLarge)
         // Picked scheduling hours are the window; days and times are for when none is.
         val picked = if (namesSets(text)) sets.picked(text).map { it.id } else emptyList()
-        if (sets.sets.isNotEmpty()) {
+        if (sets.pools.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                sets.sets.forEach { set ->
+                sets.pools.forEach { set ->
                     FilterChip(
                         selected = set.id in picked,
                         onClick = { write(RoutineGate.WINDOW, sets.toggled(text, set.id).ifEmpty { null }) },

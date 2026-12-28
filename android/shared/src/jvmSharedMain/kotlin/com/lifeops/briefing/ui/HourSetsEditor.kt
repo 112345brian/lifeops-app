@@ -18,20 +18,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.lifeops.briefing.scheduling.ANY_TIME
+import com.lifeops.briefing.scheduling.AVAILABLE
 import com.lifeops.briefing.scheduling.HourSet
 import com.lifeops.briefing.scheduling.HourSets
-import com.lifeops.briefing.scheduling.dateChange
-import com.lifeops.briefing.scheduling.dayChange
 import com.lifeops.briefing.scheduling.defaultChange
 import com.lifeops.briefing.scheduling.deleteChange
 import com.lifeops.briefing.scheduling.listChange
 import com.lifeops.briefing.scheduling.nameChange
-import com.lifeops.briefing.scheduling.rangesText
-import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.time.format.TextStyle
-import java.util.Locale
 import java.util.UUID
 
 /** Named scheduling hours: each set's weekdays and dates, the default and each
@@ -48,16 +42,16 @@ fun HourSetsEditor(
     var open by remember { mutableStateOf<String?>(null) }
     Column {
         Text("Scheduling hours", style = MaterialTheme.typography.titleSmall)
-        sets.sets.forEach { set ->
+        sets.pools.forEach { set ->
             TextButton(onClick = { open = if (open == set.id) null else set.id }) { Text(set.name) }
             if (open == set.id) SetFields(set, today, onChange, pickDate)
         }
         TextButton(onClick = {
             val id = UUID.randomUUID().toString().take(8)
             open = id
-            onChange(nameChange(id, "Hours ${sets.sets.size + 1}"))
+            onChange(nameChange(id, "Hours ${sets.pools.size + 1}"))
         }) { Text("Add hours") }
-        if (sets.sets.isNotEmpty()) {
+        if (sets.pools.isNotEmpty()) {
             Choice("Default", sets.byId(sets.defaultId)?.name ?: "Any time",
                 listOf(null to "Any time") + sets.sets.map { it.id to it.name }) { onChange(defaultChange(it)) }
             lists.forEach { list ->
@@ -96,19 +90,7 @@ private fun SetFields(
     pickDate: @Composable ((LocalDate) -> Unit) -> Unit,
 ) {
     SavedField("Name", set.name, set.id, { require(it.isNotBlank()) }) { onChange(nameChange(set.id, it)) }
-    DayOfWeek.entries.forEach { day ->
-        SavedField(day.getDisplayName(TextStyle.SHORT, Locale.US), rangesText(set.week[day].orEmpty()), set.id,
-            { dayChange(set.id, day, it) }) { onChange(dayChange(set.id, day, it)) }
-    }
-    // A date picked but not yet given hours is shown as off.
-    set.dates.keys.filter { it >= today }.sorted().forEach { date ->
-        val label = date.format(DateTimeFormatter.ofPattern("EEE MMM d", Locale.US))
-        SavedField(label, rangesText(set.dates.getValue(date)), set.id, { dateChange(set.id, date, it) }) {
-            onChange(dateChange(set.id, date, it.ifBlank { "off" }))
-        }
-        TextButton(onClick = { onChange(dateChange(set.id, date, null)) }) { Text("Remove $label") }
-    }
-    pickDate { date -> onChange(dateChange(set.id, date, "off")) }
+    HoursFields(set, today, onChange, pickDate)
     TextButton(onClick = { onChange(deleteChange(set.id)) }) { Text("Delete") }
 }
 

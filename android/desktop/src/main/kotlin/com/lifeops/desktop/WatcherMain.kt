@@ -198,7 +198,8 @@ class Watcher(
         val calendar = phone?.calendar.orEmpty()
         val hours = hours().including(list.hourSets)
         val hooks = hooks(list.tasks)
-        val evaluation = evaluate(previous, list.tasks, calendar, until, hours, at, zone, hooks)
+        val evaluation = evaluate(previous, list.tasks, calendar, until, hours, at, zone, hooks,
+            later = phone?.later.orEmpty())
         var state = evaluation.state
         state.save(stateFile)
         writeAtomically(File(stateDir, "plan.json"), planJson(evaluation, at, zone))
@@ -419,7 +420,8 @@ fun dryRun(stateDir: File, hours: WorkHours, snapshot: PhoneSnapshot?, store: Ta
     val calendar = snapshot?.calendar.orEmpty()
     // As if the last look had seen nothing, so that everything waiting is listed.
     val hooks = TaskHooks(tasks, worksheetFolders)
-    val evaluation = evaluate(WatchState(initialized = true), tasks, calendar, Long.MAX_VALUE, hours.including(list.hourSets), now, zone, hooks)
+    val evaluation = evaluate(WatchState(initialized = true), tasks, calendar, Long.MAX_VALUE, hours.including(list.hourSets), now, zone, hooks,
+        later = snapshot?.later.orEmpty())
     val message = nextBatch(evaluation.state.pending).takeIf { it.isNotEmpty() }
         ?.let { judgmentMessage(it, tasks, calendar, evaluation.fits, hours.including(list.hourSets), now, zone, hooks,
             scheduled = snapshot?.nextTasks?.tasks.orEmpty()) }

@@ -1,5 +1,7 @@
 package com.lifeops.briefing.data
 
+import com.lifeops.briefing.scheduling.mergedSpans
+import com.lifeops.briefing.scheduling.busySpans
 import com.lifeops.briefing.Anchor
 import com.lifeops.briefing.Routine
 import com.lifeops.briefing.availability.RoutineGate
@@ -66,7 +68,12 @@ data class PhoneSnapshot(
     val calendar: List<CalendarEvent> = emptyList(),
     /** False when the phone may not read its calendar, so [calendar] says nothing. */
     val calendarOn: Boolean = true,
+    /** Busy time further ahead than [calendar] goes, without saying what it is. */
+    val later: List<TimeSpan> = emptyList(),
 ) {
+    /** All the busy time known, for "is there enough time". */
+    fun busyTime(): List<TimeSpan> = mergedSpans(busySpans(calendar) + later)
+
     private fun times(domain: String) = history.filter { it.domain == domain }.map { isoLocalDateTime(it.timestampEpochMillis) }
 
     fun routineStatus(routine: SnapshotRoutine, now: LocalDateTime): RoutineStatus {
@@ -126,6 +133,7 @@ data class PhoneSnapshot(
                 .put("end", it.span.end.toEpochMilli()).put("allDay", it.allDay).put("busy", it.busy)
         }))
         put("calendarOn", calendarOn)
+        put("later", JSONArray(later.map { JSONArray().put(it.start.toEpochMilli()).put(it.end.toEpochMilli()) }))
         put("rules", JSONObject().also { all ->
             rules.forEach { (id, r) ->
                 all.put(id, JSONObject().put("due", r.due).put("skipped", r.skipped).put("label", r.label).put("next", r.next)
@@ -161,6 +169,11 @@ data class PhoneSnapshot(
                         SnapshotRule(r.getBoolean("due"), r.getBoolean("skipped"),
                             r.optString("label").takeIf { it.isNotEmpty() }, r.optString("next").takeIf { it.isNotEmpty() },
                             r.optInt("priority"))
+                    }
+                }.orEmpty(),
+                later = o.optJSONArray("later")?.let { all ->
+                    (0 until all.length()).map { all.getJSONArray(it) }.map {
+                        TimeSpan(Instant.ofEpochMilli(it.getLong(0)), Instant.ofEpochMilli(it.getLong(1)))
                     }
                 }.orEmpty(),
                 calendar = o.optJSONArray("calendar")?.let { all ->

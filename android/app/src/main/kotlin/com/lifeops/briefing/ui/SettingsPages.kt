@@ -317,6 +317,12 @@ internal fun HoursPage(context: Context) {
     var hours by remember { mutableStateOf(planningHours(context)) }
     val scope = rememberCoroutineScope()
     Column(Modifier.padding(horizontal = 16.dp)) {
+        fun named(changes: Map<String, String>) {
+            saveHourSettings(context, changes)
+            hours = planningHours(context)
+            scope.launch { localTasksChanged(context) }
+        }
+        AvailabilityEditor(hours.sets, LocalDate.now(), ::named) { pick -> DateButton(null, "Change a date", onPick = pick) }
         WorkHoursEditor(hours, LocalDate.now(), { changed ->
             hours = changed
             savePlanningHours(context, changed)
@@ -324,11 +330,9 @@ internal fun HoursPage(context: Context) {
         }) { pick -> DateButton(null, "Add day off", onPick = pick) }
         val tasks by remember { LifeOpsDatabase.getInstance(context).ownedTaskDao().observeAll() }
             .collectAsState(emptyList())
-        HourSetsEditor(hours.sets, tasks.mapNotNull { it.listName }.distinct().sorted(), LocalDate.now(), { changes ->
-            saveHourSettings(context, changes)
-            hours = planningHours(context)
-            scope.launch { localTasksChanged(context) }
-        }) { pick -> DateButton(null, "Change a date", onPick = pick) }
+        HourSetsEditor(hours.sets, tasks.mapNotNull { it.listName }.distinct().sorted(), LocalDate.now(), ::named) { pick ->
+            DateButton(null, "Change a date", onPick = pick)
+        }
     }
 }
 

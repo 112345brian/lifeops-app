@@ -1,5 +1,9 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.scheduling.including
+import com.lifeops.briefing.scheduling.weekChange
+import com.lifeops.briefing.scheduling.availableStart
+import com.lifeops.briefing.scheduling.AVAILABLE
 import com.lifeops.briefing.TaskDetails
 import com.lifeops.briefing.sync.materialize
 import com.lifeops.briefing.data.nextInstance
@@ -57,6 +61,23 @@ class TaskStoreTest {
         assertEquals("@w,@s", desk.edit(task.id, title = "Essay").hoursSpec)
         desk.changeHours(deleteChange("w"))
         assertEquals("School", desk.hourSets().label(desk.list().tasks.single().hoursSpec))
+    }
+
+    @Test
+    fun `the watcher's plan stays in the set hours around an event`() {
+        val zone = ZoneId.of("UTC")
+        val now = Instant.parse("2027-01-04T05:00:00Z")
+        clock = now.toEpochMilli()
+        val desk = store("plan")
+        desk.changeHours(availableStart() + weekChange(AVAILABLE, "mon 06:00-08:00; mon 09:00-12:00"))
+        desk.add("Report", 180)
+        val event = CalendarEvent("Class", TimeSpan(Instant.parse("2027-01-04T07:00:00Z"),
+            Instant.parse("2027-01-04T10:00:00Z")), allDay = false, busy = true)
+        val hours = WorkHours(Duration.ofHours(8)).including(desk.hourSets())
+        val plan = evaluate(WatchState(), desk.list().tasks, listOf(event), Long.MAX_VALUE, hours, now, zone).plan
+        assertEquals(listOf("06:00:00-07:00:00", "10:00:00-12:00:00"), plan.map { (_, span) ->
+            "%tT-%tT".format(span.start.atZone(zone), span.end.atZone(zone))
+        })
     }
 
     @Test

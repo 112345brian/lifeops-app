@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.data.hourSets
 import com.lifeops.briefing.data.offIds
 import android.content.Context
@@ -34,6 +35,14 @@ object SnapshotExport {
         val zone = ZoneId.systemDefault()
         return PhoneCalendar.events(
             context, today.atStartOfDay(zone).toInstant(), today.plusDays(14).atStartOfDay(zone).toInstant(), zone,
+        )
+    }
+
+    /** Busy time after [events], as far ahead as deadlines are usually set. */
+    internal fun later(context: Context, today: LocalDate = LocalDate.now()): List<TimeSpan> {
+        val zone = ZoneId.systemDefault()
+        return PhoneCalendar.busy(
+            context, today.plusDays(14).atStartOfDay(zone).toInstant(), today.plusDays(180).atStartOfDay(zone).toInstant(),
         )
     }
 
@@ -75,6 +84,7 @@ object SnapshotExport {
                 rules = ruled.forSnapshot(),
                 calendar = events,
                 calendarOn = on,
+                later = later(context),
             )
             send(context, remote, snapshot)
         } catch (e: CancellationException) {
@@ -94,6 +104,6 @@ object SnapshotExport {
     private fun clearEvents(context: Context, remote: Firestore) {
         if (!prefs(context).getBoolean("sent_events", false)) return
         val there = remote.getSnapshot() ?: return
-        send(context, remote, PhoneSnapshot.fromJson(there).copy(calendar = emptyList()))
+        send(context, remote, PhoneSnapshot.fromJson(there).copy(calendar = emptyList(), later = emptyList()))
     }
 }

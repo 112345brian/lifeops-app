@@ -29,6 +29,7 @@ import com.lifeops.briefing.FlowSavvyClient
 import com.lifeops.briefing.ai.safeAiAddress
 import com.lifeops.briefing.scheduling.daysOffChanges
 import com.lifeops.briefing.scheduling.including
+import com.lifeops.briefing.ui.AvailabilityEditor
 import com.lifeops.briefing.ui.HourSetsEditor
 import com.lifeops.briefing.ui.WorkHoursEditor
 import java.time.LocalDate
@@ -57,8 +58,9 @@ internal fun SettingsPage(
         Spacer(Modifier.height(16.dp))
         AiSettingsBlock(config.ai) { onSave(config.copy(ai = it)) }
 
-        Section("Daily max")
+        Section("Hours")
         val hours = config.workHours.including(shared.hourSets)
+        AvailabilityEditor(shared.hourSets, LocalDate.now(), onHours) { pick -> DayOffField("Date", pick) }
         WorkHoursEditor(hours, LocalDate.now(), { changed ->
             onHours(daysOffChanges(hours.daysOff, changed.daysOff))
             onSave(config.copy(hoursPerDay = changed.perDay.toHours().toInt(),

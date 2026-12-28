@@ -2,7 +2,25 @@ package com.lifeops.briefing.scheduling
 
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
+
+/**
+ * What [dayPlan] looks at on [date]. With default hours set, the whole day,
+ * since each task's hours say when; a task with none keeps to [from]..[until],
+ * as every task does without default hours.
+ */
+fun planningDay(
+    tasks: List<Due>, sets: HourSets, date: LocalDate, zone: ZoneId, from: LocalTime, until: LocalTime,
+): Pair<List<Due>, TimeSpan> {
+    fun at(day: LocalDate, time: LocalTime) = day.atTime(time).atZone(zone).toInstant()
+    if (sets.byId(sets.defaultId) == null) return tasks to TimeSpan(at(date, from), at(date, until))
+    val kept = tasks.map {
+        if (sets.windowsFor(it.hours, it.list) == null) it.copy(hours = "daily $from-$until") else it
+    }
+    return kept to TimeSpan(at(date, LocalTime.MIDNIGHT), at(date.plusDays(1), LocalTime.MIDNIGHT))
+}
 
 /**
  * The optional "schedule for the day": fills the window with [tasks] in the

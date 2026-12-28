@@ -94,6 +94,14 @@ class AvailabilityCallersTest {
         }
     }
 
+    /** The phone's snapshot holds busy time beyond its calendar entries. */
+    @Test
+    fun `the computer counts all the busy time it was sent`() {
+        for (source in sources.filter { "desktop" in it.canonicalPath }) {
+            assertTrue(source.name, !Regex("""busySpans\([^)]*snapshot""").containsMatchIn(source.readText()))
+        }
+    }
+
     @Test
     fun `routine ticks and skips are written in one place`() {
         assertEquals(listOf("Routines.kt"), using("""historyEventDao\(\)\s*\.insert\("""))

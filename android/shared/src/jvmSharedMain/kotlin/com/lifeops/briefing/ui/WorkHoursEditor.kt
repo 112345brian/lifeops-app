@@ -30,6 +30,7 @@ fun WorkHoursEditor(
     val step = Duration.ofHours(1)
     val most = Duration.ofHours(16)
     Column {
+        Text("Daily max", style = MaterialTheme.typography.titleSmall)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Every day", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             TextButton(enabled = hours.perDay > step,

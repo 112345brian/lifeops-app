@@ -1,6 +1,8 @@
 package com.lifeops.briefing.data
 
 import com.lifeops.briefing.scheduling.HourSets
+import com.lifeops.briefing.scheduling.TimeSpan
+import java.time.Instant
 
 import com.lifeops.briefing.PlatformTest
 import com.lifeops.briefing.RoutineStatus
@@ -51,6 +53,14 @@ class PhoneSnapshotTest : PlatformTest() {
     fun `routine status uses only that routine's history`() {
         assertEquals(1, (snapshot.routineStatus(gym, now) as RoutineStatus.Window).timesThisWindow)
         assertEquals(8, (snapshot.routineStatus(meal, now) as RoutineStatus.SinceLast).daysSinceLast)
+    }
+
+    @Test
+    fun `busy time further ahead travels and counts`() {
+        val far = TimeSpan(Instant.parse("2027-03-01T09:00:00Z"), Instant.parse("2027-03-01T10:00:00Z"))
+        val read = PhoneSnapshot.fromJson(snapshot.copy(later = listOf(far)).toJson())
+        assertEquals(listOf(far), read.later)
+        assertEquals(true, far in read.busyTime())
     }
 
     @Test

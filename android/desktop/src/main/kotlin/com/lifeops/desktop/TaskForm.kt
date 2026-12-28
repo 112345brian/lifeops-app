@@ -231,7 +231,7 @@ internal fun TaskForm(
                 }
                 learned.why?.takeIf { pickedMinutes == null }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 FieldRow("during") {
-                    if (sets.sets.isEmpty()) {
+                    if (sets.pools.isEmpty()) {
                         Pick(HOUR_PRESETS.firstOrNull { it.first == hours }?.second ?: hours, HOUR_PRESETS + (NEW to "Custom")) {
                             customHours = it == NEW
                             if (it != NEW) hours = it

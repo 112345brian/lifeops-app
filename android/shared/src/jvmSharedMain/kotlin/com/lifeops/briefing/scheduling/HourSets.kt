@@ -31,6 +31,9 @@ import java.time.ZoneOffset
  */
 
 const val ANY_TIME = "@any"
+
+/** The set Settings makes for the hours a task with none of its own follows. */
+const val AVAILABLE = "main"
 private const val ANY = "any"
 private const val OFF = "off"
 
@@ -85,6 +88,9 @@ data class HourSets(
     val daysOff: Set<LocalDate> = emptySet(),
 ) {
     fun byId(id: String?): HourSet? = sets.firstOrNull { it.id == id }
+
+    /** The sets there are to choose from; [AVAILABLE] is what "Default" means. */
+    val pools: List<HourSet> get() = sets.filter { it.id != AVAILABLE }
 
     fun named(name: String): HourSet? = sets.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }
 
@@ -166,7 +172,7 @@ private fun weekOf(windows: WeeklyWindows): Map<DayOfWeek, List<DailyHours>> =
         .groupBy({ it.first }, { it.second })
 
 /** The same start and end means round the clock, short of the last minute. */
-private fun dailyHours(from: LocalTime, to: LocalTime) = DailyHours(from, if (from == to) from.minusMinutes(1) else to)
+fun dailyHours(from: LocalTime, to: LocalTime) = DailyHours(from, if (from == to) from.minusMinutes(1) else to)
 
 private val RANGE = Regex("""^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$""")
 
@@ -257,6 +263,22 @@ fun listChange(list: String, id: String?) = mapOf(
 
 fun daysOffChanges(before: Set<LocalDate>, after: Set<LocalDate>): Map<String, String> =
     (before - after).associate { "off:$it" to "" } + (after - before).associate { "off:$it" to "1" }
+
+/** Starts the default hours off, to be changed from there. */
+fun availableStart(): Map<String, String> =
+    nameChange(AVAILABLE, "Hours") + weekChange(AVAILABLE, "weekdays 09:00-17:00") + defaultChange(AVAILABLE)
+
+/** Back to any time. A set the user named stays; [AVAILABLE] goes. */
+fun availableClear(id: String): Map<String, String> =
+    defaultChange(null) + if (id == AVAILABLE) deleteChange(id) else emptyMap()
+
+/** The range a "+" adds after [ranges]; null when the day has no room for one. */
+fun nextRange(ranges: List<DailyHours>): DailyHours? {
+    if (ranges.isEmpty()) return DailyHours(LocalTime.of(9, 0), LocalTime.of(17, 0))
+    if (ranges.any { it.end < it.start }) return null
+    val last = ranges.maxOf { it.end }
+    return if (last.hour >= 22) null else DailyHours(last.plusHours(1), last.plusHours(2))
+}
 
 /** The stable id for weekly text moved into a set, so doing it twice makes one. */
 fun migratedSetId(weekly: String): String = "m" + Integer.toHexString(weekly.hashCode())

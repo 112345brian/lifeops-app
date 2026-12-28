@@ -116,7 +116,9 @@ object PhoneCalendar {
 
     /** Busy time from now until [until], merged; for "is there enough time". */
     fun busy(context: Context, now: Instant, until: Instant) =
-        if (until <= now) emptyList() else busySpans(events(context, now, minOf(until, now.plusSeconds(HORIZON_SECONDS))))
+        if (until <= now) emptyList() else busySpans(events(context, now,
+            // Past the last deadline too, so "late by" counts the events there.
+            maxOf(until, now.plusSeconds(LATE_SECONDS)).coerceAtMost(now.plusSeconds(HORIZON_SECONDS))))
 
     /** [next] with today's phone events added to whatever it already shows. */
     fun addToday(context: Context, next: NextTasksState, now: Instant = Instant.now()): NextTasksState {
@@ -158,4 +160,5 @@ object PhoneCalendar {
 
     private const val DAY_MILLIS = 86_400_000L
     private const val HORIZON_SECONDS = 366L * 86_400
+    private const val LATE_SECONDS = 60L * 86_400
 }

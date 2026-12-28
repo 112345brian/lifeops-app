@@ -20,6 +20,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneOffset
 
 class HourSetsTest {
@@ -198,6 +199,77 @@ class HourSetsTest {
             .withDay(DayOfWeek.TUESDAY, Duration.ofHours(1)).withEveryDay(Duration.ofHours(5))
         assertEquals(mapOf(DayOfWeek.TUESDAY to Duration.ofHours(1)), hours.weekly)
         assertEquals(Duration.ofHours(5), hours.on(monday))
+    }
+
+    // Default hours: Monday and Tuesday 06:00 to 08:00, and 09:00 to 17:00.
+    private val mine = hourSets(availableStart() + weekChange(AVAILABLE, "mon,tue 06:00-08:00; mon,tue 09:00-17:00"))
+    private val before = Instant.parse("2027-01-04T05:00:00Z")
+
+    private fun span(from: String, to: String) =
+        TimeSpan(Instant.parse("2027-01-04T$from:00Z"), Instant.parse("2027-01-04T$to:00Z"))
+
+    private fun spare(sets: HourSets, busy: List<TimeSpan>, hours: Long, spec: String? = null) =
+        fits(listOf(due("a", hours, tuesday, spec)), before,
+            WorkHours(Duration.ofHours(12)).including(sets), ZoneOffset.UTC, busy).getValue("a").spare
+
+    @Test
+    fun anEventDuringSetHoursTakesThatTimeFromTheDeadline() {
+        assertEquals(Duration.ofHours(10), spare(mine, emptyList(), 0))
+        assertEquals(Duration.ofHours(7), spare(mine, listOf(span("10:00", "13:00")), 0))
+        // Events outside the hours take nothing.
+        assertEquals(Duration.ofHours(10), spare(mine, listOf(span("18:00", "21:00")), 0))
+        // The early hours are still there when the rest of the day is booked.
+        assertEquals(Duration.ofHours(2), spare(mine, listOf(span("08:00", "22:00")), 0))
+    }
+
+    @Test
+    fun anAllDayEventTakesTheWholeDayUnlessItIsMarkedFree() {
+        val start = Instant.parse("2027-01-04T00:00:00Z").toEpochMilli()
+        fun allDay(availability: Int) = busySpans(listOfNotNull(
+            calendarEvent("Trip", start, start + 86_400_000, true, availability, 0, 0, ZoneOffset.UTC),
+        ))
+        assertEquals(Duration.ZERO, spare(mine, allDay(0), 0))
+        assertEquals(Duration.ofHours(10), spare(mine, allDay(1), 0))
+    }
+
+    @Test
+    fun anEventIsTakenOnceFromOverlappingSets() {
+        val windows = listOf(span("09:30", "10:30"))
+        val found = fits(listOf(due("a", 0, tuesday, "@w,@s")), now, hours(three), ZoneOffset.UTC, windows)
+        assertEquals(Duration.ofHours(2), found.getValue("a").spare)
+    }
+
+    @Test
+    fun theDayPlanKeepsToSetHoursAroundEvents() {
+        val tasks = listOf(Due("a", Duration.ofHours(4), Instant.MAX),
+            Due("b", Duration.ofHours(1), Instant.MAX, hours = ANY_TIME))
+        val (kept, window) = planningDay(tasks, mine, monday, ZoneOffset.UTC, LocalTime.of(8, 0), LocalTime.of(22, 0))
+        val plan = dayPlan(kept, window, before, listOf(span("07:00", "12:00")), ZoneOffset.UTC, mine)
+        assertEquals(listOf("a" to span("06:00", "07:00"), "a" to span("12:00", "15:00"), "b" to span("15:00", "16:00")),
+            plan)
+        // Without default hours the given day stands.
+        assertEquals(tasks to span("08:00", "22:00"),
+            planningDay(tasks, sets, monday, ZoneOffset.UTC, LocalTime.of(8, 0), LocalTime.of(22, 0)))
+    }
+
+    @Test
+    fun defaultHoursStartAsWeekdaysAndCanBeTakenBack() {
+        val started = hourSets(availableStart())
+        assertEquals(AVAILABLE, started.defaultId)
+        assertEquals(emptyList<HourSet>(), started.pools)
+        assertEquals("@$AVAILABLE", started.windowsFor(null, null)?.key)
+        assertNull(hourSets(availableStart() + availableClear(AVAILABLE)).windowsFor(null, null))
+        // A set the user named is kept.
+        assertEquals("Work", hourSets(values + defaultChange("w") + availableClear("w")).sets.last().name)
+    }
+
+    @Test
+    fun anotherRangeFollowsTheLast() {
+        val first = nextRange(emptyList())!!
+        assertEquals("09:00-17:00", rangesText(listOf(first)))
+        assertEquals("18:00-19:00", rangesText(listOf(nextRange(listOf(first))!!)))
+        assertNull(nextRange(parseRanges("09:00-23:00")))
+        assertNull(nextRange(parseRanges("22:00-02:00")))
     }
 
     @Test

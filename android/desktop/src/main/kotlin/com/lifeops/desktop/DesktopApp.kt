@@ -42,7 +42,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.NextTasksState
-import com.lifeops.briefing.scheduling.busySpans
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.ui.WorkHoursEditor
 import com.lifeops.briefing.ui.HourSetsEditor
@@ -140,7 +139,7 @@ fun DesktopApp(
                         Page.TASKS -> TasksPage(shared.tasks, commands, config.workHours.including(shared.hourSets),
                             { onSaveConfig(config.copy(hoursPerDay = it)) },
                             Instant.ofEpochMilli(nowEpochMillis),
-                            busySpans(state.snapshot?.calendar.orEmpty()), shared.timers, breakdowns = breakdowns, open = opened)
+                            state.snapshot?.busyTime().orEmpty(), shared.timers, breakdowns = breakdowns, open = opened)
                         Page.ROUTINES -> state.snapshot?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit) } ?: NothingYet()
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours)
                     }
@@ -188,7 +187,7 @@ private fun TodayPage(
     val remote = onComplete ?: if (shared.isEmpty()) null else { _: String -> note = "Connect FlowSavvy to tick that off." }
     val zone = ZoneId.systemDefault()
     val next = withPhoneEvents(
-        withSharedTasks(state.tasks, shared, hours, now.atZone(zone).toInstant(), busySpans(state.snapshot?.calendar.orEmpty())),
+        withSharedTasks(state.tasks, shared, hours, now.atZone(zone).toInstant(), state.snapshot?.busyTime().orEmpty()),
         state.snapshot, now)
     val shown = next.copy(tasks = next.tasks.filterNot { it.id in ticks.sending })
     val open = shared.filterNot { it.completed }.map { it.id to it.title } + shown.tasks.map { it.id to it.title }

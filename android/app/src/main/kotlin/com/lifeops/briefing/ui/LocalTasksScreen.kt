@@ -10,6 +10,7 @@ import com.lifeops.briefing.toEntity
 import com.lifeops.briefing.TaskSync
 import java.time.LocalTime
 import com.lifeops.briefing.scheduling.dayPlan
+import com.lifeops.briefing.scheduling.planningDay
 import com.lifeops.briefing.scheduling.TimeSpan
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Switch
@@ -172,21 +173,28 @@ fun LocalTasksScreen(open: String? = null) {
             fun lingering(task: OwnedTaskEntity) = isLingering(task.deadlineEpochMillis,
                 task.earliestStartEpochMillis, task.completed, now.toEpochMilli())
             if (showSchedule) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Set hours say when; the from and until here are for when there are none.
+                val available = hours.sets.byId(hours.sets.defaultId) != null
+                if (!available) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TimeButton(from) { from = it; prefs.edit().putInt("dayFrom", it.toSecondOfDay()).apply() }
                     TimeButton(until) { until = it; prefs.edit().putInt("dayUntil", it.toSecondOfDay()).apply() }
                 }
-                if (from >= until) {
+                if (!available && from >= until) {
                     Text("The end of the day must be after its start.", color = MaterialTheme.colorScheme.error)
                 } else {
                     val today = LocalDate.now()
                     // Waiting work is included: it can follow what it waits for the same day.
-                    val blocks = dayPlan(
+                    val (due, window) = planningDay(
                         tasks.filter { isAvailable(it.earliestStartEpochMillis, now.toEpochMilli()) }
                             .sortedWith(ownedTaskOrder(verdicts))
                             .filter { !it.completed && it.remainingDurationMillis > 0 && (!lingering(it) || it.id in verdicts) }
                             .map { it.toDue(Instant.MAX, waiting[it.id].orEmpty()) },
-                        TimeSpan(today.atTime(from).atZone(zone).toInstant(), today.atTime(until).atZone(zone).toInstant()),
+                        hours.sets, today, zone,
+                        if (available) LocalTime.of(8, 0) else from, if (available) LocalTime.of(22, 0) else until,
+                    )
+                    val blocks = dayPlan(
+                        due,
+                        window,
                         now,
                         busyTime,
                         zone,
