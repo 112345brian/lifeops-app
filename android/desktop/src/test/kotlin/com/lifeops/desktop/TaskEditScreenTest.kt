@@ -50,7 +50,7 @@ class TaskEditScreenTest {
         LifeOpsTheme {
             Surface {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    TaskPanel(shown, listOf(shown, other), commands, now, null, started, null, null,
+                    TaskPanel(shown, listOf(shown, other), commands, now, null, started, null,
                         onSession = { sessions += it }, onDelete = { calls += "asked to delete" })
                 }
             }
