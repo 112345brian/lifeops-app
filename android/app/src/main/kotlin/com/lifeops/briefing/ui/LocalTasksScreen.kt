@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.calendar.aroundPins
+import com.lifeops.briefing.calendar.withPins
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.lifeops.briefing.rememberPlanningHours
@@ -192,15 +194,17 @@ fun LocalTasksScreen(open: String? = null) {
                         hours.sets, today, zone,
                         if (available) LocalTime.of(8, 0) else from, if (available) LocalTime.of(22, 0) else until,
                     )
-                    val blocks = dayPlan(
-                        due,
+                    // Times locked on the calendar are kept, and the rest is planned around them.
+                    val around = aroundPins(due, synced, busyTime, hours.on(today), today, zone)
+                    val blocks = withPins(dayPlan(
+                        around.due,
                         window,
                         now,
-                        busyTime,
+                        around.busy,
                         zone,
                         hours.sets,
-                        limit = hours.on(today),
-                    )
+                        limit = around.limit,
+                    ), synced, today, now, zone)
                     if (blocks.isEmpty()) Text("Nothing to schedule in the rest of today.")
                     val names = tasks.associate { it.id to it.title }
                     val clock = DateTimeFormatter.ofPattern("h:mm a")

@@ -75,6 +75,7 @@ import java.time.LocalDateTime
 enum class Page(val label: String, val icon: ImageVector) {
     TODAY("Today", Icons.Default.DateRange),
     TASKS("Tasks", Icons.Default.DateRange),
+    CALENDAR("Calendar", Icons.Default.DateRange),
     ROUTINES("Routines", Icons.Default.Refresh),
     SETTINGS("Settings", Icons.Default.Settings),
 }
@@ -125,7 +126,8 @@ fun DesktopApp(
                 }
             }
             Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
-                Column(modifier = Modifier.widthIn(max = 1100.dp)) {
+                // The calendar takes the whole window, as a week needs the width.
+                Column(modifier = if (page == Page.CALENDAR) Modifier else Modifier.widthIn(max = 1100.dp)) {
                     SyncLine(state, syncStatus, onRefresh, refreshState.takeIf { config.ai.ready }, nowEpochMillis)
                     shared.problem?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -140,6 +142,8 @@ fun DesktopApp(
                             { onSaveConfig(config.copy(hoursPerDay = it)) },
                             Instant.ofEpochMilli(nowEpochMillis),
                             state.snapshot?.busyTime().orEmpty(), shared.timers, breakdowns = breakdowns, open = opened)
+                        Page.CALENDAR -> CalendarPage(shared.tasks, state.snapshot, config.workHours.including(shared.hourSets),
+                            commands, onOpenTask = { opened = it; onPage(Page.TASKS) })
                         Page.ROUTINES -> state.snapshot?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit) } ?: NothingYet()
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours)
                     }

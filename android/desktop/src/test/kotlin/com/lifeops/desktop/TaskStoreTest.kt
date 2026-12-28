@@ -238,6 +238,7 @@ class TaskStoreTest {
             override fun fixLast(id: String, minutes: Long) = Unit
             override fun change(id: String, edit: (SyncTask) -> SyncTask) = Unit
             override fun finishItem(id: String, item: String) = Unit
+            override fun addAt(title: String, minutes: Long, locked: com.lifeops.briefing.scheduling.TimeSpan?) = Unit
         }
         val complete = completer(desk.list().tasks, commands) { ticked.add("remote:$it") }!!
         complete(task.id)

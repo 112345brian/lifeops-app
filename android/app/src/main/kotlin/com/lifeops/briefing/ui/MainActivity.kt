@@ -118,6 +118,7 @@ class MainActivity : ComponentActivity() {
 private enum class TopLevelDestination(val route: String, val label: String) {
     TODAY("today", "Today"),
     TASKS("tasks", "Tasks"),
+    CALENDAR("calendar", "Calendar"),
     ROUTINES("routines", "Routines"),
     HISTORY("history", "History"),
     SYSTEM("system", "Settings"),
@@ -151,6 +152,9 @@ private fun LifeOpsApp() {
                 LocalTasksScreen(open = entry.arguments?.getString("taskId"))
             }
             composable(TopLevelDestination.TASKS.route) { LocalTasksScreen() }
+            composable(TopLevelDestination.CALENDAR.route) {
+                CalendarScreen(onOpenTask = { id -> navController.navigate("task/${Uri.encode(id)}") })
+            }
             composable("diagnostics") { SystemScreen() }
             composable(TopLevelDestination.ROUTINES.route) {
                 RoutineListScreen(
@@ -189,7 +193,7 @@ private fun LifeOpsBottomBar(navController: NavHostController) {
     val currentRoute = backStackEntry?.destination
 
     Row(Modifier.fillMaxWidth().background(Signboard.Charcoal).navigationBarsPadding()) {
-        TopLevelDestination.entries.filter { it in listOf(TopLevelDestination.TODAY, TopLevelDestination.TASKS, TopLevelDestination.ROUTINES, TopLevelDestination.SYSTEM) }.forEach { destination ->
+        TopLevelDestination.entries.filter { it in listOf(TopLevelDestination.TODAY, TopLevelDestination.TASKS, TopLevelDestination.CALENDAR, TopLevelDestination.ROUTINES, TopLevelDestination.SYSTEM) }.forEach { destination ->
             val selected = currentRoute?.hierarchy?.any { it.route == destination.route } == true
             Column(Modifier.weight(1f).selectable(selected = selected, role = Role.Tab) {
                 // A tab always opens at its top level, never where it was left.
@@ -208,6 +212,7 @@ private fun LifeOpsBottomBar(navController: NavHostController) {
 }
 private fun iconFor(destination: TopLevelDestination): ImageVector = when (destination) {
     TopLevelDestination.TASKS -> Icons.AutoMirrored.Filled.List
+    TopLevelDestination.CALENDAR -> Icons.Default.DateRange
     TopLevelDestination.TODAY -> Icons.Default.DateRange
     TopLevelDestination.ROUTINES -> Icons.Default.Refresh
     TopLevelDestination.HISTORY -> Icons.AutoMirrored.Filled.List

@@ -50,6 +50,7 @@ class TasksPageTest {
         override fun fixLast(id: String, minutes: Long) = Unit
         override fun change(id: String, edit: (SyncTask) -> SyncTask) = Unit
         override fun finishItem(id: String, item: String) = Unit
+        override fun addAt(title: String, minutes: Long, locked: com.lifeops.briefing.scheduling.TimeSpan?) = Unit
     }
 
     private class Screen(width: Int, height: Int, content: @Composable () -> Unit) : AutoCloseable {

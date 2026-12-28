@@ -92,6 +92,8 @@ interface TaskCommands {
     fun fixLast(id: String, minutes: Long)
     fun change(id: String, edit: (SyncTask) -> SyncTask)
     fun finishItem(id: String, item: String)
+    /** From the calendar: locked to [locked], or finding its own time when null. */
+    fun addAt(title: String, minutes: Long, locked: TimeSpan?)
 }
 
 /** Today's board with the shared tasks on it, as the phone shows them. */

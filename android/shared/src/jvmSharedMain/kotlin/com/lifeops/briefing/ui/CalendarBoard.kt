@@ -1,0 +1,399 @@
+package com.lifeops.briefing.ui
+
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import com.lifeops.briefing.calendar.*
+import com.lifeops.briefing.scheduling.TimeSpan
+import com.lifeops.briefing.scheduling.WorkHours
+import com.lifeops.briefing.sync.SyncTask
+import java.time.DayOfWeek
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.time.temporal.WeekFields
+import java.util.Locale
+import kotlinx.coroutines.delay
+
+/** Writing to the device's own calendars. Every call follows a confirmation shown here. */
+class EventWrites(
+    val calendars: List<CalCalendar>,
+    /** Moves or resizes one occurrence; a repeating event's others are left alone. */
+    val move: (CalEvent, TimeSpan) -> Unit,
+    val add: (calendarId: Long, title: String, span: TimeSpan) -> Unit,
+)
+
+/** What the platform does for the calendar; anything null is not offered. */
+class CalendarHost(
+    val changeTask: (id: String, edit: (SyncTask) -> SyncTask) -> Unit,
+    val setDone: (id: String, done: Boolean) -> Unit,
+    /** [locked] is null for a task that finds its own time of [minutes]. */
+    val addTask: (title: String, minutes: Long, locked: TimeSpan?) -> Unit,
+    val openTask: (id: String) -> Unit,
+    val openEvent: ((CalEvent) -> Unit)? = null,
+    val events: EventWrites? = null,
+)
+
+/** What the calendar remembers between openings. */
+data class CalendarSettings(val view: CalView, val filter: CalFilter = CalFilter())
+
+private val MONTH = DateTimeFormatter.ofPattern("MMM yyyy", Locale.US)
+private val DAY = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
+
+/**
+ * The Calendar tab. [events] is what the calendars say between two instants;
+ * [eventsVersion] changes when they should be asked again.
+ */
+@Composable
+fun CalendarBoard(
+    tasks: List<SyncTask>,
+    events: List<CalEvent>,
+    hours: WorkHours,
+    calendars: List<CalCalendar>,
+    host: CalendarHost,
+    settings: CalendarSettings,
+    onSettings: (CalendarSettings) -> Unit,
+    /** The days on screen, so the platform can read their events. */
+    onShown: (from: LocalDate, to: LocalDate) -> Unit,
+    touch: Boolean,
+    zone: ZoneId = ZoneId.systemDefault(),
+    clock: () -> Instant = Instant::now,
+) {
+    var now by remember { mutableStateOf(clock()) }
+    LaunchedEffect(Unit) { while (true) { delay(30_000); now = clock() } }
+    val today = now.atZone(zone).toLocalDate()
+    var anchor by remember { mutableStateOf(today) }
+    var recalculated by remember { mutableStateOf(0) }
+    val weekStart: DayOfWeek = remember { WeekFields.of(Locale.getDefault()).firstDayOfWeek }
+    val view = settings.view
+    val days = remember(view, anchor, weekStart) { shownDays(view, anchor, weekStart) }
+    LaunchedEffect(days) { onShown(days.first(), days.last()) }
+
+    // Planned again only when something changes, never just because time passed.
+    val plan = remember(tasks, events, hours, days.last(), recalculated, today) {
+        calendarPlan(tasks, events, hours, clock(), days.last(), zone)
+    }
+    val items = remember(plan, settings.filter) { visible(plan.items, settings.filter) }
+    val open = remember(days, hours) {
+        if (hours.sets.byId(hours.sets.defaultId) == null) null else days.associateWith { day ->
+            if (day in hours.daysOff || day in hours.sets.daysOff) emptyList() else hours.sets.windowsFor(null, null)
+                ?.spans(zone, day.atStartOfDay(zone).toInstant(), day.plusDays(1).atStartOfDay(zone).toInstant())
+                .orEmpty()
+        }
+    }
+
+    var hourHeight by remember { mutableStateOf(if (touch) 56.dp else 48.dp) }
+    val density = LocalDensity.current
+    val scroll = rememberScrollState(
+        with(density) { (hourHeight * (now.atZone(zone).hour - 1).coerceAtLeast(0).toFloat()).roundToPx() },
+    )
+    var opened by remember { mutableStateOf<CalItem?>(null) }
+    var creating by remember { mutableStateOf<TimeSpan?>(null) }
+    var dropping by remember { mutableStateOf<Pair<CalItem, TimeSpan>?>(null) }
+    var picking by remember { mutableStateOf(false) }
+    var showUnplaced by remember { mutableStateOf(false) }
+
+    fun page(forward: Boolean, far: Boolean) { anchor = moveAnchor(view, anchor, forward, far) }
+    fun newAt() = TimeSpan(
+        Instant.ofEpochSecond((clock().epochSecond / 900 + 1) * 900),
+        Instant.ofEpochSecond((clock().epochSecond / 900 + 5) * 900),
+    )
+    fun tick(item: CalItem) {
+        val task = item.task ?: return
+        if (!item.done) host.changeTask(task.id) { keptWhereDone(it, item.span) }
+        host.setDone(task.id, !item.done)
+    }
+    val actions = GridActions(
+        open = { opened = it },
+        tick = ::tick,
+        drop = { item, to -> if (to != item.span) dropping = item to to },
+        create = { creating = it },
+        page = ::page,
+        zoom = { factor -> hourHeight = (hourHeight * factor).coerceIn(MIN_HOUR, MAX_HOUR) },
+        canDrag = { item ->
+            if (item.task != null) !item.done && !item.preview
+            else item.event?.editable == true && host.events != null
+        },
+    )
+
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (!touch) runCatching { focus.requestFocus() } }
+    Column(Modifier.fillMaxSize().focusRequester(focus).onKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown || event.isCtrlPressed || event.isMetaPressed) false
+        else when (event.key) {
+            Key.DirectionLeft -> { page(false, event.isShiftPressed); true }
+            Key.DirectionRight -> { page(true, event.isShiftPressed); true }
+            Key.C -> { creating = newAt(); true }
+            Key.T -> { anchor = today; true }
+            else -> false
+        }
+    }.focusable()) {
+        Header(
+            days.first(), settings, calendars, tasks, touch,
+            onMonth = { picking = true },
+            onPrevious = { page(false, false) }, onNext = { page(true, false) }, onToday = { anchor = today },
+            onSettings = onSettings,
+            onAdd = { creating = newAt() },
+            onRecalculate = { recalculated++ },
+        )
+        if (plan.unplaced.isNotEmpty()) {
+            TextButton(onClick = { showUnplaced = true }) {
+                Text("${plan.unplaced.size} unscheduled", color = MaterialTheme.colorScheme.error)
+            }
+        }
+        DayHeaders(days, today) { anchor = it; onSettings(settings.copy(view = CalView.DAY)) }
+        AllDayRow(days, items, zone) { opened = it }
+        HorizontalDivider()
+        HourGrid(days, items, now, zone, open, hourHeight, scroll, touch, actions, Modifier.weight(1f))
+    }
+
+    opened?.let { item ->
+        Details(item, host, zone, onTick = { tick(item); opened = null }, onClose = { opened = null })
+    }
+    creating?.let { span -> NewItem(span, host, zone, onClose = { creating = null }) }
+    dropping?.let { (item, to) -> DropDialog(item, to, host, clock(), zone, onClose = { dropping = null }) }
+    if (picking) MonthPicker(anchor, onPick = { anchor = it; picking = false }, onClose = { picking = false })
+    if (showUnplaced) {
+        AlertDialog(
+            onDismissRequest = { showUnplaced = false },
+            title = { Text("Unscheduled") },
+            text = {
+                Column {
+                    plan.unplaced.forEach { task ->
+                        TextButton(onClick = { showUnplaced = false; host.openTask(task.id) }) { Text(task.title) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showUnplaced = false }) { Text("Close") } },
+        )
+    }
+}
+
+@Composable
+private fun Header(
+    first: LocalDate, settings: CalendarSettings, calendars: List<CalCalendar>, tasks: List<SyncTask>, touch: Boolean,
+    onMonth: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onToday: () -> Unit,
+    onSettings: (CalendarSettings) -> Unit, onAdd: () -> Unit, onRecalculate: () -> Unit,
+) {
+    var views by remember { mutableStateOf(false) }
+    var filters by remember { mutableStateOf(false) }
+    val tight = PaddingValues(horizontal = 8.dp)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = onMonth, contentPadding = tight) {
+            Text(MONTH.format(first), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+        }
+        if (!touch) TextButton(onClick = onPrevious, contentPadding = tight) { Text("‹") }
+        TextButton(onClick = onToday, contentPadding = tight) { Text("Today") }
+        if (!touch) TextButton(onClick = onNext, contentPadding = tight) { Text("›") }
+        Spacer(Modifier.weight(1f))
+        TextButton(onClick = onAdd, contentPadding = tight) { Text("+", style = MaterialTheme.typography.titleLarge) }
+        Box {
+            TextButton(onClick = { views = true }, contentPadding = tight) { Text(settings.view.label, maxLines = 1) }
+            DropdownMenu(views, onDismissRequest = { views = false }) {
+                CalView.entries.forEach {
+                    DropdownMenuItem(text = { Text(it.label) }, onClick = { views = false; onSettings(settings.copy(view = it)) })
+                }
+            }
+        }
+        Box {
+            TextButton(onClick = { filters = true }, contentPadding = tight) { Text("Show", maxLines = 1) }
+            DropdownMenu(filters, onDismissRequest = { filters = false }) {
+                val filter = settings.filter
+                @Composable
+                fun row(name: String, shown: Boolean, change: (Boolean) -> CalFilter) = DropdownMenuItem(
+                    text = { Text(name) },
+                    leadingIcon = { Checkbox(shown, onCheckedChange = null) },
+                    onClick = { onSettings(settings.copy(filter = change(!shown))) },
+                )
+                row("Completed", filter.showDone) { filter.copy(showDone = it) }
+                val lists = (tasks.map { it.listName ?: "" }.distinct()).sorted()
+                if (lists.size > 1) lists.forEach { list ->
+                    row(list.ifEmpty { "No list" }, list !in filter.lists) {
+                        filter.copy(lists = if (it) filter.lists - list else filter.lists + list)
+                    }
+                }
+                calendars.forEach { calendar ->
+                    row(calendar.name, calendar.id !in filter.calendars) {
+                        filter.copy(calendars = if (it) filter.calendars - calendar.id else filter.calendars + calendar.id)
+                    }
+                }
+            }
+        }
+        Button(onClick = onRecalculate, contentPadding = tight) { Text(if (touch) "↻" else "Recalculate") }
+    }
+}
+
+@Composable
+private fun Details(item: CalItem, host: CalendarHost, zone: ZoneId, onTick: () -> Unit, onClose: () -> Unit) {
+    val task = item.task
+    val event = item.event
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(item.title) },
+        text = {
+            Column {
+                val start = item.span.start.atZone(zone)
+                Text(DAY.format(start) + if (item.allDay) "" else " · " + timeRange(item.span, zone))
+                task?.deadlineEpochMillis?.let {
+                    Text("Due " + DAY.format(Instant.ofEpochMilli(it).atZone(zone)),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                task?.listName?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (event?.repeats == true || task?.recurrenceJson != null) Text("Repeats")
+                if (task != null && !item.done && !item.preview) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Auto-schedule", Modifier.weight(1f))
+                        Switch(checked = !item.pinned, onCheckedChange = { auto ->
+                            host.changeTask(task.id) { if (auto) unlocked(it) else locked(it, item.span) }
+                            onClose()
+                        })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row {
+                if (task != null) {
+                    if (!item.preview) TextButton(onClick = onTick) { Text(if (item.done) "Not done" else "Done") }
+                    // A later occurrence is edited through the one that exists now.
+                    TextButton(onClick = { onClose(); host.openTask(task.id) }) { Text("Edit") }
+                } else if (event != null && host.openEvent != null) {
+                    TextButton(onClick = { onClose(); host.openEvent.invoke(event) }) { Text("Open") }
+                }
+            }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Close") } },
+    )
+}
+
+@Composable
+private fun DropDialog(
+    item: CalItem, to: TimeSpan, host: CalendarHost, now: Instant, zone: ZoneId, onClose: () -> Unit,
+) {
+    val event = item.event
+    val when_ = DAY.format(to.start.atZone(zone)) + " · " + timeRange(to, zone)
+    if (event != null) {
+        // A device calendar is only ever written after this is confirmed.
+        val writes = host.events ?: return
+        AlertDialog(
+            onDismissRequest = onClose,
+            title = { Text(if (to.start == item.span.start) "Change event?" else "Move event?") },
+            text = {
+                Column {
+                    Text(event.title)
+                    Text(DAY.format(item.span.start.atZone(zone)) + " · " + timeRange(item.span, zone),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(when_)
+                    writes.calendars.firstOrNull { it.id == event.calendarId }?.let { Text(it.name) }
+                    if (event.repeats) Text("This event only")
+                }
+            },
+            confirmButton = { TextButton(onClick = { writes.move(event, to); onClose() }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+        )
+        return
+    }
+    val task = item.task ?: return
+    val options = remember(item, to) { dropOptions(item, to, now, zone) }
+    fun apply(choice: Choice) { host.changeTask(task.id) { dropped(it, item, to, choice, zone) }; onClose() }
+    // A locked block simply moves.
+    if (options.singleOrNull()?.choice == Choice.MOVE) {
+        LaunchedEffect(item, to) { apply(Choice.MOVE) }
+        return
+    }
+    if (options.isEmpty()) {
+        LaunchedEffect(item, to) { onClose() }
+        return
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(item.title) },
+        text = {
+            Column {
+                Text(when_)
+                options.forEach { TextButton(onClick = { apply(it.choice) }) { Text(it.label) } }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun NewItem(span: TimeSpan, host: CalendarHost, zone: ZoneId, onClose: () -> Unit) {
+    val writable = host.events?.calendars?.filter { it.writable }.orEmpty()
+    var title by remember { mutableStateOf("") }
+    var isEvent by remember { mutableStateOf(false) }
+    var auto by remember { mutableStateOf(false) }
+    var minutes by remember { mutableStateOf(span.duration.toMinutes().toString()) }
+    var calendar by remember { mutableStateOf(writable.firstOrNull()) }
+    var choosing by remember { mutableStateOf(false) }
+    val length = minutes.toLongOrNull()?.takeIf { it in 1..1440 }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(DAY.format(span.start.atZone(zone)) + " · " + timeRange(span, zone)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true)
+                if (writable.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(!isEvent, onClick = { isEvent = false }, label = { Text("Task") })
+                    FilterChip(isEvent, onClick = { isEvent = true }, label = { Text("Event") })
+                }
+                if (isEvent) {
+                    Box {
+                        TextButton(onClick = { choosing = true }) { Text(calendar?.name.orEmpty()) }
+                        DropdownMenu(choosing, onDismissRequest = { choosing = false }) {
+                            writable.forEach {
+                                DropdownMenuItem(text = { Text(it.name) }, onClick = { calendar = it; choosing = false })
+                            }
+                        }
+                    }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Auto-schedule", Modifier.weight(1f))
+                        Switch(auto, onCheckedChange = { auto = it })
+                    }
+                }
+                OutlinedTextField(minutes, { minutes = it.filter(Char::isDigit).take(4) }, label = { Text("Minutes") },
+                    singleLine = true, isError = length == null)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = title.isNotBlank() && length != null, onClick = {
+                val chosen = TimeSpan(span.start, span.start + Duration.ofMinutes(length!!))
+                if (isEvent) calendar?.let { host.events?.add?.invoke(it.id, title.trim(), chosen) }
+                else host.addTask(title.trim(), length, chosen.takeUnless { auto })
+                onClose()
+            }) { Text(if (isEvent) "Add to calendar" else "Add") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MonthPicker(shown: LocalDate, onPick: (LocalDate) -> Unit, onClose: () -> Unit) {
+    val state = rememberDatePickerState(initialSelectedDateMillis = shown.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+    DatePickerDialog(
+        onDismissRequest = onClose,
+        confirmButton = {
+            TextButton(onClick = {
+                val millis = state.selectedDateMillis
+                if (millis == null) onClose()
+                else onPick(Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate())
+            }) { Text("Go") }
+        },
+    ) { DatePicker(state) }
+}

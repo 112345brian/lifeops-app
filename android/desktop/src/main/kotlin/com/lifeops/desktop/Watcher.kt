@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.calendar.aroundPins
+import com.lifeops.briefing.calendar.withPins
 import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.cleanKind
 import com.lifeops.briefing.isDone
@@ -335,7 +337,10 @@ private fun todayPlan(
     val waiting = waitingOn(open)
     val ordered = open.sortedWith(syncTaskOrder(verdicts)).map { it.toDue(Instant.MAX, waiting[it.id].orEmpty()) }
     val (due, window) = planningDay(ordered, hours.sets, today, zone, LocalTime.of(8, 0), LocalTime.of(22, 0))
-    return dayPlan(due, window, now, busy, zone, hours.sets, limit = hours.on(today))
+    // Times locked on the calendar are kept, and the rest is planned around them.
+    val around = aroundPins(due, open, busy, hours.on(today), today, zone)
+    val plan = dayPlan(around.due, window, now, around.busy, zone, hours.sets, limit = around.limit)
+    return withPins(plan, open, today, now, zone)
 }
 
 /** What the last poll worked out, for anything that wants to read it. */
