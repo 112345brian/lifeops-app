@@ -70,6 +70,20 @@ class AvailabilityCallersTest {
         )
     }
 
+    /** A window may name scheduling hours; a gate or a rule run built without them
+     * would read it as no window at all, and nothing would fail. */
+    @Test
+    fun `every routine gate is given the scheduling hours`() {
+        for (source in sources) {
+            val text = source.readText()
+            Regex("""(?<!class )\bRoutineGate\(([^()]*(\([^()]*\))?[^()]*)\)""").findAll(text)
+                .filter { it.groupValues[1].isNotBlank() && source.name != "Availability.kt" }
+                .forEach { assertTrue("${source.name}: ${it.value}", "sets" in it.value || "hours" in it.value) }
+        }
+        val rules = sources.single { it.name == "RoutineRules.kt" }.readText()
+        assertTrue("hours = sets," in rules)
+    }
+
     @Test
     fun `routine ticks and skips are written in one place`() {
         assertEquals(listOf("Routines.kt"), using("""historyEventDao\(\)\s*\.insert\("""))

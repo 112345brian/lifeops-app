@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.rememberPlanningHours
 import com.lifeops.briefing.RoutineSwitch
 import kotlinx.coroutines.withContext
 import android.content.Context
@@ -364,7 +365,7 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                AvailabilityFields(constraintsJson) { constraintsJson = it }
+                AvailabilityFields(constraintsJson, rememberPlanningHours().sets) { constraintsJson = it }
             } else {
                 OutlinedTextField(
                     value = constraintsJson,

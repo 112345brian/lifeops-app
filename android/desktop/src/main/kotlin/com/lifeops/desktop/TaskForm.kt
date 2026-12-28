@@ -60,6 +60,8 @@ import com.lifeops.briefing.durationWords
 import com.lifeops.briefing.learnedEstimate
 import com.lifeops.briefing.partsLabel
 import com.lifeops.briefing.scheduling.HourSets
+import com.lifeops.briefing.scheduling.namesSets
+import com.lifeops.briefing.ui.HoursPicker
 import com.lifeops.briefing.scheduling.label
 import com.lifeops.briefing.suggestKind
 import com.lifeops.briefing.sync.SyncTask
@@ -129,7 +131,8 @@ internal fun TaskForm(
     }
     var from by remember { mutableStateOf(task?.earliestStartEpochMillis?.takeIf { shownFrom.isNotEmpty() }?.let(::local)) }
     var listName by remember { mutableStateOf(task?.listName.orEmpty()) }
-    var hours by remember { mutableStateOf(sets.label(task?.hoursSpec)) }
+    // The stored form, so that several sets keep apart.
+    var hours by remember { mutableStateOf(task?.hoursSpec.orEmpty()) }
     var block by remember {
         mutableStateOf(if (task?.wholeBlock == true) 0L else (task?.minimumBlockMillis ?: (15 * 60_000L)) / 60_000)
     }
@@ -182,10 +185,6 @@ internal fun TaskForm(
         onSave(saved.copy(extras = saved.extras.copy(opened = opened)))
     }
 
-    // Once there are named sets they replace the presets.
-    val hourChoices = if (sets.sets.isEmpty()) HOUR_PRESETS else {
-        listOf("" to "Default", "Any time" to "Any time") + sets.sets.map { it.name to it.name }
-    }
 
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -232,9 +231,16 @@ internal fun TaskForm(
                 }
                 learned.why?.takeIf { pickedMinutes == null }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 FieldRow("during") {
-                    Pick(hourChoices.firstOrNull { it.first == hours }?.second ?: hours, hourChoices + (NEW to "Custom")) {
-                        customHours = it == NEW
-                        if (it != NEW) hours = it
+                    if (sets.sets.isEmpty()) {
+                        Pick(HOUR_PRESETS.firstOrNull { it.first == hours }?.second ?: hours, HOUR_PRESETS + (NEW to "Custom")) {
+                            customHours = it == NEW
+                            if (it != NEW) hours = it
+                        }
+                    } else {
+                        HoursPicker(sets, hours, { customHours = false; hours = it }) {
+                            customHours = true
+                            if (namesSets(hours)) hours = ""
+                        }
                     }
                 }
                 if (customHours) OutlinedTextField(hours, { hours = it }, label = { Text("mon-fri 09:00-17:00") },

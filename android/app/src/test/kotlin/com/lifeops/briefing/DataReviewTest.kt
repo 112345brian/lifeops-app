@@ -6,7 +6,6 @@ import org.junit.Assert.assertThrows
 import org.json.JSONArray
 import com.lifeops.briefing.ui.openedForm
 import com.lifeops.briefing.sync.SyncTask
-import com.lifeops.briefing.scheduling.HourSets
 import com.lifeops.briefing.data.importFromFlowSavvy
 import androidx.room.Room
 import com.lifeops.briefing.data.LifeOpsDatabase
@@ -255,7 +254,7 @@ class DataReviewTest {
     @Test fun `saving the phone form keeps what synced in while it was open`() = runBlocking {
         val repository = OwnedTaskRepository(db)
         val opened = repository.create("Essay", 3_600_000, 0, 5_000_000_000_000, priority = 1)
-        val untouched = openedForm(opened, HourSets(), ZoneId.systemDefault())
+        val untouched = openedForm(opened, ZoneId.systemDefault())
         // The computer moves it while the form is open.
         db.ownedTaskDao().update(opened.copy(deadlineEpochMillis = 6_000_000_000_000, priority = 2, listName = "Home"))
 

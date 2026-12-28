@@ -28,6 +28,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
+import com.lifeops.briefing.data.hourSets
+import com.lifeops.briefing.scheduling.HourSets
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.coroutines.cancellation.CancellationException
@@ -41,6 +43,8 @@ data class RuledRoutines(
     val nudges: List<String> = emptyList(),
     /** Routines outside their window or before their start date. */
     val closed: Set<String> = emptySet(),
+    /** The scheduling hours a routine's window may name. */
+    val hours: HourSets = HourSets(),
 ) {
     private fun changed(id: String): RuleState? = states[id]?.takeIf { it != builtin[id] }
 
@@ -50,7 +54,7 @@ data class RuledRoutines(
     fun apply(view: RoutineView): RoutineView {
         val state = changed(view.routine.id) ?: return view
         return view.copy(
-            gate = state.gate,
+            gate = state.gate(hours),
             // A skip keeps the underlying "due", as the built-in rules show it.
             status = view.status.withDue(state.due || (state.skipped && view.status.due)),
             skipped = state.skipped,
@@ -135,10 +139,14 @@ object RoutineRules {
         engine: RuleEngine = this.engine,
     ): RuledRoutines = run(context, db, now, engine)?.first ?: unscripted(db, now)
 
-    private suspend fun unscripted(db: LifeOpsDatabase, now: LocalDateTime) = RuledRoutines(
-        closed = routinesWithDefaults(db).filterNot { RoutineGate.of(it.constraintsJson).openAt(now) }
-            .map { it.id }.toSet(),
-    )
+    private suspend fun unscripted(db: LifeOpsDatabase, now: LocalDateTime): RuledRoutines {
+        val sets = db.hourSets()
+        return RuledRoutines(
+            closed = routinesWithDefaults(db).filterNot { RoutineGate.of(it.constraintsJson, sets).openAt(now) }
+                .map { it.id }.toSet(),
+            hours = sets,
+        )
+    }
 
     /** The compute tick's run: the answer, with its actions carried out. Never throws. */
     suspend fun tick(
@@ -212,7 +220,9 @@ object RoutineRules {
             store.error = out.error
             RuledRoutines(
                 out.states, builtin, out.nudges.map { it.text },
-                closed = input.routines.filterNot { out.states[it.id]?.gate?.openAt(now) ?: true }.map { it.id }.toSet(),
+                closed = input.routines.filterNot { out.states[it.id]?.gate(input.hours)?.openAt(now) ?: true }
+                    .map { it.id }.toSet(),
+                hours = input.hours,
             ) to out.actions
         } catch (e: CancellationException) {
             throw e
@@ -231,11 +241,12 @@ object RoutineRules {
             RuleEvent(it.domain.removeSuffix("_skip"), it.toIsoLocalDateTime(), skipped = it.domain.endsWith("_skip"))
         }
         val store = RuleStore(context)
+        val sets = db.hourSets()
         return RuleInput(
             now = now,
             routines = routines.map {
                 val anchor = if (it.anchor == RoutineEntity.ANCHOR_SINCE_LAST) Anchor.SINCE_LAST else Anchor.WINDOW
-                val gate = RoutineGate.of(it.constraintsJson)
+                val gate = RoutineGate.of(it.constraintsJson, sets)
                 RuleRoutine(it.id, it.title, it.timesPerWindow, it.perDays, anchor, gate.window, gate.notBefore)
             },
             history = history,
@@ -246,6 +257,7 @@ object RoutineRules {
             },
             facts = facts(context, db, now, routines, store),
             state = store.state,
+            hours = sets,
         )
     }
 

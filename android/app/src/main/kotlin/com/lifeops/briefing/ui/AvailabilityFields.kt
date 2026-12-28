@@ -15,6 +15,8 @@ import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.availability.RoutineGate
 import com.lifeops.briefing.availability.WeeklyWindows
 import com.lifeops.briefing.availability.Window
+import com.lifeops.briefing.scheduling.HourSets
+import com.lifeops.briefing.scheduling.namesSets
 import com.lifeops.briefing.sync.RoutineEdit
 import java.time.DayOfWeek
 import java.time.LocalTime
@@ -26,7 +28,7 @@ import org.json.JSONObject
  * with several windows is typed in the advanced view and left alone here. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun AvailabilityFields(constraintsJson: String, onChange: (String) -> Unit) {
+internal fun AvailabilityFields(constraintsJson: String, sets: HourSets, onChange: (String) -> Unit) {
     val json = if (constraintsJson.isBlank()) {
         JSONObject()
     } else {
@@ -45,7 +47,22 @@ internal fun AvailabilityFields(constraintsJson: String, onChange: (String) -> U
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Window", style = MaterialTheme.typography.labelLarge)
-        if (windows.size > 1) {
+        // Picked scheduling hours are the window; days and times are for when none is.
+        val picked = if (namesSets(text)) sets.picked(text).map { it.id } else emptyList()
+        if (sets.sets.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                sets.sets.forEach { set ->
+                    FilterChip(
+                        selected = set.id in picked,
+                        onClick = { write(RoutineGate.WINDOW, sets.toggled(text, set.id).ifEmpty { null }) },
+                        label = { Text(set.name) },
+                    )
+                }
+            }
+        }
+        if (picked.isNotEmpty()) {
+            // Nothing more to say.
+        } else if (windows.size > 1) {
             Text(text, style = MaterialTheme.typography.bodySmall)
         } else {
             fun save(next: Window) =

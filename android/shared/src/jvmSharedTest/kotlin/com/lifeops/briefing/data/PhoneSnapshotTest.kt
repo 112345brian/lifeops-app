@@ -1,5 +1,7 @@
 package com.lifeops.briefing.data
 
+import com.lifeops.briefing.scheduling.HourSets
+
 import com.lifeops.briefing.PlatformTest
 import com.lifeops.briefing.RoutineStatus
 import com.lifeops.briefing.scheduling.CalendarEvent
@@ -56,11 +58,11 @@ class PhoneSnapshotTest : PlatformTest() {
         val reasons = listOf("gym", "meal", "coursework").map { AttentionReason(it, "watch", it, null, null) }
         val asked = snapshot.copy(briefing = snapshot.briefing.copy(reasons = reasons))
         fun left(vararg extra: SnapshotEvent) = asked.copy(history = asked.history + extra)
-            .quietBriefing(now).reasons.map { it.domain }
+            .quietBriefing(now, HourSets()).reasons.map { it.domain }
         assertEquals(listOf("gym", "meal", "coursework"), left())
         val skip = SnapshotEvent("meal_skip", millis(now.minusDays(2)))
         assertEquals(listOf("gym", "coursework"), left(skip))
-        assertEquals(now.minusDays(2).toLocalDate(), asked.copy(history = asked.history + skip).routineDay(meal, now).skippedOn)
+        assertEquals(now.minusDays(2).toLocalDate(), asked.copy(history = asked.history + skip).routineDay(meal, now, HourSets()).skippedOn)
         assertEquals(listOf("meal", "coursework"), left(SnapshotEvent("gym_skip", millis(now.minusHours(1)))))
         assertEquals(listOf("meal", "coursework"), left(SnapshotEvent("gym", millis(now.minusHours(1)))))
         assertEquals(listOf("gym", "meal", "coursework"), left(SnapshotEvent("gym_skip", millis(now.minusDays(1)))))

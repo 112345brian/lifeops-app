@@ -17,7 +17,6 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.Recurrence
-import com.lifeops.briefing.scheduling.HourSets
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -90,7 +89,7 @@ class TaskEditorStateTest {
         idle()
         host.get().press("Save")
 
-        val opened = openedForm(task, HourSets(), ZoneId.systemDefault())
+        val opened = openedForm(task, ZoneId.systemDefault())
         val draft = saved!!
         assertEquals(opened.title, draft.title)
         assertEquals(opened.durationMillis, draft.minutes * 60_000)

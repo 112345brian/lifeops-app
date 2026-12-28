@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.data.hourSets
 import com.lifeops.briefing.data.offIds
 import android.content.Context
 import android.util.Log
@@ -60,13 +61,14 @@ object SnapshotExport {
             val db = LifeOpsDatabase.getInstance(context)
             val ruled = RoutineRules.current(context, db, LocalDateTime.now())
             val off = db.routineDao().offIds()
+            val sets = db.hourSets()
             val snapshot = PhoneSnapshot(
                 exportedAtEpochMillis = System.currentTimeMillis(),
                 briefing = today.briefing,
                 nextTasks = today.nextTasks,
                 routines = db.routineDao().getAll().filterNot { it.off }.map {
                     // A script's window or start date wins over the stored one.
-                    val gate = ruled.states[it.id]?.gate ?: RoutineGate.of(it.constraintsJson)
+                    val gate = ruled.states[it.id]?.gate(sets) ?: RoutineGate.of(it.constraintsJson, sets)
                     SnapshotRoutine(it.id, it.title, it.timesPerWindow, it.perDays, it.anchor, gate.window, gate.notBefore?.toString())
                 },
                 history = db.historyEventDao().getAll().filterNot { it.domain.removeSuffix("_skip") in off }.map { SnapshotEvent(it.domain, it.timestampEpochMillis) },

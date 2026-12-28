@@ -1,26 +1,33 @@
 package com.lifeops.briefing.scheduling
 
+import com.lifeops.briefing.availability.Span
 import com.lifeops.briefing.availability.WeeklyWindows
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 
 /*
  * Named scheduling hours ("Work", "Evenings"), kept and synced as flat
  * key/value pairs so two devices can change different things at once:
  *
  *   default                 set id
- *   list:<list name>        set id, or "any"
+ *   list:<list name>        set id, several as "a,b", or "any"
  *   off:<date>              "1": no time at all that day
  *   set:<id>:name           blank once the set is deleted
  *   set:<id>:day:<1..7>     "09:00-12:00,13:00-17:00"
  *   set:<id>:date:<date>    a change on one date: ranges, or "off"
  *
  * A blank value removes what the key says. A task's hoursSpec is "@<id>",
- * "@any", weekly text such as "mon 09:00-17:00", or null to follow its list
- * and then the default.
+ * several as "@<id>,@<id>", "@any", weekly text such as "mon 09:00-17:00", or
+ * null to follow its list and then the default. A routine's window takes the
+ * same "@<id>" form. Several sets allow the union of their hours.
+ *
+ * A device from before several sets reads "@a,@b" as a set it does not know,
+ * so it follows the list and default, and keeps the value when it saves.
  */
 
 const val ANY_TIME = "@any"
@@ -34,20 +41,46 @@ data class HourSet(
     val dates: Map<LocalDate, List<DailyHours>> = emptyMap(),
 )
 
-/** When one task may be worked on. Equal [key]s share the same time. */
-data class TaskWindows(
+/** One set's hours, or one task's own weekly text. */
+data class PoolHours(
     val key: String,
     val week: Map<DayOfWeek, List<DailyHours>>,
     val dates: Map<LocalDate, List<DailyHours>> = emptyMap(),
-) {
-    fun spans(zone: ZoneId, from: Instant, to: Instant): List<TimeSpan> =
-        if (from < to) schedulingWindows(SchedulingHours(zone, week, dates), from, to) else emptyList()
+)
+
+/** When one task may be worked on: any time in any of its [pools]. */
+data class TaskWindows(val pools: List<PoolHours>) {
+    private val keys = pools.mapTo(sortedSetOf()) { it.key }
+    val key: String = keys.joinToString("|")
+
+    /** Every pool of [other] is one of these, so its work has to fit in here. */
+    fun contains(other: TaskWindows): Boolean = keys.containsAll(other.keys)
+
+    operator fun plus(other: TaskWindows): TaskWindows = TaskWindows((pools + other.pools).distinctBy { it.key })
+
+    /** Merged: an hour two pools share is there once. */
+    fun spans(zone: ZoneId, from: Instant, to: Instant): List<TimeSpan> {
+        if (from >= to) return emptyList()
+        val found = pools.flatMap { schedulingWindows(SchedulingHours(zone, it.week, it.dates), from, to) }
+        if (pools.size < 2) return found
+        val merged = mutableListOf<TimeSpan>()
+        for (span in found.sortedBy { it.start }) {
+            val last = merged.lastOrNull()
+            if (last != null && span.start <= last.end) {
+                merged[merged.lastIndex] = TimeSpan(last.start, maxOf(last.end, span.end))
+            } else merged += span
+        }
+        return merged
+    }
 }
+
+/** True for a stored value that names sets, one or several. */
+fun namesSets(spec: String?): Boolean = spec != null && spec.startsWith("@") && spec != ANY_TIME
 
 data class HourSets(
     val sets: List<HourSet> = emptyList(),
     val defaultId: String? = null,
-    /** List name to set id, or "any". */
+    /** List name to set ids ("a" or "a,b"), or "any". */
     val lists: Map<String, String> = emptyMap(),
     val daysOff: Set<LocalDate> = emptySet(),
 ) {
@@ -55,43 +88,77 @@ data class HourSets(
 
     fun named(name: String): HourSet? = sets.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }
 
-    /** Null for any time. A set that no longer exists falls back to the list's and default. */
+    /** The sets [value] names ("@a,@b" or a list's "a,b"); one that no longer exists is left out. */
+    fun picked(value: String?): List<HourSet> = value.orEmpty().split(",")
+        .mapNotNull { byId(it.trim().removePrefix("@")) }.distinctBy { it.id }
+
+    /** Null for any time. With none of its sets left, a task follows its list and the default. */
     fun windowsFor(spec: String?, list: String?): TaskWindows? {
         if (spec == ANY_TIME) return null
-        if (spec != null && spec.startsWith("@")) {
-            byId(spec.drop(1))?.let { return it.windows() }
+        if (namesSets(spec)) {
+            windows(picked(spec))?.let { return it }
         } else {
             inlineWindows(spec)?.let { return it }
         }
         val forList = list?.let(lists::get)
         if (forList == ANY) return null
-        return (byId(forList) ?: byId(defaultId))?.windows()
+        return windows(picked(forList).ifEmpty { listOfNotNull(byId(defaultId)) })
+    }
+
+    /** [spec] with [choice] (a set id) added or taken out; null and [ANY_TIME] stand alone. */
+    fun toggled(spec: String?, choice: String?): String {
+        if (choice == null) return ""
+        if (choice == ANY_TIME) return ANY_TIME
+        val ids = if (namesSets(spec)) picked(spec).map { it.id } else emptyList()
+        val next = if (choice in ids) ids - choice else ids + choice
+        return sets.filter { it.id in next }.joinToString(",") { "@${it.id}" }
     }
 
     /** A task's stored hours as the user reads them. */
     fun label(spec: String?): String = when {
         spec == null -> ""
         spec == ANY_TIME -> "Any time"
-        spec.startsWith("@") -> byId(spec.drop(1))?.name ?: spec
+        namesSets(spec) -> picked(spec).joinToString(", ") { it.name }.ifEmpty { spec }
         else -> spec
     }
 
-    /** What to store for typed [text]: a set name, "any", or weekly hours. Throws for anything else. */
+    /** What to store for typed [text]: set names separated by commas, "any", or
+     * weekly hours. Throws for anything else. */
     fun spec(text: String?): String? {
         val typed = text?.trim().orEmpty()
         if (typed.isEmpty()) return null
-        if (typed.equals(ANY, true) || typed.equals("any time", true)) return ANY_TIME
+        if (isAny(typed)) return ANY_TIME
         named(typed)?.let { return "@${it.id}" }
-        if (typed.startsWith("@")) return typed
+        val parts = typed.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        if (typed.startsWith("@")) return if (parts.any { it == ANY_TIME }) ANY_TIME else parts.distinct().joinToString(",")
+        val found = parts.map { part -> named(part)?.let { "@${it.id}" } ?: part.takeIf { it.startsWith("@") || isAny(it) } }
+        if (parts.size > 1 && null !in found) {
+            return if (found.any { isAny(it!!) }) ANY_TIME else found.distinct().joinToString(",")
+        }
         return WeeklyWindows.parse(typed)?.text()
     }
+
+    private fun isAny(text: String) =
+        text == ANY_TIME || text.equals(ANY, true) || text.equals("any time", true)
+
+    private fun windows(picked: List<HourSet>): TaskWindows? =
+        picked.takeIf { it.isNotEmpty() }?.let { all -> TaskWindows(all.map { PoolHours("@${it.id}", it.week, it.dates) }) }
 }
 
-private fun HourSet.windows() = TaskWindows("@$id", week, dates)
+/** The merged stretches of [pools] on the wall clock, from a week before [at] to [days] after it. */
+fun HourSets.stretches(pools: List<HourSet>, at: LocalDateTime, days: Long): List<Span> {
+    // A day off has no time, the same as a set's own "off".
+    val off = daysOff.associateWith { emptyList<DailyHours>() }
+    val windows = TaskWindows(pools.map { PoolHours("@${it.id}", it.week, it.dates + off) })
+    // Starts at a midnight well back, so that a stretch keeps its real start.
+    val from = at.toLocalDate().minusDays(8).atStartOfDay()
+    return windows.spans(ZoneOffset.UTC, from.toInstant(ZoneOffset.UTC), at.plusDays(days).toInstant(ZoneOffset.UTC))
+        .map { Span(LocalDateTime.ofInstant(it.start, ZoneOffset.UTC), LocalDateTime.ofInstant(it.end, ZoneOffset.UTC)) }
+}
 
 private fun inlineWindows(spec: String?): TaskWindows? {
     val windows = WeeklyWindows.read(spec) ?: return null
-    return TaskWindows(windows.text(), weekOf(windows))
+    return TaskWindows(listOf(PoolHours(windows.text(), weekOf(windows))))
 }
 
 private fun weekOf(windows: WeeklyWindows): Map<DayOfWeek, List<DailyHours>> =
@@ -159,7 +226,8 @@ fun hourSets(values: Map<String, String>): HourSets {
 
 /* Changes, as the keys to write. */
 
-fun nameChange(id: String, name: String) = mapOf("set:$id:name" to name.trim().take(60))
+/** A comma separates sets where several are typed, so a name has none. */
+fun nameChange(id: String, name: String) = mapOf("set:$id:name" to name.replace(",", "").trim().take(60))
 
 fun deleteChange(id: String) = mapOf("set:$id:name" to "")
 
@@ -182,8 +250,10 @@ fun dateChange(id: String, date: LocalDate, text: String?): Map<String, String> 
 
 fun defaultChange(id: String?) = mapOf("default" to id.orEmpty())
 
-/** [id] null follows the default; [ANY_TIME] is any time. */
-fun listChange(list: String, id: String?) = mapOf("list:$list" to if (id == ANY_TIME) ANY else id.orEmpty())
+/** [id] is a set id or several ("@a,@b"); null or blank follows the default, [ANY_TIME] is any time. */
+fun listChange(list: String, id: String?) = mapOf(
+    "list:$list" to if (id == ANY_TIME) ANY else id.orEmpty().split(",").joinToString(",") { it.removePrefix("@") },
+)
 
 fun daysOffChanges(before: Set<LocalDate>, after: Set<LocalDate>): Map<String, String> =
     (before - after).associate { "off:$it" to "" } + (after - before).associate { "off:$it" to "1" }

@@ -1,5 +1,7 @@
 package com.lifeops.briefing.availability
 
+import com.lifeops.briefing.scheduling.HourSets
+
 import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.data.nextInstance
 import com.lifeops.briefing.data.withLead
@@ -63,7 +65,7 @@ class AvailabilityTest {
         assertNull(WeeklyWindows.parse("  "))
         val windows = WeeklyWindows.parse("mon-fri 09:00-12:00; sat,sun 10:00-14:00")!!
         assertEquals(windows, WeeklyWindows.parse(windows.text()))
-        assertEquals(at(4, 0), RoutineGate.of("""{"not_before":"2027-01-04"}""").notBefore)
+        assertEquals(at(4, 0), RoutineGate.of("""{"not_before":"2027-01-04"}""", HourSets()).notBefore)
     }
 
     @Test fun aTaskCannotBeFinishedEarlyButCanAlwaysBeReopened() {

@@ -76,6 +76,7 @@ fun fits(
     // Work that has to happen at or after each possible start, counted in deadline order.
     val needed = starts.toSortedSet().plus(now).associateWith { Duration.ZERO }.toMutableMap()
     val windows = ordered.map { hours.sets.windowsFor(it.hours, it.list) }
+    val unions = unionsOf(windows.filterNotNull())
     val verdicts = ordered.withIndex().associate { (index, task) ->
         val own = starts[index]
         for (entry in needed) if (entry.key <= own) entry.setValue(entry.value + task.remaining)
@@ -103,18 +104,38 @@ fun fits(
         var spare = binding.value
         val window = windows[index]
         if (window != null && !overdue) {
-            fun inside(from: Instant) = calendar.inside(window, from, task.deadline)
-            val sharing = (0..index).filter { windows[it]?.key == window.key }
-            val shared = sharing.fold(Duration.ZERO) { sum, i -> sum + ordered[i].remaining }
-            val together = inside(now) - shared
-            val alone = inside(own) - task.remaining
+            fun inside(of: TaskWindows, from: Instant) = calendar.inside(of, from, task.deadline)
+            // What must be done inside each union of pools, by this deadline.
+            val demand = unions.map { union ->
+                (0..index).fold(Duration.ZERO) { sum, i ->
+                    if (windows[i]?.let(union::contains) == true) sum + ordered[i].remaining else sum
+                }
+            }
+            // Work already short in pools this task is not wholly part of cannot take more than they hold.
+            val excess = unions.indices.filter { !unions[it].contains(window) && !demand[it].isZero }
+                .map { unions[it] to demand[it] - inside(unions[it], now) }.filter { it.second > Duration.ZERO }
+            var bound = window
+            var shared = Duration.ZERO
+            var together: Duration? = null
+            for ((i, union) in unions.withIndex()) {
+                if (!union.contains(window)) continue
+                val lost = excess.filter { union.contains(it.first) }.maxOfOrNull { it.second } ?: Duration.ZERO
+                val left = inside(union, now) - (demand[i] - lost)
+                if (together == null || left < together) {
+                    together = left
+                    bound = union
+                    shared = demand[i] - lost
+                }
+            }
+            checkNotNull(together)
+            val alone = inside(window, own) - task.remaining
             spare = minOf(spare, together, alone)
             if (spare.isNegative && move == null) move = task.id
             // Late within its hours, even where the day as a whole would do.
             val finishes = listOfNotNull(
-                if (together.isNegative) now to shared else null,
-                if (alone.isNegative) own to task.remaining else null,
-            ).map { (from, work) -> calendar.finishInside(window, from, work) }
+                if (together.isNegative) Triple(bound, now, shared) else null,
+                if (alone.isNegative) Triple(window, own, task.remaining) else null,
+            ).map { (of, from, work) -> calendar.finishInside(of, from, work) }
             if (finishes.isNotEmpty()) {
                 val due = task.deadline.minusMillis(1).atZone(zone).toLocalDate()
                 lateDays = if (finishes.any { it == null }) null else {
@@ -125,6 +146,24 @@ fun fits(
         task.id to Fit(spare, needed.getValue(binding.key), overdue, lateDays, move)
     }
     return chain.worst(ordered, verdicts)
+}
+
+private const val MAX_UNIONS = 256
+
+/** Each distinct choice of pools and the unions of them, where tasks can crowd
+ * each other. Bounded, with the choices themselves always among them. */
+private fun unionsOf(windows: List<TaskWindows>): List<TaskWindows> {
+    val found = LinkedHashMap<String, TaskWindows>()
+    val distinct = windows.distinctBy { it.key }
+    distinct.forEach { found[it.key] = it }
+    for (window in distinct) {
+        for (other in found.values.toList()) {
+            if (found.size >= MAX_UNIONS) return found.values.toList()
+            val union = other + window
+            found.putIfAbsent(union.key, union)
+        }
+    }
+    return found.values.toList()
 }
 
 /** What waiting does to deadlines, start dates and verdicts. */

@@ -315,7 +315,7 @@ private suspend fun linkDependencies(dao: OwnedTaskDao, open: List<JSONObject>):
 /** Makes the named hours that copies here now use, keyed as the upgrade to named
  * hours keys them. One already known, renamed or deleted is left as it is. */
 private suspend fun createHourSets(db: LifeOpsDatabase, hoursById: Map<String, String>, names: Map<String, String>) {
-    val used = db.ownedTaskDao().getAll().mapNotNullTo(mutableSetOf()) { it.hoursSpec }
+    val used = db.ownedTaskDao().getAll().flatMapTo(mutableSetOf()) { it.hoursSpec?.split(",").orEmpty() }
     val known = db.hourSettingDao().getAll().mapTo(mutableSetOf()) { it.key }
     val changes = mutableMapOf<String, String>()
     for ((flowSavvyId, spec) in hoursById) {

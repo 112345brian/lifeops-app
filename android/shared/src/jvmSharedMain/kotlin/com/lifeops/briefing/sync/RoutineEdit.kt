@@ -2,6 +2,7 @@ package com.lifeops.briefing.sync
 
 import com.lifeops.briefing.availability.RoutineGate
 import com.lifeops.briefing.availability.WeeklyWindows
+import com.lifeops.briefing.scheduling.namesSets
 import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -48,7 +49,14 @@ data class RoutineEdit(
 
         /** Throws [IllegalArgumentException] for a window or date that cannot be read. */
         fun new(routine: String, window: String, notBefore: String, at: Long = System.currentTimeMillis()): RoutineEdit {
-            val hours = WeeklyWindows.parse(window.trim())?.text().orEmpty()
+            // Scheduling hours ("@a,@b") travel as they are; weekly text is checked.
+            val hours = if (namesSets(window.trim())) {
+                window.trim().also { spec ->
+                    require(spec.split(",").all { it.startsWith("@") && it.length > 1 }) { "Not scheduling hours: $spec" }
+                }
+            } else {
+                WeeklyWindows.parse(window.trim())?.text().orEmpty()
+            }
             val date = notBefore.trim()
             val start = if (date.isEmpty()) "" else requireNotNull(RoutineGate.parseTime(date)) {
                 "Not before must look like 2027-01-04 or 2027-01-04 18:00"

@@ -382,7 +382,7 @@ fun LocalTasksScreen(open: String? = null) {
                         } else {
                             repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
                                 draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, draft.options,
-                                opened = openedForm(task, hours.sets, zone))
+                                opened = openedForm(task, zone))
                         }
                         close()
                     }

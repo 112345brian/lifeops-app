@@ -383,7 +383,9 @@ class McpServer(
             }))
             .putOpt("default", all.byId(all.defaultId)?.name)
             .put("lists", JSONObject().also { json ->
-                all.lists.forEach { (list, id) -> json.put(list, all.byId(id)?.name ?: "Any time") }
+                all.lists.forEach { (list, ids) ->
+                    json.put(list, all.picked(ids).joinToString(", ") { it.name }.ifEmpty { "Any time" })
+                }
             })
             .put("days_off", JSONArray(all.daysOff.sorted().map { it.toString() }))
     }
@@ -545,7 +547,8 @@ class McpServer(
             "Hidden and cannot be finished before this: 2027-01-04 or 2027-01-04 18:00. Empty removes it")
         val inList = "list" to field("string", "List name; empty removes it")
         val hours = "hours" to field("string",
-            "A set name from list_hours, any, or weekly hours such as mon-fri 09:00-17:00; empty follows the list and default")
+            "Set names from list_hours (several separated by commas allow any of their hours), any, or weekly hours " +
+                "such as mon-fri 09:00-17:00; empty follows the list and default")
         val oneSitting = "one_sitting" to field("boolean", "Never split in a day schedule")
         val shortest = "shortest_block_minutes" to field("integer", "Shortest piece in a day schedule")
         val dropMissed = "drop_if_missed" to field("boolean", "A missed repeat moves to the next one")

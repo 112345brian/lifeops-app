@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.data.hourSets
 import com.lifeops.briefing.data.activeRoutines
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
@@ -91,7 +92,7 @@ internal suspend fun routineMoments(
 ): List<Moment> = routinesWithDefaults(db).mapNotNull { entity ->
     if (entity.onDue != RoutineEntity.ON_DUE_NOTIFY) return@mapNotNull null
     // A windowed routine has its one reminder when the window opens.
-    val gate = RoutineGate.of(entity.constraintsJson)
+    val gate = RoutineGate.of(entity.constraintsJson, db.hourSets())
     if (gate.windowed) return@mapNotNull null
     val routine = entity.toRoutine()
     if (routine.anchor != Anchor.SINCE_LAST) return@mapNotNull null

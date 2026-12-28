@@ -60,6 +60,7 @@ import com.lifeops.briefing.withDue
 import java.time.LocalDate
 import com.lifeops.briefing.ui.RoutineCard
 import com.lifeops.briefing.sync.RoutineEdit
+import com.lifeops.briefing.scheduling.HourSets
 import com.lifeops.briefing.ui.TodaySummary
 import com.lifeops.briefing.ui.MissingSource
 import com.lifeops.briefing.ui.RowActions
@@ -140,7 +141,7 @@ fun DesktopApp(
                             { onSaveConfig(config.copy(hoursPerDay = it)) },
                             Instant.ofEpochMilli(nowEpochMillis),
                             busySpans(state.snapshot?.calendar.orEmpty()), shared.timers, breakdowns = breakdowns, open = opened)
-                        Page.ROUTINES -> state.snapshot?.let { RoutinesPage(it, now, routineEdits, onRoutineEdit) } ?: NothingYet()
+                        Page.ROUTINES -> state.snapshot?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit) } ?: NothingYet()
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours)
                     }
                 }
@@ -206,7 +207,7 @@ private fun TodayPage(
     fun openTask(id: String) {
         if (shared.any { it.id == id }) onOpenTask(id) else note = open.firstOrNull { it.first == id }?.let { "${it.second} \u00b7 FlowSavvy" }
     }
-    val briefing = state.snapshot?.quietBriefing(now) ?: BriefingState.empty()
+    val briefing = state.snapshot?.quietBriefing(now, hours.sets) ?: BriefingState.empty()
     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         ticks.title?.let { title ->
@@ -321,7 +322,7 @@ internal fun completer(
 
 @Composable
 private fun RoutinesPage(
-    snapshot: PhoneSnapshot, now: LocalDateTime,
+    snapshot: PhoneSnapshot, now: LocalDateTime, hours: HourSets,
     edits: Map<String, RoutineEdit>, onEdit: ((String, String, String) -> Unit)?,
 ) {
     // The rule script runs on the phone; its answer only holds for the day it was given.
@@ -329,9 +330,9 @@ private fun RoutinesPage(
         isoLocalDateTime(snapshot.exportedAtEpochMillis).take(10) == now.toLocalDate().toString()
     }.orEmpty()
     LazyColumn {
-        items(snapshot.openRoutines(now).sortedByDescending { rules[it.id]?.priority ?: 0 }, key = { it.id }) { routine ->
+        items(snapshot.openRoutines(now, hours).sortedByDescending { rules[it.id]?.priority ?: 0 }, key = { it.id }) { routine ->
             val rule = rules[routine.id]
-            val day = snapshot.routineDay(routine, now)
+            val day = snapshot.routineDay(routine, now, hours)
             RoutineCard(
                 title = routine.title,
                 cadence = cadenceLabel(routine.anchor, routine.timesPerWindow, routine.perDays),
@@ -352,7 +353,7 @@ private fun RoutinesPage(
             items(snapshot.routines, key = { "window:${it.id}" }) { routine ->
                 val edit = edits[routine.id]?.takeIf { it.at > snapshot.exportedAtEpochMillis }
                 RoutineWindowRow(
-                    routine.title,
+                    routine.title, hours,
                     edit?.window ?: routine.window.orEmpty(),
                     edit?.notBefore ?: routine.notBefore.orEmpty(),
                 ) { window, notBefore -> onEdit(routine.id, window, notBefore) }

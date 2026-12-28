@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.data.hourSets
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -117,7 +118,9 @@ internal object WakeAlarms {
             val tasks = LifeOpsDatabase.getInstance(context).ownedTaskDao().getAll()
             val now = Instant.now()
             val busy = PhoneCalendar.busy(context, now, now.plus(HORIZON))
-            val gates = routinesWithDefaults(LifeOpsDatabase.getInstance(context)).map { RoutineGate.of(it.constraintsJson) }
+            val db = LifeOpsDatabase.getInstance(context)
+            val sets = db.hourSets()
+            val gates = routinesWithDefaults(db).map { RoutineGate.of(it.constraintsJson, sets) }
             val next = nextMoment(tasks, planningHours(context), now, ZoneId.systemDefault(), busy, gates)
             // Also wake when a calendar entry is over, to take it out.
             schedule(context, wakeAt(next, LifeOpsCalendar.nextExpiry(context), now))

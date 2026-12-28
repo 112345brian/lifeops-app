@@ -25,6 +25,8 @@ import org.junit.Test
 import java.io.File
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.scheduling.defaultChange
+import com.lifeops.briefing.scheduling.deleteChange
+import com.lifeops.briefing.scheduling.nameChange
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -44,6 +46,17 @@ class TaskStoreTest {
     @After
     fun tearDown() {
         root.deleteRecursively()
+    }
+
+    @Test
+    fun `a task takes several sets, and editing it otherwise keeps them`() {
+        val desk = store("several")
+        desk.changeHours(nameChange("w", "Work") + nameChange("s", "School"))
+        val task = desk.add("Report", 30, hours = "Work, School")
+        assertEquals("@w,@s", task.hoursSpec)
+        assertEquals("@w,@s", desk.edit(task.id, title = "Essay").hoursSpec)
+        desk.changeHours(deleteChange("w"))
+        assertEquals("School", desk.hourSets().label(desk.list().tasks.single().hoursSpec))
     }
 
     @Test

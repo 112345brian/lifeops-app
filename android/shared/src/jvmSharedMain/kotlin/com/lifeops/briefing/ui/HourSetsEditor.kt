@@ -62,9 +62,10 @@ fun HourSetsEditor(
                 listOf(null to "Any time") + sets.sets.map { it.id to it.name }) { onChange(defaultChange(it)) }
             lists.forEach { list ->
                 val picked = sets.lists[list]
-                Choice(list, if (picked == "any") "Any time" else sets.byId(picked)?.name ?: "Default",
-                    listOf(null to "Default", ANY_TIME to "Any time") + sets.sets.map { it.id to it.name }) {
-                    onChange(listChange(list, it))
+                val value = if (picked == "any") ANY_TIME else sets.picked(picked).joinToString(",") { "@${it.id}" }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(list)
+                    HoursPicker(sets, value, { onChange(listChange(list, it)) })
                 }
             }
         }

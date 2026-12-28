@@ -1,5 +1,8 @@
 package com.lifeops.briefing.scheduling
 
+import com.lifeops.briefing.availability.RoutineGate
+import com.lifeops.briefing.availability.Span
+import com.lifeops.briefing.sync.RoutineEdit
 import com.lifeops.briefing.sync.TaskOp
 import com.lifeops.briefing.sync.TaskSyncState
 import com.lifeops.briefing.sync.hourOp
@@ -16,6 +19,7 @@ import java.time.DayOfWeek
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneOffset
 
 class HourSetsTest {
@@ -116,6 +120,118 @@ class HourSetsTest {
         assertEquals("e", hourValues(read).getValue("default").value)
         assertEquals("", hourValues(read).getValue("list:a:b").value)
         assertTrue(materialize(read).isEmpty())
+    }
+
+    // "School" overlaps "Work" from 10:00 to 11:00 on weekdays.
+    private val school = values + nameChange("s", "School") + weekChange("s", "mon-fri 10:00-12:00")
+    private val three = hourSets(school)
+    private val tuesday = "2027-01-05T00:00:00Z"
+
+    @Test
+    fun severalSetsAllowTheUnionOfTheirHoursCountedOnce() {
+        val windows = three.windowsFor("@w,@s", null)!!
+        val spans = windows.spans(ZoneOffset.UTC, now, Instant.parse(tuesday))
+        assertEquals(listOf(TimeSpan(Instant.parse("2027-01-04T09:00:00Z"), Instant.parse("2027-01-04T12:00:00Z"))), spans)
+        assertEquals(Duration.ZERO, fit(three, due("a", 3, tuesday, "@w,@s")).getValue("a").spare)
+        assertEquals(Duration.ofHours(-1), fit(three, due("a", 4, tuesday, "@w,@s")).getValue("a").spare)
+        val day = TimeSpan(now, Instant.parse("2027-01-04T22:00:00Z"))
+        val plan = dayPlan(listOf(Due("a", Duration.ofHours(3), Instant.MAX, hours = "@w,@s")), day, now,
+            zone = ZoneOffset.UTC, sets = three)
+        assertEquals(listOf("a" to spans.single()), plan)
+    }
+
+    @Test
+    fun tasksSharingPartOfASetCompeteForIt() {
+        // One hour is shared: three hours in all for four hours of work.
+        val crossed = fit(three, due("a", 2, tuesday, "@s"), due("b", 2, tuesday, "@w"))
+        assertEquals(Duration.ofHours(-1), crossed.getValue("b").spare)
+        // A task of one set and one of that set and another.
+        val nested = fit(three, due("a", 2, tuesday, "@w"), due("b", 2, tuesday, "@w,@s"))
+        assertTrue(!nested.getValue("a").short)
+        assertEquals(Duration.ofHours(-1), nested.getValue("b").spare)
+        assertEquals("b", nested.getValue("b").move)
+        assertTrue(fit(three, due("a", 2, tuesday, "@w"), due("b", 1, tuesday, "@w,@s")).values.none { it.short })
+    }
+
+    @Test
+    fun anOverfullSetCostsOthersOnlyWhatTheyShare() {
+        // School is three hours over; it still leaves Work the 09:00 to 10:00 it does not share.
+        val overlapping = fit(three, due("a", 5, tuesday, "@s"), due("b", 1, tuesday, "@w"))
+        assertEquals(Duration.ofHours(-3), overlapping.getValue("a").spare)
+        assertEquals(Duration.ZERO, overlapping.getValue("b").spare)
+        // Sets with nothing in common do not touch each other, though a task takes both.
+        val apart = fit(three, due("a", 5, tuesday, "@e"), due("b", 1, tuesday, "@w"),
+            due("c", 0, tuesday, "@e,@w"))
+        assertEquals(Duration.ofHours(1), apart.getValue("b").spare)
+    }
+
+    @Test
+    fun severalSetsAreTypedShownAndToggled() {
+        assertEquals("@s,@w", three.spec("school, work"))
+        assertEquals("@s,@w", three.spec("@s, @w"))
+        assertEquals("School, Work", three.label("@s,@w"))
+        assertEquals(ANY_TIME, three.spec("work, Any time"))
+        assertEquals("sat,sun 10:00-14:00", three.spec("sat,sun 10:00-14:00"))
+        assertThrows(IllegalArgumentException::class.java) { three.spec("Work, Gym") }
+        assertEquals("@w", three.toggled(null, "w"))
+        assertEquals("@s,@w", three.toggled("@w", "s"))
+        assertEquals("@s", three.toggled("@s,@w", "w"))
+        assertEquals("", three.toggled("@s", "s"))
+        assertEquals("@w", three.toggled(ANY_TIME, "w"))
+        assertEquals(ANY_TIME, three.toggled("@w", ANY_TIME))
+        assertEquals("", three.toggled("@w", null))
+        assertEquals("Work and play", nameChange("x", "Work, and play").values.single())
+    }
+
+    @Test
+    fun aDeletedSetIsDroppedFromTheSelection() {
+        val without = hourSets(school + deleteChange("w") + defaultChange("e"))
+        assertEquals("@s", without.windowsFor("@w,@s", null)?.key)
+        assertEquals("School", without.label("@s,@w"))
+        assertEquals("@e", without.windowsFor("@w,@gone", null)?.key)
+    }
+
+    @Test
+    fun aListTakesSeveralSets() {
+        val change = listChange("Job", "@s,@w")
+        assertEquals(mapOf("list:Job" to "s,w"), change)
+        assertEquals("@s|@w", hourSets(school + change).windowsFor(null, "Job")?.key)
+        assertEquals("@w", hourSets(school + listChange("Job", "w")).windowsFor(null, "Job")?.key)
+    }
+
+    @Test
+    fun severalSetsTravelAsOneValueThatAnOlderDeviceKeeps() {
+        val op = TaskOp("phone", 5, "local:x", mapOf("hoursSpec" to "@s,@w"))
+        assertEquals("@s,@w", parseOps(op.toLine()).single().set?.get("hoursSpec"))
+        // An older device knows no set "s,@w": it keeps the value it cannot read.
+        assertNull(three.byId("s,@w"))
+    }
+
+    @Test
+    fun aRoutineIsOpenInAnyOfItsSets() {
+        fun at(text: String) = LocalDateTime.parse("2027-01-$text")
+        val gate = RoutineGate("@s,@w", null, three)
+        assertTrue(gate.windowed)
+        assertTrue(!gate.openAt(at("04T08:00")))
+        assertEquals(at("04T09:00"), gate.opensAt(at("04T08:00")))
+        assertEquals(Span(at("04T09:00"), at("04T12:00")), gate.span(at("04T10:30")))
+        assertEquals(at("04T12:01"), gate.nextChange(at("04T10:30")))
+        assertEquals(at("11T09:00"), gate.opensAt(at("09T12:00")))
+        assertTrue(gate.answered(listOf("2027-01-04T09:15"), at("04T11:00")))
+        val off = RoutineGate("@w", null, hourSets(school + daysOffChanges(emptySet(), setOf(monday))))
+        assertEquals(at("05T09:00"), off.opensAt(at("04T10:00")))
+        // With every set gone nothing restricts it.
+        val gone = RoutineGate("@w", null, hourSets(school + deleteChange("w")))
+        assertTrue(!gone.windowed)
+        assertTrue(gone.openAt(at("04T03:00")))
+    }
+
+    @Test
+    fun aRoutinesSetsCanBePickedOnTheComputer() {
+        val edit = RoutineEdit.parse(RoutineEdit.new("gym", "@s,@w", "").toLine())!!
+        assertEquals("@s,@w", edit.window)
+        assertEquals("@s,@w", RoutineGate.of(edit.applyTo(null), three).window)
+        assertThrows(IllegalArgumentException::class.java) { RoutineEdit.new("gym", "@s,", "") }
     }
 
     @Test

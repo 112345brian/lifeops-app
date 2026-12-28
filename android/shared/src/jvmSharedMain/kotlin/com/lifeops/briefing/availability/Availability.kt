@@ -1,5 +1,9 @@
 package com.lifeops.briefing.availability
 
+import com.lifeops.briefing.scheduling.HourSet
+import com.lifeops.briefing.scheduling.HourSets
+import com.lifeops.briefing.scheduling.namesSets
+import com.lifeops.briefing.scheduling.stretches
 import com.lifeops.briefing.sync.SyncTask
 import org.json.JSONObject
 import java.time.LocalDateTime
@@ -43,29 +47,46 @@ fun SyncTask.completedAs(completed: Boolean, now: Long, all: Collection<SyncTask
     return copy(completed = completed)
 }
 
-/** When a routine can be seen and ticked: inside [window] if it has one, and not before [notBefore]. */
-data class RoutineGate(val window: String? = null, val notBefore: LocalDateTime? = null) {
-    private val weekly: WeeklyWindows? = WeeklyWindows.read(window)
+/**
+ * When a routine can be seen and ticked: inside [window] if it has one, and not
+ * before [notBefore]. A window is weekly text, or "@a,@b" for any time in those
+ * scheduling hours of [sets]; with none of them left it restricts nothing.
+ */
+data class RoutineGate(
+    val window: String? = null, val notBefore: LocalDateTime? = null, private val sets: HourSets = HourSets(),
+) {
+    private val pools: List<HourSet> = if (namesSets(window)) sets.picked(window) else emptyList()
+    private val weekly: WeeklyWindows? = if (namesSets(window)) null else WeeklyWindows.read(window)
 
-    val windowed: Boolean get() = weekly != null
+    val windowed: Boolean get() = weekly != null || pools.isNotEmpty()
 
     fun openAt(now: LocalDateTime): Boolean =
-        (notBefore == null || now >= notBefore) && (weekly == null || weekly.openAt(now) != null)
+        (notBefore == null || now >= notBefore) && (!windowed || stretch(now) != null)
 
     /** The window stretch open at [now]; null without a window or outside it. */
-    fun span(now: LocalDateTime): Span? = if (openAt(now)) weekly?.openAt(now) else null
+    fun span(now: LocalDateTime): Span? = if (openAt(now)) stretch(now) else null
+
+    private fun stretch(at: LocalDateTime): Span? =
+        if (pools.isEmpty()) weekly?.openAt(at) else sets.stretches(pools, at, 8).firstOrNull { at in it }
+
+    private fun nextStart(after: LocalDateTime): LocalDateTime? = if (pools.isEmpty()) {
+        weekly?.nextAfter(after)?.start
+    } else {
+        // Far enough to find hours that only a change on a date gives.
+        sets.stretches(pools, after, 400).firstOrNull { it.start > after }?.start
+    }
 
     /** While closed, when it next opens; null while open. */
     fun opensAt(now: LocalDateTime): LocalDateTime? {
         if (openAt(now)) return null
         val from = if (notBefore != null && notBefore > now) notBefore else now
-        if (weekly == null) return notBefore
-        return weekly.openAt(from)?.let { from } ?: weekly.nextAfter(from)?.start
+        if (!windowed) return notBefore
+        return stretch(from)?.let { from } ?: nextStart(from)
     }
 
     /** The next time [openAt] changes, for alarms. */
     fun nextChange(now: LocalDateTime): LocalDateTime? =
-        if (openAt(now)) weekly?.openAt(now)?.end?.plusMinutes(1) else opensAt(now)
+        if (openAt(now)) stretch(now)?.end?.plusMinutes(1) else opensAt(now)
 
     /** Whether an event at one of [times] already answered the stretch open at [now]. */
     fun answered(times: List<String>, now: LocalDateTime): Boolean {
@@ -90,11 +111,12 @@ data class RoutineGate(val window: String? = null, val notBefore: LocalDateTime?
         }
 
         /** Reads the two keys from a routine's constraints JSON. */
-        fun of(constraintsJson: String?): RoutineGate {
+        fun of(constraintsJson: String?, sets: HourSets): RoutineGate {
             val json = runCatching { JSONObject(constraintsJson.orEmpty()) }.getOrNull() ?: return RoutineGate()
             return RoutineGate(
                 json.optString(WINDOW).takeIf { it.isNotBlank() },
                 parseTime(json.optString(NOT_BEFORE)),
+                sets,
             )
         }
     }
