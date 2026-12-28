@@ -133,4 +133,26 @@ class TasksPageTest {
                 onClose = {}, onSession = {}, onEdit = {}, onDelete = {})
         }.use { it.save("tasks-panel") }
     }
+
+    @Test
+    fun `saving the form keeps what synced in while it was open`() {
+        val dir = File.createTempFile("form", "").also { it.delete(); it.mkdirs() }
+        val store = TaskStore(dir)
+        val opened = store.add("Read", 45, dueText(millis + day), priority = 1, listName = "Course")
+        var saved: TaskFormResult? = null
+        Screen(560, 1500) { TaskForm(opened, emptyList(), HourSets(), listOf("Course"), {}) { saved = it } }.use {
+            it.frame()
+            // The phone moves it while the form is open.
+            store.edit(opened.id, due = dueText(millis + 5 * day), priority = 2, listName = "Home")
+            it.click(510f, 32f)
+        }
+        val result = saved!!
+        store.edit(opened.id, result.title, result.minutes, result.due, result.priority, result.kind,
+            result.availableFrom, result.listName, extras = result.extras)
+        val now = store.list().tasks.single()
+        dir.deleteRecursively()
+        assertEquals(dueText(millis + 5 * day), dueText(now.deadlineEpochMillis!!))
+        assertEquals(2, now.priority)
+        assertEquals("Home", now.listName)
+    }
 }

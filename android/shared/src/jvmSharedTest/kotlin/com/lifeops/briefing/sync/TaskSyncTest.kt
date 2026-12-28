@@ -262,4 +262,18 @@ class TaskSyncTest : PlatformTest() {
         desk.sync()
         assertEquals(listOf("local:r"), desk.tasks.map { it.id })
     }
+
+    @Test
+    fun `a learned estimate does not beat a number the user just gave`() {
+        val guessed = task("a").copy(estimateGuessed = true, estimatedDurationMillis = 100)
+        val start = changes(emptyList(), emptyList(), listOf(guessed), "phone", 10)
+        val desk = changes(start, listOf(guessed),
+            listOf(guessed.copy(estimatedDurationMillis = 500, estimateGuessed = false)), "desk", 20)
+        // The phone learns a new figure later, without having seen the computer's.
+        val phone = changes(start, listOf(guessed), listOf(guessed.copy(estimatedDurationMillis = 200)), "phone", 30)
+        val merged = materialize(start + desk + phone).single()
+        assertEquals(500L, merged.estimatedDurationMillis)
+        // With nothing from the user, the learned figure is shared as before.
+        assertEquals(200L, materialize(start + phone).single().estimatedDurationMillis)
+    }
 }

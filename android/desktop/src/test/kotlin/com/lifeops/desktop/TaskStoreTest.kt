@@ -1,6 +1,9 @@
 package com.lifeops.desktop
 
 import com.lifeops.briefing.TaskDetails
+import com.lifeops.briefing.sync.materialize
+import com.lifeops.briefing.data.nextInstance
+import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.withItem
 import com.lifeops.briefing.sync.changes
@@ -433,5 +436,45 @@ class TaskStoreTest {
         val text = JSONObject(server.handle(line)!!).getJSONObject("result").getJSONArray("content").getJSONObject(0).getString("text")
         val titles = JSONObject(text).getJSONArray("tasks")
         assertEquals(listOf("Now", "Short"), (0 until titles.length()).map { titles.getJSONObject(it).getString("title") })
+    }
+
+    @Test
+    fun `a timer of zero minutes is thrown away`() {
+        val desk = store("desk")
+        val task = desk.add("Mine", 30)
+        desk.startTimer(task.id)
+        clock += 3 * 3_600_000
+        desk.stopTimer(task.id, minutes = 0)
+        assertEquals(0L, desk.list().tasks.single().spentDurationMillis)
+        assertTrue(desk.timers().isEmpty())
+    }
+
+    @Test
+    fun `changing a repeat's interval in a short month keeps the 31st`() {
+        val desk = store("desk")
+        val id = desk.add("Rent", 30, "2027-02-28 17:00", extras = TaskExtras(repeat = """{"every":1,"unit":"month"}""")).id
+        desk.edit(id, extras = TaskExtras(repeat = """{"every":1,"unit":"month","day":31}"""))
+        desk.edit(id, extras = TaskExtras(repeat = """{"every":2,"unit":"month","day":31}"""))
+        assertEquals(31, Recurrence.parse(desk.list().tasks.single().recurrenceJson)!!.dayOfMonth)
+    }
+
+    @Test
+    fun `a timer running on a repeat the phone rolled past is not lost`() {
+        val desk = store("desk")
+        val task = desk.add("Stretch", 30, "2027-01-04 10:00",
+            extras = TaskExtras(repeat = """{"every":1,"unit":"day"}""", dropIfMissed = true))
+        desk.startTimer(task.id)
+        // The phone, which saw none of this, moves on to the next one.
+        val log = TaskSyncState.load(File(root, "desk/tasks-state.jsonl")).log
+        val before = materialize(log)
+        val later = task.deadlineEpochMillis!! + 1
+        val roll = changes(log, before, listOf(nextInstance(before.single(), later, ZoneId.of("UTC"))!!), "phone", later)
+        val cloud = TaskSyncState.load(File(root, "desk/tasks-state.jsonl")).merge(roll)
+        cloud.save(File(root, "desk/tasks-state.jsonl"))
+        clock += 3_600_000
+        desk.stopTimer(task.id)
+
+        val back = desk.list().tasks.single { it.id == task.id }
+        assertTrue(back.spentDurationMillis >= 3_600_000)
     }
 }
