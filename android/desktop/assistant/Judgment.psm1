@@ -251,7 +251,9 @@ function New-UnattendedArguments {
     $list
 }
 
-function ConvertFrom-ClaudeOutput([string]$Output, [int]$ExitCode, [int]$MaxChars = $script:MaxReplyChars) {
+# A failure also carries "detail", for judgment.log only.
+function ConvertFrom-ClaudeOutput([string]$Output, [int]$ExitCode, [int]$MaxChars = $script:MaxReplyChars, [string]$ErrorText) {
+    $said = ''
     try {
         $all = @($Output | ConvertFrom-Json -AsHashtable)
         $result = @($all | Where-Object { $_['type'] -eq 'result' })[-1]
@@ -260,9 +262,18 @@ function ConvertFrom-ClaudeOutput([string]$Output, [int]$ExitCode, [int]$MaxChar
             if ($text.Length -gt $MaxChars) { $text = $text.Substring(0, $MaxChars) }
             return @{ status = 'answered'; text = $text }
         }
+        $said = "$($result['subtype']) $text"
     }
-    catch { }
-    @{ status = 'failed'; reason = 'Run claude on the computer to check sign-in, then ask again.' }
+    catch { $said = $Output }
+    $detail = "$said $ErrorText".Trim()
+    $reason = switch -Regex ($detail) {
+        'usage limit|rate.?limit|limit reached|hit your .{0,20}limit|overloaded|\b429\b|\b529\b' { 'Claude is at its usage limit. Try later.'; break }
+        '/login|sign.?in|log.?in|api key|authenticat|oauth|\b401\b|credential' { 'Run claude on the computer to check sign-in, then ask again.'; break }
+        default { 'Claude failed. Check judgment.log on the computer.' }
+    }
+    if (-not $reason) { $reason = 'Claude failed. Check judgment.log on the computer.' }
+    if ($detail.Length -gt 1000) { $detail = $detail.Substring(0, 1000) }
+    @{ status = 'failed'; reason = $reason; detail = "exit $($ExitCode): $detail" }
 }
 
 # Runs the command with the message on stdin. $null when it could not be started.
@@ -293,9 +304,9 @@ function Invoke-WithInput([string]$Command, [string[]]$Arguments, [string]$Input
     catch [IO.IOException] { }   # it exited without reading
     if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
         $process.Kill($true)
-        return @{ code = -1; out = '' }
+        return @{ code = -1; out = ''; err = ''; timedOut = $true }
     }
-    @{ code = $process.ExitCode; out = $out.GetAwaiter().GetResult() }
+    @{ code = $process.ExitCode; out = $out.GetAwaiter().GetResult(); err = $err.GetAwaiter().GetResult(); timedOut = $false }
 }
 
 # Returns @{ status = 'answered' | 'failed' | 'notstarted'; text; reason }.
@@ -390,7 +401,15 @@ function Invoke-Judgment {
         $run = Invoke-WithInput $Claude $arguments $Message $workDir $TimeoutSeconds
         if (-not $run) { return NotStarted 'Reinstall Claude Code on the computer.' }
         $limit = if ($grant.breakdown) { $script:MaxProposalChars } else { $script:MaxReplyChars }
-        ConvertFrom-ClaudeOutput $run.out $run.code $limit
+        $reply = if ($run.timedOut) {
+            @{ status = 'failed'; reason = 'Took too long. Ask again.'; detail = "timed out after $TimeoutSeconds s" }
+        }
+        else { ConvertFrom-ClaudeOutput $run.out $run.code $limit $run.err }
+        if ($reply.status -eq 'failed') {
+            Add-Content -LiteralPath (Join-Path $RuntimeDir 'judgment.log') "$($Now.ToString('s')) claude $($reply.detail)" -ErrorAction SilentlyContinue
+            $reply.Remove('detail')
+        }
+        $reply
     }
     catch {
         # The detail stays on this computer; the request shows one line.

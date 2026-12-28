@@ -5,6 +5,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
@@ -103,15 +104,34 @@ data class TaskSyncState(
 fun writeAtomically(file: File, content: String) {
     val dir = file.absoluteFile.parentFile
     dir.mkdirs()
-    val temp = File(dir, file.name + ".tmp")
-    // On disk before the rename, or a power cut can leave the new name empty.
-    FileOutputStream(temp).use {
-        it.write(content.toByteArray())
-        it.fd.sync()
-    }
+    // A name of its own: the watcher, the window and the MCP server may write at once.
+    val temp = File.createTempFile(file.name + ".", ".tmp", dir)
     try {
-        Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-    } catch (e: IOException) {
-        Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        // On disk before the rename, or a power cut can leave the new name empty.
+        FileOutputStream(temp).use {
+            it.write(content.toByteArray())
+            it.fd.sync()
+        }
+        replace(temp, file)
+    } finally {
+        temp.delete()
+    }
+}
+
+/** Windows refuses a rename while another process is replacing or reading the file, so it is tried again. */
+private fun replace(temp: File, file: File) {
+    var tries = 0
+    while (true) {
+        try {
+            try {
+                Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (e: AtomicMoveNotSupportedException) {
+                Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+            return
+        } catch (e: IOException) {
+            if (++tries == 50) throw e
+            Thread.sleep(10)
+        }
     }
 }

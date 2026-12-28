@@ -350,11 +350,20 @@ fun planJson(evaluation: Evaluation, now: Instant, zone: ZoneId): String = JSONO
     .toString()
 
 /** Titles are other people's text: no line breaks or hidden characters, and not long. */
-internal fun cleanText(text: String, max: Int = 120): String =
-    text.map { if (it.isISOControl() || it.category == CharCategory.FORMAT || it.category == CharCategory.LINE_SEPARATOR ||
-            it.category == CharCategory.PARAGRAPH_SEPARATOR) ' ' else it }
-        // An "@path" in a message attaches that file without any tool call.
-        .joinToString("").replace('@', '\uFF20').trim().take(max)
+internal fun cleanText(text: String, max: Int = 120): String {
+    val clean = StringBuilder()
+    // By code point: the invisible tag characters are pairs of chars, neither hidden on its own.
+    text.codePoints().forEach { if (hidden(it)) clean.append(' ') else clean.appendCodePoint(it) }
+    // An "@path" in a message attaches that file without any tool call.
+    val cut = clean.toString().replace('@', '\uFF20').trim().take(max)
+    return if (cut.lastOrNull()?.isHighSurrogate() == true) cut.dropLast(1) else cut
+}
+
+private fun hidden(code: Int): Boolean = code in 0xE0000..0xE0FFF || when (Character.getType(code)) {
+    Character.CONTROL.toInt(), Character.FORMAT.toInt(), Character.SURROGATE.toInt(),
+    Character.LINE_SEPARATOR.toInt(), Character.PARAGRAPH_SEPARATOR.toInt() -> true
+    else -> false
+}
 
 private const val MAX_TASKS = 30
 private const val MAX_EVENTS = 20

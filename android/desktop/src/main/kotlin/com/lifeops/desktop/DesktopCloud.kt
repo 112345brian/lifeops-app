@@ -44,24 +44,28 @@ class DesktopCloud(
     var lastSynced: Long? = null
         private set
 
-    /** The key to paste into the phone, made on first use and kept encrypted. */
+    /**
+     * The key to paste into the phone, made on first use and kept encrypted. One
+     * that is there but cannot be read is never replaced: that would leave the
+     * phone syncing with the old one, and neither would say so.
+     */
     fun key(): String {
         val file = File(dir, "sync-key")
-        fun read() = if (file.isFile) {
-            runCatching { cipher.decrypt(file.readText().trim()) }.getOrNull()?.takeIf(::isSyncKey)
-        } else {
-            null
-        }
-        read()?.let { return it }
+        fun read() = runCatching { cipher.decrypt(file.readText().trim()) }.getOrNull()?.takeIf(::isSyncKey)
+            ?: throw SyncException("Cannot read the sync key. To make another, delete $file")
+        if (file.exists()) return read()
         dir.mkdirs()
         val fresh = newSyncKey()
+        // Written in full before it takes the name, and only if nothing has it yet.
+        val temp = File.createTempFile("sync-key.", ".tmp", dir)
         try {
-            // A file that cannot be decrypted here came from another machine or user.
-            if (file.isFile) file.delete()
-            Files.writeString(Files.createFile(file.toPath()), cipher.encrypt(fresh))
+            temp.writeText(cipher.encrypt(fresh))
+            Files.move(temp.toPath(), file.toPath())
         } catch (e: FileAlreadyExistsException) {
             // The window and the MCP server started together; take the other's key.
-            return read() ?: fresh
+            return read()
+        } finally {
+            temp.delete()
         }
         return fresh
     }

@@ -299,6 +299,33 @@ Test 'errors, junk and a hang are failures' {
     }
     Assert ((Judge (New-FakeClaude 'Start-Sleep 60') @{ TimeoutSeconds = 3 }).status -eq 'failed') 'timeout'
 }
+Test 'a failure says what kind it was and keeps the detail here' {
+    $r = Judge (New-FakeClaude 'Start-Sleep 60') @{ TimeoutSeconds = 3 }
+    Assert ($r.reason -eq 'Took too long. Ask again.') "timeout: $($r.reason)"
+    $cases = @(
+        @{ text = 'Claude AI usage limit reached'; reason = 'Claude is at its usage limit. Try later.' }
+        @{ text = 'API Error: 529 overloaded_error'; reason = 'Claude is at its usage limit. Try later.' }
+        @{ text = 'Invalid API key. Please run /login'; reason = 'Run claude on the computer to check sign-in, then ask again.' }
+        @{ text = 'something odd'; reason = 'Claude failed. Check judgment.log on the computer.' }
+    )
+    foreach ($c in $cases) {
+        $body = "@{ type = 'result'; is_error = `$true; result = '$($c.text)' } | ConvertTo-Json`nexit 1"
+        $r = Judge (New-FakeClaude $body)
+        Assert ($r.status -eq 'failed' -and $r.reason -eq $c.reason) "$($c.text): $($r.reason)"
+    }
+    $r = Judge (New-FakeClaude "[Console]::Error.WriteLine('OAuth token has expired')`nexit 1")
+    Assert ($r.reason -eq 'Run claude on the computer to check sign-in, then ask again.') "stderr: $($r.reason)"
+    $log = Get-Content (Join-Path $case 'judgment.log') -Raw
+    Assert ($log -match 'OAuth token has expired' -and $log -match 'something odd' -and $log -match 'timed out') $log
+}
+Test 'the script gives up before the watcher does' {
+    $watcher = Get-Content (Join-Path $dir '..\src\main\kotlin\com\lifeops\desktop\WatcherMain.kt') -Raw
+    $judgment = Get-Content (Join-Path $dir 'Judgment.psm1') -Raw
+    $plain = [int][regex]::Match($watcher, 'timeoutSeconds: Long = (\d+)').Groups[1].Value
+    $long = [int][regex]::Match($watcher, 'breakdownTimeoutSeconds: Long = (\d+)').Groups[1].Value
+    Assert ($plain -gt [int][regex]::Match($judgment, '\$TimeoutSeconds = (\d+),').Groups[1].Value) 'plain'
+    Assert ($long -gt [int][regex]::Match($judgment, 'Max\(\$TimeoutSeconds, (\d+)\)').Groups[1].Value) 'breakdown'
+}
 Test 'unattended guard allows only the read tools' {
     $guard = { param($json) ($json | pwsh -NoProfile -File (Join-Path $dir 'Guard-Unattended.ps1') | ConvertFrom-Json).hookSpecificOutput.permissionDecision }
     Assert ((& $guard '{"tool_name":"mcp__lifeops__list_tasks"}') -eq 'allow') 'read'
