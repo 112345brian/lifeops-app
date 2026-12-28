@@ -38,7 +38,8 @@ class PhoneCalendarTest {
         override fun onCreate() = true
         override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?): Cursor {
             val cursor = MatrixCursor(projection!!)
-            rows.forEach { cursor.addRow(it) }
+            // By column name, whatever the reader asks for.
+            rows.forEach { row -> cursor.addRow(projection.map { row[it] }) }
             return cursor
         }
         override fun getType(uri: Uri): String? = null
@@ -46,11 +47,15 @@ class PhoneCalendarTest {
         override fun delete(uri: Uri, selection: String?, args: Array<out String>?): Int = error("read only")
         override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?): Int = error("read only")
 
-        companion object { var rows: List<Array<Any?>> = emptyList() }
+        companion object { var rows: List<Map<String, Any?>> = emptyList() }
     }
 
-    private fun row(title: String?, from: String, to: String, calendar: Long = 1): Array<Any?> =
-        arrayOf(title, at(from).toEpochMilli(), at(to).toEpochMilli(), 0, 0, 0, null, calendar)
+    private fun row(title: String?, from: String, to: String, calendar: Long = 1): Map<String, Any?> = mapOf(
+        CalendarContract.Instances.TITLE to title, CalendarContract.Instances.BEGIN to at(from).toEpochMilli(),
+        CalendarContract.Instances.END to at(to).toEpochMilli(), CalendarContract.Instances.ALL_DAY to 0,
+        CalendarContract.Instances.AVAILABILITY to 0, CalendarContract.Instances.SELF_ATTENDEE_STATUS to 0,
+        CalendarContract.Instances.CALENDAR_ID to calendar,
+    )
 
     @Before
     fun setUp() {

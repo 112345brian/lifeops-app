@@ -1,5 +1,12 @@
 package com.lifeops.briefing.data
 
+import com.lifeops.briefing.scheduling.TimeSpan
+import com.lifeops.briefing.calendar.CalEvent
+import com.lifeops.briefing.calendar.CalCalendar
+import android.provider.CalendarContract.Events
+import android.provider.CalendarContract
+import android.database.Cursor
+import android.content.ContentValues
 import android.Manifest
 import android.content.ContentUris
 import android.content.Context
@@ -27,8 +34,10 @@ import org.json.JSONObject
 data class DeviceCalendar(val id: Long, val name: String, val account: String)
 
 /**
- * The phone's calendars, read and never written. Everything here is empty
- * unless the user turned it on and the permission is still granted.
+ * The one reader of the phone's calendars. Events are empty unless the user
+ * turned the calendar on and the permission is still granted. [move] and [add]
+ * change the user's real calendar: they are only called after the user
+ * confirms in the UI.
  */
 object PhoneCalendar {
     private const val TAG = "PhoneCalendar"
@@ -54,18 +63,33 @@ object PhoneCalendar {
         prefs(context).edit().putStringSet("excluded", next.map { it.toString() }.toSet()).apply()
     }
 
-    fun calendars(context: Context): List<DeviceCalendar> {
+    /** Every visible calendar but the app's own, the ticked and the unticked. */
+    fun calendars(context: Context): List<DeviceCalendar> = query(context) { id, c ->
+        DeviceCalendar(id, c.getString(1).orEmpty(), c.getString(2).orEmpty())
+    }
+
+    /** The calendars the Calendar tab draws and may add to. */
+    fun counted(context: Context): List<CalCalendar> {
+        val excluded = excluded(context)
+        return query(context) { id, c ->
+            CalCalendar(id, c.getString(1).orEmpty(), c.getInt(3) >= Calendars.CAL_ACCESS_CONTRIBUTOR,
+                c.getInt(4) or 0xFF000000.toInt())
+        }.filterNot { it.id in excluded }
+    }
+
+    private fun <T> query(context: Context, row: (Long, Cursor) -> T): List<T> {
         if (!hasPermission(context)) return emptyList()
         return try {
             context.contentResolver.query(
                 Calendars.CONTENT_URI,
-                arrayOf(Calendars._ID, Calendars.CALENDAR_DISPLAY_NAME, Calendars.ACCOUNT_NAME),
+                arrayOf(Calendars._ID, Calendars.CALENDAR_DISPLAY_NAME, Calendars.ACCOUNT_NAME,
+                    Calendars.CALENDAR_ACCESS_LEVEL, Calendars.CALENDAR_COLOR),
                 "${Calendars.VISIBLE} = 1", null, Calendars.CALENDAR_DISPLAY_NAME,
             )?.use { c ->
-                val own = LifeOpsCalendar.ids(context)
+                val own = own(context)
                 buildList {
-                    while (c.moveToNext()) add(DeviceCalendar(c.getLong(0), c.getString(1).orEmpty(), c.getString(2).orEmpty()))
-                }.filterNot { it.id in own }
+                    while (c.moveToNext()) if (c.getLong(0) !in own) add(row(c.getLong(0), c))
+                }
             }.orEmpty()
         } catch (e: Exception) {
             Log.w(TAG, "could not list calendars", e)
@@ -73,11 +97,14 @@ object PhoneCalendar {
         }
     }
 
-    /** Every occurrence, recurring ones expanded by the system, touching [from]..[to]. */
-    fun events(context: Context, from: Instant, to: Instant, zone: ZoneId = ZoneId.systemDefault()): List<CalendarEvent> {
+    private fun own(context: Context): Set<Long> = runCatching { LifeOpsCalendar.ids(context) }.getOrDefault(emptySet())
+
+    /** Every occurrence, recurring ones expanded by the system, touching [from]..[to].
+     * An event's id is its row in Events, then when it begins. */
+    fun occurrences(context: Context, from: Instant, to: Instant, zone: ZoneId = ZoneId.systemDefault()): List<CalEvent> {
         if (!isOn(context) || !hasPermission(context)) return emptyList()
         // Our own reminders are not busy time.
-        val skip = excluded(context) + runCatching { LifeOpsCalendar.ids(context) }.getOrDefault(emptySet())
+        val skip = excluded(context) + own(context)
         // All-day rows sit on UTC midnights, so ask a day wide and trim below.
         val uri = Instances.CONTENT_URI.buildUpon().let {
             ContentUris.appendId(it, from.toEpochMilli() - DAY_MILLIS)
@@ -89,18 +116,30 @@ object PhoneCalendar {
                 uri,
                 arrayOf(
                     Instances.TITLE, Instances.BEGIN, Instances.END, Instances.ALL_DAY, Instances.AVAILABILITY,
-                    Instances.SELF_ATTENDEE_STATUS, Instances.STATUS, Instances.CALENDAR_ID,
+                    Instances.SELF_ATTENDEE_STATUS, Instances.STATUS, Instances.CALENDAR_ID, Instances.EVENT_ID,
+                    Instances.DISPLAY_COLOR, Instances.CALENDAR_ACCESS_LEVEL, Instances.RRULE, Events.IS_ORGANIZER,
                 ),
                 "${Instances.VISIBLE} = 1", null, Instances.BEGIN,
             )?.use { c ->
                 buildList {
                     while (c.moveToNext()) {
-                        if (c.getLong(7) in skip || c.isNull(1) || c.isNull(2)) continue
-                        calendarEvent(
+                        val calendarId = c.getLong(7)
+                        if (calendarId in skip || c.isNull(1) || c.isNull(2)) continue
+                        val allDay = c.getInt(3) == 1
+                        val read = calendarEvent(
                             c.getString(0)?.takeIf { it.isNotBlank() } ?: "Busy",
-                            c.getLong(1), c.getLong(2), c.getInt(3) == 1, c.getInt(4), c.getInt(5),
+                            c.getLong(1), c.getLong(2), allDay, c.getInt(4), c.getInt(5),
                             if (c.isNull(6)) -1 else c.getInt(6), zone,
-                        )?.let(::add)
+                        ) ?: continue
+                        // Someone else's invitation is not ours to move; nor is an all-day event.
+                        val mine = c.isNull(12) || c.getInt(12) != 0
+                        add(CalEvent(
+                            id = "${c.getLong(8)}@${c.getLong(1)}", calendarId = calendarId, title = read.title,
+                            span = read.span, allDay = read.allDay, busy = read.busy,
+                            colour = if (c.isNull(9)) null else c.getInt(9) or 0xFF000000.toInt(),
+                            editable = !allDay && mine && c.getInt(10) >= Calendars.CAL_ACCESS_CONTRIBUTOR,
+                            repeats = !c.getString(11).isNullOrBlank(),
+                        ))
                     }
                 }.filter { it.span.end > from && it.span.start < to }
             }.orEmpty()
@@ -109,6 +148,53 @@ object PhoneCalendar {
             Log.w(TAG, "could not read events", e)
             emptyList()
         }
+    }
+
+    /** [occurrences] as the planner reads them. */
+    fun events(context: Context, from: Instant, to: Instant, zone: ZoneId = ZoneId.systemDefault()): List<CalendarEvent> =
+        occurrences(context, from, to, zone).map { CalendarEvent(it.title, it.span, it.allDay, it.busy) }
+
+    /** The Events row and the time the occurrence begins. */
+    private fun parts(event: CalEvent): Pair<Long, Long> =
+        event.id.substringBefore('@').toLong() to event.id.substringAfter('@').toLong()
+
+    /**
+     * Gives [event] the time [to]. A repeating event gets an exception for this
+     * occurrence; the series is not touched. False if the calendar refused.
+     */
+    fun move(context: Context, event: CalEvent, to: TimeSpan): Boolean = write("move an event") {
+        val (row, begin) = parts(event)
+        val values = ContentValues().apply {
+            put(Events.DTSTART, to.start.toEpochMilli())
+            put(Events.DTEND, to.end.toEpochMilli())
+        }
+        if (event.repeats) {
+            values.put(Events.ORIGINAL_INSTANCE_TIME, begin)
+            context.contentResolver.insert(ContentUris.withAppendedId(Events.CONTENT_EXCEPTION_URI, row), values) != null
+        } else {
+            context.contentResolver.update(ContentUris.withAppendedId(Events.CONTENT_URI, row), values, null, null) > 0
+        }
+    }
+
+    fun add(context: Context, calendarId: Long, title: String, span: TimeSpan): Boolean = write("add an event") {
+        val values = ContentValues().apply {
+            put(Events.CALENDAR_ID, calendarId)
+            put(Events.TITLE, title)
+            put(Events.DTSTART, span.start.toEpochMilli())
+            put(Events.DTEND, span.end.toEpochMilli())
+            put(Events.EVENT_TIMEZONE, ZoneId.systemDefault().id)
+        }
+        context.contentResolver.insert(Events.CONTENT_URI, values) != null
+    }
+
+    fun viewUri(event: CalEvent) = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, parts(event).first)
+
+    private fun write(what: String, block: () -> Boolean): Boolean = try {
+        block()
+    } catch (e: Exception) {
+        // Permission taken back, or the provider refused the change.
+        Log.w(TAG, "could not $what", e)
+        false
     }
 
     private fun days(context: Context, from: LocalDate, days: Long, zone: ZoneId) =

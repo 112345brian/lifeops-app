@@ -21,7 +21,6 @@ import com.lifeops.briefing.calendar.CalEvent
 import com.lifeops.briefing.calendar.CalFilter
 import com.lifeops.briefing.calendar.CalView
 import com.lifeops.briefing.calendar.encodePins
-import com.lifeops.briefing.data.CalendarAccess
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskRepository
 import com.lifeops.briefing.data.PhoneCalendar
@@ -93,8 +92,8 @@ fun CalendarScreen(onOpenTask: (String) -> Unit) {
             val today = LocalDate.now()
             val from = minOf(shown.first, today)
             val to = maxOf(shown.second.plusDays(1), today.plusDays(PLANNING_DAYS))
-            CalendarAccess.events(context, from.atStartOfDay(zone).toInstant(), to.atStartOfDay(zone).toInstant(), zone) to
-                CalendarAccess.calendars(context)
+            PhoneCalendar.occurrences(context, from.atStartOfDay(zone).toInstant(), to.atStartOfDay(zone).toInstant(), zone) to
+                PhoneCalendar.counted(context)
         }
     }
     val (events, calendars) = read
@@ -133,13 +132,13 @@ fun CalendarScreen(onOpenTask: (String) -> Unit) {
         },
         openTask = onOpenTask,
         openEvent = { event ->
-            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, CalendarAccess.viewUri(event))) }
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, PhoneCalendar.viewUri(event))) }
                 .onFailure { message = "No app to open the event." }
         },
         events = EventWrites(
             calendars,
-            move = { event: CalEvent, to: TimeSpan -> deviceWrite { CalendarAccess.move(context, event, to) } },
-            add = { calendarId, title, span -> deviceWrite { CalendarAccess.add(context, calendarId, title, span) } },
+            move = { event: CalEvent, to: TimeSpan -> deviceWrite { PhoneCalendar.move(context, event, to) } },
+            add = { calendarId, title, span -> deviceWrite { PhoneCalendar.add(context, calendarId, title, span) } },
         ).takeIf { on },
     )
 
