@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ai.SUGGESTION_FILE_NAME
 import com.lifeops.briefing.asUnits
 import com.lifeops.briefing.attach.Attachment
 import com.lifeops.briefing.attach.Kind
@@ -545,8 +546,6 @@ class WatcherTest {
         assertNull(Ask.parse("{\"v\":1}"))
         assertNull(Ask.parse("junk"))
         assertFalse(watcherRunning(dir))
-        store.ask(null, now.toEpochMilli())
-        assertTrue(askLines(dir, now.toEpochMilli())[null]!!.startsWith("Watcher not running"))
         RandomAccessFile(File(dir, "watcher.lock"), "rw").use {
             it.channel.lock()
             assertTrue(watcherRunning(dir))

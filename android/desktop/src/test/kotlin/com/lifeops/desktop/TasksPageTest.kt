@@ -50,7 +50,6 @@ class TasksPageTest {
         override fun fixLast(id: String, minutes: Long) = Unit
         override fun change(id: String, edit: (SyncTask) -> SyncTask) = Unit
         override fun finishItem(id: String, item: String) = Unit
-        override fun ask(id: String?) = Unit
     }
 
     private class Screen(width: Int, height: Int, content: @Composable () -> Unit) : AutoCloseable {
@@ -129,7 +128,7 @@ class TasksPageTest {
     @Test
     fun `a task's actions render`() {
         Screen(560, 760) {
-            TaskPanel(tasks[1], tasks, commands, WorkHours(java.time.Duration.ofHours(3)), java.time.Instant.ofEpochMilli(millis), null, null, null, null,
+            TaskPanel(tasks[1], tasks, commands, WorkHours(java.time.Duration.ofHours(3)), java.time.Instant.ofEpochMilli(millis), null, null, null,
                 onClose = {}, onSession = {}, onEdit = {}, onDelete = {})
         }.use { it.save("tasks-panel") }
     }

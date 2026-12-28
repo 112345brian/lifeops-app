@@ -54,6 +54,13 @@ object WidgetKeys {
     // real API credit), same reasoning as those two.
     const val KEY_ANTHROPIC_API_KEY = "anthropic_api_key"
 
+    // Which model Refresh and the weekly digest ask. In the same encrypted prefs.
+    const val KEY_AI_KIND = "ai_kind"
+    const val KEY_ANTHROPIC_MODEL = "anthropic_model"
+    const val KEY_OPENAI_API_KEY = "openai_api_key"
+    const val KEY_OPENAI_BASE_URL = "openai_base_url"
+    const val KEY_OPENAI_MODEL = "openai_model"
+
     // Separate, unencrypted app-level SharedPreferences for YnabRefresh's
     // report-cadence gate -- just a timestamp, not a credential, same
     // reasoning as LOCATION_PREFS_NAME/WEATHER_PREFS_NAME below.

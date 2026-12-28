@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ai.AiKind
+import com.lifeops.briefing.ai.AiSettings
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.scheduling.daysOffChanges
 import com.lifeops.briefing.scheduling.workHours
@@ -31,6 +33,8 @@ data class DesktopConfig(
     val hoursPerDay: Int = 3,
     /** Weekday hours and days off, as [WorkHours.encode] writes them. */
     val hoursByDay: String = "",
+    /** The model Refresh asks. */
+    val ai: AiSettings = AiSettings(),
 ) {
     val workHours: WorkHours get() = workHours(Duration.ofHours(hoursPerDay.toLong()), hoursByDay)
     val canReachFlowSavvy: Boolean get() = flowSavvyUrl.isNotBlank() && flowSavvyToken.isNotBlank()
@@ -51,16 +55,19 @@ class DesktopSettings(
 ) {
     fun load(): DesktopConfig {
         val p = properties()
-        val token = p.getProperty(KEY_TOKEN)?.let {
-            // A file copied from another machine or user cannot be decrypted;
-            // treat that as "no token" so the user can enter it again.
-            runCatching { cipher.decrypt(it) }.getOrNull()
-        }
         return DesktopConfig(
             flowSavvyUrl = p.getProperty(KEY_URL).orEmpty(),
-            flowSavvyToken = token.orEmpty(),
+            flowSavvyToken = p.secret(KEY_TOKEN),
             hoursPerDay = p.getProperty(KEY_HOURS)?.toIntOrNull()?.coerceIn(1, 24) ?: 3,
             hoursByDay = p.getProperty(KEY_HOURS_BY_DAY).orEmpty(),
+            ai = AiSettings(
+                kind = AiKind.entries.find { it.name == p.getProperty(KEY_AI_KIND) } ?: AiKind.ANTHROPIC,
+                anthropicKey = p.secret(KEY_ANTHROPIC),
+                anthropicModel = p.getProperty(KEY_ANTHROPIC_MODEL).orEmpty(),
+                openAiKey = p.secret(KEY_OPENAI),
+                openAiBaseUrl = p.getProperty(KEY_OPENAI_URL).orEmpty(),
+                openAiModel = p.getProperty(KEY_OPENAI_MODEL).orEmpty(),
+            ),
         )
     }
 
@@ -77,16 +84,33 @@ class DesktopSettings(
         p.setProperty(KEY_URL, config.flowSavvyUrl)
         p.setProperty(KEY_HOURS, config.hoursPerDay.toString())
         p.setProperty(KEY_HOURS_BY_DAY, config.hoursByDay)
-        if (config.flowSavvyToken.isNotBlank()) {
-            p.setProperty(KEY_TOKEN, cipher.encrypt(config.flowSavvyToken))
-        } else {
-            p.remove(KEY_TOKEN)
-        }
+        p.setSecret(KEY_TOKEN, config.flowSavvyToken)
+        p.setProperty(KEY_AI_KIND, config.ai.kind.name)
+        p.setSecret(KEY_ANTHROPIC, config.ai.anthropicKey)
+        p.setProperty(KEY_ANTHROPIC_MODEL, config.ai.anthropicModel)
+        p.setSecret(KEY_OPENAI, config.ai.openAiKey)
+        p.setProperty(KEY_OPENAI_URL, config.ai.openAiBaseUrl)
+        p.setProperty(KEY_OPENAI_MODEL, config.ai.openAiModel)
         file.parentFile?.mkdirs()
         file.outputStream().use { p.store(it, "LifeOps desktop") }
     }
 
+    // A file copied from another machine or user cannot be decrypted; that
+    // reads as "none", so the user can enter it again.
+    private fun Properties.secret(key: String): String =
+        getProperty(key)?.let { runCatching { cipher.decrypt(it) }.getOrNull() }.orEmpty()
+
+    private fun Properties.setSecret(key: String, value: String) {
+        if (value.isNotBlank()) setProperty(key, cipher.encrypt(value)) else remove(key)
+    }
+
     private companion object {
+        const val KEY_AI_KIND = "ai.kind"
+        const val KEY_ANTHROPIC = "ai.anthropic.key.dpapi"
+        const val KEY_ANTHROPIC_MODEL = "ai.anthropic.model"
+        const val KEY_OPENAI = "ai.openai.key.dpapi"
+        const val KEY_OPENAI_URL = "ai.openai.url"
+        const val KEY_OPENAI_MODEL = "ai.openai.model"
         const val KEY_HOURS_BY_DAY = "hours.byDay"
         const val KEY_SNAPSHOT = "snapshot.path"
         const val KEY_HOURS = "hours.per.day"

@@ -426,6 +426,7 @@ internal fun runYnabWriteTickIfDue(
     fetch: YnabFetch,
     write: YnabWriteClient,
     budgetWrite: YnabBudgetWriteClient,
+    automation: YnabAutomation,
     categorizeUnknownPayee: ((payee: String, amount: Double, categoryNames: List<String>) -> String?)?,
     noAssign: List<String> = YNAB_NO_ASSIGN_DEFAULT,
     coverOrder: List<String> = emptyList(),
@@ -433,6 +434,8 @@ internal fun runYnabWriteTickIfDue(
     val gatePrefs = context.getSharedPreferences(YNAB_WRITE_GATE_PREFS_NAME, Context.MODE_PRIVATE)
     val lastRun = gatePrefs.getString(KEY_LAST_YNAB_WRITE_DATE, null)
     if (!isYnabWriteDue(now, lastRun)) return
+    // Nothing to do, and today stays open for a switch turned on later.
+    if (!automation.categorize && !automation.cover) return
 
     val fetched = try {
         fetch.fetch(now)
@@ -443,7 +446,7 @@ internal fun runYnabWriteTickIfDue(
 
     val plan = plan(fetched.categories, fetched.history, fetched.unapproved, fetched.month, coverOrder, noAssign)
 
-    val novelResolution = if (categorizeUnknownPayee != null && plan.novel.isNotEmpty()) {
+    val novelResolution = if (automation.categorize && categorizeUnknownPayee != null && plan.novel.isNotEmpty()) {
         resolveNovelPayees(plan.novel, fetched.categories, noAssign, categorizeUnknownPayee)
     } else {
         NovelResolution(emptyList(), emptyList())
@@ -452,8 +455,8 @@ internal fun runYnabWriteTickIfDue(
     val decision = buildYnabWriteDecision(plan, novelResolution)
 
     try {
-        write.updateTransactions(decision.updates)
-        coverOnce(gatePrefs, budgetWrite, decision.cover, fetched.month, now)
+        if (automation.categorize) write.updateTransactions(decision.updates)
+        if (automation.cover) coverOnce(gatePrefs, budgetWrite, decision.cover, fetched.month, now)
     } catch (e: Exception) {
         Log.e("YnabWrite", "YNAB write failed during write tick", e)
         return
@@ -473,12 +476,14 @@ internal fun runYnabWriteTickIfDue(
 internal fun runYnabWriteTickIfConfigured(context: Context, now: LocalDateTime) {
     val token = WidgetConfigStore.getYnabToken(context)
     if (token == null) {
+        YnabAutomation.seed(context, connected = false)
         Log.i("YnabWrite", "skipping YNAB write tick: no YNAB token configured")
         return
     }
+    YnabAutomation.seed(context, connected = true)
     val budget = WidgetConfigStore.getYnabBudget(context)
     val apiKey = WidgetConfigStore.getAnthropicApiKey(context)
-    val client = apiKey?.let { AnthropicClient(it) }
+    val client = apiKey?.takeIf { AiUses.load(context).payees }?.let { AnthropicClient(it) }
 
     runYnabWriteTickIfDue(
         context = context,
@@ -486,6 +491,7 @@ internal fun runYnabWriteTickIfConfigured(context: Context, now: LocalDateTime) 
         fetch = RealYnabFetch(token, budget),
         write = RealYnabWrite(token, budget),
         budgetWrite = RealYnabWrite(token, budget),
+        automation = YnabAutomation.load(context),
         categorizeUnknownPayee = client?.let { c -> { payee: String, amount: Double, names: List<String> -> c.categorizeUnknownPayee(payee, amount, names) } },
         coverOrder = WidgetConfigStore.getYnabDiscretionaryCategories(context),
     )

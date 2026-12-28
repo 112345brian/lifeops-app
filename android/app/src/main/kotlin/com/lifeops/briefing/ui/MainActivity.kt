@@ -147,6 +147,7 @@ private fun LifeOpsApp() {
                 RoutineListScreen(
                     onOpenRoutine = { id -> navController.navigate("routines/edit/$id") },
                     onNewRoutine = { navController.navigate("routines/edit/new") },
+                    onOpenHistory = { navController.navigate("history") },
                 )
             }
             composable(
@@ -164,8 +165,7 @@ private fun LifeOpsApp() {
             }
             composable(TopLevelDestination.SYSTEM.route) {
                 val context = LocalContext.current
-                SettingsScreen(context, onClose = { navController.navigate("today") },
-                    onOpenHistory = { navController.navigate("history") },
+                SettingsScreen(context,
                     onOpenSystem = { navController.navigate("diagnostics") },
                     onOpenRules = { navController.navigate("rules") })
             }

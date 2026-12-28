@@ -1,0 +1,346 @@
+package com.lifeops.briefing.ui
+
+import android.content.Context
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.lifeops.briefing.FlowSavvyClient
+import com.lifeops.briefing.LifeOpsComputeWorker
+import com.lifeops.briefing.PhoneCloud
+import com.lifeops.briefing.ScheduledTaskSetting
+import com.lifeops.briefing.TaskSync
+import com.lifeops.briefing.WidgetConfigStore
+import com.lifeops.briefing.WidgetKeys
+import com.lifeops.briefing.YnabAutomation
+import com.lifeops.briefing.data.LifeOpsDatabase
+import com.lifeops.briefing.fetchYnabBudgets
+import com.lifeops.briefing.fetchYnabCategoryBalances
+import com.lifeops.briefing.formatCategoryNames
+import com.lifeops.briefing.localTasksChanged
+import com.lifeops.briefing.parseCategoryNames
+import com.lifeops.briefing.planningHours
+import com.lifeops.briefing.refreshYnabCategoriesIfConfigured
+import com.lifeops.briefing.saveHourSettings
+import com.lifeops.briefing.savePlanningHours
+import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.cancellation.CancellationException
+
+@Composable
+private fun Fields(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp), content = content)
+}
+
+/** The line under a field or button that says what went wrong, or what happened. */
+@Composable
+private fun Result(text: String?) {
+    text?.let {
+        Text(it, Modifier.padding(horizontal = 28.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** Null when [check] went through, else what to show. */
+private suspend fun problemWith(rejected: String, check: () -> Unit): String? = try {
+    withContext(Dispatchers.IO) { check() }
+    null
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    rejected
+}
+
+private fun saveAccounts(
+    context: Context,
+    baseUrl: String = WidgetConfigStore.getBaseUrl(context).orEmpty(),
+    token: String = WidgetConfigStore.getToken(context).orEmpty(),
+    ynabToken: String = WidgetConfigStore.getYnabToken(context).orEmpty(),
+    budget: String = WidgetConfigStore.getYnabBudget(context),
+    categories: String = WidgetConfigStore.getYnabDiscretionaryCategoriesRaw(context),
+) = WidgetConfigStore.save(context, baseUrl, token, ynabToken, budget, categories)
+
+@Composable
+internal fun ComputerPage(context: Context) {
+    var on by remember { mutableStateOf(PhoneCloud.isOn(context)) }
+    var status by remember { mutableStateOf(PhoneCloud.status(context)) }
+    var key by remember { mutableStateOf("") }
+    var syncing by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    fun sync() {
+        syncing = true
+        scope.launch {
+            TaskSync.syncIfConfigured(context)
+            status = PhoneCloud.status(context)
+            syncing = false
+            LifeOpsComputeWorker.enqueueOnce(context)
+        }
+    }
+    Result(if (syncing) "Syncing" else status)
+    if (on) {
+        Group {
+            NavRow("Sync now", "") { if (!syncing) sync() }
+            NavRow("Disconnect", "This phone") { asking = "Disconnect" }
+            NavRow("Revoke key", "Every device") { asking = "Revoke key" }
+        }
+    } else {
+        Fields {
+            Field("Sync key", key, { key = it }, secret = true)
+            Button(onClick = {
+                if (PhoneCloud.setKey(context, key)) {
+                    on = true
+                    key = ""
+                    sync()
+                } else {
+                    status = "Not a sync key"
+                }
+            }, enabled = key.isNotBlank()) { Text("Connect") }
+        }
+    }
+    if (asking == "Disconnect") {
+        ConfirmDialog("Disconnect this phone?", "You will need the key again.", "Disconnect", { asking = null }) {
+            asking = null
+            PhoneCloud.setKey(context, null)
+            on = false
+            status = PhoneCloud.status(context)
+        }
+    }
+    if (asking == "Revoke key") {
+        ConfirmDialog("Revoke the key?", "Every device using it stops syncing.", "Revoke", { asking = null }) {
+            asking = null
+            syncing = true
+            scope.launch {
+                val problem = withContext(Dispatchers.IO) { PhoneCloud.revoke(context) }
+                on = PhoneCloud.isOn(context)
+                status = problem ?: PhoneCloud.status(context)
+                syncing = false
+            }
+        }
+    }
+}
+
+@Composable
+internal fun YnabPage(context: Context, open: (SettingsPage) -> Unit) {
+    var saved by remember { mutableStateOf(WidgetConfigStore.getYnabToken(context).orEmpty()) }
+    var typed by remember { mutableStateOf("") }
+    var result by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    if (saved.isEmpty()) {
+        Fields {
+            Field("API token", typed, { typed = it }, secret = true)
+            Button(enabled = typed.isNotBlank() && !busy, onClick = {
+                busy = true
+                result = "Checking"
+                scope.launch {
+                    val token = typed.trim()
+                    result = problemWith("YNAB did not accept it") { fetchYnabCategoryBalances(token, "last-used") }
+                    busy = false
+                    if (result == null) {
+                        // Seeded before the token is stored, so a new connection starts with both off.
+                        YnabAutomation.seed(context, connected = false)
+                        saveAccounts(context, ynabToken = token)
+                        saved = token
+                        typed = ""
+                        connectionChanged(context)
+                    }
+                }
+            }) { Text("Connect") }
+        }
+        Result(result)
+        return
+    }
+
+    var budgets by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var budget by remember { mutableStateOf(WidgetConfigStore.getYnabBudget(context)) }
+    LaunchedEffect(saved) {
+        budgets = withContext(Dispatchers.IO) { runCatching { fetchYnabBudgets(saved) }.getOrDefault(emptyList()) }
+    }
+    if (budgets.size > 1) {
+        Group {
+            ChoiceRow("Budget", listOf("last-used" to "Last used") + budgets, budget) {
+                budget = it
+                saveAccounts(context, budget = it)
+                connectionChanged(context)
+            }
+        }
+    }
+    var automation by remember {
+        YnabAutomation.seed(context, connected = true)
+        mutableStateOf(YnabAutomation.load(context))
+    }
+    fun set(value: YnabAutomation) {
+        automation = value
+        YnabAutomation.save(context, value)
+        LifeOpsComputeWorker.enqueueOnce(context)
+    }
+    Group("Once a day") {
+        ToggleRow("Categorize and approve", automation.categorize) { set(automation.copy(categorize = it)) }
+        ToggleRow("Cover overspending", automation.cover) { set(automation.copy(cover = it)) }
+    }
+    Group {
+        val picked = parseCategoryNames(WidgetConfigStore.getYnabDiscretionaryCategoriesRaw(context))
+        NavRow("Spending categories", if (picked.isEmpty()) "Default" else "${picked.size} ticked") {
+            open(SettingsPage.CATEGORIES)
+        }
+        NavRow("Refresh balances", if (busy) "Refreshing" else "") {
+            if (!busy) {
+                busy = true
+                scope.launch {
+                    WidgetConfigStore.importYnabConfigFileIfPresent(context)
+                    refreshYnabCategoriesIfConfigured(context, force = true)
+                    val failed = context.getSharedPreferences(WidgetKeys.YNAB_REFRESH_PREFS_NAME, Context.MODE_PRIVATE)
+                        .getString(WidgetKeys.KEY_LAST_YNAB_REFRESH_STATUS, null) == "error"
+                    result = if (failed) "Could not reach YNAB" else "Refreshed"
+                    busy = false
+                }
+            }
+        }
+        NavRow("Disconnect", "") { asking = true }
+    }
+    Result(result)
+    if (asking) {
+        ConfirmDialog("Disconnect YNAB?", "You will need the token again.", "Disconnect", { asking = false }) {
+            asking = false
+            saveAccounts(context, ynabToken = "")
+            YnabAutomation.save(context, YnabAutomation(categorize = false, cover = false))
+            saved = ""
+            result = null
+            connectionChanged(context)
+        }
+    }
+}
+
+@Composable
+internal fun CategoriesPage(context: Context) {
+    var categories by remember {
+        mutableStateOf(parseCategoryNames(WidgetConfigStore.getYnabDiscretionaryCategoriesRaw(context)))
+    }
+    CategoryPicker(WidgetConfigStore.getYnabToken(context).orEmpty(), WidgetConfigStore.getYnabBudget(context), categories) {
+        categories = it
+        saveAccounts(context, categories = formatCategoryNames(it))
+        LifeOpsComputeWorker.enqueueOnce(context)
+    }
+}
+
+@Composable
+internal fun FlowSavvyPage(context: Context) {
+    var connected by remember { mutableStateOf(flowSavvyConnected(context)) }
+    var token by remember { mutableStateOf("") }
+    var address by remember { mutableStateOf(WidgetConfigStore.getFlowSavvyBaseUrl(context).orEmpty()) }
+    var result by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    if (!connected) {
+        Fields {
+            Field("Token", token, { token = it }, secret = true)
+            Field("Address", address, { address = it }, keyboard = KeyboardType.Uri)
+            Button(enabled = token.isNotBlank() && address.isNotBlank() && !busy, onClick = {
+                val url = webAddress(address)
+                if (url == null) {
+                    result = "Address must start with https://"
+                } else {
+                    busy = true
+                    result = "Checking"
+                    scope.launch {
+                        result = problemWith("FlowSavvy did not answer") {
+                            FlowSavvyClient(url, token.trim()).listItems(mapOf("itemType" to "task", "completed" to false))
+                        }
+                        busy = false
+                        if (result == null) {
+                            WidgetConfigStore.saveFlowSavvyConfig(context, url, token.trim())
+                            connected = true
+                            token = ""
+                            connectionChanged(context)
+                        }
+                    }
+                }
+            }) { Text("Connect") }
+        }
+        Result(result)
+        return
+    }
+    var inFlowSavvy by remember { mutableStateOf(ScheduledTaskSetting.inFlowSavvy(context)) }
+    Group {
+        ChoiceRow("Routine tasks go to", listOf(false to "Phone", true to "FlowSavvy"), inFlowSavvy) {
+            inFlowSavvy = it
+            ScheduledTaskSetting.setInFlowSavvy(context, it)
+        }
+        NavRow("Disconnect", "") { asking = true }
+    }
+    if (asking) {
+        ConfirmDialog("Disconnect FlowSavvy?", "You will need the token again.", "Disconnect", { asking = false }) {
+            asking = false
+            WidgetConfigStore.saveFlowSavvyConfig(context, address, "")
+            connected = false
+            connectionChanged(context)
+        }
+    }
+}
+
+@Composable
+internal fun HoursPage(context: Context) {
+    var hours by remember { mutableStateOf(planningHours(context)) }
+    val scope = rememberCoroutineScope()
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        WorkHoursEditor(hours, LocalDate.now(), { changed ->
+            hours = changed
+            savePlanningHours(context, changed)
+            scope.launch { localTasksChanged(context) }
+        }) { pick -> DateButton(null, "Add day off", onPick = pick) }
+        val tasks by remember { LifeOpsDatabase.getInstance(context).ownedTaskDao().observeAll() }
+            .collectAsState(emptyList())
+        HourSetsEditor(hours.sets, tasks.mapNotNull { it.listName }.distinct().sorted(), LocalDate.now(), { changes ->
+            saveHourSettings(context, changes)
+            hours = planningHours(context)
+            scope.launch { localTasksChanged(context) }
+        }) { pick -> DateButton(null, "Change a date", onPick = pick) }
+    }
+}
+
+@Composable
+internal fun TroubleshootingPage(context: Context, onOpenSystem: (() -> Unit)?) {
+    var address by remember { mutableStateOf(WidgetConfigStore.getBaseUrl(context).orEmpty()) }
+    var token by remember { mutableStateOf(WidgetConfigStore.getToken(context).orEmpty()) }
+    var result by remember { mutableStateOf<String?>(null) }
+    onOpenSystem?.let { Group { NavRow("Diagnostics", "", it) } }
+    Group("Web panel") {
+        Fields {
+            Field("Address", address, { address = it; result = null }, keyboard = KeyboardType.Uri)
+            Field("Token", token, { token = it; result = null }, secret = true)
+            TextButton(onClick = {
+                val url = webAddress(address)
+                if (url == null) {
+                    result = "Address must start with https://"
+                } else {
+                    saveAccounts(context, baseUrl = url, token = token.trim())
+                    connectionChanged(context)
+                    result = "Saved"
+                }
+            }) { Text("Save") }
+        }
+    }
+    Result(result)
+}

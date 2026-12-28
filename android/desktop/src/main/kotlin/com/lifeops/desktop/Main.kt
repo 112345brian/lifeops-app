@@ -1,5 +1,11 @@
 package com.lifeops.desktop
 
+import androidx.compose.runtime.collectAsState
+import com.lifeops.briefing.ai.Refresher
+import com.lifeops.briefing.ai.judgePrompt
+import com.lifeops.briefing.ai.provider
+import java.time.Instant
+import java.time.ZoneId
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.RoutineEdit
 import com.lifeops.briefing.attach.Proposal
@@ -57,10 +63,11 @@ fun main() = application {
         var syncProblem by remember { mutableStateOf<String?>(null) }
         var suggestion by remember { mutableStateOf<Suggestion?>(null) }
 
+        val refresher = remember { Refresher() }
+        val refreshState by refresher.state.collectAsState()
+
         var routineEdits by remember { mutableStateOf(cloud.routineEdits()) }
 
-        var asks by remember { mutableStateOf(emptyMap<String?, String>()) }
-        fun readAskLines(): Map<String?, String> = askLines(TaskStore.defaultStateDir(), System.currentTimeMillis())
         var breakdowns by remember { mutableStateOf(DesktopBreakdowns()) }
         var attachProblem by remember { mutableStateOf<Pair<String, String>?>(null) }
         val attachments = remember { AttachmentStore() }
@@ -102,19 +109,12 @@ fun main() = application {
                 override fun fixLast(id: String, minutes: Long) = run { fixLast(id, minutes) }
                 override fun change(id: String, edit: (SyncTask) -> SyncTask) = run { update(id, edit) }
                 override fun finishItem(id: String, item: String) = run { finishItem(id, item) }
-                override fun ask(id: String?) {
-                    scope.launch {
-                        tasksAfter { ask(id, System.currentTimeMillis()) }
-                        asks = withContext(Dispatchers.IO) { readAskLines() }
-                    }
-                }
             }
         }
         LaunchedEffect(store) {
             while (true) {
                 tasksAfter {}
                 suggestion = withContext(Dispatchers.IO) { Suggestion.load(TaskStore.defaultStateDir()) }
-                asks = withContext(Dispatchers.IO) { readAskLines() }
                 readBreakdowns()
                 delay(TASKS_EVERY_MS)
             }
@@ -196,7 +196,24 @@ fun main() = application {
                     settings.save(it)
                     config = it
                 },
-                onRefresh = { scope.launch { syncNow(freshSnapshot = true); reload() } },
+                onRefresh = {
+                    // Held here, so a change of settings meanwhile does not move the answer to another model.
+                    val ai = config.ai
+                    refresher.start(
+                        reload = { syncNow(freshSnapshot = true); reload() },
+                        judge = {
+                            val zone = ZoneId.systemDefault()
+                            val prompt = judgePrompt(store.list().tasks, state.snapshot?.calendar.orEmpty(), Instant.now(), zone)
+                            ai.provider().complete(prompt, 400)
+                        },
+                        keep = {
+                            it.save(TaskStore.defaultStateDir())
+                            suggestion = it
+                            // The phone gets it too; a failure shows in the sync line.
+                            scope.launch { syncProblem = withContext(Dispatchers.IO) { cloud.publishSuggestion() } }
+                        },
+                    )
+                },
                 syncStatus = syncProblem
                     ?: cloud.lastSynced?.let { ageText(it, System.currentTimeMillis()).replace("updated", "Synced") }
                     ?: "Not synced yet",
@@ -216,7 +233,7 @@ fun main() = application {
                     }
                 },
                 suggestion = shownSuggestion,
-                asks = asks.withoutShown(shownSuggestion),
+                refreshState = refreshState,
                 commands = commands,
                 breakdowns = DesktopBreakdownHost(breakdowns, ::actions, ::addFiles, attachProblem),
                 completingTaskId = completing,

@@ -24,6 +24,7 @@ class BackupRulesTest {
             "root/app_webview",
             "sharedpref/cloud_sync.xml",
             "sharedpref/phone_asks.xml",
+            "file/suggestion.json",
             "sharedpref/breakdowns.xml",
             "sharedpref/lifeops_sticky_nudges.xml",
             "sharedpref/${WidgetKeys.LOCATION_PREFS_NAME}.xml",

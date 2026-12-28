@@ -90,7 +90,8 @@ fun RoutineEntity.cadenceLabel(): String = cadenceLabel(anchor, timesPerWindow, 
  * to open [RoutineEditScreen]; the FAB starts a new one. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit, modifier: Modifier = Modifier) {
+fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit, onOpenHistory: () -> Unit,
+    modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -157,7 +158,12 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
         },
     ) { padding ->
         LazyColumn(modifier = modifier.fillMaxSize().padding(padding)) {
-            item { ScreenTitle("Routines") }
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    ScreenTitle("Routines", Modifier.weight(1f))
+                    TextButton(onClick = onOpenHistory) { Text("History") }
+                }
+            }
             if (routines.isEmpty()) {
                 item { Text("No routines yet. Tap + to create one.", Modifier.padding(16.dp)) }
             }

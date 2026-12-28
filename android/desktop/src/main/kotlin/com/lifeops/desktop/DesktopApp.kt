@@ -1,6 +1,8 @@
 package com.lifeops.desktop
 
 import androidx.compose.foundation.layout.Arrangement
+import com.lifeops.briefing.ai.RefreshState
+import com.lifeops.briefing.ui.RefreshControl
 import com.lifeops.briefing.ui.markdownText
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.filled.Settings
@@ -95,12 +97,11 @@ fun DesktopApp(
     onHours: (Map<String, String>) -> Unit = {},
     /** The watcher's latest suggestion, shown on Today. Plain text, nothing acts on it. */
     suggestion: String? = null,
-    /** The last request per task, null for the whole plan, as a line to show. */
-    asks: Map<String?, String> = emptyMap(),
     /** Routine windows changed here, by routine; shown until the phone's data is newer. */
     routineEdits: Map<String, RoutineEdit> = emptyMap(),
     onRoutineEdit: ((String, String, String) -> Unit)? = null,
     breakdowns: DesktopBreakdownHost? = null,
+    refreshState: RefreshState = RefreshState.Idle,
 ) {
     Surface(modifier = Modifier.fillMaxSize()) {
         Row {
@@ -115,17 +116,13 @@ fun DesktopApp(
             }
             Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
                 Column(modifier = Modifier.widthIn(max = 1100.dp)) {
-                    SyncLine(state, syncStatus, onRefresh, nowEpochMillis)
+                    SyncLine(state, syncStatus, onRefresh, refreshState.takeIf { config.ai.ready }, nowEpochMillis)
                     shared.problem?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                     Spacer(Modifier.height(12.dp))
                     when (page) {
                         Page.TODAY -> Column {
-                            if (commands != null) {
-                                TextButton(onClick = { commands.ask(null) }) { Text("Ask Claude") }
-                                asks[null]?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                            }
                             suggestion?.let {
                                 Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer,
                                     shape = MaterialTheme.shapes.medium) {
@@ -141,7 +138,7 @@ fun DesktopApp(
                         Page.TASKS -> TasksPage(shared.tasks, commands, config.workHours.including(shared.hourSets),
                             { onSaveConfig(config.copy(hoursPerDay = it)) },
                             Instant.ofEpochMilli(nowEpochMillis),
-                            busySpans(state.snapshot?.calendar.orEmpty()), shared.timers, asks = asks, breakdowns = breakdowns)
+                            busySpans(state.snapshot?.calendar.orEmpty()), shared.timers, breakdowns = breakdowns)
                         Page.ROUTINES -> state.snapshot?.let { RoutinesPage(it, now, routineEdits, onRoutineEdit) } ?: NothingYet()
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours)
                     }
@@ -151,8 +148,9 @@ fun DesktopApp(
     }
 }
 
+/** [refresh] is null without a model key: the data reloads by itself, and there is no button. */
 @Composable
-private fun SyncLine(state: DesktopState, syncStatus: String, onRefresh: () -> Unit, nowEpochMillis: Long) {
+private fun SyncLine(state: DesktopState, syncStatus: String, onRefresh: () -> Unit, refresh: RefreshState?, nowEpochMillis: Long) {
     val phone = state.snapshot?.let { "Phone data ${ageText(it.exportedAtEpochMillis, nowEpochMillis)}" }
         ?: "No phone data yet"
     val tasks = if (state.live) "tasks live from FlowSavvy" else "tasks from the phone"
@@ -163,7 +161,7 @@ private fun SyncLine(state: DesktopState, syncStatus: String, onRefresh: () -> U
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
-        TextButton(onClick = onRefresh) { Text("Refresh") }
+        refresh?.let { RefreshControl(it, onRefresh) }
     }
     listOfNotNull(state.snapshotProblem, state.tasksProblem).forEach {
         Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -258,7 +256,7 @@ private fun RoutinesPage(
 }
 
 @Composable
-private fun DayOffField(label: String = "Day off", onPick: (LocalDate) -> Unit) {
+internal fun DayOffField(label: String = "Day off", onPick: (LocalDate) -> Unit) {
     var text by remember { mutableStateOf("") }
     val date = runCatching { LocalDate.parse(text.trim()) }.getOrNull()
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -267,59 +265,3 @@ private fun DayOffField(label: String = "Day off", onPick: (LocalDate) -> Unit) 
         TextButton(enabled = date != null, onClick = { date?.let(onPick); text = "" }) { Text("Add") }
     }
 }
-
-@Composable
-private fun SettingsPage(
-    config: DesktopConfig, syncKey: String, onNewKey: () -> Unit, onSave: (DesktopConfig) -> Unit,
-    shared: TaskList, onHours: (Map<String, String>) -> Unit,
-) {
-    var url by remember(config) { mutableStateOf(config.flowSavvyUrl) }
-    var token by remember(config) { mutableStateOf(config.flowSavvyToken) }
-    var saved by remember { mutableStateOf(false) }
-    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-        if (syncKey.isNotEmpty()) {
-            var shown by remember { mutableStateOf(false) }
-            var copyFailed by remember { mutableStateOf(false) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Phone sync key", Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                TextButton(onClick = { shown = !shown }) { Text(if (shown) "Hide" else "Show") }
-                TextButton(onClick = { copyFailed = !copySecret(syncKey) }) { Text(if (copyFailed) "Copy failed" else "Copy") }
-                var replacing by remember(syncKey) { mutableStateOf(false) }
-                TextButton(onClick = {
-                    if (replacing) onNewKey()
-                    replacing = !replacing
-                }) { Text(if (replacing) "Revoke old key?" else "New key") }
-            }
-            if (shown) SelectionContainer { Text(syncKey, style = MaterialTheme.typography.bodyLarge) }
-            Spacer(Modifier.height(12.dp))
-        }
-        OutlinedTextField(url, { url = it }, label = { Text("FlowSavvy base URL") }, singleLine = true,
-            modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(token, { token = it }, label = { Text("FlowSavvy token") }, singleLine = true,
-            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-        Text(
-            text = "The same two values as in the phone's Settings. Without them you can look but not tick tasks off. " +
-                "The token is stored encrypted for your Windows account.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Spacer(Modifier.height(12.dp))
-        Button(onClick = {
-            onSave(config.copy(flowSavvyUrl = url.trim(), flowSavvyToken = token.trim()))
-            saved = true
-        }) { Text("Save") }
-        if (saved) Text("Saved.", style = MaterialTheme.typography.bodySmall)
-        Spacer(Modifier.height(24.dp))
-        Text("Hours", style = MaterialTheme.typography.titleMedium)
-        Column(Modifier.widthIn(max = 420.dp)) {
-            val hours = config.workHours.including(shared.hourSets)
-            WorkHoursEditor(hours, LocalDate.now(), { changed ->
-                onHours(daysOffChanges(hours.daysOff, changed.daysOff))
-                onSave(config.copy(hoursByDay = changed.copy(daysOff = emptySet()).encode()))
-            }) { pick -> DayOffField(onPick = pick) }
-            HourSetsEditor(shared.hourSets, shared.tasks.mapNotNull { it.listName }.distinct().sorted(), LocalDate.now(),
-                onHours) { pick -> DayOffField("Date", pick) }
-        }
-    }
-}
-
-
