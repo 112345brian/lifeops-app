@@ -71,6 +71,7 @@ fun savePlanningHours(context: Context, hours: WorkHours) {
     val before = planningHours(context)
     saveHourSettings(context, daysOffChanges(before.daysOff, hours.daysOff))
     context.getSharedPreferences("planning", Context.MODE_PRIVATE).edit()
+        .putInt("hoursPerDay", hours.perDay.toHours().toInt())
         .putString("workHours", hours.copy(daysOff = emptySet()).encode()).apply()
 }
 

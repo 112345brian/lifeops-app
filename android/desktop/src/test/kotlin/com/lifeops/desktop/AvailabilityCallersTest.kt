@@ -84,6 +84,16 @@ class AvailabilityCallersTest {
         assertTrue("hours = sets," in rules)
     }
 
+    /** A day schedule without the daily maximum fills the whole day, and nothing fails. */
+    @Test
+    fun `every day schedule is given the daily maximum`() {
+        val callers = using("""(?<!fun )\bdayPlan\(""")
+        assertEquals(listOf("LocalTasksScreen.kt", "Watcher.kt"), callers)
+        for (source in sources.filter { it.name in callers }) {
+            assertTrue(source.name, "limit = hours.on(" in source.readText())
+        }
+    }
+
     @Test
     fun `routine ticks and skips are written in one place`() {
         assertEquals(listOf("Routines.kt"), using("""historyEventDao\(\)\s*\.insert\("""))

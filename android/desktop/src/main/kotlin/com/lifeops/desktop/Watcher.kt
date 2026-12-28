@@ -330,12 +330,7 @@ private fun todayPlan(
     val window = TimeSpan(today.atTime(8, 0).atZone(zone).toInstant(), today.atTime(22, 0).atZone(zone).toInstant())
     val waiting = waitingOn(open)
     val ordered = open.sortedWith(syncTaskOrder(verdicts)).map { it.toDue(Instant.MAX, waiting[it.id].orEmpty()) }
-    var left = hours.on(today)
-    return dayPlan(ordered, window, now, busy, zone, hours.sets).mapNotNull { (id, span) ->
-        val length = minOf(left, span.duration)
-        left -= length
-        if (length <= Duration.ZERO) null else id to TimeSpan(span.start, span.start + length)
-    }
+    return dayPlan(ordered, window, now, busy, zone, hours.sets, limit = hours.on(today))
 }
 
 /** What the last poll worked out, for anything that wants to read it. */

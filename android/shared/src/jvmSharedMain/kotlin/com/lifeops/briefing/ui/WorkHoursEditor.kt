@@ -18,7 +18,8 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
-/** Hours for each weekday, and days off. [addDayOff] is the platform's way to pick a date. */
+/** The most to work in a day, across all scheduling hours: for every day, for
+ * each weekday that differs, and days off. [addDayOff] is the platform's way to pick a date. */
 @Composable
 fun WorkHoursEditor(
     hours: WorkHours,
@@ -29,6 +30,14 @@ fun WorkHoursEditor(
     val step = Duration.ofHours(1)
     val most = Duration.ofHours(16)
     Column {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Every day", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            TextButton(enabled = hours.perDay > step,
+                onClick = { onChange(hours.withEveryDay(hours.perDay - step)) }) { Text("−") }
+            Text(hours.perDay.words())
+            TextButton(enabled = hours.perDay < most,
+                onClick = { onChange(hours.withEveryDay(hours.perDay + step)) }) { Text("+") }
+        }
         DayOfWeek.entries.forEach { day ->
             val time = hours.weekly[day] ?: hours.perDay
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

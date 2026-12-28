@@ -166,6 +166,41 @@ class HourSetsTest {
     }
 
     @Test
+    fun theDailyMaximumCoversAllSetsTogether() {
+        // School and Work have four hours between them on Monday; the day allows three.
+        val apart = hourSets(nameChange("w", "Work") + weekChange("w", "mon 13:00-15:00") +
+            nameChange("s", "School") + weekChange("s", "mon 09:00-11:00"))
+        val day = WorkHours(Duration.ofHours(3)).including(apart)
+        fun judged(vararg tasks: Due) = fits(tasks.toList(), now, day, ZoneOffset.UTC)
+        val two = judged(due("a", 2, tuesday, "@s"), due("b", 2, tuesday, "@w"))
+        assertTrue(!two.getValue("a").short)
+        assertEquals(Duration.ofHours(-1), two.getValue("b").spare)
+        // The same with a task that may use either.
+        val either = judged(due("a", 2, tuesday, "@s,@w"), due("b", 2, tuesday, "@w"))
+        assertEquals(Duration.ofHours(-1), either.getValue("b").spare)
+
+        val window = TimeSpan(now, Instant.parse("2027-01-04T22:00:00Z"))
+        val plan = dayPlan(listOf(Due("a", Duration.ofHours(2), Instant.MAX, hours = "@s"),
+            Due("b", Duration.ofHours(2), Instant.MAX, hours = "@w")), window, now,
+            zone = ZoneOffset.UTC, sets = apart, limit = day.on(monday))
+        assertEquals(Duration.ofHours(3), plan.fold(Duration.ZERO) { sum, it -> sum + it.second.duration })
+        assertEquals(listOf("a", "b"), plan.map { it.first })
+        // A task to be done in one piece is left out, not cut.
+        val whole = dayPlan(listOf(Due("a", Duration.ofHours(2), Instant.MAX, hours = "@s"),
+            Due("b", Duration.ofHours(2), Instant.MAX, hours = "@w", whole = true)), window, now,
+            zone = ZoneOffset.UTC, sets = apart, limit = day.on(monday))
+        assertEquals(listOf("a"), whole.map { it.first })
+    }
+
+    @Test
+    fun theEveryDayMaximumLeavesDaysThatDiffer() {
+        val hours = WorkHours(Duration.ofHours(3)).withDay(DayOfWeek.MONDAY, Duration.ofHours(5))
+            .withDay(DayOfWeek.TUESDAY, Duration.ofHours(1)).withEveryDay(Duration.ofHours(5))
+        assertEquals(mapOf(DayOfWeek.TUESDAY to Duration.ofHours(1)), hours.weekly)
+        assertEquals(Duration.ofHours(5), hours.on(monday))
+    }
+
+    @Test
     fun severalSetsAreTypedShownAndToggled() {
         assertEquals("@s,@w", three.spec("school, work"))
         assertEquals("@s,@w", three.spec("@s, @w"))

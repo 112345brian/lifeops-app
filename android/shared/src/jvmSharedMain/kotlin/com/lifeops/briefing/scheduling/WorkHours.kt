@@ -17,6 +17,9 @@ data class WorkHours(
 ) {
     fun on(date: LocalDate): Duration = if (date in daysOff) Duration.ZERO else weekly[date.dayOfWeek] ?: perDay
 
+    /** Changes the maximum for every weekday not given its own. */
+    fun withEveryDay(time: Duration): WorkHours = copy(perDay = time, weekly = weekly.filterValues { it != time })
+
     /** The weekdays and days off as stored text; [perDay] is stored on its own. */
     fun encode(): String =
         weekly.entries.sortedBy { it.key }.joinToString(",") { "${it.key.value}=${it.value.toMinutes()}" } +

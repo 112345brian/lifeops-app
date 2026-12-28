@@ -13,11 +13,14 @@ import java.time.ZoneId
  * not in [tasks] holds it back.
  * A task's buffers are kept free around each piece of it, clear of the busy
  * time, the window and its hours; the pieces returned are the work alone.
+ * All the work placed, whatever hours each task keeps to, adds up to no more
+ * than [limit], the day's maximum.
  */
 fun dayPlan(
     tasks: List<Due>, window: TimeSpan, now: Instant, busy: List<TimeSpan> = emptyList(),
     zone: ZoneId = ZoneId.systemDefault(),
     sets: HourSets = HourSets(),
+    limit: Duration? = null,
 ): List<Pair<String, TimeSpan>> {
     val gaps = mutableListOf<TimeSpan>()
     var free = maxOf(window.start, now)
@@ -49,6 +52,7 @@ fun dayPlan(
     val index = tasks.indices.associateBy { tasks[it].id }
     // A buffer may run past a cut, so where the last one ended is carried on.
     var taken = Instant.MIN
+    var left = limit
     for (gap in gaps) {
         var cursor = maxOf(gap.start, taken)
         val stretch = stretches.first { gap.start >= it.start && gap.end <= it.end }.end
@@ -63,7 +67,8 @@ fun dayPlan(
             val start = last?.second?.end ?: (cursor + task.bufferBefore)
             var end = minOf(gap.end, stretch - task.bufferAfter)
             if (hours != null) end = minOf(end, hours.second - task.bufferAfter)
-            val length = minOf(remaining[i], Duration.between(start, end))
+            var length = minOf(remaining[i], Duration.between(start, end))
+            left?.let { length = minOf(length, it) }
             // A sliver at the end of a free stretch is not worth starting on.
             if (length <= Duration.ZERO || (length < remaining[i] && (task.whole || length < task.minBlock))) return null
             return start to length
@@ -78,6 +83,7 @@ fun dayPlan(
                 blocks[blocks.lastIndex] = task.id to TimeSpan(last.second.start, start + length)
             } else blocks += task.id to TimeSpan(start, start + length)
             remaining[i] = remaining[i] - length
+            left = left?.minus(length)
             cursor = start + length + task.bufferAfter
             taken = cursor
         }
