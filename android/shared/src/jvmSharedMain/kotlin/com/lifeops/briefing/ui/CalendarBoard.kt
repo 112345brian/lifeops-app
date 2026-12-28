@@ -1,5 +1,10 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -50,6 +55,7 @@ class CalendarHost(
 data class CalendarSettings(val view: CalView, val filter: CalFilter = CalFilter())
 
 private val MONTH = DateTimeFormatter.ofPattern("MMM yyyy", Locale.US)
+private val SHORT_MONTH = DateTimeFormatter.ofPattern("MMM", Locale.US)
 private val DAY = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
 
 /**
@@ -189,18 +195,17 @@ private fun Header(
 ) {
     var views by remember { mutableStateOf(false) }
     var filters by remember { mutableStateOf(false) }
-    val tight = PaddingValues(horizontal = 8.dp)
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = onMonth, contentPadding = tight) {
-            Text(MONTH.format(first), style = MaterialTheme.typography.titleMedium, maxLines = 1)
-        }
-        if (!touch) TextButton(onClick = onPrevious, contentPadding = tight) { Text("‹") }
-        TextButton(onClick = onToday, contentPadding = tight) { Text("Today") }
-        if (!touch) TextButton(onClick = onNext, contentPadding = tight) { Text("›") }
+        // This year goes without saying on a narrow screen.
+        val month = if (touch && first.year == LocalDate.now().year) SHORT_MONTH else MONTH
+        HeaderAction(onMonth) { Text(month.format(first), style = MaterialTheme.typography.titleMedium, maxLines = 1) }
+        if (!touch) HeaderAction(onPrevious) { Text("‹") }
+        HeaderAction(onToday) { HeaderText("Today") }
+        if (!touch) HeaderAction(onNext) { Text("›") }
         Spacer(Modifier.weight(1f))
-        TextButton(onClick = onAdd, contentPadding = tight) { Text("+", style = MaterialTheme.typography.titleLarge) }
+        HeaderAction(onAdd) { Text("+", style = MaterialTheme.typography.titleLarge) }
         Box {
-            TextButton(onClick = { views = true }, contentPadding = tight) { Text(settings.view.label, maxLines = 1) }
+            HeaderAction({ views = true }) { HeaderText(settings.view.label) }
             DropdownMenu(views, onDismissRequest = { views = false }) {
                 CalView.entries.forEach {
                     DropdownMenuItem(text = { Text(it.label) }, onClick = { views = false; onSettings(settings.copy(view = it)) })
@@ -208,7 +213,7 @@ private fun Header(
             }
         }
         Box {
-            TextButton(onClick = { filters = true }, contentPadding = tight) { Text("Show", maxLines = 1) }
+            HeaderAction({ filters = true }) { HeaderText("Show") }
             DropdownMenu(filters, onDismissRequest = { filters = false }) {
                 val filter = settings.filter
                 @Composable
@@ -231,9 +236,29 @@ private fun Header(
                 }
             }
         }
-        Button(onClick = onRecalculate, contentPadding = tight) { Text(if (touch) "↻" else "Recalculate") }
+        if (touch) {
+            HeaderAction(onRecalculate, Modifier.semantics { contentDescription = "Recalculate" }) {
+                Text("↻", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge)
+            }
+        } else {
+            Button(onClick = onRecalculate, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Recalculate") }
+        }
     }
 }
+
+/** A header word that is only as wide as it needs to be; a text button's minimum width pushed the last one off. */
+@Composable
+private fun HeaderAction(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Box(
+        modifier.defaultMinSize(minWidth = 36.dp, minHeight = 44.dp).clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
+@Composable
+private fun HeaderText(text: String) =
+    Text(text, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, maxLines = 1)
 
 @Composable
 private fun Details(item: CalItem, host: CalendarHost, zone: ZoneId, onTick: () -> Unit, onClose: () -> Unit) {
