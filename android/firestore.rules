@@ -24,6 +24,8 @@ service cloud.firestore {
       allow create: if key.size() >= 32 && !revoked(key)
         && request.resource.data.keys().hasOnly(['line', 'u'])
         && request.resource.data.line is string
+        // The app cuts a change to fit this (Firestore.MAX_FIELD).
+        && request.resource.data.line.size() <= 900000
         && request.resource.data.u == request.time;
     }
     // Chunks of files attached on the phone, unencrypted. The computer deletes
@@ -43,6 +45,9 @@ service cloud.firestore {
       allow create, update: if key.size() >= 32 && !revoked(key)
         && name in ['latest', 'desktop']
         && request.resource.data.keys().hasOnly(['gz', 'u'])
+        // The computer's mark has no gz until there is a suggestion.
+        && (!('gz' in request.resource.data)
+          || (request.resource.data.gz is bytes && request.resource.data.gz.size() <= 716800))
         && request.resource.data.u == request.time;
     }
   }

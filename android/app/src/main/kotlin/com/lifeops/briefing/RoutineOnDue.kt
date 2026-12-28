@@ -13,6 +13,7 @@ import com.lifeops.briefing.data.toRoutine
 import org.json.JSONArray
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
@@ -139,6 +140,8 @@ private suspend fun runOnDue(
     val instance = span?.let { "window|${it.start}" }
         ?: "${lastDone ?: "never"}|${skips.maxOfOrNull { it.take(10) } ?: ""}|$count"
     fun notifyDue() {
+        // Not recorded, so the morning tick posts it.
+        if (heldForMorning(now, span)) return
         // A refused post is not recorded, so the next tick tries again.
         val text = span?.let { "Due ${windowTime(it.end)}" } ?: "${entity.title} is due."
         Reminders.postOnce(context, key, instance, entity.title, text)
@@ -166,6 +169,16 @@ private suspend fun runOnDue(
             handled.edit().putString(entity.id, instance).commit()
         }
     }
+}
+
+/**
+ * A routine comes due at midnight, by date. Its reminder waits for the morning.
+ * A window that opens at a time of its own is left alone: the user picked it.
+ */
+private fun heldForMorning(now: LocalDateTime, span: Span?): Boolean {
+    val morning = now.toLocalDate().atTime(MORNING, 0)
+    if (now >= morning) return false
+    return span == null || (span.start.toLocalTime() == LocalTime.MIDNIGHT && span.end > morning)
 }
 
 private fun dueDay(now: LocalDateTime): LocalDate = now.toLocalDate().let { if (now.hour < 20) it else it.plusDays(1) }

@@ -2,6 +2,7 @@ package com.lifeops.briefing
 
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.MalformedURLException
 import java.net.URL
 
 /** Minimal shared HttpURLConnection request/response cycle for the widget's
@@ -15,7 +16,13 @@ fun httpRequest(
     requireExactCode: Int? = null,
     headers: Map<String, String> = emptyMap(),
 ): String {
-    val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+    val address = try {
+        URL(url)
+    } catch (e: MalformedURLException) {
+        // Java's message repeats the whole text, token and all, and callers log it.
+        throw MalformedURLException("Not a web address: ${url.substringBefore('?')}")
+    }
+    val connection = (address.openConnection() as HttpURLConnection).apply {
         requestMethod = method
         if (body != null) doOutput = true
         connectTimeout = connectTimeoutMs

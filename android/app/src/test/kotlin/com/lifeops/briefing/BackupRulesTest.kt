@@ -22,6 +22,13 @@ class BackupRulesTest {
             "file/flowsavvy_local_import.properties",
             "file/ynab_local_import.properties",
             "root/app_webview",
+            "sharedpref/cloud_sync.xml",
+            "sharedpref/phone_asks.xml",
+            "sharedpref/breakdowns.xml",
+            "sharedpref/lifeops_sticky_nudges.xml",
+            "sharedpref/${WidgetKeys.LOCATION_PREFS_NAME}.xml",
+            "sharedpref/${WidgetKeys.WEATHER_PREFS_NAME}.xml",
+            "file/datastore",
             "database/lifeops.db-shm",
         )
         assertEquals(expected, excluded("data_extraction_rules.xml", "cloud-backup"))

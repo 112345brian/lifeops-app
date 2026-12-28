@@ -83,6 +83,24 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
+private val LOCAL_HTTP = Regex("""^http://(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)""", RegexOption.IGNORE_CASE)
+
+/**
+ * The address to store for what was typed: blank stays blank, a bare host gets
+ * https, and null for anything that would send a token unencrypted. Plain http
+ * is kept for this device only.
+ */
+internal fun webAddress(typed: String): String? {
+    val text = typed.trim()
+    return when {
+        text.isEmpty() -> ""
+        "://" !in text -> "https://$text"
+        text.startsWith("https://", ignoreCase = true) -> "https://" + text.substring(8)
+        LOCAL_HTTP.containsMatchIn(text) -> text
+        else -> null
+    }
+}
+
 private enum class Section { YNAB, FLOWSAVVY, ANTHROPIC, ADVANCED }
 
 /** Connections as collapsed rows that say whether they are set up; the fields
@@ -116,11 +134,19 @@ fun SettingsScreen(context: Context, onClose: () -> Unit, onOpenAttention: (() -
     val stored = remember { values() }
 
     fun save() {
+        // Tokens travel in these addresses, so nothing but https is stored.
+        val panel = webAddress(baseUrl)
+        val flowSavvy = webAddress(flowSavvyUrl)
+        if (panel == null || flowSavvy == null) {
+            val name = if (panel == null) "Web panel address" else "FlowSavvy address"
+            Toast.makeText(context, "$name must start with https://", Toast.LENGTH_LONG).show()
+            return
+        }
         WidgetConfigStore.save(
-            context, baseUrl.trim(), token.trim(), ynabToken.trim(), ynabBudget.trim(),
+            context, panel, token.trim(), ynabToken.trim(), ynabBudget.trim(),
             formatCategoryNames(categories), anthropicKey.trim(),
         )
-        WidgetConfigStore.saveFlowSavvyConfig(context, flowSavvyUrl.trim(), flowSavvyToken.trim())
+        WidgetConfigStore.saveFlowSavvyConfig(context, flowSavvy, flowSavvyToken.trim())
         LifeOpsComputeWorker.enqueueOnce(context)
         // Register the current FCM token now too -- covers Settings being
         // configured after BriefingFcmService.onNewToken already fired.
@@ -509,10 +535,7 @@ private fun DesktopSyncRow(context: Context) {
                 }, enabled = !syncing) { Text(if (revoking) "Revoke for all?" else "Revoke key") }
             }
         } else {
-            OutlinedTextField(
-                key, { key = it }, label = { Text("Sync key") }, singleLine = true,
-                visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
-            )
+            Field("Sync key", key, { key = it }, secret = true)
             TextButton(onClick = {
                 if (PhoneCloud.setKey(context, key)) {
                     on = true

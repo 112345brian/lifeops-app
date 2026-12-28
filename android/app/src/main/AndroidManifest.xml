@@ -92,30 +92,28 @@
             </intent-filter>
         </activity>
 
-        <!-- No longer the launcher (see .ui.MainActivity above): still
-             exported=true because it's reachable via an explicit Intent from
-             .ui.SystemScreen, same "launched from outside this app's own
-             task" reasoning as before. -->
+        <!-- Opened only by this app (SystemScreen and the widget's tap action,
+             which runs in this app's process), so no other app can start it. -->
         <activity
             android:name=".SettingsActivity"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
-            android:exported="true" />
+            android:exported="false" />
 
         <!-- Hosts the full control panel in an in-app WebView (see
              PanelActivity.kt / OpenPanelAction.kt) instead of an external
              browser tab. Repurposed as a secondary "web panel" fallback
              screen reachable from .ui.SystemScreen (see this task's brief:
              "keep a way to reach the old WebView panel as a fallback link").
-             exported=true for the same reason as SettingsActivity above:
-             also launched via an Intent from a Glance action callback, which
-             runs under the launcher/host process. -->
+             Not exported: it loads the URL it is given, with JavaScript and no
+             address bar. A Glance action callback runs in this app's process,
+             so the widget still opens it. -->
         <activity
             android:name=".PanelActivity"
-            android:exported="true" />
+            android:exported="false" />
 
         <!-- Per-widget-instance display customization, launched by the
-             App Widget host (a different process/UID, hence exported=true,
-             same reasoning as SettingsActivity above) whenever a widget is
+             App Widget host (a different process/UID, hence exported=true)
+             whenever a widget is
              added or the user chooses to reconfigure it. -->
         <activity
             android:name=".WidgetConfigActivity"
