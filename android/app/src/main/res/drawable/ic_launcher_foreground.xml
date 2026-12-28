@@ -4,18 +4,11 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Simple placeholder glyph: a rounded "briefing card" shape, centered in the
-         safe zone (the inner 66dp x 66dp of the 108dp x 108dp adaptive-icon canvas). -->
+    <!-- Before the line: work stacked by priority, all stopping short of the deadline post. -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M29,34 h50 a5,5 0 0 1 5,5 v30 a5,5 0 0 1 -5,5 h-50 a5,5 0 0 1 -5,-5 v-30 a5,5 0 0 1 5,-5 z" />
+        android:fillColor="#F1F2EE"
+        android:pathData="M30.5,35 h34.0 a1.5,1.5 0 0 1 1.5,1.5 v7.0 a1.5,1.5 0 0 1 -1.5,1.5 h-34.0 a1.5,1.5 0 0 1 -1.5,-1.5 v-7.0 a1.5,1.5 0 0 1 1.5,-1.5 z M30.5,49 h25.0 a1.5,1.5 0 0 1 1.5,1.5 v7.0 a1.5,1.5 0 0 1 -1.5,1.5 h-25.0 a1.5,1.5 0 0 1 -1.5,-1.5 v-7.0 a1.5,1.5 0 0 1 1.5,-1.5 z M30.5,63 h15.0 a1.5,1.5 0 0 1 1.5,1.5 v7.0 a1.5,1.5 0 0 1 -1.5,1.5 h-15.0 a1.5,1.5 0 0 1 -1.5,-1.5 v-7.0 a1.5,1.5 0 0 1 1.5,-1.5 z" />
     <path
-        android:fillColor="#1B1F3B"
-        android:pathData="M34,46 h40 v4 h-40 z" />
-    <path
-        android:fillColor="#1B1F3B"
-        android:pathData="M34,56 h40 v4 h-40 z" />
-    <path
-        android:fillColor="#1B1F3B"
-        android:pathData="M34,66 h24 v4 h-24 z" />
+        android:fillColor="#FFCC00"
+        android:pathData="M72.5,33 h5.0 a1.5,1.5 0 0 1 1.5,1.5 v39.0 a1.5,1.5 0 0 1 -1.5,1.5 h-5.0 a1.5,1.5 0 0 1 -1.5,-1.5 v-39.0 a1.5,1.5 0 0 1 1.5,-1.5 z" />
 </vector>

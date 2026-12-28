@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="52"
+    android:viewportHeight="52">
+    <!-- The launcher mark, cropped for the status bar, which only uses its shape. -->
+    <group android:translateX="-28" android:translateY="-28">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30.5,35 h34.0 a1.5,1.5 0 0 1 1.5,1.5 v7.0 a1.5,1.5 0 0 1 -1.5,1.5 h-34.0 a1.5,1.5 0 0 1 -1.5,-1.5 v-7.0 a1.5,1.5 0 0 1 1.5,-1.5 z M30.5,49 h25.0 a1.5,1.5 0 0 1 1.5,1.5 v7.0 a1.5,1.5 0 0 1 -1.5,1.5 h-25.0 a1.5,1.5 0 0 1 -1.5,-1.5 v-7.0 a1.5,1.5 0 0 1 1.5,-1.5 z M30.5,63 h15.0 a1.5,1.5 0 0 1 1.5,1.5 v7.0 a1.5,1.5 0 0 1 -1.5,1.5 h-15.0 a1.5,1.5 0 0 1 -1.5,-1.5 v-7.0 a1.5,1.5 0 0 1 1.5,-1.5 z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M72.5,33 h5.0 a1.5,1.5 0 0 1 1.5,1.5 v39.0 a1.5,1.5 0 0 1 -1.5,1.5 h-5.0 a1.5,1.5 0 0 1 -1.5,-1.5 v-39.0 a1.5,1.5 0 0 1 1.5,-1.5 z" />
+    </group>
+</vector>

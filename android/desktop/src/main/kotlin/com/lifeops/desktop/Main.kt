@@ -13,6 +13,7 @@ import com.lifeops.briefing.attach.ProposalState
 import com.lifeops.briefing.attach.ProposedStep
 import com.lifeops.briefing.attach.acceptProposal
 import com.lifeops.briefing.ui.BreakdownActions
+import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,11 +40,17 @@ private const val TASKS_EVERY_MS = 20 * 1000L
 private const val SYNC_EVERY_MS = 60 * 1000L
 
 fun main() = application {
+    var frame by remember { mutableStateOf<ComposeWindow?>(null) }
+    LifeOpsTray(onOpen = { frame?.bringToFront() }, onQuit = ::exitApplication)
     Window(
         onCloseRequest = ::exitApplication,
         title = "LifeOps",
         state = rememberWindowState(size = DpSize(960.dp, 720.dp)),
     ) {
+        LaunchedEffect(Unit) {
+            window.iconImages = windowIcons()
+            frame = window
+        }
         val settings = remember { DesktopSettings() }
         var config by remember { mutableStateOf(settings.load()) }
         var state by remember { mutableStateOf(DesktopState()) }
