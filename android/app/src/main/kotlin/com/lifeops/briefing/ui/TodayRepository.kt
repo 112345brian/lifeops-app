@@ -4,21 +4,16 @@ import com.lifeops.briefing.withoutRoutines
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.offIds
 import android.content.Context
-import com.lifeops.briefing.data.ownedFits
-import com.lifeops.briefing.data.isAvailable
-import com.lifeops.briefing.data.ownedWaiting
-import com.lifeops.briefing.data.ownedTaskOrder
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
 import android.net.Uri
 import com.lifeops.briefing.BriefingStore
 import com.lifeops.briefing.LifeOpsComputeWorker
 import com.lifeops.briefing.WidgetConfigStore
+import com.lifeops.briefing.tasks.todayTasks
+import com.lifeops.briefing.toSync
 import com.lifeops.briefing.authenticatedUrl
 import com.lifeops.briefing.data.BriefingState
-import com.lifeops.briefing.data.FLOWSAVVY_SOURCE
-import com.lifeops.briefing.data.supersededRemoteIds
-import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.httpRequest
@@ -47,28 +42,12 @@ data class TodayData(
     }
 }
 
-/**
- * [next] plus the outstanding tasks kept on this phone, overdue first, then short of
- * time with [hours], then by priority. A task copied from FlowSavvy is listed once, as the phone's copy, so
- * it is edited and finished here. Work not yet available or waiting is left out.
- */
+/** [todayTasks] over the tasks kept on this phone. */
 fun withLocalTasks(
     next: NextTasksState, owned: List<OwnedTaskEntity>, hours: WorkHours,
     now: Long = System.currentTimeMillis(), busy: List<TimeSpan> = emptyList(),
-): NextTasksState {
-    val superseded = supersededRemoteIds(owned)
-    val open = owned.filter { it.remainingDurationMillis > 0 }
-    val copies = open.filter { it.sourceProvider == FLOWSAVVY_SOURCE }.associateBy { it.sourceId }
-    val waiting = ownedWaiting(owned)
-    val remote = next.tasks.mapNotNull { task ->
-        if (task.id !in superseded) task else copies[task.id]?.takeIf { it.isAvailable(now, waiting) }?.let { task.copy(id = it.id, title = it.title) }
-    }
-    val shown = remote.map { it.id }.toSet()
-    val local = open.filter { it.id !in shown && it.isAvailable(now, waiting) }
-        .sortedWith(ownedTaskOrder(ownedFits(owned, hours, Instant.ofEpochMilli(now), ZoneId.systemDefault(), busy)))
-        .map { NextTask(id = it.id, title = it.title, start = null) }
-    return next.copy(tasks = remote + local)
-}
+): NextTasksState =
+    todayTasks(next, owned.map { it.toSync() }, hours, Instant.ofEpochMilli(now), ZoneId.systemDefault(), busy)
 
 object TodayRepository {
     suspend fun load(context: Context): TodayData = withContext(Dispatchers.IO) {

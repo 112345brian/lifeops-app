@@ -97,7 +97,7 @@ class HourSettingsTest {
         assertEquals(Duration.ofHours(6), planningHours(context).perDay)
         assertEquals(Duration.ofHours(1), planningHours(context).weekly[DayOfWeek.MONDAY])
         // A change made since, here or on the computer, wins over what the phone once kept.
-        saveHourSettings(context, maxChanges(WorkHours(Duration.ofHours(4))))
+        runBlocking { saveHourSettings(context, maxChanges(WorkHours(Duration.ofHours(4)))) }
         assertEquals(Duration.ofHours(4), planningHours(context).perDay)
         assertEquals(emptyMap<DayOfWeek, Duration>(), planningHours(context).weekly)
         prefs.edit().remove("hoursPerDay").remove("workHours").commit()
@@ -111,8 +111,8 @@ class HourSettingsTest {
         assertEquals(setOf(day), planningHours(context).daysOff)
         assertEquals(";", prefs.getString("workHours", null))
         assertEquals(setOf(day), planningHours(context).daysOff)
-        saveHourSettings(context, daysOffChanges(setOf(day), emptySet()))
+        runBlocking { saveHourSettings(context, daysOffChanges(setOf(day), emptySet())) }
         assertEquals(emptySet<LocalDate>(), planningHours(context).daysOff)
-        saveHourSettings(context, defaultChange(null))
+        runBlocking { saveHourSettings(context, defaultChange(null)) }
     }
 }

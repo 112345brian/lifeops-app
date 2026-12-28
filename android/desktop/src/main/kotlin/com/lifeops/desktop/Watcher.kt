@@ -1,7 +1,8 @@
 package com.lifeops.desktop
 
-import com.lifeops.briefing.calendar.aroundPins
-import com.lifeops.briefing.calendar.withPins
+import com.lifeops.briefing.calendar.todayPlan
+import com.lifeops.briefing.scheduling.syncFits
+import com.lifeops.briefing.scheduling.syncTaskOrder
 import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.cleanKind
 import com.lifeops.briefing.isDone
@@ -14,13 +15,10 @@ import com.lifeops.briefing.scheduling.Fit
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.scheduling.busySpans
-import com.lifeops.briefing.scheduling.dayPlan
-import com.lifeops.briefing.scheduling.planningDay
 import com.lifeops.briefing.scheduling.mergedSpans
 import com.lifeops.briefing.scheduling.howShort
 import com.lifeops.briefing.availability.isAvailable
 import com.lifeops.briefing.availability.waitingOn
-import com.lifeops.briefing.scheduling.toDue
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.writeAtomically
 import org.json.JSONArray
@@ -326,22 +324,9 @@ fun evaluate(
         day = today.toString(), calls = if (previous.day == today.toString()) previous.calls else 0,
         manualCalls = if (previous.day == today.toString()) previous.manualCalls else 0,
     )
-    return Evaluation(state, changes, verdicts, todayPlan(open, verdicts, busy, hours, now, zone))
+    return Evaluation(state, changes, verdicts, todayPlan(open, busy, hours, now, zone))
 }
 
-/** Today around the calendar in each task's hours (08:00 to 22:00 with none), up to the day's maximum. */
-private fun todayPlan(
-    open: List<SyncTask>, verdicts: Map<String, Fit>, busy: List<TimeSpan>, hours: WorkHours, now: Instant, zone: ZoneId,
-): List<Pair<String, TimeSpan>> {
-    val today = now.atZone(zone).toLocalDate()
-    val waiting = waitingOn(open)
-    val ordered = open.sortedWith(syncTaskOrder(verdicts)).map { it.toDue(Instant.MAX, waiting[it.id].orEmpty()) }
-    val (due, window) = planningDay(ordered, hours.sets, today, zone, LocalTime.of(8, 0), LocalTime.of(22, 0))
-    // Times locked on the calendar are kept, and the rest is planned around them.
-    val around = aroundPins(due, open, busy, hours.on(today), today, zone)
-    val plan = dayPlan(around.due, window, now, around.busy, zone, hours.sets, limit = around.limit)
-    return withPins(plan, open, today, now, zone)
-}
 
 /** What the last poll worked out, for anything that wants to read it. */
 fun planJson(evaluation: Evaluation, now: Instant, zone: ZoneId): String = JSONObject()

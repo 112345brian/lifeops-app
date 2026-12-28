@@ -25,7 +25,7 @@ class CalendarPlanTest {
         id: String, minutes: Long, deadline: Instant? = null, pinned: List<TimeSpan> = emptyList(),
         recurrence: String? = null, dependencies: String = "[]", done: Boolean = false,
     ) = SyncTask(
-        id, id, minutes * 60_000, earliestStartEpochMillis = 0, deadlineEpochMillis = deadline?.toEpochMilli(),
+        id, id, minutes * 60_000, earliestStartEpochMillis = now.toEpochMilli(), deadlineEpochMillis = deadline?.toEpochMilli(),
         pinnedBlocksJson = encodePins(pinned), recurrenceJson = recurrence, dependenciesJson = dependencies,
         completed = done,
     )
@@ -153,5 +153,25 @@ class CalendarPlanTest {
     fun `damaged pins are ignored`() {
         assertEquals(emptyList<TimeSpan>(), pins("nonsense"))
         assertEquals(emptyList<TimeSpan>(), pins("[{\"start\":10},{\"start\":20,\"end\":20},3]"))
+    }
+
+    @Test
+    fun `today's schedule is the calendar's today`() {
+        val tasks = listOf(
+            task("a", 120, deadline = at("18:00")), task("b", 60, dependencies = "[\"a\"]"),
+            task("c", 90, pinned = listOf(span("13:00", "13:30"))), task("done", 60, done = true),
+        )
+        val events = listOf(event("meeting", span("09:00", "10:00")))
+        val calendar = plan(tasks, events).items
+            .filter { it.task != null && !it.done && it.span.start < at("00:00", 29) }
+            .map { it.task!!.id to it.span }
+        val today = todayPlan(tasks, listOf(span("09:00", "10:00")), hours, now, zone)
+        assertEquals(calendar.sortedBy { it.second.start }, today)
+    }
+
+    @Test
+    fun `lingering work gets no time`() {
+        val old = SyncTask("old", "old", 3_600_000, earliestStartEpochMillis = now.minus(Duration.ofDays(40)).toEpochMilli())
+        assertEquals(emptyList<Pair<String, TimeSpan>>(), todayPlan(listOf(old), emptyList(), hours, now, zone))
     }
 }

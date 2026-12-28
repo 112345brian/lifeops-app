@@ -4,6 +4,7 @@ import com.lifeops.briefing.Assignment
 import com.lifeops.briefing.RawTaskItem
 import com.lifeops.briefing.scheduling.Due
 import com.lifeops.briefing.scheduling.TimeSpan
+import com.lifeops.briefing.toSync
 import com.lifeops.briefing.scheduling.fits
 import com.lifeops.briefing.scheduling.howShort
 import com.lifeops.briefing.scheduling.WorkHours
@@ -12,17 +13,11 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 
-const val FLOWSAVVY_SOURCE = "flowsavvy"
+const val FLOWSAVVY_SOURCE = com.lifeops.briefing.tasks.FLOWSAVVY_SOURCE
 
-/** FlowSavvy ids that have a copy on this phone. The copy wins, open or done.
- * A repeat made here from a copy still stands for it once the copy is gone. */
-fun supersededRemoteIds(owned: List<OwnedTaskEntity>): Set<String> = owned.mapNotNull {
-    if (it.sourceProvider == FLOWSAVVY_SOURCE) it.sourceId else flowSavvyOrigin(it.id)
-}.toSet()
-
-/** The FlowSavvy id a task's own id came from, or null. */
-fun flowSavvyOrigin(taskId: String): String? = taskId.takeIf { it.startsWith("$FLOWSAVVY_SOURCE:") }
-    ?.removePrefix("$FLOWSAVVY_SOURCE:")?.substringBeforeLast('~')
+/** [supersededRemoteIds] of the tasks kept on this phone. */
+fun supersededRemoteIds(owned: List<OwnedTaskEntity>): Set<String> =
+    com.lifeops.briefing.tasks.supersededRemoteIds(owned.map { it.toSync() })
 
 /** [remote] tasks plus the open ones on this phone, each counted once. */
 fun withOwnedTasks(remote: List<RawTaskItem>, owned: List<OwnedTaskEntity>, zone: ZoneId = ZoneId.systemDefault()): List<RawTaskItem> {

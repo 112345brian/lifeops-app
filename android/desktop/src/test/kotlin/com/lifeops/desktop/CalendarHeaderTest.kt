@@ -26,7 +26,7 @@ import org.junit.Test
 class CalendarHeaderTest {
     @Test
     fun `everything in the header fits on a narrow phone`() = runComposeUiTest {
-        setContent {
+        setContent { PlanInline {
             LifeOpsTheme(darkTheme = true) {
                 Surface {
                     Box(Modifier.size(320.dp, 600.dp)) {
@@ -39,7 +39,7 @@ class CalendarHeaderTest {
                     }
                 }
             }
-        }
+        } }
         listOf("Today", "+", "3 days", "Show").forEach {
             assertTrue(it, onNodeWithText(it).getUnclippedBoundsInRoot().right <= 320.dp)
         }

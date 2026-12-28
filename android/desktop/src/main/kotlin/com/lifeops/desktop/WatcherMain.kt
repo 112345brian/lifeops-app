@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.scheduling.syncTaskOrder
 import com.lifeops.briefing.ai.SUGGESTION_FILE_NAME
 import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.PhoneSnapshot

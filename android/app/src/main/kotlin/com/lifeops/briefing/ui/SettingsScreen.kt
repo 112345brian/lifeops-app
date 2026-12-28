@@ -61,7 +61,7 @@ import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.fetchYnabCategoryBalances
 import com.lifeops.briefing.formatMoney
-import com.lifeops.briefing.planningHours
+import com.lifeops.briefing.rememberPlanningHours
 import com.lifeops.briefing.registerToken
 import com.lifeops.briefing.rules.RuleStore
 import kotlinx.coroutines.CoroutineScope
@@ -167,7 +167,7 @@ private fun SettingsHome(
     CalendarGroup(context) { open(SettingsPage.CALENDARS) }
     AlertsGroup(context)
     Group("Planning") {
-        val hours = remember { planningHours(context) }
+        val hours = rememberPlanningHours()
         NavRow("Hours", "", detail = hours.summary()) { open(SettingsPage.HOURS) }
         val db = remember(context) { LifeOpsDatabase.getInstance(context) }
         val saved by remember(db) { db.routineDao().observeAll() }.collectAsState(emptyList())

@@ -260,7 +260,9 @@ fun TodayScreen(
             }
         }
     }
-    val tasks = withLocalTasks(data.nextTasks.copy(events = phoneDay), owned, rememberPlanningHours())
+    val hours = rememberPlanningHours()
+    val board = data.nextTasks.copy(events = phoneDay)
+    val tasks by computed(board, owned, hours, initial = board) { withLocalTasks(board, owned, hours) }
     val shownTasks = tasks.copy(tasks = tasks.tasks.filterNot { it.id in sending })
     val open = owned.filter { !it.completed }.map { it.id to it.title } + shownTasks.tasks.map { it.id to it.title }
     val update = suggestion?.takeIf { it.current(open.map { task -> task.first }.toSet(), System.currentTimeMillis()) }?.text

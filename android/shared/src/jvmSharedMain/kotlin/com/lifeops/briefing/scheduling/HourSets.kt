@@ -55,6 +55,11 @@ data class HourSet(
     val scriptName: String? = null,
 )
 
+/** Works out what a set's script gives a date; null keeps the normal hours. */
+fun interface DateRules {
+    fun on(script: String, week: Map<DayOfWeek, List<DailyHours>>, date: LocalDate): List<DailyHours>?
+}
+
 /** One set's hours, or one task's own weekly text. */
 data class PoolHours(
     val key: String,
@@ -67,21 +72,21 @@ private fun HourSet.pool(off: Map<LocalDate, List<DailyHours>> = emptyMap()) =
     PoolHours("@$id", week, dates + off, script)
 
 /** When one task may be worked on: any time in any of its [pools]. */
-data class TaskWindows(val pools: List<PoolHours>) {
+data class TaskWindows(val pools: List<PoolHours>, private val rules: DateRules = ScriptDateRules) {
     private val keys = pools.mapTo(sortedSetOf()) { it.key }
     val key: String = keys.joinToString("|")
 
     /** Every pool of [other] is one of these, so its work has to fit in here. */
     fun contains(other: TaskWindows): Boolean = keys.containsAll(other.keys)
 
-    operator fun plus(other: TaskWindows): TaskWindows = TaskWindows((pools + other.pools).distinctBy { it.key })
+    operator fun plus(other: TaskWindows): TaskWindows = TaskWindows((pools + other.pools).distinctBy { it.key }, rules)
 
     /** Merged: an hour two pools share is there once. */
     fun spans(zone: ZoneId, from: Instant, to: Instant): List<TimeSpan> {
         if (from >= to) return emptyList()
         val found = pools.flatMap { pool ->
-            val rule = pool.script?.let { HoursScript(it, pool.week) }
-            schedulingWindows(SchedulingHours(zone, pool.week, pool.dates, rule?.let { it::on }), from, to)
+            val rule = pool.script?.let { script -> { date: LocalDate -> rules.on(script, pool.week, date) } }
+            schedulingWindows(SchedulingHours(zone, pool.week, pool.dates, rule), from, to)
         }
         if (pools.size < 2) return found
         val merged = mutableListOf<TimeSpan>()
@@ -107,6 +112,7 @@ data class HourSets(
     /** The synced daily maximum; null keeps what the device holds. */
     val maxEveryDay: Duration? = null,
     val maxByDay: Map<DayOfWeek, Duration> = emptyMap(),
+    val rules: DateRules = ScriptDateRules,
 ) {
     fun byId(id: String?): HourSet? = sets.firstOrNull { it.id == id }
 
@@ -166,14 +172,14 @@ data class HourSets(
         text == ANY_TIME || text.equals(ANY, true) || text.equals("any time", true)
 
     private fun windows(picked: List<HourSet>): TaskWindows? =
-        picked.takeIf { it.isNotEmpty() }?.let { all -> TaskWindows(all.map { it.pool() }) }
+        picked.takeIf { it.isNotEmpty() }?.let { all -> TaskWindows(all.map { it.pool() }, rules) }
 }
 
 /** The merged stretches of [pools] on the wall clock, from a week before [at] to [days] after it. */
 fun HourSets.stretches(pools: List<HourSet>, at: LocalDateTime, days: Long): List<Span> {
     // A day off has no time, the same as a set's own "off".
     val off = daysOff.associateWith { emptyList<DailyHours>() }
-    val windows = TaskWindows(pools.map { it.pool(off) })
+    val windows = TaskWindows(pools.map { it.pool(off) }, rules)
     // Starts at a midnight well back, so that a stretch keeps its real start.
     val from = at.toLocalDate().minusDays(8).atStartOfDay()
     return windows.spans(ZoneOffset.UTC, from.toInstant(ZoneOffset.UTC), at.plusDays(days).toInstant(ZoneOffset.UTC))

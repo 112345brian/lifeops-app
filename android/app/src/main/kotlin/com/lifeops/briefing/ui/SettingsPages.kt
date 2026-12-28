@@ -40,7 +40,7 @@ import com.lifeops.briefing.fetchYnabCategoryBalances
 import com.lifeops.briefing.formatCategoryNames
 import com.lifeops.briefing.localTasksChanged
 import com.lifeops.briefing.parseCategoryNames
-import com.lifeops.briefing.planningHours
+import com.lifeops.briefing.rememberPlanningHours
 import com.lifeops.briefing.refreshYnabCategoriesIfConfigured
 import com.lifeops.briefing.saveHourSettings
 import java.time.LocalDate
@@ -318,7 +318,7 @@ internal fun FlowSavvyPage(context: Context) {
 /** [start] is "max", "off" or a set's id, to open there. */
 @Composable
 internal fun HoursPage(context: Context, start: String? = null) {
-    var hours by remember { mutableStateOf(planningHours(context)) }
+    val hours = rememberPlanningHours()
     var open by rememberSaveable { mutableStateOf(start) }
     val scope = rememberCoroutineScope()
     val db = remember(context) { LifeOpsDatabase.getInstance(context) }
@@ -335,9 +335,10 @@ internal fun HoursPage(context: Context, start: String? = null) {
             open = open,
             onOpen = { open = it },
             onChange = { changes ->
-                saveHourSettings(context, changes)
-                hours = planningHours(context)
-                scope.launch { localTasksChanged(context) }
+                scope.launch {
+                    saveHourSettings(context, changes)
+                    localTasksChanged(context)
+                }
             },
             pickScript = { ScriptButton(it) },
             show = when (start) { "max" -> Limit.DailyMax; "off" -> Limit.DayOff; else -> null },

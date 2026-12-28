@@ -1,5 +1,10 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.calendar.CalendarPlan
+import com.lifeops.briefing.calendar.DAY_FROM
+import com.lifeops.briefing.calendar.DAY_UNTIL
+import java.time.LocalTime
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
@@ -76,6 +81,9 @@ fun CalendarBoard(
     touch: Boolean,
     zone: ZoneId = ZoneId.systemDefault(),
     clock: () -> Instant = Instant::now,
+    /** The part of the day a task without hours of its own is planned in. */
+    from: LocalTime = DAY_FROM,
+    until: LocalTime = DAY_UNTIL,
 ) {
     var now by remember { mutableStateOf(clock()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = clock() } }
@@ -88,11 +96,12 @@ fun CalendarBoard(
     LaunchedEffect(days) { onShown(days.first(), days.last()) }
 
     // Planned again only when something changes, never just because time passed.
-    val plan = remember(tasks, events, hours, days.last(), recalculated, today) {
-        calendarPlan(tasks, events, hours, clock(), days.last(), zone)
-    }
+    val plan by computed(
+        tasks, events, hours, days.last(), recalculated, today, from, until,
+        initial = CalendarPlan(emptyList(), emptyList()),
+    ) { calendarPlan(tasks, events, hours, clock(), days.last(), zone, from, until) }
     val items = remember(plan, settings.filter) { visible(plan.items, settings.filter) }
-    val open = remember(days, hours) {
+    val open by computed(days, hours, initial = null) {
         if (hours.sets.byId(hours.sets.defaultId) == null) null else days.associateWith { day ->
             if (day in hours.daysOff || day in hours.sets.daysOff) emptyList() else hours.sets.windowsFor(null, null)
                 ?.spans(zone, day.atStartOfDay(zone).toInstant(), day.plusDays(1).atStartOfDay(zone).toInstant())

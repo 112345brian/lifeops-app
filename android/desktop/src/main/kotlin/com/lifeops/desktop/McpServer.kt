@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.scheduling.syncFits
+import com.lifeops.briefing.scheduling.syncTaskOrder
 import com.lifeops.briefing.scheduling.Due
 import com.lifeops.briefing.scheduling.shortLimits
 import com.lifeops.briefing.scheduling.Limit
@@ -655,26 +657,6 @@ class McpServer(
             "set_steps", "set_items", "rate_items", "finish_item", "set_estimate", "list_hours", "set_hours")
     }
 }
-
-/** Whether each open task with a deadline fits. */
-fun syncFits(
-    tasks: List<SyncTask>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan> = emptyList(),
-): Map<String, Fit> = fits(owedTasks(tasks), now, hours, zone, busy)
-
-/** What makes each short task short; see [shortLimits]. */
-fun syncLimits(
-    tasks: List<SyncTask>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan>, verdicts: Map<String, Fit>,
-): Map<String, Limit> = shortLimits(owedTasks(tasks), now, hours, zone, busy, verdicts)
-
-private fun owedTasks(tasks: List<SyncTask>): List<Due> {
-    val waiting = waitingOn(tasks)
-    return tasks.filter { it.remainingDurationMillis > 0 }.map { task ->
-        task.toDue(task.deadlineEpochMillis?.let(Instant::ofEpochMilli) ?: Instant.MAX, waiting[task.id].orEmpty())
-    }
-}
-
-fun syncTaskOrder(fits: Map<String, Fit>): Comparator<SyncTask> =
-    taskOrder<SyncTask>(fits, { it.id }, { it.remainingDurationMillis == 0L }, { it.priority }, { it.deadlineEpochMillis }).thenBy { it.id }
 
 /** `--state-dir` overrides the desktop app's own folder. */
 fun main(args: Array<String>) {

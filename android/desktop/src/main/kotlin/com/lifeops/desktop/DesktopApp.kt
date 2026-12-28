@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.computed
+import com.lifeops.briefing.tasks.todayTasks
 import com.lifeops.briefing.scheduling.Limit
 import com.lifeops.briefing.ai.RefreshState
 import com.lifeops.briefing.ui.RefreshControl
@@ -200,9 +202,10 @@ private fun TodayPage(
     // With shared tasks on the board every row has a live tick, so say why one did nothing.
     val remote = onComplete ?: if (shared.isEmpty()) null else { _: String -> note = "Connect FlowSavvy to tick that off." }
     val zone = ZoneId.systemDefault()
-    val next = withPhoneEvents(
-        withSharedTasks(state.tasks, shared, hours, now.atZone(zone).toInstant(), state.snapshot?.busyTime().orEmpty()),
-        state.snapshot, now)
+    val merged by computed(state.tasks, shared, hours, now, state.snapshot, initial = state.tasks) {
+        todayTasks(state.tasks, shared, hours, now.atZone(zone).toInstant(), zone, state.snapshot?.busyTime().orEmpty())
+    }
+    val next = withPhoneEvents(merged, state.snapshot, now)
     val shown = next.copy(tasks = next.tasks.filterNot { it.id in ticks.sending })
     val open = shared.filterNot { it.completed }.map { it.id to it.title } + shown.tasks.map { it.id to it.title }
     val complete = completer(shared, commands, remote)

@@ -71,6 +71,6 @@ fun rememberPlanningHours(): WorkHours {
 }
 
 /** A change to the named scheduling hours, such as [com.lifeops.briefing.scheduling.nameChange]. */
-fun saveHourSettings(context: Context, changes: Map<String, String>) {
-    runBlocking { LifeOpsDatabase.getInstance(context).setHourSettings(changes) }
+suspend fun saveHourSettings(context: Context, changes: Map<String, String>) {
+    LifeOpsDatabase.getInstance(context).setHourSettings(changes)
 }

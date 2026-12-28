@@ -154,6 +154,9 @@ $source
     }
 }
 
+/** [DateRules] that run the script, a month at a time. */
+val ScriptDateRules = DateRules { script, week, date -> HoursScript(script, week).on(date) }
+
 /** One date in the editor's preview. */
 data class PreviewDay(val date: LocalDate, val ranges: List<DailyHours>)
 

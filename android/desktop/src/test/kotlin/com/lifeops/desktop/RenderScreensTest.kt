@@ -58,7 +58,7 @@ class RenderScreensTest {
     fun `every page renders`() {
         val out = File("build/screens").apply { mkdirs() }
         for (page in Page.entries) {
-            val scene = ImageComposeScene(width = 960, height = 720, density = Density(1f)) {
+            val scene = ImageComposeScene(width = 960, height = 720, density = Density(1f)) { PlanInline {
                 LifeOpsTheme {
                     DesktopApp(
                         state = DesktopState(snapshot, snapshot.nextTasks, live = true),
@@ -78,7 +78,7 @@ class RenderScreensTest {
                         nowEpochMillis = millis,
                     )
                 }
-            }
+            } }
             try {
                 val png = scene.render().encodeToData(EncodedImageFormat.PNG)!!.bytes
                 File(out, "${page.name.lowercase()}.png").writeBytes(png)

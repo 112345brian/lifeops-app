@@ -60,8 +60,6 @@ class AvailabilityCallersTest {
         assertEquals(
             listOf(
                 "Availability.kt",
-                // The day schedule, which orders waiting work itself.
-                "LocalTasksScreen.kt",
                 // Words the "available from" date.
                 "McpServer.kt",
                 "OwnedTaskFits.kt",
@@ -88,7 +86,8 @@ class AvailabilityCallersTest {
     @Test
     fun `every day schedule is given the daily maximum`() {
         val callers = using("""(?<!fun )\bdayPlan\(""")
-        assertEquals(listOf("CalendarPlan.kt", "LocalTasksScreen.kt", "Watcher.kt"), callers)
+        // One planner: screens ask planDays, todayPlan or calendarPlan.
+        assertEquals(listOf("CalendarPlan.kt"), callers)
         for (source in sources.filter { it.name in callers }) {
             // aroundPins also keeps the times locked on the calendar, and takes them off the maximum.
             val text = source.readText()

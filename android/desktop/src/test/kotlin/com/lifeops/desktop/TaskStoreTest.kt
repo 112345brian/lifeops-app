@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.tasks.todayTasks
 import com.lifeops.briefing.scheduling.including
 import com.lifeops.briefing.scheduling.weekChange
 import com.lifeops.briefing.TaskDetails
@@ -243,7 +244,7 @@ class TaskStoreTest {
         complete("77")
         assertEquals(listOf("shared:${task.id}", "remote:77"), ticked)
 
-        val board = withSharedTasks(NextTasksState(listOf(NextTask("77", "Theirs", null))), desk.list().tasks,
+        val board = todayTasks(NextTasksState(listOf(NextTask("77", "Theirs", null))), desk.list().tasks,
             WorkHours(Duration.ofHours(3)), Instant.parse("2027-01-04T09:00:00Z"))
         assertEquals(listOf("77", task.id), board.tasks.map { it.id })
     }

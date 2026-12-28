@@ -117,7 +117,7 @@ class HoursScriptTest {
     fun theCalendarPutsNothingOnTheSkippedFriday() {
         val task = SyncTask(
             id = "t", title = "Read", estimatedDurationMillis = Duration.ofHours(9).toMillis(),
-            earliestStartEpochMillis = 0, splittable = true,
+            earliestStartEpochMillis = at("2027-01-01T00:00").toEpochMilli(), splittable = true,
         )
         val plan = calendarPlan(
             listOf(task), emptyList(), WorkHours(Duration.ofHours(8)).including(sets), at("2027-01-01T00:00"),

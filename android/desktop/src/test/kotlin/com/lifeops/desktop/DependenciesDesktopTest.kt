@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.tasks.todayTasks
 import com.lifeops.briefing.availability.NotAvailableException
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.scheduling.WorkHours
@@ -66,7 +67,7 @@ class DependenciesDesktopTest {
         val second = store.add("Second", 60, waitsFor = listOf(first.id))
         assertThrows(NotAvailableException::class.java) { store.setCompleted(second.id, true) }
 
-        val board = withSharedTasks(NextTasksState(tasks = emptyList()), store.list().tasks, hours, now)
+        val board = todayTasks(NextTasksState(tasks = emptyList()), store.list().tasks, hours, now)
         assertEquals(listOf(first.id), board.tasks.map { it.id })
         val plan = evaluate(WatchState(), store.list().tasks, emptyList(), now.toEpochMilli(), hours, now, zone).plan
         assertEquals(listOf(first.id, second.id), plan.map { it.first })

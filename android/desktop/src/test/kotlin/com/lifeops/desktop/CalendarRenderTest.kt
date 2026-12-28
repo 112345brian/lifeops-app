@@ -50,7 +50,7 @@ class CalendarRenderTest {
             Shot("calendar-week", 1100, 760, CalView.SEVEN_DAYS),
             Shot("calendar-phone", 390, 760, CalView.THREE_DAYS),
         )) {
-            val scene = ImageComposeScene(width, height, Density(1f)) {
+            val scene = ImageComposeScene(width, height, Density(1f)) { PlanInline {
                 LifeOpsTheme(darkTheme = true) {
                     Surface {
                         CalendarBoard(
@@ -61,7 +61,7 @@ class CalendarRenderTest {
                         )
                     }
                 }
-            }
+            } }
             scene.render()
             val bytes = scene.render(500_000_000).encodeToData(EncodedImageFormat.PNG)!!.bytes
             File(out, "$name.png").writeBytes(bytes)

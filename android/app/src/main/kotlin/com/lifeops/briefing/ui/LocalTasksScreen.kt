@@ -1,9 +1,10 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.calendar.DAY_FROM
+import com.lifeops.briefing.calendar.DAY_UNTIL
+import com.lifeops.briefing.calendar.todayPlan
 import com.lifeops.briefing.data.ownedLimits
 import com.lifeops.briefing.scheduling.Limit
-import com.lifeops.briefing.calendar.aroundPins
-import com.lifeops.briefing.calendar.withPins
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.lifeops.briefing.rememberPlanningHours
@@ -13,8 +14,6 @@ import com.lifeops.briefing.sync.encode
 import com.lifeops.briefing.toEntity
 import com.lifeops.briefing.TaskSync
 import java.time.LocalTime
-import com.lifeops.briefing.scheduling.dayPlan
-import com.lifeops.briefing.scheduling.planningDay
 import com.lifeops.briefing.scheduling.TimeSpan
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Switch
@@ -88,8 +87,8 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
     var imported by remember { mutableStateOf<String?>(null) }
     val prefs = remember(context) { context.getSharedPreferences("planning", Context.MODE_PRIVATE) }
     var showSchedule by remember { mutableStateOf(prefs.getBoolean("daySchedule", false)) }
-    var from by remember { mutableStateOf(LocalTime.ofSecondOfDay(prefs.getInt("dayFrom", 9 * 3600).toLong())) }
-    var until by remember { mutableStateOf(LocalTime.ofSecondOfDay(prefs.getInt("dayUntil", 17 * 3600).toLong())) }
+    var from by remember { mutableStateOf(dayFrom(context)) }
+    var until by remember { mutableStateOf(dayUntil(context)) }
     var adding by rememberSaveable { mutableStateOf(false) }
     var options by remember { mutableStateOf(false) }
     // The task tapped on Today, opened once the list has loaded.
@@ -137,8 +136,22 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
         }
     }
     val hours = rememberPlanningHours()
-    val verdicts = ownedFits(tasks, hours, now, zone, busyTime)
-    val limits = remember(tasks, hours, busyTime, verdicts) { ownedLimits(tasks, hours, now, zone, busyTime, verdicts) }
+    // Planned off the main thread: it runs the scripts behind the hours.
+    val minute = now.epochSecond / 60
+    val verdicts by computed(tasks, hours, busyTime, minute, initial = emptyMap()) {
+        ownedFits(tasks, hours, now, zone, busyTime)
+    }
+    val limits by computed(tasks, hours, busyTime, verdicts, initial = emptyMap()) {
+        ownedLimits(tasks, hours, now, zone, busyTime, verdicts)
+    }
+    // Set hours say when; the from and until here are for when there are none.
+    val hasHours = hours.sets.byId(hours.sets.defaultId) != null
+    val daySchedule by computed(tasks, hours, busyTime, minute, from, until, showSchedule, initial = null) {
+        if (!showSchedule || (!hasHours && from >= until)) null else todayPlan(
+            tasks.map { it.toSync() }, busyTime, hours, now, zone,
+            if (hasHours) DAY_FROM else from, if (hasHours) DAY_UNTIL else until,
+        )
+    }
 
     Scaffold(
         modifier = Modifier.imePadding(),
@@ -177,41 +190,18 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
             fun lingering(task: OwnedTaskEntity) = isLingering(task.deadlineEpochMillis,
                 task.earliestStartEpochMillis, task.completed, now.toEpochMilli())
             if (showSchedule) {
-                // Set hours say when; the from and until here are for when there are none.
-                val available = hours.sets.byId(hours.sets.defaultId) != null
-                if (!available) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!hasHours) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TimeButton(from) { from = it; prefs.edit().putInt("dayFrom", it.toSecondOfDay()).apply() }
                     TimeButton(until) { until = it; prefs.edit().putInt("dayUntil", it.toSecondOfDay()).apply() }
                 }
-                if (!available && from >= until) {
+                if (!hasHours && from >= until) {
                     Text("The end of the day must be after its start.", color = MaterialTheme.colorScheme.error)
-                } else {
-                    val today = LocalDate.now()
-                    // Waiting work is included: it can follow what it waits for the same day.
-                    val (due, window) = planningDay(
-                        tasks.filter { isAvailable(it.earliestStartEpochMillis, now.toEpochMilli()) }
-                            .sortedWith(ownedTaskOrder(verdicts))
-                            .filter { !it.completed && it.remainingDurationMillis > 0 && (!lingering(it) || it.id in verdicts) }
-                            .map { it.toDue(Instant.MAX, waiting[it.id].orEmpty()) },
-                        hours.sets, today, zone,
-                        if (available) LocalTime.of(8, 0) else from, if (available) LocalTime.of(22, 0) else until,
-                    )
-                    // Times locked on the calendar are kept, and the rest is planned around them.
-                    val around = aroundPins(due, synced, busyTime, hours.on(today), today, zone)
-                    val blocks = withPins(dayPlan(
-                        around.due,
-                        window,
-                        now,
-                        around.busy,
-                        zone,
-                        hours.sets,
-                        limit = around.limit,
-                    ), synced, today, now, zone)
+                } else daySchedule?.let { blocks ->
                     if (blocks.isEmpty()) Text("Nothing to schedule in the rest of today.")
                     val names = tasks.associate { it.id to it.title }
                     val clock = DateTimeFormatter.ofPattern("h:mm a")
                     blocks.forEach { (id, span) ->
-                        Text("${clock.format(span.start.atZone(zone))} – ${clock.format(span.end.atZone(zone))}  ${names[id]}")
+                        Text("${clock.format(span.start.atZone(zone))} – ${clock.format(span.end.atZone(zone))}  ${names[id].orEmpty()}")
                     }
                 }
                 HorizontalDivider()
@@ -547,3 +537,13 @@ internal fun TimeButton(value: LocalTime, plain: Boolean = false, onPick: (Local
         )
     }
 }
+
+/** The part of the day the Tasks screen's schedule and the calendar plan in
+ * when no scheduling hours say otherwise. */
+internal fun dayFrom(context: Context): LocalTime = dayTime(context, "dayFrom", DAY_FROM)
+
+internal fun dayUntil(context: Context): LocalTime = dayTime(context, "dayUntil", DAY_UNTIL)
+
+private fun dayTime(context: Context, key: String, default: LocalTime): LocalTime = LocalTime.ofSecondOfDay(
+    context.getSharedPreferences("planning", Context.MODE_PRIVATE).getInt(key, default.toSecondOfDay()).toLong(),
+)

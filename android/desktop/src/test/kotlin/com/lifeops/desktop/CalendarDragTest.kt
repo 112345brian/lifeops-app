@@ -34,9 +34,9 @@ class CalendarDragTest {
     private val lunch = CalEvent("7@0", 1, "Lunch", TimeSpan(at("12:00"), at("13:00")), editable = true)
 
     private val moves = mutableListOf<TimeSpan>()
-    private var task = SyncTask("local:1", "Essay", 60 * 60_000, earliestStartEpochMillis = 0)
+    private var task = SyncTask("local:1", "Essay", 60 * 60_000, earliestStartEpochMillis = at("07:00").toEpochMilli())
 
-    private fun ComposeUiTest.show(events: List<CalEvent>, tasks: List<SyncTask>) = setContent {
+    private fun ComposeUiTest.show(events: List<CalEvent>, tasks: List<SyncTask>) = setContent { PlanInline {
         LifeOpsTheme(darkTheme = true) {
             Surface {
                 CalendarBoard(
@@ -50,7 +50,7 @@ class CalendarDragTest {
                 )
             }
         }
-    }
+    } }
 
     /** Drags the block named [name] down by two of the grid's hours. */
     private fun ComposeUiTest.dragDown(name: String) {

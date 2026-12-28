@@ -65,9 +65,9 @@ class TaskEditScreenTest {
 
     @Test
     fun `tapping a task opens its form with its actions`() = runComposeUiTest {
-        setContent {
+        setContent { PlanInline {
             LifeOpsTheme { Surface { TasksPage(listOf(task, other), commands, WorkHours(Duration.ofHours(3)), now) } }
-        }
+        } }
         press("Laundry")
         onNodeWithText("Save").assertExists()
         onNodeWithText("Mark done").assertExists()
@@ -88,7 +88,7 @@ class TaskEditScreenTest {
 
     @Test
     fun `an open task can be worked on`() = runComposeUiTest {
-        setContent { Panel(task) }
+        setContent { PlanInline { Panel(task) } }
         for (label in listOf("Mark done", "Start", "Log 15 min", "Delete")) press(label)
         onNodeWithText("Waits for").assertExists()
         onNodeWithText("Steps").assertExists()
@@ -100,7 +100,7 @@ class TaskEditScreenTest {
     @Test
     fun `a running timer can be stopped or counted as a part`() = runComposeUiTest {
         val sessions = mutableListOf<Boolean>()
-        setContent { Panel(task, started = millis - 60_000, sessions = sessions) }
+        setContent { PlanInline { Panel(task, started = millis - 60_000, sessions = sessions) } }
         press("Stop")
         press("Part done")
         assertEquals(listOf("stop local:1"), calls)
@@ -110,14 +110,14 @@ class TaskEditScreenTest {
     @Test
     fun `the last session's time can be fixed`() = runComposeUiTest {
         val sessions = mutableListOf<Boolean>()
-        setContent { Panel(task.copy(spentJson = """{"log:1:a":60000}"""), sessions = sessions) }
+        setContent { PlanInline { Panel(task.copy(spentJson = """{"log:1:a":60000}"""), sessions = sessions) } }
         press("Fix time")
         assertEquals(listOf(false), sessions)
     }
 
     @Test
     fun `a finished task can be reopened`() = runComposeUiTest {
-        setContent { Panel(task.copy(completed = true)) }
+        setContent { PlanInline { Panel(task.copy(completed = true)) } }
         press("Undo done")
         onNodeWithText("Start").assertDoesNotExist()
         assertEquals(listOf("completed local:1 false"), calls)
@@ -125,7 +125,7 @@ class TaskEditScreenTest {
 
     @Test
     fun `a task not yet available can be made available but not worked on`() = runComposeUiTest {
-        setContent { Panel(task.copy(earliestStartEpochMillis = millis + 86_400_000)) }
+        setContent { PlanInline { Panel(task.copy(earliestStartEpochMillis = millis + 86_400_000)) } }
         onNodeWithText("Mark done").assertDoesNotExist()
         onNodeWithText("Start").assertDoesNotExist()
         press("Available now")

@@ -1,5 +1,9 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.computed
+import com.lifeops.briefing.scheduling.syncFits
+import com.lifeops.briefing.scheduling.syncLimits
+import com.lifeops.briefing.scheduling.syncTaskOrder
 import com.lifeops.briefing.ui.LimitLine
 import com.lifeops.briefing.scheduling.Limit
 import androidx.compose.foundation.layout.Arrangement
@@ -98,20 +102,6 @@ interface TaskCommands {
     fun addAt(title: String, minutes: Long, locked: TimeSpan?)
 }
 
-/** Today's board with the shared tasks on it, as the phone shows them. */
-fun withSharedTasks(
-    next: NextTasksState, shared: List<SyncTask>, hours: WorkHours, now: Instant, busy: List<TimeSpan> = emptyList(),
-): NextTasksState {
-    val shown = next.tasks.map { it.id }.toSet()
-    val waiting = waitingOn(shared)
-    val local = shared.filter {
-        it.remainingDurationMillis > 0 && it.isAvailable(now.toEpochMilli(), waiting) && it.id !in shown && it.sourceId !in shown
-    }
-        .sortedWith(syncTaskOrder(syncFits(shared, hours, now, ZoneId.systemDefault(), busy)))
-        .map { NextTask(id = it.id, title = it.title, start = null) }
-    return next.copy(tasks = next.tasks + local)
-}
-
 @Composable
 fun TasksPage(
     tasks: List<SyncTask>,
@@ -139,8 +129,10 @@ fun TasksPage(
     // Work not yet available or waiting is listed apart, but a deadline it cannot meet is still counted.
     val waiting = waitingOn(tasks)
     val (available, upcoming) = tasks.partition { it.completed || it.isAvailable(now.toEpochMilli(), waiting) }
-    val verdicts = syncFits(tasks, hours, now, zone, busy)
-    val limits = remember(tasks, hours, busy, verdicts) { syncLimits(tasks, hours, now, zone, busy, verdicts) }
+    val verdicts by computed(tasks, hours, busy, now, initial = emptyMap()) { syncFits(tasks, hours, now, zone, busy) }
+    val limits by computed(tasks, hours, busy, verdicts, initial = emptyMap()) {
+        syncLimits(tasks, hours, now, zone, busy, verdicts)
+    }
     val lists = tasks.mapNotNull { it.listName }.distinct().sorted()
     val inList = list?.takeIf { it in lists }
     val past = tasks.map { it.toPastTask() }
