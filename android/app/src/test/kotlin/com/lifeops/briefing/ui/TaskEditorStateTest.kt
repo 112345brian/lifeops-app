@@ -42,7 +42,7 @@ class FormHost : ComponentActivity() {
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class)
+@Config(sdk = [35], application = Application::class)
 class TaskEditorStateTest {
     private fun idle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
 

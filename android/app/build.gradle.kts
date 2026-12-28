@@ -49,6 +49,11 @@ android {
         }
     }
 
+    testOptions {
+        // Robolectric needs the app's resources to host a screen.
+        unitTests.isIncludeAndroidResources = true
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

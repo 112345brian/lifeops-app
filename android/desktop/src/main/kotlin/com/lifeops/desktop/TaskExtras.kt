@@ -57,9 +57,9 @@ internal fun repeatFor(picked: String, old: String?, oldDeadline: Long?, deadlin
     val rule = requireNotNull(Recurrence.parse(picked)) { "Unreadable repeat" }
     fun date(at: Long) = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
     val before = Recurrence.parse(old)
-    val kept = before?.takeIf {
-        it.unit == Recurrence.Unit.MONTH && oldDeadline != null && deadline != null && date(oldDeadline) == date(deadline)
-    }?.dayOfMonth
+    val unmoved = oldDeadline != null && deadline != null && date(oldDeadline) == date(deadline)
+    // A day given with the rule wins; one copied over to a new date does not.
+    val kept = if (unmoved) rule.dayOfMonth ?: before?.takeIf { it.unit == Recurrence.Unit.MONTH }?.dayOfMonth else null
     return rule.copy(
         dayOfMonth = if (rule.unit == Recurrence.Unit.MONTH) kept ?: deadline?.let { date(it).dayOfMonth } ?: rule.dayOfMonth else null,
         leadMinutes = rule.leadMinutes ?: before?.leadMinutes,

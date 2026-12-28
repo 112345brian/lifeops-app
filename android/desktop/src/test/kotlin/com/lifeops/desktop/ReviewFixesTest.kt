@@ -97,7 +97,7 @@ class ReviewFixesTest {
         call("set_estimate", JSONObject().put("id", plain.id).put("minutes", 30).put("why", why))
         val set = store.add("Set", null)
         store.update(set.id) { asUnits(it, 2) }
-        call("rate_items", JSONObject().put("id", set.id).put("ratings",
+        call("rate_items", JSONObject().put("id", set.id).put("items",
             org.json.JSONArray().put(JSONObject().put("item", "1").put("effort", 1.0).put("why", why))))
         val tasks = store.list().tasks.associateBy { it.id }
         assertEquals(clipWords(why, 200), tasks.getValue(plain.id).claudeWhy)

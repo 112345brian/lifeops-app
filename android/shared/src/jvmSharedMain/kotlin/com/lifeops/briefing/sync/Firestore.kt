@@ -455,6 +455,9 @@ class Firestore(
     /** A cut-off or unexpected answer is a failed sync, never an empty one. */
     private fun <T> parsing(block: () -> T): T = try {
         block()
+    } catch (e: SyncException) {
+        // Already says what went wrong; it is an IOException, caught below.
+        throw e
     } catch (e: JSONException) {
         throw SyncException("Sync failed: bad answer", e)
     } catch (e: IllegalArgumentException) {
