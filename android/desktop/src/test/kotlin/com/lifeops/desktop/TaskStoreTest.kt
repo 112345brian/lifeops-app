@@ -368,6 +368,15 @@ class TaskStoreTest {
         assertEquals("@${sets.named("Work")!!.id}", desk.list().tasks.single { it.id == id }.hoursSpec)
         assertEquals(sets.defaultId, sets.lists["Job"])
         assertEquals(1, sets.daysOff.size)
+        // A script is stored and listed with the set; one that does not work is refused.
+        val scripted = call("set_hours", """{"name":"Work","script":"function hours(day) { return day.normal; }"}""")
+        assertEquals("function hours(day) { return day.normal; }",
+            scripted.getJSONArray("sets").getJSONObject(0).getString("script"))
+        val refused = JSONObject().put("jsonrpc", "2.0").put("id", 2).put("method", "tools/call")
+            .put("params", JSONObject().put("name", "set_hours")
+                .put("arguments", JSONObject().put("name", "Work").put("script", "function hours("))).toString()
+        assertTrue(JSONObject(server.handle(refused)!!).getJSONObject("result").getBoolean("isError"))
+        assertEquals("function hours(day) { return day.normal; }", desk.list().hourSets.named("Work")!!.script)
         // Only what differs is written again.
         val before = File(root, "hours/tasks-state.jsonl").readText()
         desk.changeHours(defaultChange(sets.defaultId))

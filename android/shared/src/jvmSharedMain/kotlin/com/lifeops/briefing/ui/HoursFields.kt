@@ -52,7 +52,7 @@ fun AvailabilityEditor(
                 TextButton(onClick = { onChange(availableStart()) }) { Text("Set hours") }
             }
         } else {
-            HoursFields(set, today, onChange, pickDate)
+            HoursFields(set, sets.daysOff, today, onChange, pickDate)
             TextButton(onClick = { onChange(availableClear(set.id)) }) { Text("Any time") }
         }
     }
@@ -62,6 +62,7 @@ fun AvailabilityEditor(
 @Composable
 internal fun HoursFields(
     set: HourSet,
+    daysOff: Set<LocalDate>,
     today: LocalDate,
     onChange: (Map<String, String>) -> Unit,
     pickDate: @Composable ((LocalDate) -> Unit) -> Unit,
@@ -80,6 +81,7 @@ internal fun HoursFields(
         TextButton(onClick = { onChange(dateChange(set.id, date, null)) }) { Text("Remove $label") }
     }
     pickDate { date -> onChange(dateChange(set.id, date, "off")) }
+    ScriptFields(set, daysOff, today, onChange)
 }
 
 /** One day: a row of start and end for each range, "Off" with none. */

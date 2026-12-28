@@ -1,6 +1,7 @@
 package com.lifeops.briefing.rules
 
 import com.dokar.quickjs.QuickJs
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 
 /** Helpers every script can call. Dates are "YYYY-MM-DD" strings, so they compare as text. */
@@ -28,9 +29,10 @@ const eventsOn = (day) => (input.facts.events ?? []).filter(e => e.date === day)
 class JavaScriptRuntime(
     private val timeoutMillis: Long = 1_000,
     private val memoryBytes: Long = 16L * 1024 * 1024,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ScriptRuntime {
     override suspend fun run(script: String, input: String): String {
-        val js = QuickJs.create(Dispatchers.Default)
+        val js = QuickJs.create(dispatcher)
         try {
             js.memoryLimit = memoryBytes
             js.evaluationTimeoutMillis = timeoutMillis
