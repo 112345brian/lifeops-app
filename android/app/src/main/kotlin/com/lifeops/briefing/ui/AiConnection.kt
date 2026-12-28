@@ -78,7 +78,7 @@ internal fun AiPage(context: Context) {
             uses = uses.copy(digest = it)
             AiUses.save(context, uses)
         }
-        ToggleRow("Categorize new payees", uses.payees, detail = "YNAB, Anthropic only") {
+        ToggleRow("Categorize new payees", uses.payees, detail = "YNAB") {
             uses = uses.copy(payees = it)
             AiUses.save(context, uses)
         }

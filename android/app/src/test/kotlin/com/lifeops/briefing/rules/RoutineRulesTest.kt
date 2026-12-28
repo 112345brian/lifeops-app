@@ -202,7 +202,7 @@ class RoutineRulesTest {
         val rules = sources.first { it.name == "RoutineRules.kt" }.readText()
         assertTrue("RuleActions(db, RuleStore(context), notify) {" in rules)
         val worker = sources.first { it.name == "LifeOpsComputeWorker.kt" }.readText()
-        // Both compute paths, and both FlowSavvy failures.
-        assertEquals(4, Regex("RoutineRules\\.tick\\(").findAll(worker).count())
+        // Both compute paths, and a FlowSavvy failure.
+        assertEquals(3, Regex("RoutineRules\\.tick\\(").findAll(worker).count())
     }
 }

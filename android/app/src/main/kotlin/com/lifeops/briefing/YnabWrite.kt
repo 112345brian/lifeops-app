@@ -2,6 +2,7 @@ package com.lifeops.briefing
 
 import android.content.Context
 import android.util.Log
+import com.lifeops.briefing.ai.provider
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -20,7 +21,7 @@ import kotlin.math.abs
  * Ports `lifeops/runner.py`'s `run_ynab` end to end: fetch categories +
  * 120-day payee history + unapproved transactions + the current month, run
  * them through `YnabEngine.plan()`, resolve `novel` payees via
- * [AnthropicClient.categorizeUnknownPayee] exactly like `run_ynab` does, then
+ * [categorizePayee] exactly like `run_ynab` does, then
  * write the result back to YNAB with two PATCH calls (bulk transaction
  * update, and per-category `budgeted` for `cover`).
  *
@@ -308,7 +309,7 @@ internal data class NovelResolution(
  *             out["approve"].append(nv["id"])
  * ```
  * [categorize] is injected (a real caller passes
- * [AnthropicClient.categorizeUnknownPayee]) so this merge logic is testable
+ * [categorizePayee]) so this merge logic is testable
  * with a fake, no real Anthropic call. Returns empty if [novel] is empty --
  * callers should also skip calling this entirely when no API key is
  * configured, mirroring `run_ynab`'s `if config.ANTHROPIC_API_KEY and
@@ -482,8 +483,10 @@ internal fun runYnabWriteTickIfConfigured(context: Context, now: LocalDateTime) 
     }
     YnabAutomation.seed(context, connected = true)
     val budget = WidgetConfigStore.getYnabBudget(context)
-    val apiKey = WidgetConfigStore.getAnthropicApiKey(context)
-    val client = apiKey?.takeIf { AiUses.load(context).payees }?.let { AnthropicClient(it) }
+    // The chosen model, like every other question this app asks.
+    val ai = WidgetConfigStore.getAiSettings(context)
+        .takeIf { it.ready && AiUses.load(context).payees }
+        ?.let { runCatching { it.provider() }.getOrNull() }
 
     runYnabWriteTickIfDue(
         context = context,
@@ -492,7 +495,7 @@ internal fun runYnabWriteTickIfConfigured(context: Context, now: LocalDateTime) 
         write = RealYnabWrite(token, budget),
         budgetWrite = RealYnabWrite(token, budget),
         automation = YnabAutomation.load(context),
-        categorizeUnknownPayee = client?.let { c -> { payee: String, amount: Double, names: List<String> -> c.categorizeUnknownPayee(payee, amount, names) } },
+        categorizeUnknownPayee = ai?.let { model -> { payee: String, amount: Double, names: List<String> -> categorizePayee(model, payee, amount, names) } },
         coverOrder = WidgetConfigStore.getYnabDiscretionaryCategories(context),
     )
 }

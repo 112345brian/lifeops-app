@@ -1,0 +1,1 @@
+A FlowSavvy failure no longer skips the background check: it runs on the last schedule that was read. Deadline warnings use your scheduling hours only, and new payees are categorised by the AI provider you chose.

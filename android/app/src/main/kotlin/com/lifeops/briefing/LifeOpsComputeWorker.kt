@@ -80,7 +80,7 @@ import com.lifeops.briefing.data.AttentionReason as UiAttentionReason
  * - Meal: [MealSchedule.kt]'s `planMeal` fed the real last-"meal"-event
  *   timestamp from [HistoryEventDao].
  * - Deadline risk / coursework-at-risk / overdue / due-today: [DeadlineRisk.kt]'s
- *   `atRiskAssignments`/`deadlineCrunchItem`, fed [Assignment]s built from
+ *   `atRiskAssignments` and `shortOfTime`, fed [Assignment]s built from
  *   every fetched incomplete FlowSavvy task's real `dueDateTime`/
  *   `durationMinutes`/`progressMinutes` -- ports `lifeops/briefing_service.py`'s
  *   `build()` overdue/due_today/coursework_at_risk assembly (verified against
@@ -210,19 +210,9 @@ internal fun overdueItemsFrom(assignments: List<Assignment>): List<OverdueItem> 
 internal fun dueTodayTitles(assignments: List<Assignment>): List<String> =
     assignments.filter { (it.dueInHours ?: 1e9) in 0.0..24.0 }.map { it.title ?: "" }
 
-/** Ports `briefing_service.py`'s `coursework_at_risk` assembly: the
- * heavy-plus-soon items ([atRiskAssignments]) plus the single earliest
- * binding deadline-crunch item ([deadlineCrunchItem]), title-deduplicated
- * (the Python source appends the crunch item to the same list without
- * deduplication, but a crunch item is very often ALSO one of the
- * heavy-plus-soon items -- deduplicating here avoids a double-counted
- * reason in a UI surface, whereas the Python source's `at_risk_items`
- * feeds risk_tracking, not straight into a UI list). */
-internal fun courseworkAtRiskTitles(assignments: List<Assignment>): List<String> {
-    val heavy = atRiskAssignments(assignments).map { it.title ?: "" }
-    val crunch = deadlineCrunchItem(assignments)?.title
-    return (heavy + listOfNotNull(crunch)).distinct()
-}
+/** Big work due soon and untouched. Work that does not fit is added from [shortOfTime]. */
+internal fun courseworkAtRiskTitles(assignments: List<Assignment>): List<String> =
+    atRiskAssignments(assignments).map { it.title ?: "" }.distinct()
 
 /** Ports `briefing_service.py`'s `load_7d_h` exactly: total remaining
  * minutes across every assignment due within 7 days, in hours. */
@@ -568,6 +558,32 @@ internal suspend fun applyComputeTickResult(context: Context, result: ComputeTic
     }
 }
 
+/**
+ * The tick when FlowSavvy cannot be read: it works from what the last good
+ * fetch said, and writes nothing to FlowSavvy. With no such fetch, what the
+ * screens already show of the schedule stays.
+ */
+internal suspend fun runOfflineTick(
+    context: Context,
+    db: LifeOpsDatabase,
+    discretionaryDollars: Int?,
+    now: LocalDateTime,
+    systemHealth: SystemHealth?,
+    rules: RuledRoutines?,
+    hours: WorkHours,
+    busy: List<TimeSpan>,
+) {
+    val last = FlowSavvyCache.load(context)
+    val result = runComputeTick(db, last?.let { FlowSavvyFetch { _ -> it.result } } ?: EmptyFlowSavvyFetch,
+        discretionaryDollars, now, systemHealth = systemHealth, rules = rules, hours = hours, busy = busy)
+    val shown = if (last != null) {
+        result.nextTasks.copy(fetchedAtEpochMillis = last.at)
+    } else {
+        BriefingStore.read(context).nextTasks?.copy(gymRing = result.nextTasks.gymRing) ?: result.nextTasks
+    }
+    applyComputeTickResult(context, result.copy(nextTasks = shown))
+}
+
 // ---------------------------------------------------------------------
 // The WorkManager periodic worker itself.
 // ---------------------------------------------------------------------
@@ -767,19 +783,21 @@ class LifeOpsComputeWorker(
             RealFlowSavvyFetch(client).fetch(now)
         } catch (e: FlowSavvyConnectionException) {
             Log.e(TAG, "FlowSavvy unreachable during on-device compute tick", e)
-            RoutineRules.tick(applicationContext, db, now)
+            null
+        } catch (e: FlowSavvyHttpException) {
+            Log.e(TAG, "FlowSavvy returned an error during on-device compute tick", e)
+            null
+        }
+        if (fetchResult == null) {
             // Not retry(): in backoff, hours long, this run would hold up every
             // tick asked for after it, local alarms included. The next one tries.
-            return Result.success()
-        } catch (e: FlowSavvyHttpException) {
-            // Mirrors the old worker's "malformed body shouldn't crash the
-            // worker or hammer a response shape that won't change" posture.
-            Log.e(TAG, "FlowSavvy returned an error during on-device compute tick", e)
-            RoutineRules.tick(applicationContext, db, now)
+            val rules = RoutineRules.tick(applicationContext, db, now)
+            runOfflineTick(applicationContext, db, discretionaryDollars, now, systemHealth, rules,
+                planningHours(applicationContext), upcomingBusy())
             return Result.success()
         }
-        // Only reached when the fetch above actually succeeded (both catch
-        // blocks above return early) -- mark FlowSavvy's on-device sync
+        FlowSavvyCache.save(applicationContext, fetchResult, now)
+        // Only reached when the fetch above actually succeeded -- mark FlowSavvy's on-device sync
         // marker fresh for the NEXT tick's staleness computation. See
         // OnDeviceSystemHealth.kt's recordFlowSavvySyncSuccess kdoc.
         recordFlowSavvySyncSuccess(applicationContext, now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())

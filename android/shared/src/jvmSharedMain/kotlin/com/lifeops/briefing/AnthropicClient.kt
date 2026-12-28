@@ -2,6 +2,7 @@ package com.lifeops.briefing
 
 import org.json.JSONArray
 import org.json.JSONObject
+import com.lifeops.briefing.ai.AiProvider
 import java.io.IOException
 import java.net.ConnectException
 import java.net.HttpURLConnection
@@ -31,7 +32,7 @@ import kotlin.math.pow
  * - [digestPrompt] -- ports `llm.py`'s `weekly_digest(facts)` exactly (prompt,
  *   model, `max_tokens`). Called from `runner.py`'s `run_digest`, Sundays
  *   only. See `WeeklyDigest.kt` for the on-device Sunday-gated trigger.
- * - [categorizeUnknownPayee] -- ports `llm.py`'s `categorize_unknown(payee,
+ * - [categorizePayee] -- ports `llm.py`'s `categorize_unknown(payee,
  *   amount, category_names)` exactly. Called from `runner.py:539-549`'s
  *   `run_ynab`, for novel/ambiguous transaction payees. Wired into
  *   `YnabWrite.kt`'s on-device read-decide-write pipeline -- see this
@@ -171,7 +172,7 @@ class AnthropicClient(
     /** One raw Messages API call. Retries per [withAnthropicRetry]. Throws
      * [AnthropicConnectionException]/[AnthropicHttpException] on failure --
      * callers that want `llm.py`'s "never worth failing the actual call
-     * over" posture (e.g. [categorizeUnknownPayee]) catch around this. */
+     * over" posture (e.g. [categorizePayee]) catch around this. */
     fun createMessage(prompt: String, maxTokens: Int): JSONObject = withAnthropicRetry(sleep) {
         val payload = buildMessagesRequestBody(model, maxTokens, prompt)
         JSONObject(rawRequest(payload))
@@ -222,64 +223,23 @@ class AnthropicClient(
             connection.disconnect()
         }
     }
+}
 
-    /**
-     * Ports `llm.py`'s `categorize_unknown(payee, amount, category_names)`
-     * exactly: same prompt template, same "find the first `{`/last `}` in
-     * the response and parse that as JSON" tolerance for prose wrapping the
-     * JSON object, same "category not in the allowed list -> null" guard,
-     * same bare "any failure -> null" posture (`except Exception: return None`
-     * in the Python source) -- a categorization the model can't confidently
-     * make should silently fall through to a human review queue, not throw
-     * and break the run.
-     *
-     * ## Judgment call: this is the genuinely borderline one
-     *
-     * `runner.py:539-559`'s `run_ynab` feeds this function's return value
-     * straight into `out["categorize"]`/`out["approve"]`, which then get
-     * written to YNAB via `yn.update_transactions(updates)` -- an automatic
-     * category write (and, for small amounts, an automatic approval) with NO
-     * human step in between. That makes this the one call among the three
-     * this task considered that is plausibly closer to a "financial write"
-     * than "background automation" -- more than the weekly digest (pure
-     * narration, no side effect) or the retired daily-briefing idea (same).
-     *
-     * Per the locked-in product decision (biometric gating applies to
-     * user-INITIATED writes/spends, never background/unattended automation),
-     * this call is implemented UNGATED by default -- it only ever runs from
-     * the same kind of background tick the rest of `run_ynab`'s categorize/
-     * approve/hold/cover logic already runs from unattended, server-side,
-     * today. But this is flagged here explicitly as a real judgment call the
-     * user may want to revisit (e.g. requiring a one-time manual review queue
-     * for LLM-categorized transactions above a threshold, rather than
-     * auto-approving them) -- not a case where "background automation" is as
-     * clear-cut a justification as it is for the digest/briefing calls.
-     *
-     * Wired into `YnabWrite.kt`'s on-device read-decide-write pipeline
-     * (`resolveNovelPayees`/`runYnabWriteTickIfConfigured`), called from
-     * `LifeOpsComputeWorker`'s self-gated once/day YNAB write tick -- see
-     * that file's top-level kdoc for the full fetch/decide/write flow and
-     * its "Retry-safety" section for why no additional retry guard was
-     * needed around the resulting PATCH calls.
-     */
-    fun categorizeUnknownPayee(payee: String, amount: Double, categoryNames: List<String>): String? {
-        val allowedJson = JSONArray(categoryNames).toString()
-        val prompt = "You categorize one bank transaction for a personal budget. " +
-            "Payee: ${JSONObject.quote(payee)}. Amount: ${"%.2f".format(amount)}. " +
-            "Allowed categories: $allowedJson. " +
-            "Reply with ONLY a JSON object {\"category\": \"<one of the allowed names, " +
-            "or null if genuinely unclear>\"}. Do not invent categories."
-        return try {
-            val response = createMessage(prompt, maxTokens = 100)
-            val text = extractResponseText(response)?.trim() ?: return null
-            parseCategorizeResponse(text, categoryNames)
-        } catch (e: Exception) {
-            null
-        }
+/** The category a model picks for a payee never seen before, from [categoryNames] only; null when it cannot say. */
+fun categorizePayee(ai: AiProvider, payee: String, amount: Double, categoryNames: List<String>): String? {
+    val prompt = "You categorize one bank transaction for a personal budget. " +
+        "Payee: ${JSONObject.quote(payee)}. Amount: ${"%.2f".format(amount)}. " +
+        "Allowed categories: ${JSONArray(categoryNames)}. " +
+        "Reply with ONLY a JSON object {\"category\": \"<one of the allowed names, " +
+        "or null if genuinely unclear>\"}. Do not invent categories."
+    return try {
+        parseCategorizeResponse(ai.complete(prompt, 100), categoryNames)
+    } catch (e: Exception) {
+        null
     }
 }
 
-/** Pulled out of [AnthropicClient.categorizeUnknownPayee] so the "tolerate
+/** Pulled out of [categorizePayee] so the "tolerate
  * prose around the JSON" / "reject a category not in the allowed list"
  * parsing logic is directly unit-testable without a network call -- ports
  * `categorize_unknown`'s `txt[txt.find("{"): txt.rfind("}") + 1]` +
