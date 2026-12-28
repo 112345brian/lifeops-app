@@ -7,7 +7,7 @@ import com.lifeops.briefing.scheduling.Due
 import com.lifeops.briefing.scheduling.Fit
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
-import com.lifeops.briefing.scheduling.taskOrder
+import com.lifeops.briefing.scheduling.syncTaskOrder
 import com.lifeops.briefing.scheduling.syncFits
 import com.lifeops.briefing.scheduling.syncLimits
 import com.lifeops.briefing.toSync
@@ -40,5 +40,7 @@ fun OwnedTaskEntity.toDue(deadline: Instant, after: List<String>) = Due(
 fun OwnedTaskEntity.isAvailable(now: Long, waiting: Map<String, List<String>>): Boolean =
     isAvailable(earliestStartEpochMillis, now) && id !in waiting
 
-fun ownedTaskOrder(fits: Map<String, Fit>): Comparator<OwnedTaskEntity> =
-    taskOrder(fits, { it.id }, { it.completed }, { it.priority }, { it.deadlineEpochMillis })
+fun ownedTaskOrder(fits: Map<String, Fit>): Comparator<OwnedTaskEntity> {
+    val order = syncTaskOrder(fits)
+    return Comparator { a, b -> order.compare(a.toSync(), b.toSync()) }
+}

@@ -33,6 +33,8 @@ class AvailabilityCallersTest {
                 "Availability.kt",
                 // Mirrors a task already finished in FlowSavvy.
                 "FlowSavvyImport.kt",
+                // Copies a row field for field between the table and sync.
+                "TaskSync.kt",
                 // Draws the gym count; changes nothing stored.
                 "WidgetGym.kt",
             ),

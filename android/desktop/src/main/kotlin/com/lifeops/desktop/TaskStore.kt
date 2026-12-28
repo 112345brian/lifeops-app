@@ -37,6 +37,7 @@ import com.lifeops.briefing.scheduling.HourSets
 import com.lifeops.briefing.scheduling.hourSets as setsFromValues
 import com.lifeops.briefing.sync.materialize
 import com.lifeops.briefing.sync.sessionOp
+import com.lifeops.briefing.sync.shareOps
 import com.lifeops.briefing.sync.wasRolled
 import com.lifeops.briefing.sync.parseOps
 import com.lifeops.briefing.sync.writeAtomically
@@ -110,21 +111,19 @@ class TaskStore(
         val since = locked {
             TaskSyncState.load(stateFile).also { if (!stateFile.exists()) it.save(stateFile) }.since(remote.id)
         }
-        val fetched = remote.fetch(since)
-        val unsent = locked {
-            // Before the cursor moves past them, so a crash cannot lose a request.
-            appendAsks(stateDir, fetched.asks)
-            AttachmentStore(stateDir, now).receive(fetched.notes)
-            fetched.pushToken?.let { writeAtomically(File(stateDir, PUSH_TOKEN_FILE), it) }
-            val state = TaskSyncState.load(stateFile).received(remote.id, fetched)
-            state.save(stateFile)
-            state.unsent(remote.id)
-        }
-        stopRolled()
-        if (unsent.isEmpty()) return 0
-        remote.create(unsent)
-        locked { TaskSyncState.load(stateFile).sent(remote.id, unsent).save(stateFile) }
-        return unsent.size
+        return shareOps(remote, since, take = { fetched ->
+            val unsent = locked {
+                // Before the cursor moves past them, so a crash cannot lose a request.
+                appendAsks(stateDir, fetched.asks)
+                AttachmentStore(stateDir, now).receive(fetched.notes)
+                fetched.pushToken?.let { writeAtomically(File(stateDir, PUSH_TOKEN_FILE), it) }
+                val state = TaskSyncState.load(stateFile).received(remote.id, fetched)
+                state.save(stateFile)
+                state.unsent(remote.id)
+            }
+            stopRolled()
+            unsent
+        }, sent = { ops -> locked { TaskSyncState.load(stateFile).sent(remote.id, ops).save(stateFile) } })
     }
 
     /**

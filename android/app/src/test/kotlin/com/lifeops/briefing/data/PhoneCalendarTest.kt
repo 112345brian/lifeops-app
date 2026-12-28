@@ -114,7 +114,7 @@ class PhoneCalendarTest {
     fun everyPlanningCallerPassesTheCalendar() {
         val sources = listOf(File("src/main/kotlin"), File("app/src/main/kotlin")).first { it.exists() }
             .walk().filter { it.extension == "kt" }.toList()
-        val calls = Regex("""(?<![\w.])(?<!fun )(runGymPlanCycle|computeGymPlanRespectingBlocks|fits|dayPlan|todayPlan|ownedFits|ownedLimits)\(""")
+        val calls = Regex("""(?<![\w.])(?<!fun )(runGymPlanCycle|computeGymPlanRespectingBlocks|fits|dayPlan|todayPlan|ownedFits|ownedLimits|withLocalTasks)\(""")
         var found = 0
         for (file in sources) {
             val text = file.readLines().filterNot { it.trim().startsWith("*") || it.trim().startsWith("/") }.joinToString("\n")

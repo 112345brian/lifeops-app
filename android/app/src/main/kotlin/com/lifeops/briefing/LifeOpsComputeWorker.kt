@@ -653,9 +653,6 @@ class LifeOpsComputeWorker(
         }
     }
 
-    private fun upcomingBusy(): List<TimeSpan> =
-        Instant.now().let { PhoneCalendar.busy(applicationContext, it, it.plus(Duration.ofDays(120))) }
-
     private suspend fun doComputeTick(): Result {
         // Unconditional, same as the old worker: a stuck optimistic
         // completion (PendingRemovals.kt) must revert even with zero
@@ -734,7 +731,7 @@ class LifeOpsComputeWorker(
             Log.i(TAG, "FlowSavvy is not configured: running a partial compute tick (no coursework/gym-plan/chore facts)")
             val rules = RoutineRules.tick(applicationContext, db, now)
             val result = runComputeTick(db, EmptyFlowSavvyFetch, discretionaryDollars, now, systemHealth = systemHealth, rules = rules,
-                hours = planningHours(applicationContext), busy = upcomingBusy())
+                hours = planningHours(applicationContext), busy = upcomingBusy(applicationContext))
             applyComputeTickResult(applicationContext, result)
             val evenings = PhoneCalendar.gymEvenings(applicationContext, now.toLocalDate())
             publishGymPlanAlert(applicationContext, computeGymPlanRespectingBlocks(db, now, busyEvenings = evenings).alert, now.toLocalDate())
@@ -793,7 +790,7 @@ class LifeOpsComputeWorker(
             // tick asked for after it, local alarms included. The next one tries.
             val rules = RoutineRules.tick(applicationContext, db, now)
             runOfflineTick(applicationContext, db, discretionaryDollars, now, systemHealth, rules,
-                planningHours(applicationContext), upcomingBusy())
+                planningHours(applicationContext), upcomingBusy(applicationContext))
             return Result.success()
         }
         FlowSavvyCache.save(applicationContext, fetchResult, now)
@@ -833,7 +830,7 @@ class LifeOpsComputeWorker(
         RuleStore(applicationContext).saveFetched(fetchResult, now)
         val rules = RoutineRules.tick(applicationContext, db, now)
         val result = runComputeTick(db, FlowSavvyFetch { fetchResult }, discretionaryDollars, now, systemHealth = systemHealth, rules = rules,
-            hours = planningHours(applicationContext), busy = upcomingBusy())
+            hours = planningHours(applicationContext), busy = upcomingBusy(applicationContext))
 
         applyComputeTickResult(applicationContext, result)
         return Result.success()

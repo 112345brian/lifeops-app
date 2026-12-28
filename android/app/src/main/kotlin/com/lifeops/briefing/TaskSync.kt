@@ -16,6 +16,8 @@ import com.lifeops.briefing.sync.changes
 import com.lifeops.briefing.sync.hourOp
 import com.lifeops.briefing.sync.hourValues
 import com.lifeops.briefing.sync.materialize
+import com.lifeops.briefing.sync.Fetched
+import com.lifeops.briefing.sync.shareOps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -112,23 +114,38 @@ object TaskSync {
         var changed = false
         val table = tableStamp(db)
         val since = TaskSyncState.load(stateFile).since(remote.id)
+        var state: TaskSyncState? = null
         // The network stays outside the transaction.
-        val fetched = try {
+        try {
             if (since == null && !remote.paired()) {
                 throw SyncException("Wrong sync key, or the computer has not synced yet")
             }
-            remote.fetch(since)
+            shareOps(remote, since, take = { fetched ->
+                val merged = apply(db, remote.id, fetched, stateFile, table, now) { changed = true }
+                state = merged
+                if (changed) onChange()
+                merged.unsent(remote.id)
+            }, sent = { ops -> state!!.sent(remote.id, ops).save(stateFile) })
         } catch (e: IOException) {
+            // What changed here meanwhile is stamped now; after a merge there is nothing left to note.
             record(db, stateFile, now)
             throw e
         }
+        changed
+    }
+
+    /** Takes [fetched] into the table and the state file; [changed] is called for any difference. */
+    private suspend fun apply(
+        db: LifeOpsDatabase, remoteId: String, fetched: Fetched, stateFile: File, table: Int, now: Long,
+        changed: () -> Unit,
+    ): TaskSyncState {
         // Before the cursor is saved, so a crash fetches them again; applying twice does nothing.
         fetched.routineEdits.sortedBy { it.at }.forEach { edit ->
             // Off ones too: the edit is kept for when it is on again.
             val routine = db.routineDao().everyRoutine().find { it.id == edit.routine } ?: return@forEach
             val constraints = edit.applyTo(routine.constraintsJson) ?: return@forEach
             db.routineDao().upsert(routine.copy(constraintsJson = constraints))
-            changed = true
+            changed()
         }
         // In one transaction, so an edit made meanwhile cannot be written over.
         val state = db.withTransaction {
@@ -144,7 +161,7 @@ object TaskSync {
             val theirs = hourValues(before.log + fetched.ops)
             val myHours = hours.values.filter { row -> theirs[row.key].let { it == null || row.changedAt > it.at } }
                 .map { hourOp(before.device, it.changedAt, it.key, it.value) }
-            val merged = before.merge(mine + myHours).received(remote.id, fetched).copy(table = table)
+            val merged = before.merge(mine + myHours).received(remoteId, fetched).copy(table = table)
             // Saved before the table changes, so a delete is never forgotten.
             merged.save(stateFile)
             val tasks = materialize(merged.log)
@@ -153,7 +170,7 @@ object TaskSync {
                 val old = current[task.id]
                 if (old != entity) {
                     if (old == null) repository.insert(entity) else repository.save(entity)
-                    changed = true
+                    changed()
                 }
             }
             val kept = tasks.mapTo(mutableSetOf()) { it.id }
@@ -161,24 +178,18 @@ object TaskSync {
             val deleted = merged.log.filter { it.set == null }.mapTo(mutableSetOf()) { it.id }
             current.keys.filter { it !in kept && it in deleted }.forEach {
                 repository.delete(it)
-                changed = true
+                changed()
             }
             val newHours = hourValues(merged.log).map { (key, it) -> HourSettingEntity(key, it.value, it.at) }
                 .filter { it != hours[it.key] }
             if (newHours.isNotEmpty()) {
                 hourDao.put(newHours)
-                if (newHours.any { it.value != hours[it.key]?.value }) changed = true
+                if (newHours.any { it.value != hours[it.key]?.value }) changed()
             }
             merged.copy(base = tasks)
         }
         state.save(stateFile)
-        if (changed) onChange()
-        val unsent = state.unsent(remote.id)
-        if (unsent.isNotEmpty()) {
-            remote.create(unsent)
-            state.sent(remote.id, unsent).save(stateFile)
-        }
-        changed
+        return state
     }
 
     /**
@@ -216,15 +227,75 @@ object TaskSync {
 }
 
 internal fun OwnedTaskEntity.toSync() = SyncTask(
-    id, title, estimatedDurationMillis, completedDurationMillis, earliestStartEpochMillis, deadlineEpochMillis,
-    priority, completed, splittable, minimumBlockMillis, dependenciesJson, pinnedBlocksJson, recurrenceJson,
-    sourceProvider, sourceId, sourceJson, spentJson, partsJson, kind, estimateGuessed, shape, itemsJson, claudeMillis, claudeWhy, sheet,
-    listName, hoursSpec, wholeBlock, dropIfMissed, notes, location, colour, bufferBeforeMinutes, bufferAfterMinutes,
+    id = id,
+    title = title,
+    estimatedDurationMillis = estimatedDurationMillis,
+    completedDurationMillis = completedDurationMillis,
+    earliestStartEpochMillis = earliestStartEpochMillis,
+    deadlineEpochMillis = deadlineEpochMillis,
+    priority = priority,
+    completed = completed,
+    splittable = splittable,
+    minimumBlockMillis = minimumBlockMillis,
+    dependenciesJson = dependenciesJson,
+    pinnedBlocksJson = pinnedBlocksJson,
+    recurrenceJson = recurrenceJson,
+    sourceProvider = sourceProvider,
+    sourceId = sourceId,
+    sourceJson = sourceJson,
+    spentJson = spentJson,
+    partsJson = partsJson,
+    kind = kind,
+    estimateGuessed = estimateGuessed,
+    shape = shape,
+    itemsJson = itemsJson,
+    claudeMillis = claudeMillis,
+    claudeWhy = claudeWhy,
+    sheet = sheet,
+    listName = listName,
+    hoursSpec = hoursSpec,
+    wholeBlock = wholeBlock,
+    dropIfMissed = dropIfMissed,
+    notes = notes,
+    location = location,
+    colour = colour,
+    bufferBeforeMinutes = bufferBeforeMinutes,
+    bufferAfterMinutes = bufferAfterMinutes,
 )
 
 internal fun SyncTask.toEntity() = OwnedTaskEntity(
-    id, title, estimatedDurationMillis, completedDurationMillis, earliestStartEpochMillis, deadlineEpochMillis,
-    priority, completed, splittable, minimumBlockMillis, dependenciesJson, pinnedBlocksJson, recurrenceJson,
-    sourceProvider, sourceId, sourceJson, spentJson, partsJson, kind, estimateGuessed, shape, itemsJson, claudeMillis, claudeWhy, sheet,
-    listName, hoursSpec, wholeBlock, dropIfMissed, notes, location, colour, bufferBeforeMinutes, bufferAfterMinutes,
+    id = id,
+    title = title,
+    estimatedDurationMillis = estimatedDurationMillis,
+    completedDurationMillis = completedDurationMillis,
+    earliestStartEpochMillis = earliestStartEpochMillis,
+    deadlineEpochMillis = deadlineEpochMillis,
+    priority = priority,
+    completed = completed,
+    splittable = splittable,
+    minimumBlockMillis = minimumBlockMillis,
+    dependenciesJson = dependenciesJson,
+    pinnedBlocksJson = pinnedBlocksJson,
+    recurrenceJson = recurrenceJson,
+    sourceProvider = sourceProvider,
+    sourceId = sourceId,
+    sourceJson = sourceJson,
+    spentJson = spentJson,
+    partsJson = partsJson,
+    kind = kind,
+    estimateGuessed = estimateGuessed,
+    shape = shape,
+    itemsJson = itemsJson,
+    claudeMillis = claudeMillis,
+    claudeWhy = claudeWhy,
+    sheet = sheet,
+    listName = listName,
+    hoursSpec = hoursSpec,
+    wholeBlock = wholeBlock,
+    dropIfMissed = dropIfMissed,
+    notes = notes,
+    location = location,
+    colour = colour,
+    bufferBeforeMinutes = bufferBeforeMinutes,
+    bufferAfterMinutes = bufferAfterMinutes,
 )

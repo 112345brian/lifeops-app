@@ -1,5 +1,8 @@
 package com.lifeops.briefing
 
+import java.time.Instant
+import com.lifeops.briefing.scheduling.TimeSpan
+import com.lifeops.briefing.data.PhoneCalendar
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +34,10 @@ suspend fun localTasksChanged(context: Context) {
     ReminderOutputs.sync(context)
     LifeOpsComputeWorker.enqueueOnce(context, ExistingWorkPolicy.APPEND_OR_REPLACE)
 }
+
+/** The phone calendar's taken time, as far ahead as warnings look. */
+fun upcomingBusy(context: Context): List<TimeSpan> =
+    Instant.now().let { PhoneCalendar.busy(context, it, it.plus(Duration.ofDays(120))) }
 
 /** The time tasks can have each day, and the named scheduling hours; set in Settings. */
 fun planningHours(context: Context): WorkHours {

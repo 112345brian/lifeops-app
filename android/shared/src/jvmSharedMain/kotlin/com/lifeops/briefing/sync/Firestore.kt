@@ -25,37 +25,6 @@ import java.util.zip.GZIPOutputStream
 /** The two values of google-services.json that the REST API needs. */
 class FirebaseProject(val projectId: String, val apiKey: String)
 
-/** A failure in words fit to show. */
-class SyncException(message: String, cause: Throwable? = null) : IOException(message, cause)
-
-/** What arrived since the last fetch. [ids] are the documents they came in. */
-class Fetched(
-    val ops: List<TaskOp>,
-    val ids: Set<String>,
-    val cursor: String?,
-    /** Requests to ask Claude that came in the same way; only the computer acts on them. */
-    val asks: List<Ask> = emptyList(),
-    /** The phone's newest push address, if one came in. */
-    val pushToken: String? = null,
-    /** Routine windows changed on the computer; only the phone acts on them. */
-    val routineEdits: List<RoutineEdit> = emptyList(),
-    /** Attachments and what became of proposals, that came in the same way. */
-    val notes: List<Attachment> = emptyList(),
-)
-
-/** Where operations are shared. Every call throws [IOException] on failure. */
-interface OpsRemote {
-    val id: String
-
-    /** Whether a computer has ever announced itself under this key. */
-    fun paired(): Boolean
-
-    fun fetch(since: String?): Fetched
-
-    /** Adds operations; adding one that is already there succeeds. */
-    fun create(ops: List<TaskOp>)
-}
-
 /** The document an operation lives in. The same on every device and every try. */
 fun opId(op: TaskOp): String {
     val parts = JSONArray().put(op.device).put(op.at).put(op.id)

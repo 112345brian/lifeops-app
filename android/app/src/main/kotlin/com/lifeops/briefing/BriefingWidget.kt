@@ -123,7 +123,7 @@ class BriefingWidget : GlanceAppWidget() {
 
             GlanceTheme {
                 BriefingContent(briefing.withoutRoutines(off),
-                    withLocalTasks(nextTasks.withoutRoutines(off), owned, planningHours(context)), config, phoneWeather = phoneWeather, ruleLabels = ruleLabels,
+                    withLocalTasks(nextTasks.withoutRoutines(off), owned, planningHours(context), busy = upcomingBusy(context)), config, phoneWeather = phoneWeather, ruleLabels = ruleLabels,
                     cadence = socialCadence(routines))
             }
         }
