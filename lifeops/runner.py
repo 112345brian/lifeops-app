@@ -10,7 +10,7 @@ Run:  python -m lifeops.runner          # all wired domains
 """
 import sys, os, re, io, json, datetime, contextlib, requests
 from . import config, ntfy, notify, gather, lock, history, fcm
-from . import state_store
+from . import coursework, state_store
 from .flowsavvy import FlowSavvy
 from .ynab import YNAB
 from .domains._shared import (_save_json_atomic, _alert_once, _push_with_ack,
@@ -378,7 +378,7 @@ def main():
         lock.release()
 
 def _run():
-    fs = FlowSavvy()
+    fs = coursework.route(FlowSavvy())
     yn = YNAB()
     now = datetime.datetime.now()
     _DIRTY[0] = False
