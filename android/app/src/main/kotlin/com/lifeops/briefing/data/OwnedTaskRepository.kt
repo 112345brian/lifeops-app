@@ -1,5 +1,7 @@
 package com.lifeops.briefing.data
 
+import com.lifeops.briefing.withTotal
+import com.lifeops.briefing.defaultEstimateMillis
 import com.lifeops.briefing.tasks.cleanTitle
 import com.lifeops.briefing.tasks.completedWithRepeat
 import androidx.room.withTransaction
@@ -19,6 +21,7 @@ import com.lifeops.briefing.logEntries
 import com.lifeops.briefing.logJson
 import com.lifeops.briefing.partMarks
 import com.lifeops.briefing.partsJson
+import com.lifeops.briefing.unbreak
 import java.util.UUID
 import org.json.JSONArray
 
@@ -81,6 +84,7 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
     /** Puts what has been learned into open tasks: those whose estimate the user never
      * gave, and those broken into steps or items. */
     suspend fun applyLearned() = database.withTransaction {
+        defaultEstimateMillis = database.hourSets().defaultEstimate
         val all = database.ownedTaskDao().getAll()
         val estimates = Learning(all.map { it.toSync() }).replan()
         all.forEach { task ->
@@ -95,6 +99,15 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
     suspend fun change(id: String, edit: (SyncTask) -> SyncTask): OwnedTaskEntity = database.withTransaction {
         val task = requireNotNull(database.ownedTaskDao().getById(id)) { "Unknown task: $id" }
         database.ownedTaskDao().update(edit(task.toSync()).toEntity())
+        applyLearned()
+        requireNotNull(database.ownedTaskDao().getById(id))
+    }
+
+    /** Back to the one plain task [id] was before it was broken down; see [com.lifeops.briefing.unbreak]. */
+    suspend fun unbreak(id: String, recovered: Long? = null): OwnedTaskEntity = database.withTransaction {
+        val all = database.ownedTaskDao().getAll().map { it.toSync() }
+        val task = requireNotNull(all.find { it.id == id }) { "Unknown task: $id" }
+        database.ownedTaskDao().update(unbreak(task, Learning(all).plan(task), recovered).toEntity())
         applyLearned()
         requireNotNull(database.ownedTaskDao().getById(id))
     }
@@ -141,7 +154,15 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
             val mine = was.saving(title, durationMillis, deadlineEpochMillis, priority, recurrence, kind, estimateGuessed, options)
             current.toSync().withChanges(untouched.toSync(), mine.toSync()).toEntity()
         }
-        saved.also { database.ownedTaskDao().update(it) }
+        database.ownedTaskDao().update(saved)
+        // A total typed for a broken down task is shared out among its open items.
+        if (saved.shape == null || saved.estimatedDurationMillis == current.estimatedDurationMillis) return@withTransaction saved
+        val all = database.ownedTaskDao().getAll().map { it.toSync() }
+        val before = current.toSync()
+        val shared = withTotal(saved.toSync(), saved.estimatedDurationMillis, Learning(all).plan(before))
+        database.ownedTaskDao().update(shared.toEntity())
+        applyLearned()
+        requireNotNull(database.ownedTaskDao().getById(id))
     }
 
     private suspend fun OwnedTaskEntity.with(options: TaskOptions, now: Long): OwnedTaskEntity {

@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.sync.SyncTask
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.runtime.Composable
@@ -54,9 +55,11 @@ class DesktopBreakdownHost(
 )
 
 @Composable
-fun DesktopBreakdown(task: String, host: DesktopBreakdownHost) {
+fun DesktopBreakdown(shown: SyncTask, host: DesktopBreakdownHost) {
+    val task = shown.id
     val data = host.data
     BreakdownPanel(
+        shown,
         data.attachments[task].orEmpty()
             .map { AttachmentRow(it, "Arriving".takeIf { _ -> task in data.pending && it.size > 0 }) },
         data.proposals[task], data.statuses[task], host.problem?.takeIf { it.first == task }?.second, host.actions(task),

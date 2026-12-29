@@ -1,9 +1,11 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.withTotal
+import com.lifeops.briefing.scheduling.ESTIMATE_KEY
 import com.lifeops.briefing.tasks.cleanTitle
 import com.lifeops.briefing.tasks.completedWithRepeat
 import com.lifeops.briefing.tasks.parseDueAt
-import com.lifeops.briefing.DEFAULT_ESTIMATE_MILLIS
+import com.lifeops.briefing.defaultEstimateMillis
 import com.lifeops.briefing.MAX_LOG_MILLIS
 import com.lifeops.briefing.availability.RoutineGate
 import com.lifeops.briefing.availability.checkedDependencies
@@ -22,7 +24,10 @@ import com.lifeops.briefing.withDetails
 import com.lifeops.briefing.logEntries
 import com.lifeops.briefing.logJson
 import com.lifeops.briefing.partMarks
+import com.lifeops.briefing.Learning
 import com.lifeops.briefing.partsJson
+import com.lifeops.briefing.sync.estimateBeforeBreakdown
+import com.lifeops.briefing.unbreak
 import com.lifeops.briefing.suggestKind
 import com.lifeops.briefing.data.reanchored
 import com.lifeops.briefing.data.SNAPSHOT_FILE_NAME
@@ -78,8 +83,8 @@ class TaskStore(
     private val stateFile = File(stateDir, "tasks-state.jsonl")
 
     /** A request made on this computer, for the watcher to act on. */
-    fun ask(task: String?, at: Long, breakdown: Boolean = false) =
-        locked { appendAsks(stateDir, listOf(Ask.new(task, at, breakdown))) }
+    fun ask(task: String?, at: Long, breakdown: Boolean = false, estimate: Boolean = false) =
+        locked { appendAsks(stateDir, listOf(Ask.new(task, at, breakdown, estimate))) }
 
     fun list(): TaskList = change { it }.copy(timers = timers())
 
@@ -102,6 +107,8 @@ class TaskStore(
             }
             if (ops.isNotEmpty()) state.merge(ops).save(stateFile)
         }
+        // Estimates the app filled in follow a new default at once.
+        if (ESTIMATE_KEY in changes) list()
     }
 
     /**
@@ -170,7 +177,7 @@ class TaskStore(
         val task = SyncTask(
             id = id,
             title = name,
-            estimatedDurationMillis = minutes?.let(::millisFor) ?: DEFAULT_ESTIMATE_MILLIS,
+            estimatedDurationMillis = minutes?.let(::millisFor) ?: hourSets().defaultEstimate,
             earliestStartEpochMillis = from ?: now(),
             deadlineEpochMillis = deadline,
             priority = checkedPriority(priority),
@@ -353,6 +360,7 @@ class TaskStore(
     private fun change(edit: (List<SyncTask>) -> List<SyncTask>): TaskList = locked {
         val loaded = TaskSyncState.load(stateFile)
         val before = materialize(loaded.log)
+        defaultEstimateMillis = setsOf(loaded).defaultEstimate
         val state = loaded.merge(changes(loaded.log, before, replan(edit(before)), loaded.device, now()))
         // Reading is not a reason to rewrite the only copy.
         if (state != loaded || !stateFile.exists()) state.save(stateFile)
@@ -363,6 +371,15 @@ class TaskStore(
     /** A change to the steps, items or whose estimate counts. */
     fun update(id: String, edit: (SyncTask) -> SyncTask): SyncTask {
         editOne(id) { task, _ -> edit(task) }
+        return requireNotNull(list().tasks.find { it.id == id }) { "No such task" }
+    }
+
+    /** Back to the one plain task [id] was before it was broken down; see [com.lifeops.briefing.unbreak]. */
+    fun unbreak(id: String): SyncTask {
+        editOne(id) { task, all ->
+            val recovered = estimateBeforeBreakdown(TaskSyncState.load(stateFile).log, id)
+            unbreak(task, Learning(all).plan(task), recovered)
+        }
         return requireNotNull(list().tasks.find { it.id == id }) { "No such task" }
     }
 

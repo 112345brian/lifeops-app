@@ -2,6 +2,8 @@ package com.lifeops.briefing.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
@@ -40,9 +42,13 @@ import com.lifeops.briefing.withItem
 private const val SHOWN = 3
 
 /** The estimate in use, the steps or items, and how to change them. The same on
- * phone and computer. [change] applies to the task; [finish] records an item. */
+ * phone and computer. [change] applies to the task; [finish] records an item;
+ * [unbreak] makes it one plain task again. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TaskBreakdown(task: SyncTask, plan: Plan, change: ((SyncTask) -> SyncTask) -> Unit, finish: (String) -> Unit) {
+fun TaskBreakdown(
+    task: SyncTask, plan: Plan, change: ((SyncTask) -> SyncTask) -> Unit, finish: (String) -> Unit, unbreak: () -> Unit,
+) {
     var setting by remember(task.id) { mutableStateOf(false) }
     var editing by remember(task.id) { mutableStateOf<ItemPlan?>(null) }
     var all by remember(task.id) { mutableStateOf(false) }
@@ -51,7 +57,10 @@ fun TaskBreakdown(task: SyncTask, plan: Plan, change: ((SyncTask) -> SyncTask) -
         Text("Parts: " + parts.joinToString(", ") { "${it.first} ${durationWords(it.second)}" },
             style = MaterialTheme.typography.bodySmall)
     }
-    if (task.completed) return
+    if (task.completed) {
+        if (task.shape != null) UndoBreakdown(task, unbreak)
+        return
+    }
     Column {
         Text(plan.estimate.label(), style = MaterialTheme.typography.bodySmall)
         val open = plan.items.filter { !it.done }
@@ -71,7 +80,7 @@ fun TaskBreakdown(task: SyncTask, plan: Plan, change: ((SyncTask) -> SyncTask) -
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             val finished = plan.items.size - open.size
             if (plan.items.size > SHOWN || finished > 0) {
                 TextButton(onClick = { all = !all }) {
@@ -87,10 +96,25 @@ fun TaskBreakdown(task: SyncTask, plan: Plan, change: ((SyncTask) -> SyncTask) -
             if (task.shape == null && plan.estimate.source != Source.APP) {
                 TextButton(onClick = { change(::useSuggestion) }) { Text("Use suggestion") }
             }
+            if (task.shape != null) UndoBreakdown(task, unbreak)
         }
     }
     if (setting) BreakdownDialog(task, plan, { setting = false }, change)
     editing?.let { row -> ItemDialog(task, row, { editing = null }, change) }
+}
+
+@Composable
+private fun UndoBreakdown(task: SyncTask, unbreak: () -> Unit) {
+    var asking by remember(task.id) { mutableStateOf(false) }
+    TextButton(onClick = { asking = true }) { Text("Undo breakdown") }
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text("Undo breakdown?") },
+            confirmButton = { TextButton(onClick = { asking = false; unbreak() }) { Text("Undo") } },
+            dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
+        )
+    }
 }
 
 @Composable
@@ -108,7 +132,7 @@ private fun BreakdownDialog(task: SyncTask, plan: Plan, close: () -> Unit, chang
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(null to "Plain", STEPS to "Steps", UNITS to "Items").forEach { (value, label) ->
+                    listOfNotNull((null to "Plain").takeIf { task.shape == null }, STEPS to "Steps", UNITS to "Items").forEach { (value, label) ->
                         FilterChip(selected = shape == value, onClick = { shape = value }, label = { Text(label) })
                     }
                 }
@@ -131,8 +155,7 @@ private fun BreakdownDialog(task: SyncTask, plan: Plan, close: () -> Unit, chang
                     val shaped = when (chosen) {
                         UNITS -> asUnits(task, number!!)
                         STEPS -> asSteps(task, parsed, byClaude = false)
-                        // A plain task again: its estimate is the suggestion's to fill.
-                        else -> if (task.shape == null) task else useSuggestion(task.copy(shape = null))
+                        else -> task
                     }
                     shaped.copy(sheet = link)
                 }

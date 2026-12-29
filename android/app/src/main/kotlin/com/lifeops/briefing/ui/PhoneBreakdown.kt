@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.sync.SyncTask
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -27,7 +28,8 @@ import kotlin.coroutines.cancellation.CancellationException
 
 /** "Break down" on a task. Claude runs on the computer, so this needs sync. */
 @Composable
-internal fun PhoneBreakdown(task: String, repository: OwnedTaskRepository) {
+internal fun PhoneBreakdown(shown: SyncTask, repository: OwnedTaskRepository) {
+    val task = shown.id
     val context = LocalContext.current
     if (!PhoneCloud.isOn(context)) return
     val scope = rememberCoroutineScope()
@@ -55,10 +57,13 @@ internal fun PhoneBreakdown(task: String, repository: OwnedTaskRepository) {
         override fun addLink(url: String) = PhoneBreakdowns.addLink(context, task, url)
         override fun addNote(text: String) = PhoneBreakdowns.addNote(context, task, text)
         override fun remove(id: String) = PhoneBreakdowns.remove(context, task, id)
-        override fun accept(proposal: Proposal, kept: List<ProposedStep>) {
+        override fun askTotal() {
+            scope.launch { PhoneAsks.send(context, task, breakdown = true, estimate = true) }
+        }
+        override fun accept(proposal: Proposal, kept: List<ProposedStep>, keepTotal: Boolean) {
             scope.launch {
                 try {
-                    repository.change(task) { acceptProposal(it, proposal.shape, kept) }
+                    repository.change(task) { acceptProposal(it, proposal.shape, kept, keepTotal) }
                     PhoneBreakdowns.decide(context, proposal, ProposalState.ACCEPTED)
                     problem = null
                     localTasksChanged(context)
@@ -72,6 +77,7 @@ internal fun PhoneBreakdown(task: String, repository: OwnedTaskRepository) {
         override fun reject(proposal: Proposal) = PhoneBreakdowns.decide(context, proposal, ProposalState.REJECTED)
     }
     BreakdownPanel(
+        shown,
         current.rows(task), current.proposal(task),
         breakdownStatus(last?.ask, last?.status, maxOf(now, System.currentTimeMillis())), problem, actions,
     )

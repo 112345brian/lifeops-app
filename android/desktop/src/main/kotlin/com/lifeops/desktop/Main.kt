@@ -126,6 +126,7 @@ fun main() = application {
                 override fun change(id: String, edit: (SyncTask) -> SyncTask) = run { update(id, edit) }
                 override fun remember(made: List<Choice>) = run { changeHours(remembering(storedHours(), made)) }
                 override fun finishItem(id: String, item: String) = run { finishItem(id, item) }
+                override fun undoBreakdown(id: String) = run { unbreak(id) }
                 override fun addAt(title: String, minutes: Long, locked: TimeSpan?) = run {
                     val task = add(title, minutes)
                     if (locked != null) update(task.id) { lockedTo(it, locked) }
@@ -165,8 +166,11 @@ fun main() = application {
             override fun addLink(url: String) = attaching(task) { attachments.addLink(task, url) }
             override fun addNote(text: String) = attaching(task) { attachments.addNote(task, text) }
             override fun remove(id: String) = attaching(task) { attachments.remove(id) }
-            override fun accept(proposal: Proposal, kept: List<ProposedStep>) = attaching(task) {
-                store.update(task) { acceptProposal(it, proposal.shape, kept) }
+            override fun askTotal() = attaching(task) {
+                store.ask(task, System.currentTimeMillis(), breakdown = true, estimate = true)
+            }
+            override fun accept(proposal: Proposal, kept: List<ProposedStep>, keepTotal: Boolean) = attaching(task) {
+                store.update(task) { acceptProposal(it, proposal.shape, kept, keepTotal) }
                 attachments.decide(proposal.id, ProposalState.ACCEPTED)
             }
             override fun reject(proposal: Proposal) = attaching(task) {

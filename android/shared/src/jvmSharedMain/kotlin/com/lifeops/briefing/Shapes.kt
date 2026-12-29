@@ -29,6 +29,10 @@ private const val UNIT_PRIOR = 10 * 60_000L
 private const val STEP_PRIOR = 30 * 60_000L
 const val MAX_ITEMS = 200
 
+/** A removed item that only remembers, for [unbreak], what the task was before:
+ * "user" its given estimate (0 for none), "order" which breakdown this is. */
+private const val WAS = "_was"
+
 /**
  * A step or one item of a set. Every property ever set stays in [SyncTask.itemsJson],
  * zero or blank meaning none, so that taking a value back reaches other devices.
@@ -100,8 +104,97 @@ fun asUnits(task: SyncTask, count: Int): SyncTask {
     val there = itemMap(task.itemsJson)
     there.keys.filter { (it.toIntOrNull() ?: Int.MAX_VALUE) > count }.forEach { out = out.withItem(it, "gone" to true) }
     (1..count).forEach { n -> out = out.withItem("$n", "order" to n, "gone" to false) }
-    return out
+    return out.remembering(task)
 }
+
+/** Notes what [before] was, when this breaks a plain task down. */
+private fun SyncTask.remembering(before: SyncTask): SyncTask {
+    if (before.shape != null) return this
+    val count = (itemMap(before.itemsJson)[WAS]?.get("order") as? Number)?.toInt() ?: 0
+    return withItem(
+        WAS, "gone" to true, "order" to count + 1,
+        "user" to if (before.estimateGuessed) 0L else before.estimatedDurationMillis,
+    )
+}
+
+/**
+ * [task] as the one plain task it was, however many of its steps or items are done.
+ * The time of finished ones stays as work done, under their names; the rest goes.
+ * [plan] is the task's own, for what a ticked but untimed one was worth. A
+ * breakdown older than the note of the estimate takes [recovered], or keeps the
+ * total. Removed items stay marked gone, so that other devices drop them too.
+ */
+fun unbreak(task: SyncTask, plan: Plan, recovered: Long? = null): SyncTask {
+    if (task.shape == null) return task
+    val all = itemMap(task.itemsJson)
+    val was = all[WAS]
+    val generation = (was?.get("order") as? Number)?.toInt() ?: 0
+    val times = marked(task)
+    val names = items(task).associate { item ->
+        item.id.lowercase() to cleanPart(itemLabel(task.shape, item).trimStart('#'))
+    }
+    val marks = partMarks(task.partsJson).mapValues { (_, part) ->
+        if (part.startsWith("#")) names[part.drop(1).lowercase()].orEmpty() else part
+    }.toMutableMap()
+    var spent = task.spentJson
+    plan.items.filter { it.done && (times[it.item.id.lowercase()] ?: 0) <= 0 }.forEach { row ->
+        val entry = "$CREDIT_SESSION$generation-${row.item.id}"
+        // The figure it was given, else the middle of what the app expected.
+        val worth = row.item.userMillis.takeIf { it > 0 } ?: row.item.claudeMillis.takeIf { it > 0 } ?: row.estimate.typical
+        spent = addLogEntry(spent, entry, worth.coerceIn(1, MAX_LOG_MILLIS))
+        marks[entry] = names[row.item.id.lowercase()].orEmpty()
+    }
+    var out = task.copy(shape = null, spentJson = spent, partsJson = partsJson(marks))
+    all.keys.filter { it != WAS }.forEach {
+        out = out.withItem(it, "gone" to true, "done" to false, "name" to "", "user" to 0L, "claude" to 0L,
+            "effort" to 0, "why" to "")
+    }
+    if (task.estimateGuessed) return out
+    val given = (was?.get("user") as? Number)?.toLong()?.takeIf { it > 0 } ?: recovered
+    return given?.let { out.copy(estimatedDurationMillis = it) } ?: out
+}
+
+/** Ticked items with no timed session: work done that the log does not hold. */
+private fun tickedMillis(task: SyncTask): Long {
+    val times = marked(task)
+    return items(task).filter { isDone(it, task) && (times[it.id.lowercase()] ?: 0) <= 0 }
+        .sumOf { it.userMillis.takeIf { m -> m > 0 } ?: it.claudeMillis }
+}
+
+/** Time the finished items took: timed where it was, else their figure. */
+internal fun doneItemsMillis(task: SyncTask): Long {
+    val times = marked(task)
+    val done = items(task).filter { isDone(it, task) }.map { it.id.lowercase() }.toSet()
+    return tickedMillis(task) + times.filterKeys { it in done }.values.sum()
+}
+
+/** The total the user gave or accepted, which [unbreak] returns to; the estimate
+ * of a broken down task itself follows what is left. */
+fun acceptedTotal(task: SyncTask): Long =
+    (itemMap(task.itemsJson)[WAS]?.get("user") as? Number)?.toLong()?.takeIf { it > 0 && task.shape != null }
+        ?: task.estimatedDurationMillis
+
+internal fun SyncTask.accepting(total: Long): SyncTask =
+    copy(estimatedDurationMillis = total, estimateGuessed = false).let {
+        if (it.shape == null) it else it.withItem(WAS, "gone" to true, "user" to total)
+    }
+
+/** A total set by hand. The open items of a breakdown share what the finished ones
+ * leave of it, in the proportions they had. */
+fun withTotal(task: SyncTask, millis: Long, plan: Plan): SyncTask {
+    if (task.shape == null) return task.accepting(millis)
+    val open = plan.items.filter { !it.done }
+    if (open.isEmpty()) return task.accepting(millis)
+    val done = doneItemsMillis(task)
+    val minutes = fitMinutes(open.map { it.estimate.typical / 60_000 }, (millis - done) / 60_000)
+    var out = task
+    open.zip(minutes).forEach { (row, m) -> out = out.withItem(row.item.id, "user" to m * 60_000) }
+    return out.accepting(maxOf(millis, done + minutes.sum() * 60_000))
+}
+
+/** Work done and the total it is part of. */
+fun progressOf(task: SyncTask): Pair<Long, Long> =
+    (task.spentDurationMillis + tickedMillis(task)) to acceptedTotal(task)
 
 /** Ends an unnamed portion at the last session of a plain task, so that the first
  * item finished is not recorded as having taken all the time spent before. */
@@ -143,8 +236,8 @@ fun asSteps(task: SyncTask, steps: List<NewStep>, byClaude: Boolean): SyncTask {
             out = out.withItem(id, "user" to millis)
         }
     }
-    itemMap(out.itemsJson).keys.filter { it !in kept }.forEach { out = out.withItem(it, "gone" to true) }
-    return out
+    itemMap(out.itemsJson).keys.filter { it !in kept && it != WAS }.forEach { out = out.withItem(it, "gone" to true) }
+    return out.remembering(task)
 }
 
 /** The same work again: nothing done, and no judgement about the old sheet. */

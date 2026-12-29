@@ -13,6 +13,8 @@ import com.lifeops.briefing.sync.decodeTask
 import com.lifeops.briefing.sync.encode
 import com.lifeops.briefing.toEntity
 import com.lifeops.briefing.TaskSync
+import com.lifeops.briefing.PhoneAsks
+import com.lifeops.briefing.PhoneCloud
 import java.time.LocalTime
 import com.lifeops.briefing.scheduling.TimeSpan
 import androidx.compose.ui.semantics.Role
@@ -371,6 +373,9 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
         Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Surface(Modifier.fillMaxSize()) {
                 TaskEditor(task, busy, past = past, onBadInput = {}, onClose = close,
+                    spark = live?.takeIf { !it.completed && PhoneCloud.isOn(context) }?.let { current ->
+                        { scope.launch { PhoneAsks.send(context, current.id, breakdown = true, estimate = true) }; Unit }
+                    },
                     lists = tasks.mapNotNull { it.listName }.distinct().sorted(),
                     panel = live?.let { current -> @Composable {
                         TaskPanel(current, tasks, now, verdicts[current.id], timers[current.id], block, busy,
@@ -400,18 +405,21 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
                                 override fun change(edit: (SyncTask) -> SyncTask) = command {
                                     repository.change(current.id, edit)
                                 }
+                                override fun undoBreakdown() = command {
+                                    repository.unbreak(current.id, TaskSync.estimateBeforeBreakdown(context, current.id))
+                                }
                                 override fun finishItem(item: String) = command {
                                     // A running timer closes on this item and carries on with the next.
                                     if (current.id in TaskTimers.all(context)) {
                                         TaskTimers.stop(context, repository, current.id, part = "#$item")
                                         TaskTimers.start(context, current.id)
-                                    } else {
-                                        repository.change(current.id) { it.withItem(item, "done" to true) }
                                     }
+                                    // Said outright: an undone or remade item carries "not done".
+                                    repository.change(current.id) { it.withItem(item, "done" to true) }
                                 }
                             },
                             extras = {
-                                PhoneBreakdown(current.id, repository)
+                                PhoneBreakdown(current.toSync(), repository)
                             })
                     } }) { draft ->
                     // The form stays, with what was typed, until the save has worked.

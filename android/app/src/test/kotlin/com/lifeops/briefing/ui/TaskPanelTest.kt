@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.attach.Proposal
+import com.lifeops.briefing.attach.ProposedStep
 import android.app.Application
 import android.os.Looper
 import android.view.View
@@ -49,6 +51,7 @@ class TaskPanelTest {
         override fun setDependencies(ids: List<String>) { calls += "waits $ids" }
         override fun change(edit: (SyncTask) -> SyncTask) { calls += "change" }
         override fun finishItem(item: String) { calls += "item $item" }
+        override fun undoBreakdown() { calls += "unbreak" }
     }
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
@@ -81,6 +84,15 @@ class TaskPanelTest {
         idle()
     }
 
+    /** Presses [label] in the dialog on top, which is a window of its own. */
+    private fun confirm(label: String) {
+        val window = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!
+        root(window.decorView)!!.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
+            .first { it.says(label) && it.config.getOrNull(SemanticsActions.OnClick) != null }
+            .config[SemanticsActions.OnClick].action!!.invoke()
+        idle()
+    }
+
     @Test
     fun `an open task can be worked on`() {
         val screen = show(task)
@@ -88,6 +100,46 @@ class TaskPanelTest {
         assertEquals(listOf("completed true", "start", "log", "delete"), calls)
         for (label in listOf("Waits for", "Steps", "Attachments")) assertTrue(label, screen.has(label))
         assertFalse(screen.has("Edit"))
+    }
+
+    @Test
+    fun `a broken down task can be turned back, finished or not, after a confirmation`() {
+        val broken = task.copy(shape = "steps", itemsJson = """{"a":{"name":"Sort","order":1,"done":true}}""")
+        for (shown in listOf(broken, broken.copy(completed = true))) {
+            calls.clear()
+            val screen = show(shown)
+            screen.press("Undo breakdown")
+            assertTrue(calls.isEmpty())
+            confirm("Undo")
+            assertEquals(listOf("unbreak"), calls)
+        }
+        assertFalse(show(task).has("Undo breakdown"))
+    }
+
+    @Test
+    fun `a proposal keeps the total the user gave unless Claude's is picked`() {
+        val own = SyncTask("t", "Problem set", 600 * 60_000L, earliestStartEpochMillis = 0)
+        val proposal = Proposal("p", "t", 1, "steps", listOf(ProposedStep("Q1", 60), ProposedStep("Q2", 660)))
+        val accepted = mutableListOf<Boolean>()
+        val breakdown = object : BreakdownActions {
+            override fun breakDown() = Unit
+            override fun pickFiles() = Unit
+            override fun addLink(url: String) = Unit
+            override fun addNote(text: String) = Unit
+            override fun remove(id: String) = Unit
+            override fun accept(proposal: Proposal, kept: List<ProposedStep>, keepTotal: Boolean) { accepted += keepTotal }
+            override fun askTotal() = Unit
+            override fun reject(proposal: Proposal) = Unit
+        }
+        FormHost.content = { BreakdownPanel(own, emptyList(), proposal, null, null, breakdown) }
+        val screen = Robolectric.buildActivity(FormHost::class.java).setup().get()
+        idle()
+        assertTrue(screen.has("Yours 10 h"))
+        assertTrue(screen.has("→ 50 min"))
+        screen.press("Accept")
+        screen.press("Claude 12 h")
+        screen.press("Accept")
+        assertEquals(listOf(true, false), accepted)
     }
 
     @Test
@@ -132,7 +184,7 @@ class TaskPanelTest {
     fun `tapping a task opens the editor, which has what the phone adds`() {
         val screen = listOf(File("src/main/kotlin"), File("app/src/main/kotlin")).first { it.exists() }
             .resolve("com/lifeops/briefing/ui/LocalTasksScreen.kt").readText()
-        for (part in listOf("onOpen = { editing = task }", "clickable { editing = task }", "PhoneBreakdown(current.id, repository)", "SwipeRow(handle, onDone")) {
+        for (part in listOf("onOpen = { editing = task }", "clickable { editing = task }", "PhoneBreakdown(current.toSync(), repository)", "SwipeRow(handle, onDone")) {
             assertTrue(part, part in screen)
         }
         assertFalse("Text(\"Edit\")" in screen)

@@ -1,5 +1,7 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.data.OwnedTaskRepository
+import com.lifeops.briefing.scheduling.ESTIMATE_KEY
 import java.time.Instant
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.data.PhoneCalendar
@@ -79,5 +81,7 @@ fun rememberPlanningHours(): WorkHours {
 
 /** A change to the named scheduling hours, such as [com.lifeops.briefing.scheduling.nameChange]. */
 suspend fun saveHourSettings(context: Context, changes: Map<String, String>) {
-    LifeOpsDatabase.getInstance(context).setHourSettings(changes)
+    val db = LifeOpsDatabase.getInstance(context)
+    db.setHourSettings(changes)
+    if (ESTIMATE_KEY in changes) OwnedTaskRepository(db).applyLearned()
 }

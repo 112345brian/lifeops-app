@@ -1,5 +1,15 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilterChip
+import com.lifeops.briefing.attach.fittedMinutes
+import com.lifeops.briefing.attach.TOTAL
+import com.lifeops.briefing.acceptedTotal
+import com.lifeops.briefing.sync.SyncTask
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,13 +63,15 @@ interface BreakdownActions {
     fun addLink(url: String)
     fun addNote(text: String)
     fun remove(id: String)
-    fun accept(proposal: Proposal, kept: List<ProposedStep>)
+    fun accept(proposal: Proposal, kept: List<ProposedStep>, keepTotal: Boolean)
+    fun askTotal()
     fun reject(proposal: Proposal)
 }
 
 /** "Break down", what is attached, and the proposal waiting to be reviewed. The same on phone and computer. */
 @Composable
 fun BreakdownPanel(
+    task: SyncTask,
     attachments: List<AttachmentRow>,
     proposal: Proposal?,
     status: BreakdownStatus?,
@@ -99,14 +111,21 @@ fun BreakdownPanel(
             Text(it.text, style = MaterialTheme.typography.bodyMedium,
                 color = if (it.bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
         }
-        proposal?.takeIf { it.state == ProposalState.PENDING }?.let { key(it.id) { ProposalReview(it, actions) } }
+        proposal?.takeIf { it.state == ProposalState.PENDING }?.let { key(it.id) { ProposalReview(task, it, actions) } }
     }
 }
 
 private data class ProposalLine(val name: String, val minutes: String, val why: String, val claude: Long)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ProposalReview(proposal: Proposal, actions: BreakdownActions) {
+private fun ProposalReview(task: SyncTask, proposal: Proposal, actions: BreakdownActions) {
+    if (proposal.shape == TOTAL) {
+        TotalReview(proposal, actions)
+        return
+    }
+    // A total the user gave is kept unless they take Claude's.
+    var keep by remember { mutableStateOf(!task.estimateGuessed) }
     var lines by remember { mutableStateOf(proposal.steps.map { ProposalLine(it.name, "${it.minutes}", it.why, it.claude) }) }
     var answer by remember { mutableStateOf("") }
     val kept = lines.mapNotNull { line ->
@@ -116,17 +135,34 @@ private fun ProposalReview(proposal: Proposal, actions: BreakdownActions) {
     fun change(index: Int, line: ProposalLine) {
         lines = lines.mapIndexed { i, old -> if (i == index) line else old }
     }
+    val fitted = fittedMinutes(task, kept, keep)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (lines.isNotEmpty()) {
-            Text("Proposed · ${durationWords(kept.sumOf { it.minutes } * 60_000)}", style = MaterialTheme.typography.titleSmall)
+        if (kept.isNotEmpty()) {
+            val mine = acceptedTotal(task)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = keep, onClick = { keep = true }, label = {
+                    Text("${if (task.estimateGuessed) "Default" else "Yours"} ${durationWords(mine)}")
+                })
+                FilterChip(selected = !keep, onClick = { keep = false }, label = {
+                    Text("Claude ${durationWords(fittedMinutes(task, kept, false).sum() * 60_000)}")
+                })
+            }
+            // More steps than the total has room for.
+            if (keep && fitted.sum() * 60_000 > mine) {
+                Text("Needs ${durationWords(fitted.sum() * 60_000)}", style = MaterialTheme.typography.bodySmall)
+            }
         }
+        var shown = 0
         lines.forEachIndexed { index, line ->
+            val valid = line.name.isNotBlank() && line.minutes.trim().toLongOrNull()?.let { it in 1..100_000 } == true
+            val share = if (valid) fitted.getOrNull(shown++) else null
             // The name has its own row and wraps, so all of it can be read.
             OutlinedTextField(line.name, { change(index, line.copy(name = it.replace("\n", " "))) },
                 modifier = Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 OutlinedTextField(line.minutes, { change(index, line.copy(minutes = it)) }, singleLine = true,
                     label = { Text("Min") }, modifier = Modifier.width(112.dp))
+                if (keep && share != null) Text("→ ${durationWords(share * 60_000)}")
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = { lines = lines.filterIndexed { i, _ -> i != index } }) { Text("✕") }
             }
@@ -143,8 +179,29 @@ private fun ProposalReview(proposal: Proposal, actions: BreakdownActions) {
             }) { Text("Send") }
         }
         Row {
-            TextButton(enabled = kept.isNotEmpty(), onClick = { actions.accept(proposal, kept) }) { Text("Accept") }
+            TextButton(enabled = kept.isNotEmpty(), onClick = { actions.accept(proposal, kept, keep) }) { Text("Accept") }
             TextButton(onClick = { actions.reject(proposal) }) { Text("Reject") }
         }
+    }
+}
+
+@Composable
+private fun TotalReview(proposal: Proposal, actions: BreakdownActions) {
+    val step = proposal.steps.firstOrNull() ?: return
+    Column {
+        Text("Claude ${durationWords(step.minutes * 60_000)}", style = MaterialTheme.typography.titleSmall)
+        if (step.why.isNotEmpty()) Text(step.why, style = MaterialTheme.typography.bodySmall)
+        Row {
+            TextButton(onClick = { actions.accept(proposal, proposal.steps, false) }) { Text("Use") }
+            TextButton(onClick = { actions.reject(proposal) }) { Text("Reject") }
+        }
+    }
+}
+
+/** Asks Claude for the task's total; nothing changes until the answer is taken. */
+@Composable
+fun AskTotal(onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.semantics { contentDescription = "Ask Claude for a total" }) {
+        Text("✨", color = MaterialTheme.colorScheme.primary)
     }
 }

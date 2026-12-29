@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.AskTotal
 import com.lifeops.briefing.ui.BLOCK_PRESETS
 import com.lifeops.briefing.ui.DurationDialog
 import com.lifeops.briefing.ui.HourChips
@@ -105,6 +106,8 @@ internal fun TaskForm(
     onClose: () -> Unit,
     /** An existing task's state and actions, above its fields. */
     panel: (@Composable () -> Unit)? = null,
+    /** Asks Claude for the total; null where nothing can. */
+    spark: (() -> Unit)? = null,
     onSave: (TaskFormResult) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
@@ -116,7 +119,8 @@ internal fun TaskForm(
     var title by remember { mutableStateOf(task?.title.orEmpty()) }
     var asTyped by remember { mutableStateOf(false) }
     // Null until the user gives one; what is shown meanwhile is learned.
-    var pickedMinutes by remember {
+    // A total taken or rescaled meanwhile replaces what the form held.
+    var pickedMinutes by remember(task?.takeIf { !it.estimateGuessed }?.estimatedDurationMillis) {
         mutableStateOf(task?.takeIf { !it.estimateGuessed }?.let { it.estimatedDurationMillis / 60_000 })
     }
     var typedKind by remember { mutableStateOf(task?.let { it.kind.orEmpty() }) }
@@ -228,6 +232,7 @@ internal fun TaskForm(
                     TextButton(onClick = { pickingDuration = true }) {
                         Text(durationWords((minutes?.takeIf { it > 0 } ?: (learned.millis / 60_000)) * 60_000))
                     }
+                    spark?.let { AskTotal(it) }
                 }
                 learned.why?.takeIf { pickedMinutes == null }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 FieldRow("during") { HourChips(sets, hours, { hours = it }) }

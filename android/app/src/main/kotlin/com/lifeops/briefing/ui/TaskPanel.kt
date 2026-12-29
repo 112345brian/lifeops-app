@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.progressLabel
+import com.lifeops.briefing.progressOf
 import com.lifeops.briefing.scheduling.Limit
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -45,6 +47,7 @@ internal interface TaskPanelActions {
     fun setDependencies(ids: List<String>)
     fun change(edit: (SyncTask) -> SyncTask)
     fun finishItem(item: String)
+    fun undoBreakdown()
 }
 
 /** Where a task stands and what can be done with it, above its form.
@@ -81,8 +84,8 @@ internal fun TaskPanel(
         if (isLingering(task.deadlineEpochMillis, task.earliestStartEpochMillis, done, now.toEpochMilli())) {
             Text("Lingering", style = MaterialTheme.typography.bodySmall)
         }
-        if (shownMinutes(task.spentDurationMillis) > 0) {
-            Text("${durationWords(task.spentDurationMillis)} spent", style = MaterialTheme.typography.bodySmall)
+        progressOf(task.toSync()).let { (worked, total) ->
+            if (shownMinutes(worked) > 0) Text(progressLabel(worked, total), style = MaterialTheme.typography.bodySmall)
         }
         block?.takeIf { it.task == task.id }?.let {
             val until = DateTimeFormatter.ofPattern("h:mm a").format(Instant.ofEpochMilli(it.endsAt).atZone(zone))
@@ -126,7 +129,9 @@ internal fun TaskPanel(
             if (!done) WaitsFor(shared, synced, actions::setDependencies)
             TextButton(enabled = !busy, onClick = actions::delete) { Text("Delete") }
         }
-        TaskBreakdown(shared, learning.plan(shared), change = actions::change, finish = actions::finishItem)
-        if (!done && !later) extras()
+        TaskBreakdown(shared, learning.plan(shared), change = actions::change, finish = actions::finishItem,
+            unbreak = actions::undoBreakdown)
+        // Files and notes can be added before the task can be started.
+        if (!done) extras()
     }
 }
