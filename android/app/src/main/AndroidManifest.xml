@@ -69,6 +69,28 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- Voice commands. Any app or assistant may open it; see VoiceActivity for
+             what that does and does not allow. ASSIST lets it be picked as the
+             digital assistant app. -->
+        <activity
+            android:name=".ui.VoiceActivity"
+            android:label="@string/voice_label"
+            android:exported="true"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <action android:name="android.intent.action.VOICE_COMMAND" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <!-- Quick settings tile that opens the add form. Only the system binds it. -->
         <service
             android:name=".AddTaskTile"
