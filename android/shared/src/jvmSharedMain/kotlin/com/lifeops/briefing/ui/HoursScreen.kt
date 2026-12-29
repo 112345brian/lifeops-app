@@ -1,6 +1,7 @@
 package com.lifeops.briefing.ui
 
 import com.lifeops.briefing.scheduling.estimateChange
+import com.lifeops.briefing.scheduling.bufferChange
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
 import com.lifeops.briefing.scheduling.timesText
@@ -227,6 +228,16 @@ private fun SetList(
                 listOf(30L, 60L).forEach { minutes ->
                     FilterChip(selected = sets.defaultEstimate == minutes * 60_000,
                         onClick = { onChange(estimateChange(minutes)) }, label = { Text("$minutes min") })
+                }
+            }
+        }
+
+        Heading("Default buffer")
+        Panel {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0, 5, 15, 30).forEach { minutes ->
+                    FilterChip(selected = sets.bufferMinutes == minutes, onClick = { onChange(bufferChange(minutes)) },
+                        label = { Text(if (minutes == 0) "None" else "$minutes min") })
                 }
             }
         }

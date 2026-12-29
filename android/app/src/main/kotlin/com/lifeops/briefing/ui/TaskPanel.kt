@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +48,8 @@ internal interface TaskPanelActions {
     /** The next Pomodoro block, after a break. */
     fun nextBlock()
     fun setDependencies(ids: List<String>)
+    /** Adds a task that waits for this one. */
+    fun addNext()
     fun change(edit: (SyncTask) -> SyncTask)
     fun finishItem(item: String)
     fun undoBreakdown()
@@ -136,6 +139,9 @@ internal fun TaskPanel(
             unbreak = actions::undoBreakdown)
         // Files and notes can be added before the task can be started.
         if (!done) extras()
-        if (!done) WaitsFor(shared, synced, actions::setDependencies)
+        if (!done) Row {
+            WaitsFor(shared, synced, actions::setDependencies)
+            TextButton(onClick = actions::addNext) { Text("Add next") }
+        }
     }
 }

@@ -160,6 +160,8 @@ fun TasksPage(
     var query by remember { mutableStateOf<String?>(null) }
     var searchFocus by remember { mutableStateOf(0) }
     var editing by remember { mutableStateOf(open) }
+    /** The task a new one is being added after. */
+    var after by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<SyncTask?>(null) }
     var showUpcoming by remember { mutableStateOf(false) }
     var showDone by remember { mutableStateOf(false) }
@@ -332,7 +334,7 @@ fun TasksPage(
 
     val edited = editing?.let { id -> tasks.find { it.id == id } }
     if (adding || edited != null) {
-        val close = { adding = false; editing = null }
+        val close = { adding = false; editing = null; after = null }
         Card(onDismiss = close) {
             // Files dropped anywhere on a task's screen are attached to it.
             val drop = edited?.let { task -> breakdowns?.let { attachmentDrop(task.id, it) } } ?: Modifier
@@ -341,12 +343,14 @@ fun TasksPage(
                     task, tasks, commands, now, verdicts[task.id], timers[task.id], breakdowns,
                     onSession = { running -> session = task to running },
                     onDelete = { deleting = task },
+                    onAddNext = { after = task.id; editing = null; adding = true },
                 )
             } }
             Box(drop) {
                 val spark = edited?.takeIf { !it.completed }?.let { task -> breakdowns?.let { host -> { host.actions(task.id).askTotal() } } }
-                TaskForm(edited, past, hours.sets, lists, onClose = close, panel = panel, spark = spark,
-                    canBreakDown = breakdowns != null) { saved ->
+                // Keyed, so a form opened from a task does not keep that task's fields.
+                key(edited?.id, after) { TaskForm(edited, past, hours.sets, lists, onClose = close, panel = panel, spark = spark,
+                    canBreakDown = breakdowns != null, follows = tasks.find { it.id == after }) { saved ->
                     close()
                     if (edited == null) {
                         commands?.add(saved.title, saved.minutes, saved.due, saved.priority, saved.kind, saved.recurrenceJson,
@@ -355,7 +359,7 @@ fun TasksPage(
                         commands?.edit(edited.id, saved.title, saved.minutes, saved.due, saved.priority, saved.kind,
                             saved.availableFrom, saved.listName, saved.extras)
                     }
-                }
+                } }
             }
         }
     }
@@ -461,6 +465,8 @@ internal fun TaskPanel(
     /** Opens "Part done" when true, else "Fix time". */
     onSession: (Boolean) -> Unit,
     onDelete: () -> Unit,
+    /** Adds a task that waits for this one. */
+    onAddNext: () -> Unit = {},
     /** Ways to fix a task that does not fit, under its verdict. */
     waysOut: @Composable () -> Unit = {},
 ) {
@@ -523,6 +529,9 @@ internal fun TaskPanel(
         if (!done) {
             breakdowns?.let { DesktopBreakdown(task, it) }
         }
-        if (!done) WaitsFor(task, tasks) { ids -> commands?.change(task.id) { it.withDependencies(ids, tasks) } }
+        if (!done) Row {
+            WaitsFor(task, tasks) { ids -> commands?.change(task.id) { it.withDependencies(ids, tasks) } }
+            TextButton(onClick = onAddNext) { Text("Add next") }
+        }
     }
 }

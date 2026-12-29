@@ -190,6 +190,8 @@ class TaskStore(
             listName = cleanList(listName),
             hoursSpec = hourSets().spec(extras.hours ?: hours),
             estimateGuessed = minutes == null,
+            bufferBeforeMinutes = hourSets().bufferMinutes,
+            bufferAfterMinutes = hourSets().bufferMinutes,
         ).withExtras(extras)
         val saved = change { tasks ->
             val past = tasks.map { it.toPastTask() }
@@ -198,7 +200,7 @@ class TaskStore(
                 kind = sort,
                 estimatedDurationMillis = if (minutes == null) suggestDuration(name, sort, past).millis
                     else task.estimatedDurationMillis,
-                dependenciesJson = checkedDependencies(id, waitsFor, dependencyLinks(tasks)),
+                dependenciesJson = checkedDependencies(id, (waitsFor + extras.waitsFor).distinct(), dependencyLinks(tasks)),
             )
         }
         return saved.tasks.first { it.id == id }

@@ -1,6 +1,7 @@
 package com.lifeops.briefing.scheduling
 
 import com.lifeops.briefing.DEFAULT_ESTIMATE_MILLIS
+import com.lifeops.briefing.MAX_BUFFER_MINUTES
 import com.lifeops.briefing.availability.Span
 import com.lifeops.briefing.availability.WeeklyWindows
 import java.io.InputStream
@@ -22,6 +23,7 @@ import java.util.Locale
  * key/value pairs so two devices can change different things at once:
  *
  *   default                 set id
+ *   buffer                  minutes kept free before and after a new task
  *   list:<list name>        set id, several as "a,b", or "any"
  *   off:<date>              "1": no time at all that day
  *   max                     the most to work in a day, in minutes
@@ -116,6 +118,8 @@ data class HourSets(
     val rules: DateRules = ScriptDateRules,
     /** The estimate where the user gives none, as chosen in Settings. */
     val estimateMinutes: Long? = null,
+    /** Minutes before and after a new task, as chosen in Settings. */
+    val bufferMinutes: Int = 0,
 ) {
     val defaultEstimate: Long get() = estimateMinutes?.let { it * 60_000 } ?: DEFAULT_ESTIMATE_MILLIS
     fun byId(id: String?): HourSet? = sets.firstOrNull { it.id == id }
@@ -257,6 +261,7 @@ fun hourSets(values: Map<String, String>): HourSets {
     val daysOff = mutableSetOf<LocalDate>()
     var default: String? = null
     var estimate: Long? = null
+    var buffer = 0
     var maxEveryDay: Duration? = null
     val maxByDay = mutableMapOf<DayOfWeek, Duration>()
     val files = mutableMapOf<String, String>()
@@ -268,6 +273,7 @@ fun hourSets(values: Map<String, String>): HourSets {
         when {
             key == "default" -> default = value
             key == ESTIMATE_KEY -> estimate = value.toLongOrNull()?.takeIf { it in 5..1440 }
+            key == BUFFER_KEY -> buffer = value.toIntOrNull()?.takeIf { it in 0..MAX_BUFFER_MINUTES } ?: 0
             key == "max" -> maxEveryDay = minutes(value)
             key.startsWith("max:") -> {
                 val day = key.removePrefix("max:").toIntOrNull()?.takeIf { it in 1..7 } ?: continue
@@ -300,7 +306,7 @@ fun hourSets(values: Map<String, String>): HourSets {
         HourSet(id, name, week[id].orEmpty(), dates[id].orEmpty(), scripts[id], files[id].takeIf { id in scripts })
     }
         .sortedWith(compareBy<HourSet> { it.name.lowercase() }.thenBy { it.id })
-    return HourSets(sets, default, lists, daysOff, maxEveryDay, maxByDay, estimateMinutes = estimate)
+    return HourSets(sets, default, lists, daysOff, maxEveryDay, maxByDay, estimateMinutes = estimate, bufferMinutes = buffer)
 }
 
 /* Changes, as the keys to write. */
@@ -363,6 +369,8 @@ fun pickedScript(id: String, fileName: String, bytes: ByteArray): Map<String, St
 fun defaultChange(id: String?) = mapOf("default" to id.orEmpty())
 const val ESTIMATE_KEY = "estimate"
 fun estimateChange(minutes: Long) = mapOf(ESTIMATE_KEY to "$minutes")
+const val BUFFER_KEY = "buffer"
+fun bufferChange(minutes: Int) = mapOf(BUFFER_KEY to "$minutes")
 
 /** [id] is a set id or several ("@a,@b"); null or blank follows the default, [ANY_TIME] is any time. */
 fun listChange(list: String, id: String?) = mapOf(

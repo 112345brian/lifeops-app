@@ -39,6 +39,11 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
             kind = cleanKind(kind), estimateGuessed = estimateGuessed,
         )
         if (options != null) task = task.with(options, System.currentTimeMillis())
+        // A form sends the buffers it showed; everything else gets the default.
+        if (options?.details == null) {
+            val buffer = database.hourSets().bufferMinutes
+            task = task.copy(bufferBeforeMinutes = buffer, bufferAfterMinutes = buffer)
+        }
         database.ownedTaskDao().insert(task)
         applyLearned()
         return database.ownedTaskDao().getById(task.id) ?: task

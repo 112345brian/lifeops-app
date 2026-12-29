@@ -105,6 +105,8 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
     var from by remember { mutableStateOf(dayFrom(context)) }
     var until by remember { mutableStateOf(dayUntil(context)) }
     var adding by rememberSaveable { mutableStateOf(false) }
+    // The task a new one is being added after.
+    var after by rememberSaveable { mutableStateOf<String?>(null) }
     var options by remember { mutableStateOf(false) }
     // The task tapped on Today, opened once the list has loaded.
     var toOpen by rememberSaveable { mutableStateOf(open) }
@@ -420,7 +422,8 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
     }
     if (adding || editing != null) {
         val task = editing
-        val close = { adding = false; editing = null }
+        val close = { adding = false; editing = null; after = null }
+        val follows = tasks.find { it.id == after }
         // The panel shows the task as it is now; the form keeps it as opened.
         val live = tasks.find { it.id == task?.id }
         Dialog(onDismissRequest = close,
@@ -457,6 +460,7 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
                                 override fun setDependencies(ids: List<String>) = command {
                                     repository.setDependencies(current.id, ids)
                                 }
+                                override fun addNext() { after = current.id; editing = null; adding = true }
                                 override fun change(edit: (SyncTask) -> SyncTask) = command {
                                     repository.change(current.id, edit)
                                 }
@@ -476,13 +480,15 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
                             extras = {
                                 PhoneBreakdown(current.toSync(), repository)
                             })
-                    } }) { draft ->
+                    } }, follows = follows) { draft ->
                     // The form stays, with what was typed, until the save has worked.
                     command {
                         if (task == null) {
                             val made = repository.create(draft.title, draft.minutes * 60_000, System.currentTimeMillis(),
                                 draft.deadlineEpochMillis, draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed,
                                 draft.options)
+                            // It may have been deleted while the form was open.
+                            after?.takeIf { repository.exists(it) }?.let { repository.setDependencies(made.id, listOf(it)) }
                             if (draft.breakDown) PhoneAsks.send(context, made.id, breakdown = true)
                         } else {
                             repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
