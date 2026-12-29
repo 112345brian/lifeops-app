@@ -96,6 +96,8 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
     var deleting by remember { mutableStateOf<OwnedTaskEntity?>(null) }
     // The task as the form opened it; kept across a rotation with what was typed.
     var editing by rememberSaveable(stateSaver = TaskSaver) { mutableStateOf<OwnedTaskEntity?>(null) }
+    // Whether the open task's fields are shown.
+    var form by rememberSaveable { mutableStateOf(false) }
     var imported by remember { mutableStateOf<String?>(null) }
     val prefs = remember(context) { context.getSharedPreferences("planning", Context.MODE_PRIVATE) }
     var showSchedule by remember { mutableStateOf(prefs.getBoolean("daySchedule", false)) }
@@ -111,6 +113,7 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
     LaunchedEffect(tasks, toOpen) {
         tasks.firstOrNull { it.id == toOpen }?.let {
             editing = it
+            form = false
             toOpen = null
         }
     }
@@ -229,7 +232,7 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
                     limit = limits[task.id]?.takeIf { !task.completed }, onLimit = onOpenLimit,
                     enabled = !busy,
                     onToggle = { command { TaskCompletion.set(context, db, task.id, !task.completed) } },
-                    onOpen = { editing = task },
+                    onOpen = { editing = task; form = false },
                 )
             }
         }
@@ -306,7 +309,7 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
                             .takeIf { task.earliestStartEpochMillis > now.toEpochMilli() }
                         val waits = waiting[task.id]?.let { ids -> waitingWords(ids) { id -> tasks.find { it.id == id }?.title } }
                         Text(listOfNotNull(task.title, opens, waits).joinToString(" · "),
-                            Modifier.fillMaxWidth().clickable { editing = task })
+                            Modifier.fillMaxWidth().clickable { editing = task; form = false })
                         verdicts[task.id]?.takeIf { it.short || it.tight }?.let { fit ->
                             Text(fit.label(task.id) { id -> tasks.find { it.id == id }?.title },
                                 color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
@@ -367,73 +370,81 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
     }
     if (adding || editing != null) {
         val task = editing
-        val close = { adding = false; editing = null }
-        // The panel shows the task as it is now; the form keeps it as opened.
+        val close = { adding = false; editing = null; form = false }
+        // Out of a task's form is back to the task.
+        val back = { if (task != null && form) form = false else close() }
+        // The task as it is now; the form keeps it as opened.
         val live = tasks.find { it.id == task?.id }
-        Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Dialog(onDismissRequest = back,
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
             Surface(Modifier.fillMaxSize()) {
-                TaskEditor(task, busy, past = past, onBadInput = {}, onClose = close,
-                    spark = live?.takeIf { !it.completed && PhoneCloud.isOn(context) }?.let { current ->
-                        { scope.launch { PhoneAsks.send(context, current.id, breakdown = true, estimate = true) }; Unit }
-                    },
-                    lists = tasks.mapNotNull { it.listName }.distinct().sorted(),
-                    panel = live?.let { current -> @Composable {
-                        TaskPanel(current, tasks, now, verdicts[current.id], timers[current.id], block, busy,
-                            limit = limits[current.id], onLimit = { adding = false; editing = null; onOpenLimit(it) },
-                            actions = object : TaskPanelActions {
-                                override fun setDone(done: Boolean) = command {
-                                    TaskCompletion.set(context, db, current.id, done)
-                                }
-                                override fun start() = command {
-                                    TaskTimers.start(context, current.id)
-                                    Pomodoro.started(context, repository, current.id)
-                                }
-                                override fun stop() = command {
-                                    TaskTimers.stop(context, repository, current.id)
-                                    Pomodoro.stopped(context, current.id)
-                                }
-                                override fun partDone() { portion = current }
-                                override fun fixTime() { fixing = current }
-                                override fun log15() = command {
-                                    repository.recordProgress(current.id, Duration.ofMinutes(15).toMillis())
-                                }
-                                override fun delete() { deleting = current }
-                                override fun nextBlock() = command { Pomodoro.next(context, repository) }
-                                override fun setDependencies(ids: List<String>) = command {
-                                    repository.setDependencies(current.id, ids)
-                                }
-                                override fun change(edit: (SyncTask) -> SyncTask) = command {
-                                    repository.change(current.id, edit)
-                                }
-                                override fun undoBreakdown() = command {
-                                    repository.unbreak(current.id, TaskSync.estimateBeforeBreakdown(context, current.id))
-                                }
-                                override fun finishItem(item: String) = command {
-                                    // A running timer closes on this item and carries on with the next.
-                                    if (current.id in TaskTimers.all(context)) {
-                                        TaskTimers.stop(context, repository, current.id, part = "#$item")
-                                        TaskTimers.start(context, current.id)
+                // Above the keyboard, so the form's button stays in reach.
+                Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    if (task != null && !form) TaskScreen(live?.title ?: task.title, onClose = close,
+                        onEdit = { editing = live ?: task; form = true }, modifier = Modifier.fillMaxSize()) {
+                        live?.let { current ->
+                            TaskPanel(current, tasks, now, verdicts[current.id], timers[current.id], block, busy,
+                                limit = limits[current.id], onLimit = { close(); onOpenLimit(it) },
+                                actions = object : TaskPanelActions {
+                                    override fun setDone(done: Boolean) = command {
+                                        TaskCompletion.set(context, db, current.id, done)
                                     }
-                                    // Said outright: an undone or remade item carries "not done".
-                                    repository.change(current.id) { it.withItem(item, "done" to true) }
-                                }
-                            },
-                            extras = {
-                                PhoneBreakdown(current.toSync(), repository)
-                            })
-                    } }) { draft ->
-                    // The form stays, with what was typed, until the save has worked.
-                    command {
-                        if (task == null) {
-                            repository.create(draft.title, draft.minutes * 60_000, System.currentTimeMillis(),
-                                draft.deadlineEpochMillis, draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed,
-                                draft.options)
-                        } else {
-                            repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
-                                draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, draft.options,
-                                opened = openedForm(task, zone))
+                                    override fun start() = command {
+                                        TaskTimers.start(context, current.id)
+                                        Pomodoro.started(context, repository, current.id)
+                                    }
+                                    override fun stop() = command {
+                                        TaskTimers.stop(context, repository, current.id)
+                                        Pomodoro.stopped(context, current.id)
+                                    }
+                                    override fun partDone() { portion = current }
+                                    override fun fixTime() { fixing = current }
+                                    override fun log15() = command {
+                                        repository.recordProgress(current.id, Duration.ofMinutes(15).toMillis())
+                                    }
+                                    override fun delete() { deleting = current }
+                                    override fun nextBlock() = command { Pomodoro.next(context, repository) }
+                                    override fun setDependencies(ids: List<String>) = command {
+                                        repository.setDependencies(current.id, ids)
+                                    }
+                                    override fun change(edit: (SyncTask) -> SyncTask) = command {
+                                        repository.change(current.id, edit)
+                                    }
+                                    override fun undoBreakdown() = command {
+                                        repository.unbreak(current.id, TaskSync.estimateBeforeBreakdown(context, current.id))
+                                    }
+                                    override fun finishItem(item: String) = command {
+                                        // A running timer closes on this item and carries on with the next.
+                                        if (current.id in TaskTimers.all(context)) {
+                                            TaskTimers.stop(context, repository, current.id, part = "#$item")
+                                            TaskTimers.start(context, current.id)
+                                        }
+                                        // Said outright: an undone or remade item carries "not done".
+                                        repository.change(current.id) { it.withItem(item, "done" to true) }
+                                    }
+                                },
+                                spark = current.takeIf { !it.completed && PhoneCloud.isOn(context) }?.let {
+                                    { scope.launch { PhoneAsks.send(context, it.id, breakdown = true, estimate = true) }; Unit }
+                                },
+                                extras = {
+                                    PhoneBreakdown(current.toSync(), repository)
+                                })
                         }
-                        close()
+                    } else TaskEditor(task, busy, past = past, onBadInput = {}, onClose = back,
+                        lists = tasks.mapNotNull { it.listName }.distinct().sorted()) { draft ->
+                        // The form stays, with what was typed, until the save has worked.
+                        command {
+                            if (task == null) {
+                                repository.create(draft.title, draft.minutes * 60_000, System.currentTimeMillis(),
+                                    draft.deadlineEpochMillis, draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed,
+                                    draft.options)
+                            } else {
+                                repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
+                                    draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, draft.options,
+                                    opened = openedForm(task, zone))
+                            }
+                            back()
+                        }
                     }
                 }
             }

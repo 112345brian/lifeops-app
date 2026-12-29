@@ -1,6 +1,5 @@
 package com.lifeops.desktop
 
-import com.lifeops.briefing.ui.AskTotal
 import com.lifeops.briefing.ui.BLOCK_PRESETS
 import com.lifeops.briefing.ui.DurationDialog
 import com.lifeops.briefing.ui.HourChips
@@ -44,12 +43,15 @@ import androidx.compose.material3.TimeInput
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
@@ -104,10 +106,6 @@ internal fun TaskForm(
     /** Lists already in use, to pick from. */
     lists: List<String>,
     onClose: () -> Unit,
-    /** An existing task's state and actions, above its fields. */
-    panel: (@Composable () -> Unit)? = null,
-    /** Asks Claude for the total; null where nothing can. */
-    spark: (() -> Unit)? = null,
     onSave: (TaskFormResult) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
@@ -190,6 +188,9 @@ internal fun TaskForm(
     }
 
 
+    val titleFocus = remember { FocusRequester() }
+    if (task == null) LaunchedEffect(Unit) { titleFocus.requestFocus() }
+
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "Close") }
@@ -197,12 +198,13 @@ internal fun TaskForm(
             Button(enabled = title.isNotBlank(), onClick = ::save) { Text(if (task == null) "Add" else "Save") }
         }
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextField(title, { title = it }, placeholder = { Text("Add title", style = MaterialTheme.typography.headlineSmall) },
+            TextField(title, { title = it }, placeholder = { Text("essay 2h friday", style = MaterialTheme.typography.headlineSmall) },
                 textStyle = MaterialTheme.typography.headlineSmall, singleLine = true,
                 colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { save() }), modifier = Modifier.fillMaxWidth())
+                keyboardActions = KeyboardActions(onDone = { save() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(titleFocus))
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (found != null) {
                 read?.let {
@@ -213,8 +215,6 @@ internal fun TaskForm(
                 }
                 FilterChip(selected = asTyped, onClick = { asTyped = !asTyped }, label = { Text("As typed") })
             }
-            panel?.invoke()
-
             FormCard {
                 FieldRow("List") {
                     Pick(listName.ifBlank { "None" },
@@ -225,21 +225,12 @@ internal fun TaskForm(
                 }
                 if (newList) OutlinedTextField(listName, { listName = it }, label = { Text("New list") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
-            }
-
-            FormCard {
                 FieldRow("I need") {
                     TextButton(onClick = { pickingDuration = true }) {
                         Text(durationWords((minutes?.takeIf { it > 0 } ?: (learned.millis / 60_000)) * 60_000))
                     }
-                    spark?.let { AskTotal(it) }
                 }
                 learned.why?.takeIf { pickedMinutes == null }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                FieldRow("during") { HourChips(sets, hours, { hours = it }) }
-                FieldRow("Priority") {
-                    val names = listOf(0 to "Normal", 1 to "High", 2 to "ASAP")
-                    Pick(names.first { it.first == priority.coerceIn(0, 2) }.second, names) { pickedPriority = it }
-                }
                 FieldRow("Due by") {
                     val due = deadline
                     DateButton(due?.toLocalDate(), "No deadline") {
@@ -253,22 +244,29 @@ internal fun TaskForm(
                         }
                     }
                 }
-                TextButton(onClick = { more = !more }) { Text(if (more) "Fewer options" else "More options") }
-                if (more) {
-                    FieldRow("Can be started") {
-                        val opens = from
-                        DateButton(opens?.toLocalDate(), "now") {
-                            from = it.atTime(opens?.toLocalTime() ?: LocalTime.MIDNIGHT)
-                        }
-                        if (opens != null) {
-                            TimeButton(opens.toLocalTime()) { from = opens.toLocalDate().atTime(it) }
-                            IconButton(onClick = { from = null }) { Icon(Icons.Default.Close, contentDescription = "Start now") }
-                        }
-                    }
-                    OutlinedTextField(kind, { typedKind = it }, label = { Text("Kind") }, singleLine = true,
-                        supportingText = guess?.let { { Text(it.why) } }, modifier = Modifier.fillMaxWidth())
-                    partsLabel(kind, past)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                FieldRow("Priority") {
+                    val names = listOf(0 to "Normal", 1 to "High", 2 to "ASAP")
+                    Pick(names.first { it.first == priority.coerceIn(0, 2) }.second, names) { pickedPriority = it }
                 }
+            }
+            TextButton(onClick = { more = !more }) { Text(if (more) "Fewer options" else "More options") }
+
+            if (more) {
+            FormCard {
+                FieldRow("during") { HourChips(sets, hours, { hours = it }) }
+                FieldRow("Can be started") {
+                    val opens = from
+                    DateButton(opens?.toLocalDate(), "now") {
+                        from = it.atTime(opens?.toLocalTime() ?: LocalTime.MIDNIGHT)
+                    }
+                    if (opens != null) {
+                        TimeButton(opens.toLocalTime()) { from = opens.toLocalDate().atTime(it) }
+                        IconButton(onClick = { from = null }) { Icon(Icons.Default.Close, contentDescription = "Start now") }
+                    }
+                }
+                OutlinedTextField(kind, { typedKind = it }, label = { Text("Kind") }, singleLine = true,
+                    supportingText = guess?.let { { Text(it.why) } }, modifier = Modifier.fillMaxWidth())
+                partsLabel(kind, past)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
 
             FormCard {
@@ -305,9 +303,6 @@ internal fun TaskForm(
                         }
                     }
                 }
-            }
-
-            FormCard {
                 FieldRow("Colour") {
                     Pick(TASK_COLOURS.firstOrNull { it.second.equals(details.colour, ignoreCase = true) }?.first
                         ?: details.colour ?: "None",
@@ -315,13 +310,14 @@ internal fun TaskForm(
                         details = details.copy(colour = it)
                     }
                 }
+                OutlinedTextField(details.location.orEmpty(), { details = details.copy(location = it) },
+                    label = { Text("Location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
 
             FormCard {
                 OutlinedTextField(details.notes.orEmpty(), { details = details.copy(notes = it) },
                     label = { Text("Notes") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(details.location.orEmpty(), { details = details.copy(location = it) },
-                    label = { Text("Location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
             }
             Spacer(Modifier.height(16.dp))
         }

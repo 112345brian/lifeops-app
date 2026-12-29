@@ -7,6 +7,11 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.material3.Text
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -29,7 +34,7 @@ import java.io.File
 import java.time.Duration
 import java.time.Instant
 
-/** Everything that can be done with a task is on its edit screen. */
+/** Everything that can be done with a task is on its screen; its fields are behind Edit. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class TaskPanelTest {
@@ -54,15 +59,22 @@ class TaskPanelTest {
         override fun undoBreakdown() { calls += "unbreak" }
     }
 
-    private fun idle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+    private fun idle() {
+        // Earlier tests can leave Compose's own notifier asleep, and a press then changes nothing.
+        Snapshot.sendApplyNotifications()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+    }
 
     private fun root(view: View): RootForTest? = view as? RootForTest
         ?: (view as? ViewGroup)?.let { group -> (0 until group.childCount).firstNotNullOfOrNull { root(group.getChildAt(it)) } }
 
     private fun show(shown: OwnedTaskEntity, started: Long? = null, block: Pomodoro.Block? = null): FormHost {
         FormHost.content = {
-            TaskPanel(shown, listOf(shown, other), now, null, started, block, busy = false, actions = actions) {
-                Text("Attachments")
+            // Scrolled, as on its screen.
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                TaskPanel(shown, listOf(shown, other), now, null, started, block, busy = false, actions = actions) {
+                    Text("Attachments")
+                }
             }
         }
         val host = Robolectric.buildActivity(FormHost::class.java).setup()
@@ -96,7 +108,7 @@ class TaskPanelTest {
     @Test
     fun `an open task can be worked on`() {
         val screen = show(task)
-        for (label in listOf("Mark done", "Start", "Log 15 min", "Delete")) screen.press(label)
+        for (label in listOf("Done", "Start", "Log 15 min", "Delete")) screen.press(label)
         assertEquals(listOf("completed true", "start", "log", "delete"), calls)
         for (label in listOf("Waits for", "Steps", "Attachments")) assertTrue(label, screen.has(label))
         assertFalse(screen.has("Edit"))
@@ -174,19 +186,31 @@ class TaskPanelTest {
     @Test
     fun `a task not yet available is not worked on`() {
         val screen = show(task.copy(earliestStartEpochMillis = millis + 86_400_000))
-        assertFalse(screen.has("Mark done"))
+        assertFalse(screen.has("Done"))
         assertFalse(screen.has("Start"))
         assertTrue(screen.has("Delete"))
     }
 
+    @Test
+    fun `the task screen shows its title and leads to the fields`() {
+        val pressed = mutableListOf<String>()
+        FormHost.content = { TaskScreen("Laundry", { pressed += "close" }, { pressed += "edit" }) { Text("Verdict") } }
+        val screen = Robolectric.buildActivity(FormHost::class.java).setup().get()
+        idle()
+        assertTrue(screen.has("Laundry"))
+        assertTrue(screen.has("Verdict"))
+        screen.press("Edit")
+        assertEquals(listOf("edit"), pressed)
+    }
+
     /** What only a device would show. */
     @Test
-    fun `tapping a task opens the editor, which has what the phone adds`() {
+    fun `tapping a task opens its screen, which has what the phone adds`() {
         val screen = listOf(File("src/main/kotlin"), File("app/src/main/kotlin")).first { it.exists() }
             .resolve("com/lifeops/briefing/ui/LocalTasksScreen.kt").readText()
-        for (part in listOf("onOpen = { editing = task }", "clickable { editing = task }", "PhoneBreakdown(current.toSync(), repository)", "SwipeRow(handle, onDone")) {
+        for (part in listOf("onOpen = { editing = task; form = false }", "clickable { editing = task; form = false }", "PhoneBreakdown(current.toSync(), repository)", "SwipeRow(handle, onDone")) {
             assertTrue(part, part in screen)
         }
-        assertFalse("Text(\"Edit\")" in screen)
+        assertTrue("onEdit = { editing = live ?: task; form = true }" in screen)
     }
 }

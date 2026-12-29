@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -38,6 +40,8 @@ import com.lifeops.briefing.shownMinutes
 import com.lifeops.briefing.Learning
 import com.lifeops.briefing.toPastTask
 import com.lifeops.briefing.ui.TaskBreakdown
+import com.lifeops.briefing.ui.TaskScreen
+import com.lifeops.briefing.ui.AskTotal
 import com.lifeops.briefing.lastSession
 import com.lifeops.briefing.availability.isAvailable
 import com.lifeops.briefing.availability.waitingOn
@@ -141,6 +145,7 @@ fun TasksPage(
 ) {
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(open) }
+    var form by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<SyncTask?>(null) }
     var showUpcoming by remember { mutableStateOf(false) }
     var showDone by remember { mutableStateOf(false) }
@@ -185,7 +190,7 @@ fun TasksPage(
                 limit = limits[task.id]?.takeIf { !task.completed }, onLimit = onOpenLimit,
                 enabled = !later,
                 onToggle = { commands?.setCompleted(task.id, !task.completed) },
-                onOpen = { editing = task.id },
+                onOpen = { editing = task.id; form = false },
             )
         }
     }
@@ -263,27 +268,33 @@ fun TasksPage(
 
     val edited = editing?.let { id -> tasks.find { it.id == id } }
     if (adding || edited != null) {
-        val close = { adding = false; editing = null }
-        Card(onDismiss = close) {
+        val close = { adding = false; editing = null; form = false }
+        // Out of a task's form is back to the task.
+        val back = { if (edited != null && form) form = false else close() }
+        Card(onDismiss = back) {
             // Files dropped anywhere on a task's screen are attached to it.
             val drop = edited?.let { task -> breakdowns?.let { attachmentDrop(task.id, it) } } ?: Modifier
-            val panel: (@Composable () -> Unit)? = edited?.let { task -> @Composable {
-                TaskPanel(
-                    task, tasks, commands, now, verdicts[task.id], timers[task.id], breakdowns,
-                    onSession = { running -> session = task to running },
-                    onDelete = { deleting = task },
-                )
-            } }
             Box(drop) {
-                val spark = edited?.takeIf { !it.completed }?.let { task -> breakdowns?.let { host -> { host.actions(task.id).askTotal() } } }
-                TaskForm(edited, past, hours.sets, lists, onClose = close, panel = panel, spark = spark) { saved ->
-                    close()
-                    if (edited == null) {
-                        commands?.add(saved.title, saved.minutes, saved.due, saved.priority, saved.kind, saved.recurrenceJson,
-                            saved.availableFrom.orEmpty(), saved.listName, saved.extras)
-                    } else {
-                        commands?.edit(edited.id, saved.title, saved.minutes, saved.due, saved.priority, saved.kind,
-                            saved.availableFrom, saved.listName, saved.extras)
+                if (edited != null && !form) {
+                    val spark = edited.takeIf { !it.completed }?.let { task -> breakdowns?.let { host -> { host.actions(task.id).askTotal() } } }
+                    TaskScreen(edited.title, onClose = close, onEdit = { form = true }) {
+                        TaskPanel(
+                            edited, tasks, commands, now, verdicts[edited.id], timers[edited.id], breakdowns,
+                            onSession = { running -> session = edited to running },
+                            onDelete = { deleting = edited },
+                            spark = spark,
+                        )
+                    }
+                } else {
+                    TaskForm(edited, past, hours.sets, lists, onClose = back) { saved ->
+                        back()
+                        if (edited == null) {
+                            commands?.add(saved.title, saved.minutes, saved.due, saved.priority, saved.kind, saved.recurrenceJson,
+                                saved.availableFrom.orEmpty(), saved.listName, saved.extras)
+                        } else {
+                            commands?.edit(edited.id, saved.title, saved.minutes, saved.due, saved.priority, saved.kind,
+                                saved.availableFrom, saved.listName, saved.extras)
+                        }
                     }
                 }
             }
@@ -325,13 +336,13 @@ fun TasksPage(
             onDismissRequest = { deleting = null },
             title = { Text("Delete this task?") },
             text = { Text("\"${task.title}\" will be removed here and on the phone.") },
-            confirmButton = { TextButton(onClick = { commands?.delete(task.id); deleting = null; editing = null }) { Text("Delete") } },
+            confirmButton = { TextButton(onClick = { commands?.delete(task.id); deleting = null; editing = null; form = false }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } },
         )
     }
 }
 
-/** A task's form, over the list. */
+/** A task, or a new one's form, over the list. */
 @Composable
 private fun Card(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -382,7 +393,7 @@ private fun TaskRow(
     }
 }
 
-/** Where a task stands and what can be done with it, above its form. */
+/** Where a task stands and what can be done with it: the verdict, Done, Start and the steps. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TaskPanel(
@@ -391,6 +402,10 @@ internal fun TaskPanel(
     /** Opens "Part done" when true, else "Fix time". */
     onSession: (Boolean) -> Unit,
     onDelete: () -> Unit,
+    /** Asks Claude for the total; null where nothing can. */
+    spark: (() -> Unit)? = null,
+    /** Ways to fix a task that does not fit, under its verdict. */
+    waysOut: @Composable () -> Unit = {},
 ) {
     val zone = ZoneId.systemDefault()
     val stamp = DateTimeFormatter.ofPattern("EEE MMM d, h:mm a")
@@ -401,8 +416,20 @@ internal fun TaskPanel(
     val later = !done && !task.isAvailable(now.toEpochMilli(), waiting)
     val opens = task.earliestStartEpochMillis.takeIf { it > now.toEpochMilli() }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(if (done) "Done" else leftLabel(task.estimatedDurationMillis, task.spentDurationMillis, task.remainingDurationMillis),
-            style = MaterialTheme.typography.bodySmall)
+        fit?.let {
+            Text(fitLabel(it, task.id, tasks), style = MaterialTheme.typography.titleMedium,
+                color = if (it.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+        }
+        waysOut()
+        task.deadlineEpochMillis?.let {
+            Text("Due ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodyMedium,
+                color = if (!done && it < now.toEpochMilli()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (done) "Done" else leftLabel(task.estimatedDurationMillis, task.spentDurationMillis, task.remainingDurationMillis),
+                style = MaterialTheme.typography.bodyMedium)
+            spark?.let { AskTotal(it) }
+        }
         if (lingering(task, now)) Text("Lingering", style = MaterialTheme.typography.bodySmall)
         progressOf(task).let { (worked, total) ->
             if (shownMinutes(worked) > 0) Text(progressLabel(worked, total), style = MaterialTheme.typography.bodySmall)
@@ -416,30 +443,34 @@ internal fun TaskPanel(
                 Text(waitingWords(ids) { id -> tasks.find { it.id == id }?.title }, style = MaterialTheme.typography.bodySmall)
             }
         }
-        fit?.let {
-            Text(fitLabel(it, task.id, tasks), style = MaterialTheme.typography.titleSmall,
-                color = if (it.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-        }
-        TaskBreakdown(task, learning.plan(task),
-            change = { commands?.change(task.id, it) },
-            finish = { commands?.finishItem(task.id, it) },
-            unbreak = { commands?.undoBreakdown(task.id) })
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (later) {
-                if (opens != null) TextButton(onClick = {
+                if (opens != null) OutlinedButton(onClick = {
                     commands?.edit(task.id, task.title, null, task.deadlineEpochMillis?.let { dueText(it) }.orEmpty(),
                         task.priority, task.kind.orEmpty(), "", task.listName.orEmpty())
                 }) { Text("Available now") }
             } else {
-                TextButton(onClick = { commands?.setCompleted(task.id, !done) }) {
-                    Text(if (done) "Undo done" else "Mark done")
-                }
+                Button(onClick = { commands?.setCompleted(task.id, !done) }) { Text(if (done) "Undo done" else "Done") }
                 if (started != null) {
-                    TextButton(onClick = { commands?.stopTimer(task.id, null, null) }) { Text("Stop") }
-                    TextButton(onClick = { onSession(true) }) { Text("Part done") }
+                    OutlinedButton(onClick = { commands?.stopTimer(task.id, null, null) }) { Text("Stop") }
+                    OutlinedButton(onClick = { onSession(true) }) { Text("Part done") }
                 } else if (!done) {
-                    TextButton(onClick = { commands?.startTimer(task.id) }) { Text("Start") }
+                    OutlinedButton(onClick = { commands?.startTimer(task.id) }) { Text("Start") }
                 }
+            }
+        }
+        task.notes?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        task.location?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        TaskBreakdown(task, learning.plan(task),
+            change = { commands?.change(task.id, it) },
+            finish = { commands?.finishItem(task.id, it) },
+            unbreak = { commands?.undoBreakdown(task.id) })
+        // Files and notes can be added before the task can be started.
+        if (!done) {
+            breakdowns?.let { DesktopBreakdown(task, it) }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (!later) {
                 if (!done) TextButton(onClick = { commands?.logTime(task.id, 15) }) { Text("Log 15 min") }
                 if (started == null && lastSession(task.spentJson) != null) {
                     TextButton(onClick = { onSession(false) }) { Text("Fix time") }
@@ -447,10 +478,6 @@ internal fun TaskPanel(
             }
             if (!done) WaitsFor(task, tasks) { ids -> commands?.change(task.id) { it.withDependencies(ids, tasks) } }
             TextButton(onClick = onDelete) { Text("Delete") }
-        }
-        // Files and notes can be added before the task can be started.
-        if (!done) {
-            breakdowns?.let { DesktopBreakdown(task, it) }
         }
     }
 }
