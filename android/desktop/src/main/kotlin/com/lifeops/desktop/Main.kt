@@ -123,7 +123,10 @@ fun main() = application {
                 }
                 override fun add(title: String, minutes: Long?, due: String, priority: Int, kind: String, recurrenceJson: String?,
                     availableFrom: String, listName: String, extras: TaskExtras) =
-                    run { add(title, minutes, due, priority, kind, recurrenceJson, availableFrom, listName, extras = extras) }
+                    run {
+                        val made = add(title, minutes, due, priority, kind, recurrenceJson, availableFrom, listName, extras = extras)
+                        if (extras.breakDown) ask(made.id, System.currentTimeMillis(), breakdown = true)
+                    }
                 override fun edit(id: String, title: String, minutes: Long?, due: String, priority: Int, kind: String,
                     availableFrom: String?, listName: String, extras: TaskExtras) =
                     run { edit(id, title, minutes, due, priority, kind, availableFrom, listName, extras = extras) }

@@ -215,9 +215,9 @@ class TaskStoreTest {
         assertEquals(1, saved.getInt("priority"))
         assertEquals("week", JSONObject(store("mcp").list().tasks.single().recurrenceJson!!).getString("unit"))
 
-        // Fields given win; a line without a time takes 30 minutes.
+        // Fields given win; a line without a time is guessed from its words.
         val other = tool("add_task", JSONObject("""{"line":"call friday","due":"2027-01-05","priority":2}""")).first
-        assertEquals(listOf("call", 30, "2027-01-05 23:59", 2),
+        assertEquals(listOf("call", 15, "2027-01-05 23:59", 2),
             listOf(other.getString("title"), other.getInt("minutes"), other.getString("due"), other.getInt("priority")))
         // A title is taken as written.
         assertEquals("Read Friday", tool("add_task", JSONObject("""{"title":"Read Friday","minutes":5}""")).first.getString("title"))
@@ -327,6 +327,14 @@ class TaskStoreTest {
         assertEquals("essay", next.getString("kind"))
         assertEquals(60, next.getInt("likely_minutes"))
         assertTrue(next.getInt("planning_minutes") > 60)
+    }
+
+    @Test
+    fun `a task added without minutes is guessed from its title`() {
+        val trash = store("guess").add("Take out the trash", null)
+        assertEquals(5 * 60_000L, trash.estimatedDurationMillis)
+        assertTrue(trash.estimateGuessed)
+        assertEquals(20 * 60_000L, store("guess").add("Take out the trash", 20).estimatedDurationMillis)
     }
 
     @Test

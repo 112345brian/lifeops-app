@@ -22,7 +22,7 @@ import com.lifeops.briefing.withDetails
 import com.lifeops.briefing.TaskDetails
 import com.lifeops.briefing.TASK_COLOURS
 import com.lifeops.briefing.MAX_BUFFER_MINUTES
-import com.lifeops.briefing.learnedEstimate
+import com.lifeops.briefing.suggestDuration
 import com.lifeops.briefing.suggestKind
 import com.lifeops.briefing.kindTypical
 import com.lifeops.briefing.overallFactor
@@ -230,7 +230,7 @@ class McpServer(
             val past = store.list().tasks.map { it.toPastTask() }
             val kind = args.text("kind") ?: suggestKind(title, past)?.kind
             return JSONObject().put("preview", true).put("title", title)
-                .put("minutes", minutes ?: (learnedEstimate(kind, past).millis / 60_000))
+                .put("minutes", minutes ?: (suggestDuration(title, kind, past).millis / 60_000))
                 .put("minutes_guessed", minutes == null).putOpt("kind", cleanKind(kind))
                 .putOpt("due", due).put("priority", priority).putOpt("understood", read?.summary()).toString()
         }

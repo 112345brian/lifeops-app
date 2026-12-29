@@ -21,6 +21,7 @@ import com.lifeops.briefing.lastSession
 import com.lifeops.briefing.items
 import com.lifeops.briefing.replan
 import com.lifeops.briefing.toPastTask
+import com.lifeops.briefing.suggestDuration
 import com.lifeops.briefing.withItem
 import com.lifeops.briefing.withDetails
 import com.lifeops.briefing.logEntries
@@ -191,8 +192,12 @@ class TaskStore(
             estimateGuessed = minutes == null,
         ).withExtras(extras)
         val saved = change { tasks ->
+            val past = tasks.map { it.toPastTask() }
+            val sort = if (kind == null) suggestKind(name, past)?.kind else cleanKind(kind)
             tasks + task.copy(
-                kind = if (kind == null) suggestKind(name, tasks.map { it.toPastTask() })?.kind else cleanKind(kind),
+                kind = sort,
+                estimatedDurationMillis = if (minutes == null) suggestDuration(name, sort, past).millis
+                    else task.estimatedDurationMillis,
                 dependenciesJson = checkedDependencies(id, waitsFor, dependencyLinks(tasks)),
             )
         }
