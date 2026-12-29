@@ -1,8 +1,8 @@
 package com.lifeops.briefing.ui
 
-import android.content.Intent
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
-import android.speech.RecognizerIntent
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -39,6 +39,9 @@ import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.VoiceActions
 import com.lifeops.briefing.VoiceReply
 import com.lifeops.briefing.addTaskIntent
+import com.lifeops.briefing.data.LifeOpsDatabase
+import com.lifeops.briefing.voice.Dictation
+import com.lifeops.briefing.voice.Heard
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -50,9 +53,26 @@ const val ACTION_WHAT_NOW = "com.lifeops.briefing.WHAT_NOW"
 /**
  * Say or type a command. Any app, assistant or side key may open this, so nothing is
  * taken from the intent but which of the two screens to show: a change needs the
- * user's own words or tap, and nothing is handed back to the caller.
+ * user's own words or tap, and nothing is handed back to the caller. Speech is
+ * turned into words on the phone, and no audio is kept.
  */
 class VoiceActivity : ComponentActivity() {
+    private val dictation by lazy { Dictation(this) }
+    /** Listening while [Heard.Partial]; null when not. */
+    private var hearing by mutableStateOf<Heard?>(null)
+
+    override fun onStop() {
+        super.onStop()
+        // Nothing listens off screen.
+        dictation.close()
+        if (hearing is Heard.Partial) hearing = null
+    }
+
+    override fun onDestroy() {
+        dictation.close()
+        super.onDestroy()
+    }
+
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,6 +91,9 @@ class VoiceActivity : ComponentActivity() {
 
                 fun run(work: suspend () -> VoiceReply) {
                     if (busy) return
+                    // Typing or tapping instead ends the listening.
+                    dictation.close()
+                    hearing = null
                     busy = true
                     scope.launch {
                         reply = try {
@@ -86,23 +109,37 @@ class VoiceActivity : ComponentActivity() {
                     }
                 }
 
-                val recognizer = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-                    val said = it.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-                    if (it.resultCode == RESULT_OK && said != null) {
-                        heard = said
-                        run { actions.handle(said) }
+                fun start() {
+                    if (busy) return
+                    reply = null
+                    heard = ""
+                    hearing = Heard.Partial("")
+                    scope.launch {
+                        // Task names, so the recognizer can spell them.
+                        val names = LifeOpsDatabase.getInstance(applicationContext).ownedTaskDao().getAll()
+                            .filter { !it.completed }.map { it.title }
+                        // Closed or left while the names were read.
+                        if (hearing == null) return@launch
+                        dictation.listen(names) { result ->
+                            if (result is Heard.Said) {
+                                hearing = null
+                                heard = result.text
+                                run { actions.handle(result.text) }
+                            } else {
+                                hearing = result
+                            }
+                        }
                     }
                 }
 
+                // Asked for the first time something is to be heard.
+                val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                    if (granted) start() else hearing = Heard.Failed("Microphone is off")
+                }
+
                 fun listen() {
-                    val ask = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                        .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                    try {
-                        recognizer.launch(ask)
-                    } catch (e: android.content.ActivityNotFoundException) {
-                        reply = VoiceReply("No speech recognizer. Type instead.")
-                    }
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) start()
+                    else permission.launch(Manifest.permission.RECORD_AUDIO)
                 }
 
                 // Once, not again after a rotation.
@@ -129,12 +166,33 @@ class VoiceActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (heard.isNotEmpty()) Text(heard, style = MaterialTheme.typography.bodySmall)
+                        when (val now = hearing) {
+                            is Heard.Partial -> {
+                                Text(now.text.ifEmpty { "Listening" }, style = MaterialTheme.typography.titleMedium)
+                                TextButton(onClick = { dictation.stop() }) { Text("Done") }
+                            }
+                            is Heard.Failed -> {
+                                Text(now.why, style = MaterialTheme.typography.titleMedium)
+                                // Android's own offline speech, fetched only on this tap.
+                                if (now.needsLanguage) TextButton(onClick = {
+                                    dictation.downloadLanguage()
+                                    hearing = null
+                                }) { Text("Download") }
+                            }
+                            else -> {}
+                        }
                         reply?.let { shown ->
                             Text(shown.text, style = MaterialTheme.typography.titleMedium)
                             shown.choices.forEach { choice ->
                                 TextButton(enabled = !busy, onClick = { run(choice.run) }) { Text(choice.label) }
                             }
                             if (shown.canUndo) TextButton(enabled = !busy, onClick = { run { actions.undo() } }) { Text("Undo") }
+                            shown.taskId?.let { id ->
+                                TextButton(enabled = !busy, onClick = {
+                                    startActivity(openTaskIntent(this@VoiceActivity, id))
+                                    finish()
+                                }) { Text("Edit") }
+                            }
                             if (shown.addForm) TextButton(onClick = {
                                 startActivity(addTaskIntent(this@VoiceActivity))
                                 finish()
@@ -150,7 +208,7 @@ class VoiceActivity : ComponentActivity() {
                             TextButton(enabled = !busy && typed.isNotBlank(), onClick = { send() }) { Text("Go") }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(enabled = !busy, onClick = { listen() }) { Text("Speak") }
+                            Button(enabled = !busy && hearing !is Heard.Partial, onClick = { listen() }) { Text("Speak") }
                             TextButton(enabled = !busy, onClick = { run { actions.matters() } }) { Text("What now") }
                         }
                     }

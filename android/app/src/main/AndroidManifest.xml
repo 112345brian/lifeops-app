@@ -6,12 +6,19 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- To find the phone's speech recognizer. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
     </queries>
 
     <!-- Needed for LifeOpsComputeWorker's periodic GET/POST calls and for
          registering the FCM token with the server (the briefing push itself,
          once delivered, needs no permission: Firebase handles that). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Voice commands; asked for the first time one is spoken. Words are recognised
+         on the phone and no audio is kept. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Phone calendar events, asked for only when turned on in Settings. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!-- Only for the app's own "LifeOps" calendar, asked for when that is turned on. -->
