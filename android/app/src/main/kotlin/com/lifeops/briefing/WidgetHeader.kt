@@ -51,13 +51,19 @@ internal fun AttentionHeader(
     state: BriefingState, compact: Boolean, showInlineDots: Boolean, scale: Float, reasonLines: Boolean,
     signLines: List<String>,
 ) {
-    if (state.attentionState == null) return
+    // Before the first tick there is no sign to carry it.
+    if (state.attentionState == null) {
+        Row(modifier = GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+            AddButton(Sign.Ink, scale)
+        }
+        return
+    }
     Column {
         Column(
             modifier = GlanceModifier.fillMaxWidth().cornerRadius(10.dp).background(Sign.Header)
                 .padding(horizontal = 10.dp, vertical = if (compact) 2.dp else 6.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "${state.attentionSymbol ?: "●"} ${state.attentionLabel ?: state.attentionState!!.uppercase()}",
                     style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (BASE_BADGE_FONT_SP * scale).sp,
@@ -67,6 +73,8 @@ internal fun AttentionHeader(
                     Spacer(modifier = GlanceModifier.width(8.dp))
                     SeverityDots(state.reasons, scale)
                 }
+                Spacer(modifier = GlanceModifier.defaultWeight())
+                AddButton(Sign.HeaderInk, scale, size = if (compact) 20 else 28)
             }
             if (reasonLines) {
                 for (reason in state.reasons.take(HEADER_REASON_LINES)) {

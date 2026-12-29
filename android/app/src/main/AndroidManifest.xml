@@ -64,13 +64,31 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- Quick settings tile that opens the add form. Only the system binds it. -->
+        <service
+            android:name=".AddTaskTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_add"
+            android:label="@string/add_task"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <!-- Text shared from another app: opens a filled add sheet and saves
-             only when Add is pressed. -->
+             only when Add is pressed. Also the add form for the tile, the
+             launcher shortcut and the widget, in a task of its own so it sits
+             over whatever was on screen. -->
         <activity
             android:name=".ui.ShareActivity"
             android:exported="true"
+            android:taskAffinity=""
             android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode"
             android:theme="@android:style/Theme.Translucent.NoTitleBar">

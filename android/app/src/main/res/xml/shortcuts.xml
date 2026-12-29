@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long press on the launcher icon. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="add_task"
+        android:enabled="true"
+        android:icon="@drawable/ic_add_task"
+        android:shortcutShortLabel="@string/add_task">
+        <intent
+            android:action="com.lifeops.briefing.ADD_TASK"
+            android:targetPackage="com.lifeops.briefing"
+            android:targetClass="com.lifeops.briefing.ui.ShareActivity" />
+    </shortcut>
+</shortcuts>

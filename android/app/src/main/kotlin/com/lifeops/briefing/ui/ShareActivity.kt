@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskRepository
 import com.lifeops.briefing.data.toPast
+import com.lifeops.briefing.ACTION_ADD_TASK
 import com.lifeops.briefing.PhoneBreakdowns
 import com.lifeops.briefing.PhoneCloud
 import com.lifeops.briefing.attach.cleanLink
@@ -74,7 +75,8 @@ class ShareActivity : ComponentActivity() {
         }.orEmpty()
         val files = sharedFiles(intent)
         val link = if (files.isEmpty()) sharedLink(shared) else null
-        if (shared.isEmpty() && files.isEmpty()) return finish()
+        // The tile, shortcut and widget open the form with nothing in it.
+        if (shared.isEmpty() && files.isEmpty() && intent?.action != ACTION_ADD_TASK) return finish()
         ThemePref.load(this)
         val db = LifeOpsDatabase.getInstance(this)
         val repository = OwnedTaskRepository(db)
