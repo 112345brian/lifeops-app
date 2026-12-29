@@ -53,6 +53,7 @@ private const val REFRESH_EVERY_MS = 5 * 60 * 1000L
 /** Local files only, so changes from the phone or the MCP server show up soon. */
 private const val TASKS_EVERY_MS = 20 * 1000L
 private const val SYNC_EVERY_MS = 60 * 1000L
+private const val CANVAS_EVERY_MS = 6 * 60 * 60 * 1000L
 
 fun main() = application {
     var frame by remember { mutableStateOf<ComposeWindow?>(null) }
@@ -206,10 +207,22 @@ fun main() = application {
         }
 
         LaunchedEffect(Unit) {
+            var canvasRead: Pair<String, Long>? = null
             while (true) {
                 syncNow()
                 // A snapshot that just arrived shows without waiting for the next refresh.
                 reload()
+                // Only when turned on, and only with the phone's tasks here, so none is made twice.
+                val canvas = config.takeIf { it.canvasToken.isNotBlank() && (syncProblem == null || cloud.off) }
+                val last = canvasRead?.takeIf { it.first == canvas?.canvasToken }?.second ?: 0L
+                if (canvas != null && System.currentTimeMillis() - last >= CANVAS_EVERY_MS) {
+                    canvasRead = canvas.canvasToken to System.currentTimeMillis()
+                    val changed = withContext(Dispatchers.IO) {
+                        runCatching { store.bringIn(CanvasSource(canvas.canvasUrl, canvas.canvasToken)) }
+                    }
+                    canvasProblem = if (changed.isSuccess) null else "Canvas did not answer"
+                    if (changed.getOrDefault(false)) syncNow()
+                }
                 delay(SYNC_EVERY_MS)
             }
         }

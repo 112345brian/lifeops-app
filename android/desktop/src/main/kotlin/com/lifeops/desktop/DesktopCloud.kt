@@ -200,6 +200,9 @@ class DesktopCloud(
         return sync(store)
     }
 
+    /** This build cannot sync at all. */
+    val off: Boolean get() = project == null
+
     /** Null when it worked, otherwise what to show. The phone's snapshot is read at most every five minutes. */
     @Synchronized
     fun sync(store: TaskStore, freshSnapshot: Boolean = false): String? {

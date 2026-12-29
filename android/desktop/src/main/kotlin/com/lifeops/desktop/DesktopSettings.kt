@@ -36,6 +36,9 @@ data class DesktopConfig(
     val hoursByDay: String = "",
     /** The model Refresh asks. */
     val ai: AiSettings = AiSettings(),
+    val canvasUrl: String = "",
+    /** The Canvas coursework plugin is on only while there is a token. */
+    val canvasToken: String = "",
 ) {
     val workHours: WorkHours get() = workHours(Duration.ofHours(hoursPerDay.toLong()), hoursByDay)
     val canReachFlowSavvy: Boolean get() = flowSavvyUrl.isNotBlank() && flowSavvyToken.isNotBlank()
@@ -63,6 +66,8 @@ class DesktopSettings(
             flowSavvyToken = p.secret(KEY_TOKEN),
             hoursPerDay = p.getProperty(KEY_HOURS)?.toIntOrNull()?.coerceIn(1, 24) ?: 3,
             hoursByDay = p.getProperty(KEY_HOURS_BY_DAY).orEmpty(),
+            canvasUrl = p.getProperty(KEY_CANVAS_URL).orEmpty(),
+            canvasToken = p.secret(KEY_CANVAS_TOKEN),
             ai = AiSettings(
                 kind = AiKind.entries.find { it.name == p.getProperty(KEY_AI_KIND) } ?: AiKind.ANTHROPIC,
                 anthropicKey = p.secret(KEY_ANTHROPIC),
@@ -88,6 +93,8 @@ class DesktopSettings(
         p.setProperty(KEY_HOURS, config.hoursPerDay.toString())
         p.setProperty(KEY_HOURS_BY_DAY, config.hoursByDay)
         p.setSecret(KEY_TOKEN, config.flowSavvyToken)
+        p.setProperty(KEY_CANVAS_URL, config.canvasUrl)
+        p.setSecret(KEY_CANVAS_TOKEN, config.canvasToken)
         p.setProperty(KEY_AI_KIND, config.ai.kind.name)
         p.setSecret(KEY_ANTHROPIC, config.ai.anthropicKey)
         p.setProperty(KEY_ANTHROPIC_MODEL, config.ai.anthropicModel)
@@ -119,6 +126,8 @@ class DesktopSettings(
         const val KEY_HOURS = "hours.per.day"
         const val KEY_URL = "flowsavvy.url"
         const val KEY_TOKEN = "flowsavvy.token.dpapi"
+        const val KEY_CANVAS_URL = "canvas.url"
+        const val KEY_CANVAS_TOKEN = "canvas.token.dpapi"
 
         fun defaultSettingsFile() = File(
             System.getenv("APPDATA") ?: System.getProperty("user.home"),

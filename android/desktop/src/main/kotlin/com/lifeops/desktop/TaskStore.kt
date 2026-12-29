@@ -16,6 +16,7 @@ import com.lifeops.briefing.availability.requireCanFinish
 import com.lifeops.briefing.data.withLead
 import com.lifeops.briefing.addLogEntry
 import com.lifeops.briefing.cleanKind
+import com.lifeops.briefing.cleanNotes
 import com.lifeops.briefing.cleanPart
 import com.lifeops.briefing.lastSession
 import com.lifeops.briefing.items
@@ -173,9 +174,10 @@ class TaskStore(
         recurrenceJson: String? = null, availableFrom: String? = null, listName: String? = null, hours: String? = null,
         extras: TaskExtras = TaskExtras(),
         waitsFor: List<String> = emptyList(),
+        id: String = "local:${UUID.randomUUID()}",
+        notes: String? = null,
     ): SyncTask {
         val name = cleanTitle(title)
-        val id = "local:${UUID.randomUUID()}"
         val from = parseAvailable(availableFrom, zone)
         val deadline = parseDue(due, zone)
         val repeat = extras.repeat.let { if (it == null) recurrenceJson else repeatFor(it, null, null, deadline, zone) }
@@ -192,6 +194,7 @@ class TaskStore(
             estimateGuessed = minutes == null,
             bufferBeforeMinutes = hourSets().bufferMinutes,
             bufferAfterMinutes = hourSets().bufferMinutes,
+            notes = cleanNotes(notes),
         ).withExtras(extras)
         val saved = change { tasks ->
             val past = tasks.map { it.toPastTask() }
@@ -204,6 +207,58 @@ class TaskStore(
             )
         }
         return saved.tasks.first { it.id == id }
+    }
+
+    /** Brings in what [source] offers, as [planImport] decides; returns whether anything
+     * changed. Nothing is written when the source cannot be read. */
+    fun bringIn(source: TaskSource): Boolean {
+        val offered = source.tasks()
+        val seenFile = File(stateDir, "${source.name}-seen.json")
+        val here = list().tasks
+        val (seen, deleted) = locked {
+            val log = TaskSyncState.load(stateFile).log
+            readSeen(seenFile) to log.filter { it.set == null }.mapTo(mutableSetOf()) { it.id }
+        }
+        val plan = planImport(source.name, offered, here, seen, deleted, now(), zone)
+        plan.create.forEach { work ->
+            val marker = refMarker(source.name, work.ref)
+            add(
+                work.title, null, work.due?.let { dueText(it, zone) },
+                availableFrom = work.availableFrom?.takeIf { it > now() }?.let { dueText(it, zone) },
+                listName = work.list,
+                id = sourcedId(source.name, work.ref),
+                notes = listOfNotNull(marker, work.notes).joinToString("\n"),
+            )
+        }
+        if (plan.moves.isNotEmpty()) {
+            change { tasks ->
+                tasks.map { task ->
+                    val due = plan.moves[task.id]
+                    // Finished since the plan was made stays as it is.
+                    if (due == null || task.completed) task else task.copy(deadlineEpochMillis = due)
+                }
+            }
+        }
+        // Last, so that work cut short is planned again.
+        if (plan.seen != seen) locked { writeSeen(seenFile, plan.seen) }
+        return plan.create.isNotEmpty() || plan.moves.isNotEmpty()
+    }
+
+    private fun readSeen(file: File): Map<String, Seen> = try {
+        val json = JSONObject(if (file.isFile) file.readText() else "{}")
+        json.keys().asSequence().associateWith { ref ->
+            val entry = json.getJSONObject(ref)
+            Seen(if (entry.has("due")) entry.getLong("due") else null, entry.optString("task").ifEmpty { null })
+        }
+    } catch (e: JSONException) {
+        // The ids and markers still keep anything from being made twice.
+        emptyMap()
+    }
+
+    private fun writeSeen(file: File, seen: Map<String, Seen>) {
+        val json = JSONObject()
+        seen.forEach { (ref, it) -> json.put(ref, JSONObject().putOpt("due", it.due).putOpt("task", it.task)) }
+        writeAtomically(file, json.toString())
     }
 
     /** Null leaves a field as it is; a blank [due] or [kind] removes it. */
