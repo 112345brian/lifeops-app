@@ -147,12 +147,15 @@ fun DesktopApp(
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                     Spacer(Modifier.height(12.dp))
+                    // Tasks and Calendar offer the same Undo as Today, which draws its own.
+                    val undoable = commands?.let { undoable(it, shared.tasks, ticks) }
+                    if (page == Page.TASKS || page == Page.CALENDAR) UndoLine(ticks)
                     when (page) {
                         Page.TODAY -> TodayPage(state.copy(snapshot = phone), shared.tasks, config.workHours.including(shared.hourSets), completingTaskId,
                             ticks, commands, onComplete, now, suggestion,
                             onOpenTask = { opened = it; onPage(Page.TASKS) },
                             onOpenSettings = { onPage(Page.SETTINGS) }.takeUnless { config.canReachFlowSavvy })
-                        Page.TASKS -> TasksPage(shared.tasks, commands, config.workHours.including(shared.hourSets),
+                        Page.TASKS -> TasksPage(shared.tasks, undoable, config.workHours.including(shared.hourSets),
                             Instant.ofEpochMilli(nowEpochMillis),
                             state.snapshot?.busyTime().orEmpty(), shared.timers, breakdowns = breakdowns, open = opened,
                             propose = if (!config.ai.ready) null else ({ listed ->
@@ -172,7 +175,7 @@ fun DesktopApp(
                                 }
                             })
                         Page.CALENDAR -> CalendarPage(shared.tasks, state.snapshot, config.workHours.including(shared.hourSets),
-                            commands, onOpenTask = { opened = it; onPage(Page.TASKS) })
+                            undoable, onOpenTask = { opened = it; onPage(Page.TASKS) })
                         Page.ROUTINES -> phone?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit, onMoveDone) } ?: NothingYet()
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours,
                             routines = state.snapshot?.routines.orEmpty().map { it.title to it.window },
@@ -245,12 +248,7 @@ private fun TodayPage(
     val briefing = state.snapshot?.quietBriefing(now, hours.sets) ?: BriefingState.empty()
     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-        ticks.title?.let { title ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Done: $title", Modifier.weight(1f))
-                TextButton(onClick = ticks::undo) { Text("Undo") }
-            }
-        }
+        UndoLine(ticks)
         TodaySummary(
             briefing = briefing.copy(notableEvents = state.snapshot?.let {
                 comingUp(it.calendar, now.atZone(zone).toInstant(), zone)
@@ -274,6 +272,26 @@ private fun TodayPage(
         )
     }
 }
+
+@Composable
+private fun UndoLine(ticks: Ticks) {
+    ticks.title?.let { title ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Done: $title", Modifier.weight(1f))
+            TextButton(onClick = ticks::undo) { Text("Undo") }
+        }
+    }
+}
+
+/** [commands] with finishing a task offering to take it back. */
+internal fun undoable(commands: TaskCommands, tasks: List<SyncTask>, ticks: Ticks): TaskCommands =
+    object : TaskCommands by commands {
+        override fun setCompleted(id: String, completed: Boolean) {
+            val title = tasks.find { it.id == id }?.title
+            if (!completed || title == null) return commands.setCompleted(id, completed)
+            ticks.done(title, undo = { commands.setCompleted(id, false) }) { commands.setCompleted(id, true) }
+        }
+    }
 
 /**
  * The last tick and how to take it back. It outlives the Today page, so turning

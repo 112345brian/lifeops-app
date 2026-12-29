@@ -41,18 +41,25 @@ fun shortLimits(
             gains[id] = gain to (byId[id]?.let(limit) ?: continue)
         }
     }
-    if (hours.daysOff.isNotEmpty()) without({ Limit.DayOff }) {
-        fits(tasks, now, hours.copy(daysOff = emptySet(), sets = hours.sets.copy(daysOff = emptySet())), zone, busy)
-    }
-    if (busy.isNotEmpty()) without({ Limit.Events }) { fits(tasks, now, hours, zone) }
+    fun lifted(limit: Limit) = fitsWithout(limit, tasks, now, hours, zone, busy)
+    if (hours.daysOff.isNotEmpty()) without({ Limit.DayOff }) { lifted(Limit.DayOff) }
+    if (busy.isNotEmpty()) without({ Limit.Events }) { lifted(Limit.Events) }
     without({ task ->
         hours.sets.windowsFor(task.hours, task.list)?.let { windows ->
             val sets = windows.pools.mapNotNull { hours.sets.byId(it.key.removePrefix("@")) }
             Limit.Hours(sets.map { it.id }, sets.joinToString(", ") { it.name }.ifEmpty { "its hours" })
         }
-    }) { fits(tasks.map { it.copy(hours = ANY_TIME) }, now, hours, zone, busy) }
-    without({ Limit.DailyMax }) {
-        fits(tasks, now, hours.copy(perDay = Duration.ofDays(1), weekly = emptyMap()), zone, busy)
-    }
+    }) { lifted(Limit.Hours(emptyList(), "")) }
+    without({ Limit.DailyMax }) { lifted(Limit.DailyMax) }
     return gains.mapValues { it.value.second }
+}
+
+/** The verdicts with [limit] taken away altogether. */
+fun fitsWithout(
+    limit: Limit, tasks: List<Due>, now: Instant, hours: WorkHours, zone: ZoneId, busy: List<TimeSpan>,
+): Map<String, Fit> = when (limit) {
+    Limit.DayOff -> fits(tasks, now, hours.copy(daysOff = emptySet(), sets = hours.sets.copy(daysOff = emptySet())), zone, busy)
+    Limit.Events -> fits(tasks, now, hours, zone)
+    is Limit.Hours -> fits(tasks.map { it.copy(hours = ANY_TIME) }, now, hours, zone, busy)
+    Limit.DailyMax -> fits(tasks, now, hours.copy(perDay = Duration.ofDays(1), weekly = emptyMap()), zone, busy)
 }

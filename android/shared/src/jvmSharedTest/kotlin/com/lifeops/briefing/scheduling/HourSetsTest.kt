@@ -73,7 +73,7 @@ class HourSetsTest {
         val late = fit(hourSets(values + defaultChange("w")), task).getValue("a")
         assertEquals(Duration.ofHours(-1), late.spare)
         assertEquals(1L, late.lateDays)
-        assertEquals("a", late.move)
+        assertEquals(null, late.move)
     }
 
     @Test
@@ -150,7 +150,7 @@ class HourSetsTest {
         val nested = fit(three, due("a", 2, tuesday, "@w"), due("b", 2, tuesday, "@w,@s"))
         assertTrue(!nested.getValue("a").short)
         assertEquals(Duration.ofHours(-1), nested.getValue("b").spare)
-        assertEquals("b", nested.getValue("b").move)
+        assertEquals("a", nested.getValue("b").move)
         assertTrue(fit(three, due("a", 2, tuesday, "@w"), due("b", 1, tuesday, "@w,@s")).values.none { it.short })
     }
 

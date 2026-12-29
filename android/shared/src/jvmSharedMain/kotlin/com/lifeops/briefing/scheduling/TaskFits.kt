@@ -15,8 +15,13 @@ fun syncLimits(
     tasks: List<SyncTask>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan>, verdicts: Map<String, Fit>,
 ): Map<String, Limit> = shortLimits(owedTasks(tasks), now, hours, zone, busy, verdicts)
 
+/** The coming days' load over the open tasks; see [dayLoads]. */
+fun syncDayLoads(
+    tasks: List<SyncTask>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan> = emptyList(),
+): List<DayLoad> = dayLoads(owedTasks(tasks), now, hours, zone, busy)
+
 /** Every open task as work to place; one without a deadline is owed at no time. */
-private fun owedTasks(tasks: List<SyncTask>): List<Due> {
+internal fun owedTasks(tasks: List<SyncTask>): List<Due> {
     val waiting = waitingOn(tasks)
     return tasks.filter { it.remainingDurationMillis > 0 }.map { task ->
         task.toDue(task.deadlineEpochMillis?.let(Instant::ofEpochMilli) ?: Instant.MAX, waiting[task.id].orEmpty())

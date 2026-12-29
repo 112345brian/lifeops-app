@@ -108,6 +108,9 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
     var showDone by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var shownList by remember { mutableStateOf<String?>(null) }
+    var way by remember { mutableStateOf<Way?>(null) }
+    var sweeping by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(tasks, toOpen) {
         tasks.firstOrNull { it.id == toOpen }?.let {
             editing = it
@@ -134,6 +137,18 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { message = e.message ?: "Couldn't save the task." }
             finally { busy = false }
+        }
+    }
+
+    /** Ticking offers to take it back. */
+    fun setDone(id: String, done: Boolean) = command {
+        TaskCompletion.set(context, db, id, done)
+        val title = tasks.find { it.id == id }?.title
+        if (done && title != null) scope.launch {
+            snackbar.offerUndo(title) {
+                TaskCompletion.set(context, db, id, false)
+                localTasksChanged(context)
+            }
         }
     }
 
@@ -167,8 +182,12 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
 
     Scaffold(
         modifier = Modifier.imePadding(),
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(title = { Text("Tasks") }, actions = {
+                if (sweepTasks(tasks.map { it.toSync() }, verdicts, now).isNotEmpty()) {
+                    TextButton(onClick = { sweeping = true }) { Text("Sweep") }
+                }
                 IconButton(onClick = { options = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Options") }
             })
         },
@@ -212,7 +231,7 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
             val fit = verdicts[task.id]
             val due = task.deadlineEpochMillis?.let(Instant::ofEpochMilli)
             val late = !task.completed && (fit?.short == true || due?.isBefore(now) == true)
-            SwipeRow(handle, onDone = if (task.completed) null else ({ command { TaskCompletion.set(context, db, task.id, true) } })) {
+            SwipeRow(handle, onDone = if (task.completed) null else ({ setDone(task.id, true) })) {
                 TaskRow(
                     title = task.title,
                     done = task.completed,
@@ -226,9 +245,11 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
                     ).joinToString(" · "),
                     warning = fit?.takeIf { !task.completed && (it.short || it.tight) }
                         ?.label(task.id) { id -> tasks.find { it.id == id }?.title },
-                    limit = limits[task.id]?.takeIf { !task.completed }, onLimit = onOpenLimit,
+                    ways = fit?.takeIf { !task.completed && it.short }?.let { {
+                        WaysOutButtons(task.id, limits[task.id], onWay = { way = it }, onBreakDown = { editing = task })
+                    } },
                     enabled = !busy,
-                    onToggle = { command { TaskCompletion.set(context, db, task.id, !task.completed) } },
+                    onToggle = { setDone(task.id, !task.completed) },
                     onOpen = { editing = task },
                 )
             }
@@ -238,6 +259,7 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
             contentPadding = PaddingValues(bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item("summary") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                WeekLine(Planned(synced, hours, now, zone, busyTime), verdicts)
                 if (verdicts.isNotEmpty()) {
                     val short = verdicts.values.count { it.short }
                     Text(
@@ -311,7 +333,9 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
                             Text(fit.label(task.id) { id -> tasks.find { it.id == id }?.title },
                                 color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                         }
-                        limits[task.id]?.let { LimitLine(it, onOpenLimit) }
+                        if (verdicts[task.id]?.short == true) {
+                            WaysOutButtons(task.id, limits[task.id], onWay = { way = it }, onBreakDown = { editing = task })
+                        }
                         Row {
                             WaitsFor(task.toSync(), synced) { ids -> command { repository.setDependencies(task.id, ids) } }
                             TextButton(enabled = !busy, onClick = { deleting = task }) { Text("Delete") }
@@ -381,9 +405,7 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
                         TaskPanel(current, tasks, now, verdicts[current.id], timers[current.id], block, busy,
                             limit = limits[current.id], onLimit = { adding = false; editing = null; onOpenLimit(it) },
                             actions = object : TaskPanelActions {
-                                override fun setDone(done: Boolean) = command {
-                                    TaskCompletion.set(context, db, current.id, done)
-                                }
+                                override fun setDone(done: Boolean) = setDone(current.id, done)
                                 override fun start() = command {
                                     TaskTimers.start(context, current.id)
                                     Pomodoro.started(context, repository, current.id)
@@ -438,6 +460,19 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
                 }
             }
         }
+    }
+    val planned = Planned(tasks.map { it.toSync() }, hours, now, zone, busyTime)
+    if (sweeping) SweepScreen(planned, verdicts, onWay = { way = it }, onClose = { sweeping = false })
+    // After the sweep, so that it opens over it.
+    way?.let { shownWay ->
+        WayDialog(shownWay, planned, onClose = { way = null },
+            onDeadline = { id, deadline -> command { repository.change(id) { it.copy(deadlineEpochMillis = deadline) } } },
+            onDrop = { id -> command {
+                TaskTimers.discard(context, id)
+                Pomodoro.stopped(context, id)
+                repository.delete(id)
+            } },
+            onOpenLimit = { sweeping = false; onOpenLimit(it) })
     }
     portion?.let { task ->
         val started = timers[task.id]
@@ -499,7 +534,7 @@ private fun shortStamp(at: Instant, zone: ZoneId): String {
 @Composable
 private fun TaskRow(
     title: String, done: Boolean, due: String?, late: Boolean, rest: String, warning: String?,
-    enabled: Boolean, onToggle: () -> Unit, onOpen: () -> Unit, limit: Limit? = null, onLimit: (Limit) -> Unit = {},
+    enabled: Boolean, onToggle: () -> Unit, onOpen: () -> Unit, ways: (@Composable () -> Unit)? = null,
 ) {
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).clickable(onClick = onOpen)
         .padding(vertical = 6.dp)) {
@@ -521,7 +556,7 @@ private fun TaskRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             warning?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-            limit?.let { LimitLine(it, onLimit) }
+            ways?.invoke()
         }
     }
 }
