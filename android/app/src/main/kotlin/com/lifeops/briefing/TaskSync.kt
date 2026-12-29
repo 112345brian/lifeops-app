@@ -150,6 +150,10 @@ object TaskSync {
         changed: () -> Unit,
     ): TaskSyncState {
         // Before the cursor is saved, so a crash fetches them again; applying twice does nothing.
+        // Before the windows, so that one set on a new routine finds it.
+        if (applyRoutineDefs(db, fetched.routineDefs, File(stateFile.absoluteFile.parentFile, "routine-defs-applied"))) {
+            changed()
+        }
         fetched.routineEdits.sortedBy { it.at }.forEach { edit ->
             // Off ones too: the edit is kept for when it is on again.
             val routine = db.routineDao().everyRoutine().find { it.id == edit.routine } ?: return@forEach

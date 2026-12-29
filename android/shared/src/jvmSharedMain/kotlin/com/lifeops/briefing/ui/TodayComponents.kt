@@ -411,7 +411,10 @@ private fun Gates(briefing: BriefingState, gymActions: RowActions) {
             val days = today.lengthOfMonth() - today.dayOfMonth + 1
             val note = if (money > 0) "${formatMoney(money / days)} a day for the $days ${if (days == 1) "day" else "days"} left" else "Nothing left this month"
             val age = briefing.moneyAsOfEpochMillis?.let { " · ${moneyAge(it, System.currentTimeMillis())} ago" }.orEmpty()
-            Gate("Left to spend", formatMoney(money), note + age, half)
+            var categories by remember { mutableStateOf(false) }
+            Gate("Left to spend", formatMoney(money), note + age, half,
+                RowActions(onOpen = { categories = true }.takeIf { briefing.ynabCategoryBalances.isNotEmpty() }))
+            if (categories) MoneyCategoriesDialog(briefing, money) { categories = false }
         }
         if (gym != null && target != null) Gate("Gym, 7 days", "$gym/$target", if (gym >= target) "Target met" else "${target - gym} to go", half, gymActions)
     }

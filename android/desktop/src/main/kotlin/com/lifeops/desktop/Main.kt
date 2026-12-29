@@ -19,6 +19,8 @@ import java.time.Instant
 import java.time.ZoneId
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.RoutineEdit
+import com.lifeops.briefing.sync.RoutineDef
+import com.lifeops.briefing.sync.newRoutineId
 import com.lifeops.briefing.attach.Proposal
 import com.lifeops.briefing.attach.ProposalState
 import com.lifeops.briefing.attach.ProposedStep
@@ -52,11 +54,15 @@ private const val SYNC_EVERY_MS = 60 * 1000L
 
 fun main() = application {
     var frame by remember { mutableStateOf<ComposeWindow?>(null) }
+    var page by remember { mutableStateOf(Page.TODAY) }
+    val shortcuts = remember { Shortcuts() }
     LifeOpsTray(onOpen = { frame?.bringToFront() }, onQuit = ::exitApplication)
     Window(
         onCloseRequest = ::exitApplication,
         title = "LifeOps",
         state = rememberWindowState(size = DpSize(960.dp, 720.dp)),
+        // Only what nothing on screen took.
+        onKeyEvent = { shortcuts.handle(it, page) { to -> page = to } },
     ) {
         LaunchedEffect(Unit) {
             window.iconImages = windowIcons()
@@ -65,7 +71,6 @@ fun main() = application {
         val settings = remember { DesktopSettings() }
         var config by remember { mutableStateOf(settings.load()) }
         var state by remember { mutableStateOf(DesktopState()) }
-        var page by remember { mutableStateOf(Page.TODAY) }
         var completing by remember { mutableStateOf<String?>(null) }
         val scope = rememberCoroutineScope()
         var shared by remember { mutableStateOf(TaskList()) }
@@ -85,6 +90,7 @@ fun main() = application {
 
         var routineEdits by remember { mutableStateOf(cloud.routineEdits()) }
         var completionMoves by remember { mutableStateOf(cloud.completionMoves()) }
+        var routineDefs by remember { mutableStateOf(cloud.routineDefs()) }
 
         var breakdowns by remember { mutableStateOf(DesktopBreakdowns()) }
         var attachProblem by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -220,7 +226,7 @@ fun main() = application {
             val shownSuggestion = suggestion?.takeIf { note ->
                 pressed?.let { note.current(it, System.currentTimeMillis()) } == true
             }?.text
-            DesktopApp(
+            WatchTyping(shortcuts) { DesktopApp(
                 state = state,
                 page = page,
                 onPage = { page = it },
@@ -279,6 +285,19 @@ fun main() = application {
                 completingTaskId = completing,
                 routineEdits = routineEdits,
                 completionMoves = completionMoves,
+                shortcuts = shortcuts,
+                routineDefs = routineDefs,
+                onRoutineDef = { routine, was, shape ->
+                    scope.launch {
+                        routineDefs = withContext(Dispatchers.IO) {
+                            runCatching {
+                                cloud.defineRoutine(RoutineDef.new(routine ?: newRoutineId(shape.title), was, shape))
+                            }
+                            cloud.routineDefs()
+                        }
+                        syncNow()
+                    }
+                },
                 onMoveDone = { routine, from, to ->
                     scope.launch {
                         completionMoves = withContext(Dispatchers.IO) {
@@ -316,7 +335,7 @@ fun main() = application {
                         }
                     }
                 },
-            )
+            ) }
         }
     }
 }

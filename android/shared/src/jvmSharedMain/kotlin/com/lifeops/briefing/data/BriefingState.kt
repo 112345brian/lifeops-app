@@ -86,6 +86,8 @@ data class BriefingState(
     val nudges: List<String> = emptyList(),
     /** When the computer read the money figures; null when this phone fetched them itself. */
     val moneyAsOfEpochMillis: Long? = null,
+    /** The categories that make up the spending money. */
+    val moneyCounted: List<String> = emptyList(),
 ) {
     fun toJson(): String = JSONObject().apply {
         put("date", date)
@@ -104,6 +106,7 @@ data class BriefingState(
         })
         put("discretionaryTodayDollars", discretionaryTodayDollars)
         put("moneyAsOf", moneyAsOfEpochMillis)
+        put("moneyCounted", JSONArray(moneyCounted))
         put("courseworkHoursNext7d", courseworkHoursNext7d)
         put("temperatureF", temperatureF)
         put("weatherHighF", weatherHighF)
@@ -246,6 +249,8 @@ data class BriefingState(
                 ynabCategoryBalances = parseYnabCategoryBalances(o.optJSONArray("ynabCategoryBalances")),
                 discretionaryTodayDollars = o.optIntOrNull("discretionaryTodayDollars"),
                 moneyAsOfEpochMillis = o.optLong("moneyAsOf").takeIf { it > 0 },
+                moneyCounted = o.optJSONArray("moneyCounted")?.let { all -> (0 until all.length()).map { all.optString(it) } }
+                    .orEmpty(),
                 courseworkHoursNext7d = o.optDoubleOrNull("courseworkHoursNext7d"),
                 temperatureF = o.optIntOrNull("temperatureF"),
                 weatherHighF = o.optIntOrNull("weatherHighF"),

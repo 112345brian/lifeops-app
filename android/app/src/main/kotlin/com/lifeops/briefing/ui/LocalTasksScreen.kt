@@ -71,6 +71,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.lifeops.briefing.scheduling.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.rememberLazyListState
 import java.time.*
@@ -111,6 +114,8 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
     var way by remember { mutableStateOf<Way?>(null) }
     var sweeping by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
+    // Null while not searching.
+    var query by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(tasks, toOpen) {
         tasks.firstOrNull { it.id == toOpen }?.let {
             editing = it
@@ -180,13 +185,22 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
         )
     }
 
+    BackHandler(enabled = query != null) { query = null }
+
     Scaffold(
         modifier = Modifier.imePadding(),
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(title = { Text("Tasks") }, actions = {
-                if (sweepTasks(tasks.map { it.toSync() }, verdicts, now).isNotEmpty()) {
+            TopAppBar(title = {
+                val searched = query
+                if (searched == null) Text("Tasks")
+                else SearchField(searched, { query = it }, { query = null }, Modifier.fillMaxWidth().padding(end = 8.dp))
+            }, actions = {
+                if (query == null && sweepTasks(tasks.map { it.toSync() }, verdicts, now).isNotEmpty()) {
                     TextButton(onClick = { sweeping = true }) { Text("Sweep") }
+                }
+                if (query == null) IconButton(onClick = { query = "" }) {
+                    Icon(Icons.Default.Search, contentDescription = "Search")
                 }
                 IconButton(onClick = { options = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Options") }
             })
@@ -227,11 +241,11 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
             }
         }
         @Composable
-        fun row(task: OwnedTaskEntity, handle: Modifier = Modifier) = key(task.id) {
+        fun row(task: OwnedTaskEntity, handle: Modifier = Modifier, later: Boolean = false) = key(task.id) {
             val fit = verdicts[task.id]
             val due = task.deadlineEpochMillis?.let(Instant::ofEpochMilli)
             val late = !task.completed && (fit?.short == true || due?.isBefore(now) == true)
-            SwipeRow(handle, onDone = if (task.completed) null else ({ setDone(task.id, true) })) {
+            SwipeRow(handle, onDone = if (task.completed || later) null else ({ setDone(task.id, true) })) {
                 TaskRow(
                     title = task.title,
                     done = task.completed,
@@ -248,7 +262,8 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
                     ways = fit?.takeIf { !task.completed && it.short }?.let { {
                         WaysOutButtons(task.id, limits[task.id], onWay = { way = it }, onBreakDown = { editing = task })
                     } },
-                    enabled = !busy,
+                    // Work that cannot be started yet cannot be finished either.
+                    enabled = !busy && !later,
                     onToggle = { setDone(task.id, !task.completed) },
                     onOpen = { editing = task },
                 )
@@ -258,6 +273,20 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
             // Room for the add button.
             contentPadding = PaddingValues(bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val searched = query
+            if (searched != null) {
+                // Everything, whatever list is shown or when it opens: open ones first, then finished.
+                val (unfinished, completed) = ownedInOrder(tasks, verdicts)
+                    .filter { matchesSearch(searched, it.title, it.listName, it.notes) }
+                    .partition { !it.completed }
+                val later = upcoming.mapTo(mutableSetOf()) { it.id }
+                items(unfinished, key = { it.id }) { row(it, later = it.id in later) }
+                if (completed.isNotEmpty()) item("foundDone") {
+                    Text("Completed", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+                }
+                items(completed, key = { it.id }) { row(it) }
+                return@LazyColumn
+            }
             item("summary") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 WeekLine(Planned(synced, hours, now, zone, busyTime), verdicts)
                 if (verdicts.isNotEmpty()) {

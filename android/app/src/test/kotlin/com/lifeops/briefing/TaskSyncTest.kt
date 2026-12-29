@@ -45,12 +45,14 @@ class TaskSyncTest {
         var refuseSends = false
         var routineEdits = emptyList<RoutineEdit>()
         var moves = emptyList<CompletionMove>()
+        var defs = emptyList<com.lifeops.briefing.sync.RoutineDef>()
         override val id = "cloud"
         override fun paired(): Boolean = if (offline) throw SyncException("Offline") else computerSeen
         override fun fetch(since: String?): Fetched {
             if (offline) throw SyncException("Offline")
             val ops = docs.mapValues { TaskOp.parse(it.value)!! }
-            return Fetched(ops.values.toList(), ops.keys.toSet(), since, routineEdits = routineEdits, completionMoves = moves)
+            return Fetched(ops.values.toList(), ops.keys.toSet(), since, routineEdits = routineEdits, completionMoves = moves,
+                routineDefs = defs)
         }
         override fun create(ops: List<TaskOp>) {
             if (offline || refuseSends) throw SyncException("Offline")
@@ -117,6 +119,18 @@ class TaskSyncTest {
         assertEquals(true, sync())
         val saved = db.routineDao().getById("gym")!!.constraintsJson!!
         assertEquals(true, "mon 18:00-20:00" in saved)
+        assertEquals(false, sync())
+    }
+
+    @Test
+    fun `a routine added on the computer arrives with its window`() = runBlocking {
+        File(stateFile.parentFile, "routine-defs-applied").delete()
+        cloud.defs = listOf(com.lifeops.briefing.sync.RoutineDef.new(
+            "water-1", null, com.lifeops.briefing.sync.RoutineShape("Water", 1, 3, "since_last", "notify"), at = 50,
+        ))
+        cloud.routineEdits = listOf(RoutineEdit.new("water-1", "mon 18:00-20:00", "", at = 100))
+        assertEquals(true, sync())
+        assertTrue("mon 18:00-20:00" in db.routineDao().getById("water-1")!!.constraintsJson!!)
         assertEquals(false, sync())
     }
 
