@@ -13,6 +13,7 @@ import com.lifeops.briefing.data.toPast
 import com.lifeops.briefing.routines.RoutineLog
 import com.lifeops.briefing.routines.RoutineView
 import com.lifeops.briefing.rules.RoutineRules
+import com.lifeops.briefing.data.TaskOptions
 import com.lifeops.briefing.tasks.QuickAdd
 import com.lifeops.briefing.tasks.supersededRemoteIds
 import com.lifeops.briefing.ui.savedRule
@@ -102,6 +103,7 @@ internal class VoiceActions(
         val created = repository.create(
             task.title, minutes * 60_000, clock(), task.deadline?.atZone(zone)?.toInstant()?.toEpochMilli(),
             task.priority ?: 0, savedRule(rule, task.deadline, null, zone), kind, task.minutes == null,
+            task.startAt?.let { TaskOptions(availableFrom = it.atZone(zone).toInstant().toEpochMilli()) },
         )
         journal(JSONObject().put("type", "add").put("id", created.id).put("label", created.title))
         prefs().edit().putString("added", created.id).putLong("addedAt", clock()).commit()

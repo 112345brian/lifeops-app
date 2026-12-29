@@ -226,17 +226,18 @@ class McpServer(
         val minutes = args.whole("minutes") ?: read?.minutes
         val due = args.text("due") ?: read?.deadline?.let(::dueInput)
         val priority = args.whole("priority")?.toInt() ?: read?.priority ?: 0
+        val from = args.text("available_from") ?: read?.startAt?.let(::dueInput)
         if (args.flag("preview") == true) {
             val past = store.list().tasks.map { it.toPastTask() }
             val kind = args.text("kind") ?: suggestKind(title, past)?.kind
             return JSONObject().put("preview", true).put("title", title)
                 .put("minutes", minutes ?: (suggestDuration(title, kind, past).millis / 60_000))
                 .put("minutes_guessed", minutes == null).putOpt("kind", cleanKind(kind))
-                .putOpt("due", due).put("priority", priority).putOpt("understood", read?.summary()).toString()
+                .putOpt("due", due).putOpt("available_from", from).put("priority", priority).putOpt("understood", read?.summary()).toString()
         }
         val options = options(args)
         val plain = store.add(title, minutes, due, priority, args.text("kind"), read?.repeat?.toJson(read.deadline),
-            args.text("available_from"), args.text("list"), args.text("hours"), waitsFor = args.ids("waits_for").orEmpty())
+            from, args.text("list"), args.text("hours"), waitsFor = args.ids("waits_for").orEmpty())
         val added = options?.let { store.update(plain.id, it) } ?: plain
         val task = args.text("sheet")?.let { sheet -> store.update(added.id) { it.copy(sheet = sheet.take(2000)) } } ?: added
         val problem = sync()
@@ -611,7 +612,7 @@ class McpServer(
                     "include_upcoming" to field("boolean", "Also list tasks not yet available or waiting"),
                     "list" to field("string", "Only this list")),
                 tool("add_task", "Add a task: a title, or one typed line", emptyList(),
-                    "line" to field("string", "Instead of title, e.g. essay 2h @friday !high every week"),
+                    "line" to field("string", "Instead of title, e.g. essay 2h @friday !high every week from monday"),
                     title, minutes, due, priority, kind, sheet, from, inList, hours, oneSitting, shortest, dropMissed,
                     notes, location, colour, before, after, waitsFor,
                     "preview" to field("boolean", "Only show what would be saved")),

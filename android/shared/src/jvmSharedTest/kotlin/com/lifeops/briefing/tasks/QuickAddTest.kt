@@ -136,4 +136,35 @@ class QuickAddTest : PlatformTest() {
         assertEquals(listOf(2, "week", 2), listOf(weekly.getInt("every"), weekly.getString("unit"), weekly.length()))
         assertTrue(QuickRepeat(1, "month").toJson(LocalDateTime.parse("2027-01-31T23:59")).contains("\"day\":31"))
     }
+
+    private fun start(line: String) = parse(line).startAt?.toString()
+
+    @Test fun `when it can be started`() {
+        val task = parse("essay 2h from friday")
+        assertEquals(QuickAdd("essay", 120, startAt = LocalDateTime.parse("2027-01-01T00:00")), task)
+        assertTrue(task.understoodSomething)
+        assertEquals("2 h · From Fri Jan 1", task.summary())
+        assertEquals("2026-12-28T00:00", start("essay starting tomorrow"))
+        assertEquals("2027-01-05T00:00", start("essay not before jan 5"))
+        assertEquals("2026-12-28T09:00", start("essay from monday 9am"))
+        // Today has started; a time today that has passed means next week.
+        assertEquals("2026-12-27T00:00", start("essay from sunday"))
+        assertEquals("2027-01-03T09:00", start("essay from sunday 9am"))
+    }
+
+    @Test fun `a due weekday follows the start`() {
+        val task = parse("essay from jan 10 due friday")
+        assertEquals("2027-01-10T00:00", task.startAt?.toString())
+        assertEquals("2027-01-15T23:59", task.deadline?.toString())
+        assertEquals("essay", task.title)
+    }
+
+    @Test fun `from without a date stays in the title`() {
+        listOf("call mum from work", "a letter from", "from friday",
+            "bread not before noon", "pick up \"from friday\"").forEach {
+            assertNull(it, parse(it).startAt)
+            assertEquals(it, parse(it).title)
+        }
+        assertNull(parse("essay from feb 30").startAt)
+    }
 }

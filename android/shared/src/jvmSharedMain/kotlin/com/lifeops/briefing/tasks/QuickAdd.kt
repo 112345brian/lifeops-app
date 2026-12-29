@@ -24,13 +24,16 @@ data class QuickAdd(
     val deadline: LocalDateTime? = null,
     val priority: Int? = null,
     val repeat: QuickRepeat? = null,
+    /** When it can be started, from "from friday"; midnight when no time was typed. */
+    val startAt: LocalDateTime? = null,
 ) {
     val understoodSomething: Boolean
-        get() = minutes != null || deadline != null || priority != null || repeat != null
+        get() = minutes != null || deadline != null || priority != null || repeat != null || startAt != null
 
-    /** "2 h · Due Fri Jan 1, 11:59 PM · High · Every week"; empty when there is nothing to say. */
+    /** "2 h · From Mon Dec 28 · Due Fri Jan 1, 11:59 PM · High · Every week"; empty when there is nothing to say. */
     fun summary(): String = listOfNotNull(
         minutes?.let(::durationLabel),
+        startAt?.let { "From ${(if (it.toLocalTime() == LocalTime.MIDNIGHT) START else DUE).format(it)}" },
         deadline?.let { "Due ${DUE.format(it)}" },
         priority?.let { listOf("Normal", "High", "ASAP").getOrNull(it) },
         repeat?.let { if (it.every == 1) "Every ${it.unit}" else "Every ${it.every} ${it.unit}s" },
@@ -38,6 +41,7 @@ data class QuickAdd(
 }
 
 private val DUE = DateTimeFormatter.ofPattern("EEE MMM d, h:mm a", Locale.US)
+private val START = DateTimeFormatter.ofPattern("EEE MMM d", Locale.US)
 private val END_OF_DAY = LocalTime.of(23, 59)
 
 /** Longer than any typed line; a pasted page is kept as text. */
@@ -52,7 +56,7 @@ private fun durationLabel(minutes: Long): String = when {
 }
 
 /**
- * Reads "essay 2h @friday !high every week". Plain words count only at the end of
+ * Reads "essay 2h @friday !high every week from monday". Plain words count only at the end of
  * the line, so "Buy 2 tickets for Friday Night Lights" stays a title; "@..." and
  * "!high" count anywhere. Text in double quotes is never read, and whatever is
  * not understood stays in the title. A line that would leave no title is all title.
@@ -98,7 +102,7 @@ fun parseQuickAdd(line: String, now: LocalDateTime): QuickAdd {
         previous = i
     }
     val deadline = found.deadline()
-    return QuickAdd(title.toString(), found.minutes, deadline, found.priority, found.repeat)
+    return QuickAdd(title.toString(), found.minutes, deadline, found.priority, found.repeat, found.startAt)
 }
 
 private class Day(val date: LocalDate, val weekday: Boolean = false)
@@ -108,10 +112,12 @@ private class Found(private val now: LocalDateTime) {
     var minutes: Long? = null
     var priority: Int? = null
     var repeat: QuickRepeat? = null
+    var startAt: LocalDateTime? = null
     private var day: Day? = null
     private var time: LocalTime? = null
 
-    fun accept(words: List<String>): Boolean = priority(words) || duration(words) || repeat(words) || moment(words)
+    fun accept(words: List<String>): Boolean =
+        priority(words) || duration(words) || repeat(words) || start(words) || moment(words)
 
     fun deadline(): LocalDateTime? {
         val today = now.toLocalDate()
@@ -123,8 +129,37 @@ private class Found(private val now: LocalDateTime) {
             return if (soonest > now) soonest else soonest.plusDays(1)
         }
         // "friday 9am" typed on a Friday afternoon means the next one.
-        val result = on.date.atTime(at ?: END_OF_DAY)
-        return if (on.weekday && result <= now) result.plusWeeks(1) else result
+        var result = on.date.atTime(at ?: END_OF_DAY)
+        if (on.weekday && result <= now) result = result.plusWeeks(1)
+        // "from jan 10 due friday" means the Friday after it can be started.
+        val from = startAt
+        while (on.weekday && from != null && result <= from) result = result.plusWeeks(1)
+        return result
+    }
+
+    /** from|starting|not before, [next] date, [at] time if any. A time alone is not a start. */
+    private fun start(words: List<String>): Boolean {
+        if (startAt != null) return false
+        var rest = when {
+            words.firstOrNull() == "from" || words.firstOrNull() == "starting" -> words.drop(1)
+            words.take(2) == listOf("not", "before") -> words.drop(2)
+            else -> return false
+        }
+        val next = rest.firstOrNull() == "next"
+        if (next) rest = rest.drop(1)
+        for (length in minOf(2, rest.size) downTo 1) {
+            val on = date(rest.take(length), marked = true, next = next) ?: continue
+            if (next && !on.weekday) continue
+            var tail = rest.drop(length)
+            if (tail.firstOrNull() == "at") tail = tail.drop(1)
+            val at = if (tail.size == 1) clock(tail[0], sure = true) else null
+            if (tail.isNotEmpty() && at == null) continue
+            val result = on.date.atTime(at ?: LocalTime.MIDNIGHT)
+            // Without a time, today has already started.
+            startAt = if (on.weekday && at != null && result <= now) result.plusWeeks(1) else result
+            return true
+        }
+        return false
     }
 
     private fun priority(words: List<String>): Boolean {

@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.scheduling.bufferChange
 import androidx.room.Room
 import com.lifeops.briefing.availability.NotAvailableException
 import com.lifeops.briefing.data.LifeOpsDatabase
@@ -8,6 +9,7 @@ import com.lifeops.briefing.data.OwnedTaskRepository
 import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.data.TaskOptions
 import com.lifeops.briefing.data.ownedFits
+import com.lifeops.briefing.data.setHourSettings
 import com.lifeops.briefing.data.shortOfTime
 import com.lifeops.briefing.data.undatedDue
 import com.lifeops.briefing.data.withOwnedTasks
@@ -97,5 +99,16 @@ class DependenciesAppTest {
         val assignments = assignmentsFromTasks(withOwnedTasks(emptyList(), owned), at)
         val short = shortOfTime(assignments, at, hours, undated = undatedDue(owned))
         assertEquals(listOf("Write"), short.map { it.title })
+    }
+
+    @Test fun aNewTaskTakesTheDefaultBufferUnlessAFormSendsOne() = runBlocking {
+        db.setHourSettings(bufferChange(5))
+        val plain = task("Plain")
+        assertEquals(5 to 5, plain.bufferBeforeMinutes to plain.bufferAfterMinutes)
+        val started = repository.create("Later", hour, 0, options = TaskOptions(availableFrom = 9_000_000_000_000))
+        assertEquals(5, started.bufferAfterMinutes)
+        assertEquals(9_000_000_000_000, started.earliestStartEpochMillis)
+        val form = repository.create("Form", hour, 0, options = TaskOptions(details = TaskDetails()))
+        assertEquals(0 to 0, form.bufferBeforeMinutes to form.bufferAfterMinutes)
     }
 }

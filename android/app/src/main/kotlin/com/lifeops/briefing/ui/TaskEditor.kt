@@ -95,6 +95,8 @@ fun TaskEditor(
     spark: (() -> Unit)? = null,
     /** Whether a new task can be sent to be broken down. */
     canBreakDown: Boolean = false,
+    /** For a new task: the one it waits for. It starts in the same list and hours. */
+    follows: OwnedTaskEntity? = null,
     onSave: (TaskDraft) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
@@ -124,10 +126,11 @@ fun TaskEditor(
             it.earliestStartEpochMillis > System.currentTimeMillis() || Recurrence.parse(it.recurrenceJson)?.leadMinutes != null
         }?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it.earliestStartEpochMillis), zone) })
     }
-    var listName by rememberSaveable(task?.id) { mutableStateOf(task?.listName.orEmpty()) }
+    var fromCleared by rememberSaveable(task?.id) { mutableStateOf(false) }
+    var listName by rememberSaveable(task?.id) { mutableStateOf((task ?: follows)?.listName.orEmpty()) }
     val sets = rememberPlanningHours().sets
     // Null until picked: the named hours may arrive after the form does.
-    var pickedHours by rememberSaveable(task?.id) { mutableStateOf<String?>(null) }
+    var pickedHours by rememberSaveable(task?.id) { mutableStateOf(if (task == null) follows?.hoursSpec else null) }
     // The stored form, so that several sets keep apart.
     val hours = pickedHours ?: task?.hoursSpec.orEmpty()
     var block by rememberSaveable(task?.id) { mutableStateOf(if (task?.wholeBlock == true) 0L else blockMinutes(task)) }
@@ -137,6 +140,12 @@ fun TaskEditor(
             TaskDetails(it.notes, it.location, it.colour, it.bufferBeforeMinutes, it.bufferAfterMinutes)
         } ?: TaskDetails())
     }
+    // A new task shows the default buffer until one is picked.
+    var pickedBefore by rememberSaveable(task?.id) { mutableStateOf<Int?>(null) }
+    var pickedAfter by rememberSaveable(task?.id) { mutableStateOf<Int?>(null) }
+    val buffered = if (task != null) details else details.copy(
+        bufferBeforeMinutes = pickedBefore ?: sets.bufferMinutes, bufferAfterMinutes = pickedAfter ?: sets.bufferMinutes,
+    )
 
     val found = if (task == null && title != initialText) {
         parseQuickAdd(title, LocalDateTime.now()).takeIf { it.understoodSomething }
@@ -152,6 +161,7 @@ fun TaskEditor(
     }
     val minutes = pickedMinutes ?: read?.minutes?.toString() ?: "${startingMinutes(task, kind, learned.millis)}"
     val deadline = pickedDeadline ?: read?.deadline
+    val opens = from ?: read?.startAt?.takeUnless { fromCleared }
     val priority = pickedPriority ?: read?.priority ?: 0
     val repeat = if (repeatPicked) pickedRepeat else {
         read?.repeat?.let { Recurrence.parse(it.toJson(read.deadline)) }
@@ -183,10 +193,10 @@ fun TaskEditor(
             return bad("Hours: a set name or mon-fri 09:00-17:00.")
         }
         val options = TaskOptions(
-            availableFrom = from?.atZone(zone)?.toInstant()?.toEpochMilli(), listName = listName, hours = hours,
+            availableFrom = opens?.atZone(zone)?.toInstant()?.toEpochMilli(), listName = listName, hours = hours,
             wholeBlock = block == 0L, dropIfMissed = dropIfMissed && keepsRule(rule, task),
             minimumBlockMillis = minimumBlockMillis(block, task),
-            details = details,
+            details = buffered,
         )
         // Nothing is cleared here: the caller closes the form once the save has worked.
         onSave(TaskDraft(read?.title ?: title, estimate, due, priority, rule, kind, guessed, options,
@@ -223,13 +233,15 @@ fun TaskEditor(
         if (found != null) {
             if (read != null) {
                 Text(read.title, style = MaterialTheme.typography.titleSmall)
-                val saved = QuickAdd(read.title, minutes.toLongOrNull(), deadline, priority.takeIf { it > 0 })
+                val saved = QuickAdd(read.title, minutes.toLongOrNull(), deadline, priority.takeIf { it > 0 },
+                    startAt = opens)
                 val every = repeatLabel(repeat?.toJson())
                 Text(listOfNotNull(saved.summary(), every).filter { it.isNotEmpty() }.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall)
             }
             FilterChip(selected = asTyped, onClick = { asTyped = !asTyped }, label = { Text("As typed") })
         }
+        follows?.let { Text("After ${it.title}", style = MaterialTheme.typography.bodySmall) }
         panel?.invoke()
         SuggestionChips(offers, breakDown, { breakDown = it }) { offer ->
             when (offer.field) {
@@ -279,13 +291,15 @@ fun TaskEditor(
         FormCard {
             FieldRow("during") { HourChips(sets, hours, { pickedHours = it }) }
             FieldRow("Can be started") {
-                val opens = from
                 DateButton(opens?.toLocalDate(), "now", plain = true) {
                     from = it.atTime(opens?.toLocalTime() ?: LocalTime.MIDNIGHT)
+                    fromCleared = false
                 }
                 if (opens != null) {
                     TimeButton(opens.toLocalTime(), plain = true) { from = opens.toLocalDate().atTime(it) }
-                    IconButton(onClick = { from = null }) { Icon(Icons.Default.Close, contentDescription = "Start now") }
+                    IconButton(onClick = { from = null; fromCleared = true }) {
+                        Icon(Icons.Default.Close, contentDescription = "Start now")
+                    }
                 }
             }
             OutlinedTextField(kind, { typedKind = it }, label = { Text("Kind") }, singleLine = true,
@@ -380,13 +394,14 @@ fun TaskEditor(
 
         FormCard {
             listOf("Buffer before" to true, "Buffer after" to false).forEach { (label, before) ->
-                val value = if (before) details.bufferBeforeMinutes else details.bufferAfterMinutes
+                val value = if (before) buffered.bufferBeforeMinutes else buffered.bufferAfterMinutes
                 fun words(m: Int) = if (m == 0) "None" else durationWords(m * 60_000L)
                 FieldRow(label) {
                     // An imported length outside the usual ones can be picked again.
                     val own = if (before) task?.bufferBeforeMinutes else task?.bufferAfterMinutes
                     val choices = (listOf(0, 5, 15, 30, 60) + listOfNotNull(own, value)).distinct().sorted()
                     Pick(words(value), choices.map { it to words(it) }) {
+                        if (before) pickedBefore = it else pickedAfter = it
                         details = if (before) details.copy(bufferBeforeMinutes = it) else details.copy(bufferAfterMinutes = it)
                     }
                 }

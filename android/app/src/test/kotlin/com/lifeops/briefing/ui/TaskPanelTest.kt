@@ -55,6 +55,7 @@ class TaskPanelTest {
         override fun delete() { calls += "delete" }
         override fun nextBlock() { calls += "next" }
         override fun setDependencies(ids: List<String>) { calls += "waits $ids" }
+        override fun addNext() { calls += "add next" }
         override fun change(edit: (SyncTask) -> SyncTask) { calls += "change" }
         override fun finishItem(item: String) { calls += "item $item" }
         override fun undoBreakdown() { calls += "unbreak" }

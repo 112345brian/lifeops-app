@@ -118,6 +118,8 @@ internal fun TaskForm(
     spark: (() -> Unit)? = null,
     /** Whether a new task can be sent to be broken down. */
     canBreakDown: Boolean = false,
+    /** For a new task: the one it waits for. It starts in the same list and hours. */
+    follows: SyncTask? = null,
     onSave: (TaskFormResult) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
@@ -144,15 +146,22 @@ internal fun TaskForm(
         task?.earliestStartEpochMillis?.takeIf { it > System.currentTimeMillis() }?.let { dueText(it) }.orEmpty()
     }
     var from by remember { mutableStateOf(task?.earliestStartEpochMillis?.takeIf { shownFrom.isNotEmpty() }?.let(::local)) }
-    var listName by remember { mutableStateOf(task?.listName.orEmpty()) }
+    var fromCleared by remember { mutableStateOf(false) }
+    var listName by remember { mutableStateOf((task ?: follows)?.listName.orEmpty()) }
     // The stored form, so that several sets keep apart.
-    var hours by remember { mutableStateOf(task?.hoursSpec.orEmpty()) }
+    var hours by remember { mutableStateOf((task ?: follows)?.hoursSpec.orEmpty()) }
     var block by remember {
         mutableStateOf(if (task?.wholeBlock == true) 0L else (task?.minimumBlockMillis ?: (15 * 60_000L)) / 60_000)
     }
     var blockPicked by remember { mutableStateOf(false) }
     var dropIfMissed by remember { mutableStateOf(task?.dropIfMissed ?: false) }
     var details by remember { mutableStateOf(task?.details ?: TaskDetails()) }
+    // A new task shows the default buffer until one is picked.
+    var pickedBefore by remember { mutableStateOf<Int?>(null) }
+    var pickedAfter by remember { mutableStateOf<Int?>(null) }
+    val buffered = if (task != null) details else details.copy(
+        bufferBeforeMinutes = pickedBefore ?: sets.bufferMinutes, bufferAfterMinutes = pickedAfter ?: sets.bufferMinutes,
+    )
 
     // A new task's line is read; a picked field wins over it.
     val found = if (task == null) parseQuickAdd(title, LocalDateTime.now()).takeIf { it.understoodSomething } else null
@@ -166,6 +175,7 @@ internal fun TaskForm(
     val minutes = pickedMinutes ?: read?.minutes
     val deadline = pickedDeadline ?: read?.deadline.takeUnless { deadlineCleared }
     val priority = pickedPriority ?: read?.priority ?: 0
+    val opens = from ?: read?.startAt?.takeUnless { fromCleared }
     val readRepeat = read?.repeat?.toJson(read.deadline)
     val repeat = if (repeatPicked) pickedRepeat else pickedRepeat ?: Recurrence.parse(readRepeat)
 
@@ -180,7 +190,7 @@ internal fun TaskForm(
 
     fun result(): TaskFormResult {
         val count = minutes?.takeIf { it in 1..525_600 }
-        val fromText = from?.let(::dueInput).orEmpty()
+        val fromText = opens?.let(::dueInput).orEmpty()
         val extras = TaskExtras(
             hours = hours,
             // An unusual length from elsewhere is left unless one is picked.
@@ -188,7 +198,8 @@ internal fun TaskForm(
             minimumBlockMillis = ((if (block == 0L) 15 else block) * 60_000).takeIf { blockPicked },
             dropIfMissed = dropIfMissed,
             repeat = if (repeatPicked) pickedRepeat?.toJson().orEmpty() else null,
-            details = details,
+            details = buffered,
+            waitsFor = listOfNotNull(follows?.id),
             breakDown = breakDown && offers.any { it.field == Field.BREAKDOWN },
         )
         return TaskFormResult(
@@ -235,11 +246,13 @@ internal fun TaskForm(
                 read?.let {
                     Text(it.title, style = MaterialTheme.typography.titleSmall)
                     // What Add will save, picked fields included.
-                    val saved = it.copy(minutes = minutes, deadline = deadline, priority = priority.takeIf { value -> value > 0 })
+                    val saved = it.copy(minutes = minutes, deadline = deadline, priority = priority.takeIf { value -> value > 0 },
+                        startAt = opens)
                     Text(saved.summary(), style = MaterialTheme.typography.bodySmall)
                 }
                 FilterChip(selected = asTyped, onClick = { asTyped = !asTyped }, label = { Text("As typed") })
             }
+            follows?.let { Text("After ${it.title}", style = MaterialTheme.typography.bodySmall) }
             panel?.invoke()
             SuggestionChips(offers, breakDown, { breakDown = it }) { offer ->
                 when (offer.field) {
@@ -292,13 +305,15 @@ internal fun TaskForm(
             FormCard {
                 FieldRow("during") { HourChips(sets, hours, { hours = it }) }
                 FieldRow("Can be started") {
-                    val opens = from
                     DateButton(opens?.toLocalDate(), "now") {
                         from = it.atTime(opens?.toLocalTime() ?: LocalTime.MIDNIGHT)
+                        fromCleared = false
                     }
                     if (opens != null) {
                         TimeButton(opens.toLocalTime()) { from = opens.toLocalDate().atTime(it) }
-                        IconButton(onClick = { from = null }) { Icon(Icons.Default.Close, contentDescription = "Start now") }
+                        IconButton(onClick = { from = null; fromCleared = true }) {
+                            Icon(Icons.Default.Close, contentDescription = "Start now")
+                        }
                     }
                 }
                 OutlinedTextField(kind, { typedKind = it }, label = { Text("Kind") }, singleLine = true,
@@ -332,10 +347,11 @@ internal fun TaskForm(
 
             FormCard {
                 listOf("Buffer before" to true, "Buffer after" to false).forEach { (label, before) ->
-                    val value = if (before) details.bufferBeforeMinutes else details.bufferAfterMinutes
+                    val value = if (before) buffered.bufferBeforeMinutes else buffered.bufferAfterMinutes
                     fun words(m: Int) = if (m == 0) "None" else durationWords(m * 60_000L)
                     FieldRow(label) {
                         Pick(words(value), listOf(0, 5, 15, 30, 60).map { it to words(it) }) {
+                            if (before) pickedBefore = it else pickedAfter = it
                             details = if (before) details.copy(bufferBeforeMinutes = it) else details.copy(bufferAfterMinutes = it)
                         }
                     }
