@@ -45,6 +45,7 @@ internal interface TaskPanelActions {
     fun setDependencies(ids: List<String>)
     fun change(edit: (SyncTask) -> SyncTask)
     fun finishItem(item: String)
+    fun undoBreakdown()
 }
 
 /** Where a task stands and what can be done with it, above its form.
@@ -126,7 +127,8 @@ internal fun TaskPanel(
             if (!done) WaitsFor(shared, synced, actions::setDependencies)
             TextButton(enabled = !busy, onClick = actions::delete) { Text("Delete") }
         }
-        TaskBreakdown(shared, learning.plan(shared), change = actions::change, finish = actions::finishItem)
+        TaskBreakdown(shared, learning.plan(shared), change = actions::change, finish = actions::finishItem,
+            unbreak = actions::undoBreakdown)
         if (!done && !later) extras()
     }
 }

@@ -8,6 +8,10 @@ import org.json.JSONObject
  * the device: every answer can be traced to the tasks it came from.
  */
 
+/** Starts the id of work credited rather than timed; see [unbreak]. Time 0, so
+ * each is a portion of its own, ahead of every timed session. */
+const val CREDIT_SESSION = "done:0:"
+
 const val DEFAULT_ESTIMATE_MILLIS = 30 * 60_000L
 private const val MIN_KIND_SAMPLES = 3
 
@@ -24,7 +28,7 @@ data class PastTask(
     val given: Boolean = true,
 ) {
     /** Only finished work with timed sessions says how long something really takes. */
-    val timed: Boolean get() = completed && logEntries(spentJson).values.any { it > 0 }
+    val timed: Boolean get() = completed && logEntries(spentJson).any { !it.key.startsWith(CREDIT_SESSION) && it.value > 0 }
 }
 
 /** The portions marked done, session id to part name ("" when unnamed). */
@@ -74,6 +78,10 @@ fun lastSession(spentJson: String): Pair<String, Long>? =
 fun partDurations(spentJson: String, partsJson: String): List<Pair<String, Long>> =
     portions(spentJson, partsJson).map { it.first.lowercase() to it.second }
 
+/** The same without credited work, which was never measured. */
+private fun measuredParts(spentJson: String, partsJson: String) =
+    partDurations(logJson(logEntries(spentJson).filterKeys { !it.startsWith(CREDIT_SESSION) }), partsJson)
+
 /** The parts the user named, as typed, without the items of a breakdown. */
 fun namedParts(spentJson: String, partsJson: String): List<Pair<String, Long>> =
     portions(spentJson, partsJson).filter { !it.first.startsWith("#") }
@@ -108,7 +116,7 @@ fun kindTypical(kind: String, past: List<PastTask>): Typical? =
 
 /** A part counts once it is marked, whether or not the whole task is finished. */
 fun partTypicals(kind: String, past: List<PastTask>): Map<String, Typical> =
-    past.filter { sameKind(it.kind, kind) }.flatMap { partDurations(it.spentJson, it.partsJson) }
+    past.filter { sameKind(it.kind, kind) }.flatMap { measuredParts(it.spentJson, it.partsJson) }
         // "#3" marks an item of a set, not a named part.
         .filter { !it.first.startsWith("#") }
         .groupBy({ it.first }, { it.second }).toSortedMap()

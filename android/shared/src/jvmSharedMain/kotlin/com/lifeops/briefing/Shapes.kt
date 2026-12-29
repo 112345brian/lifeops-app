@@ -29,6 +29,10 @@ private const val UNIT_PRIOR = 10 * 60_000L
 private const val STEP_PRIOR = 30 * 60_000L
 const val MAX_ITEMS = 200
 
+/** A removed item that only remembers, for [unbreak], what the task was before:
+ * "user" its given estimate (0 for none), "order" which breakdown this is. */
+private const val WAS = "_was"
+
 /**
  * A step or one item of a set. Every property ever set stays in [SyncTask.itemsJson],
  * zero or blank meaning none, so that taking a value back reaches other devices.
@@ -100,7 +104,54 @@ fun asUnits(task: SyncTask, count: Int): SyncTask {
     val there = itemMap(task.itemsJson)
     there.keys.filter { (it.toIntOrNull() ?: Int.MAX_VALUE) > count }.forEach { out = out.withItem(it, "gone" to true) }
     (1..count).forEach { n -> out = out.withItem("$n", "order" to n, "gone" to false) }
-    return out
+    return out.remembering(task)
+}
+
+/** Notes what [before] was, when this breaks a plain task down. */
+private fun SyncTask.remembering(before: SyncTask): SyncTask {
+    if (before.shape != null) return this
+    val count = (itemMap(before.itemsJson)[WAS]?.get("order") as? Number)?.toInt() ?: 0
+    return withItem(
+        WAS, "gone" to true, "order" to count + 1,
+        "user" to if (before.estimateGuessed) 0L else before.estimatedDurationMillis,
+    )
+}
+
+/**
+ * [task] as the one plain task it was, however many of its steps or items are done.
+ * The time of finished ones stays as work done, under their names; the rest goes.
+ * [plan] is the task's own, for what a ticked but untimed one was worth. A
+ * breakdown older than the note of the estimate takes [recovered], or keeps the
+ * total. Removed items stay marked gone, so that other devices drop them too.
+ */
+fun unbreak(task: SyncTask, plan: Plan, recovered: Long? = null): SyncTask {
+    if (task.shape == null) return task
+    val all = itemMap(task.itemsJson)
+    val was = all[WAS]
+    val generation = (was?.get("order") as? Number)?.toInt() ?: 0
+    val times = marked(task)
+    val names = items(task).associate { item ->
+        item.id.lowercase() to cleanPart(itemLabel(task.shape, item).trimStart('#'))
+    }
+    val marks = partMarks(task.partsJson).mapValues { (_, part) ->
+        if (part.startsWith("#")) names[part.drop(1).lowercase()].orEmpty() else part
+    }.toMutableMap()
+    var spent = task.spentJson
+    plan.items.filter { it.done && (times[it.item.id.lowercase()] ?: 0) <= 0 }.forEach { row ->
+        val entry = "$CREDIT_SESSION$generation-${row.item.id}"
+        // The figure it was given, else the middle of what the app expected.
+        val worth = row.item.userMillis.takeIf { it > 0 } ?: row.item.claudeMillis.takeIf { it > 0 } ?: row.estimate.typical
+        spent = addLogEntry(spent, entry, worth.coerceIn(1, MAX_LOG_MILLIS))
+        marks[entry] = names[row.item.id.lowercase()].orEmpty()
+    }
+    var out = task.copy(shape = null, spentJson = spent, partsJson = partsJson(marks))
+    all.keys.filter { it != WAS }.forEach {
+        out = out.withItem(it, "gone" to true, "done" to false, "name" to "", "user" to 0L, "claude" to 0L,
+            "effort" to 0, "why" to "")
+    }
+    if (task.estimateGuessed) return out
+    val given = (was?.get("user") as? Number)?.toLong()?.takeIf { it > 0 } ?: recovered
+    return given?.let { out.copy(estimatedDurationMillis = it) } ?: out
 }
 
 /** Ends an unnamed portion at the last session of a plain task, so that the first
@@ -143,8 +194,8 @@ fun asSteps(task: SyncTask, steps: List<NewStep>, byClaude: Boolean): SyncTask {
             out = out.withItem(id, "user" to millis)
         }
     }
-    itemMap(out.itemsJson).keys.filter { it !in kept }.forEach { out = out.withItem(it, "gone" to true) }
-    return out
+    itemMap(out.itemsJson).keys.filter { it !in kept && it != WAS }.forEach { out = out.withItem(it, "gone" to true) }
+    return out.remembering(task)
 }
 
 /** The same work again: nothing done, and no judgement about the old sheet. */

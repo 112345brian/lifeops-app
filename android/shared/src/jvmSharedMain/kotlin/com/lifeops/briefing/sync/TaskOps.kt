@@ -288,6 +288,25 @@ fun materialize(ops: Collection<TaskOp>): List<SyncTask> =
         )
     }
 
+/** The estimate [id] had when it was last broken down, as far as [log] tells. */
+fun estimateBeforeBreakdown(log: Collection<TaskOp>, id: String): Long? {
+    var estimate: Long? = null
+    var shaped = false
+    var before: Long? = null
+    log.filter { it.id == id && it.set != null }
+        .sortedWith(compareBy<TaskOp> { it.at }.thenBy { it.device }.thenBy { it.set.toSortedString() })
+        .forEach { op ->
+            val set = op.set!!
+            if ("shape" in set) {
+                val now = set["shape"] != null
+                if (now && !shaped) before = estimate
+                shaped = now
+            }
+            (set["estimatedDurationMillis"] as? Long)?.let { estimate = it }
+        }
+    return before.takeIf { shaped }
+}
+
 private fun isDeleted(forTask: List<TaskOp>): Boolean {
     val deletes = forTask.filter { it.set == null }
     val at = deletes.maxOfOrNull { it.at } ?: return false
@@ -389,7 +408,10 @@ fun changes(
         // A figure the app worked out is stamped just past what was seen, not with the
         // time, so a number the user gave on a device not yet heard from still wins.
         val estimate = "estimatedDurationMillis"
-        val own = if (previous != null && task.estimateGuessed && estimate in set && "estimateGuessed" !in set) {
+        // The total of steps already there is the app's figure too: a device that has
+        // not heard they were undone must not put it back over the restored number.
+        val workedOut = task.estimateGuessed || (task.shape != null && previous?.get("shape") != null)
+        val own = if (previous != null && workedOut && estimate in set && "estimateGuessed" !in set) {
             derived += TaskOp(device, latest + 1, task.id, mapOf(estimate to set[estimate]))
             set - estimate
         } else {

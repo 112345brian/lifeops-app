@@ -98,6 +98,7 @@ interface TaskCommands {
     fun fixLast(id: String, minutes: Long)
     fun change(id: String, edit: (SyncTask) -> SyncTask)
     fun finishItem(id: String, item: String)
+    fun undoBreakdown(id: String)
     /** From the calendar: locked to [locked], or finding its own time when null. */
     fun addAt(title: String, minutes: Long, locked: TimeSpan?)
 }
@@ -377,7 +378,8 @@ internal fun TaskPanel(
         }
         TaskBreakdown(task, learning.plan(task),
             change = { commands?.change(task.id, it) },
-            finish = { commands?.finishItem(task.id, it) })
+            finish = { commands?.finishItem(task.id, it) },
+            unbreak = { commands?.undoBreakdown(task.id) })
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (later) {
                 if (opens != null) TextButton(onClick = {

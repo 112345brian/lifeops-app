@@ -14,6 +14,7 @@ import com.lifeops.briefing.sync.SyncException
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.TaskSyncState
 import com.lifeops.briefing.sync.changes
+import com.lifeops.briefing.sync.estimateBeforeBreakdown as estimateInLog
 import com.lifeops.briefing.sync.hourOp
 import com.lifeops.briefing.sync.hourValues
 import com.lifeops.briefing.sync.materialize
@@ -85,6 +86,14 @@ object TaskSync {
             if (!file.exists()) return@withLock emptySet()
             record(db, file, System.currentTimeMillis())
             TaskSyncState.load(file).log.filter { it.set == null }.mapTo(mutableSetOf()) { it.id }
+        }
+    }
+
+    /** For a breakdown that did not note the estimate it replaced. */
+    suspend fun estimateBeforeBreakdown(context: Context, id: String): Long? = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val file = stateFile(context)
+            if (file.exists()) estimateInLog(TaskSyncState.load(file).log, id) else null
         }
     }
 

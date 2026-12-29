@@ -9,6 +9,9 @@ import com.lifeops.briefing.data.nextInstance
 import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.withItem
+import com.lifeops.briefing.NewStep
+import com.lifeops.briefing.asSteps
+import com.lifeops.briefing.items
 import com.lifeops.briefing.sync.changes
 import com.lifeops.briefing.sync.TaskSyncState
 import com.lifeops.briefing.data.BriefingState
@@ -218,6 +221,31 @@ class TaskStoreTest {
     }
 
     @Test
+    fun `a breakdown is undone on this computer and the next one`() {
+        val desk = store("desk")
+        val task = desk.add("Essay", 180)
+        desk.update(task.id) { asSteps(it, listOf(NewStep("Outline", 30), NewStep("Draft", 90)), byClaude = true) }
+        val outline = items(desk.list().tasks.single()).first().id
+        desk.finishItem(task.id, outline, 25)
+        val back = desk.unbreak(task.id)
+        assertNull(back.shape)
+        assertEquals("Essay", back.title)
+        assertEquals(180 * 60_000L, back.estimatedDurationMillis)
+        assertEquals(155 * 60_000L, back.remainingDurationMillis)
+        assertEquals(back, desk.list().tasks.single())
+    }
+
+    @Test
+    fun `an older breakdown finds its estimate in the log`() {
+        val desk = store("desk")
+        val task = desk.add("Essay", 180)
+        desk.update(task.id) { asSteps(it, listOf(NewStep("Outline", 30)), byClaude = true) }
+        // Made before the breakdown noted the estimate: the note is another number.
+        desk.update(task.id) { it.withItem("_was", "user" to 0L) }
+        assertEquals(180 * 60_000L, desk.unbreak(task.id).estimatedDurationMillis)
+    }
+
+    @Test
     fun `a tick goes to the right place`() {
         val desk = store("desk")
         val task = desk.add("Mine", 30)
@@ -237,6 +265,7 @@ class TaskStoreTest {
             override fun fixLast(id: String, minutes: Long) = Unit
             override fun change(id: String, edit: (SyncTask) -> SyncTask) = Unit
             override fun finishItem(id: String, item: String) = Unit
+            override fun undoBreakdown(id: String) = Unit
             override fun addAt(title: String, minutes: Long, locked: com.lifeops.briefing.scheduling.TimeSpan?) = Unit
         }
         val complete = completer(desk.list().tasks, commands) { ticked.add("remote:$it") }!!

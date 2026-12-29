@@ -2,6 +2,11 @@ package com.lifeops.briefing.data
 
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
+import com.lifeops.briefing.NewStep
+import com.lifeops.briefing.asSteps
+import com.lifeops.briefing.items
+import com.lifeops.briefing.toSync
+import com.lifeops.briefing.withItem
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
@@ -32,6 +37,19 @@ class OwnedTaskRepositoryTest {
         assertEquals("Report", db.ownedTaskDao().getById(a.id)?.title)
         assertEquals(60_000L, a.remainingDurationMillis)
         assertTrue(db.taskCacheDao().getAll().isEmpty())
+    }
+
+    @Test fun aBreakdownCanBeUndoneAfterSomeStepsAreDone() = runBlocking {
+        val a = repository.create("Essay", 180 * 60_000L, 0)
+        repository.change(a.id) { asSteps(it, listOf(NewStep("Outline", 30), NewStep("Draft", 90)), byClaude = true) }
+        val outline = items(db.ownedTaskDao().getById(a.id)!!.toSync()).first().id
+        repository.change(a.id) { it.withItem(outline, "done" to true) }
+        val back = repository.unbreak(a.id)
+        assertNull(back.shape)
+        assertEquals("Essay", back.title)
+        assertEquals(180 * 60_000L, back.estimatedDurationMillis)
+        assertEquals(150 * 60_000L, back.remainingDurationMillis)
+        assertTrue(items(back.toSync()).isEmpty())
     }
 
     @Test fun progressKeepsOverrunsAndNeverCompletes() = runBlocking {

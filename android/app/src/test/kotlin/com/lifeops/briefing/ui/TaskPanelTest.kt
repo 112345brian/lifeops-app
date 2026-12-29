@@ -49,6 +49,7 @@ class TaskPanelTest {
         override fun setDependencies(ids: List<String>) { calls += "waits $ids" }
         override fun change(edit: (SyncTask) -> SyncTask) { calls += "change" }
         override fun finishItem(item: String) { calls += "item $item" }
+        override fun undoBreakdown() { calls += "unbreak" }
     }
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
@@ -81,6 +82,15 @@ class TaskPanelTest {
         idle()
     }
 
+    /** Presses [label] in the dialog on top, which is a window of its own. */
+    private fun confirm(label: String) {
+        val window = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!
+        root(window.decorView)!!.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
+            .first { it.says(label) && it.config.getOrNull(SemanticsActions.OnClick) != null }
+            .config[SemanticsActions.OnClick].action!!.invoke()
+        idle()
+    }
+
     @Test
     fun `an open task can be worked on`() {
         val screen = show(task)
@@ -88,6 +98,20 @@ class TaskPanelTest {
         assertEquals(listOf("completed true", "start", "log", "delete"), calls)
         for (label in listOf("Waits for", "Steps", "Attachments")) assertTrue(label, screen.has(label))
         assertFalse(screen.has("Edit"))
+    }
+
+    @Test
+    fun `a broken down task can be turned back, finished or not, after a confirmation`() {
+        val broken = task.copy(shape = "steps", itemsJson = """{"a":{"name":"Sort","order":1,"done":true}}""")
+        for (shown in listOf(broken, broken.copy(completed = true))) {
+            calls.clear()
+            val screen = show(shown)
+            screen.press("Undo breakdown")
+            assertTrue(calls.isEmpty())
+            confirm("Undo")
+            assertEquals(listOf("unbreak"), calls)
+        }
+        assertFalse(show(task).has("Undo breakdown"))
     }
 
     @Test

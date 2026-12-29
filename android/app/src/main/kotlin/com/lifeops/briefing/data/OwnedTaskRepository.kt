@@ -19,6 +19,7 @@ import com.lifeops.briefing.logEntries
 import com.lifeops.briefing.logJson
 import com.lifeops.briefing.partMarks
 import com.lifeops.briefing.partsJson
+import com.lifeops.briefing.unbreak
 import java.util.UUID
 import org.json.JSONArray
 
@@ -95,6 +96,15 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
     suspend fun change(id: String, edit: (SyncTask) -> SyncTask): OwnedTaskEntity = database.withTransaction {
         val task = requireNotNull(database.ownedTaskDao().getById(id)) { "Unknown task: $id" }
         database.ownedTaskDao().update(edit(task.toSync()).toEntity())
+        applyLearned()
+        requireNotNull(database.ownedTaskDao().getById(id))
+    }
+
+    /** Back to the one plain task [id] was before it was broken down; see [com.lifeops.briefing.unbreak]. */
+    suspend fun unbreak(id: String, recovered: Long? = null): OwnedTaskEntity = database.withTransaction {
+        val all = database.ownedTaskDao().getAll().map { it.toSync() }
+        val task = requireNotNull(all.find { it.id == id }) { "Unknown task: $id" }
+        database.ownedTaskDao().update(unbreak(task, Learning(all).plan(task), recovered).toEntity())
         applyLearned()
         requireNotNull(database.ownedTaskDao().getById(id))
     }

@@ -356,14 +356,17 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
                                 override fun change(edit: (SyncTask) -> SyncTask) = command {
                                     repository.change(current.id, edit)
                                 }
+                                override fun undoBreakdown() = command {
+                                    repository.unbreak(current.id, TaskSync.estimateBeforeBreakdown(context, current.id))
+                                }
                                 override fun finishItem(item: String) = command {
                                     // A running timer closes on this item and carries on with the next.
                                     if (current.id in TaskTimers.all(context)) {
                                         TaskTimers.stop(context, repository, current.id, part = "#$item")
                                         TaskTimers.start(context, current.id)
-                                    } else {
-                                        repository.change(current.id) { it.withItem(item, "done" to true) }
                                     }
+                                    // Said outright: an undone or remade item carries "not done".
+                                    repository.change(current.id) { it.withItem(item, "done" to true) }
                                 }
                             },
                             extras = {

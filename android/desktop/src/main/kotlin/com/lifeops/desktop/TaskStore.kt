@@ -22,7 +22,10 @@ import com.lifeops.briefing.withDetails
 import com.lifeops.briefing.logEntries
 import com.lifeops.briefing.logJson
 import com.lifeops.briefing.partMarks
+import com.lifeops.briefing.Learning
 import com.lifeops.briefing.partsJson
+import com.lifeops.briefing.sync.estimateBeforeBreakdown
+import com.lifeops.briefing.unbreak
 import com.lifeops.briefing.suggestKind
 import com.lifeops.briefing.data.reanchored
 import com.lifeops.briefing.data.SNAPSHOT_FILE_NAME
@@ -358,6 +361,15 @@ class TaskStore(
     /** A change to the steps, items or whose estimate counts. */
     fun update(id: String, edit: (SyncTask) -> SyncTask): SyncTask {
         editOne(id) { task, _ -> edit(task) }
+        return requireNotNull(list().tasks.find { it.id == id }) { "No such task" }
+    }
+
+    /** Back to the one plain task [id] was before it was broken down; see [com.lifeops.briefing.unbreak]. */
+    fun unbreak(id: String): SyncTask {
+        editOne(id) { task, all ->
+            val recovered = estimateBeforeBreakdown(TaskSyncState.load(stateFile).log, id)
+            unbreak(task, Learning(all).plan(task), recovered)
+        }
         return requireNotNull(list().tasks.find { it.id == id }) { "No such task" }
     }
 
