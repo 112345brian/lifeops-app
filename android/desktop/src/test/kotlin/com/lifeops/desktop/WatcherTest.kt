@@ -235,22 +235,14 @@ class WatcherTest {
     }
 
     @Test
-    fun `a new task without an estimate or a learned kind is asked about`() {
-        var learned = false
-        hooks = object : JudgmentHooks {
-            override fun hasEstimate(task: SyncTask) = false
-            override fun hasLearnedKind(task: SyncTask) = learned
-        }
+    fun `a new task without an estimate is never asked about unprompted`() {
         store.add("Old", 30)
         poll()
+        store.add("Mystery", null)
+        poll()
+        now = now.plus(Duration.ofDays(1))
+        poll()
         assertTrue(messages.isEmpty())
-        store.add("New", 30)
-        poll()
-        assertEquals(1, messages.size)
-        learned = true
-        store.add("Known kind", 30)
-        poll()
-        assertEquals(1, messages.size)
     }
 
     @Test
@@ -320,32 +312,6 @@ class WatcherTest {
     }
 
     @Test
-    fun `a guessed estimate with no learned kind is asked about, and may be revised`() {
-        poll()
-        store.add("Given", 45)
-        val guessed = store.add("Mystery", null)
-        poll()
-        assertEquals(listOf(guessed.id), grants.single().estimate)
-        assertTrue(grants.single().rate.isEmpty())
-        assertNull(grants.single().sheet)
-        assertTrue(messages.single().contains("set_estimate for T1"))
-        assertTrue(messages.single().contains(guessed.id))
-        // Three timed tasks of a kind are what has been learned; no question then.
-        repeat(3) {
-            val done = store.add("Reading $it", null, kind = "reading")
-            store.startTimer(done.id)
-            now = now.plusSeconds(1200)
-            store.stopTimer(done.id)
-            store.setCompleted(done.id, true)
-        }
-        poll()
-        val before = messages.size
-        store.add("Reading again", null, kind = "reading")
-        poll()
-        assertEquals(before, messages.size)
-    }
-
-    @Test
     fun `a worksheet with unrated items goes alone, with that one file`() {
         val sheet = File(dir, "set.pdf").apply { writeText("problems") }
         poll()
@@ -362,8 +328,8 @@ class WatcherTest {
         assertEquals(sheet.absolutePath, rating.sheet!!.absolutePath)
         assertTrue(rating.estimate.isEmpty())
         assertTrue(messages[grants.indexOf(rating)].contains("3 worksheet items"))
-        // The other question went separately, and nothing else was given a file.
-        assertEquals(2, messages.size)
+        // Nothing else is asked: a task without an estimate keeps the default.
+        assertEquals(1, messages.size)
         assertTrue(grants.filter { it !== rating }.all { it.sheet == null && it.rate.isEmpty() })
     }
 

@@ -117,7 +117,7 @@ fun nextBatch(pending: List<Trigger>): List<Trigger> {
 enum class TriggerKind {
     /** A task became short and two or more equally unimportant tasks could give way. */
     LATE_CHOICE,
-    /** A new task with no estimate and no learned kind. */
+    /** Not raised: an estimate is only asked for by the user. Kept to read old state. */
     NO_ESTIMATE,
     /** A worksheet with items nobody has rated. */
     UNRATED_ITEMS,
@@ -295,12 +295,6 @@ fun evaluate(
                 found += Trigger(TriggerKind.LATE_CHOICE, lateKey(task), id, nowMillis, others)
             }
         }
-        for (id in changes.added) {
-            val task = byId[id]?.takeIf { it.isAvailable(nowMillis, waiting) } ?: continue
-            if (!hooks.hasEstimate(task) && !hooks.hasLearnedKind(task)) {
-                found += Trigger(TriggerKind.NO_ESTIMATE, "estimate:$id", id, nowMillis)
-            }
-        }
     }
     for (task in open) {
         if (task.isAvailable(nowMillis, waiting) && hooks.unratedItems(task) > 0) {
@@ -314,7 +308,8 @@ fun evaluate(
         val task = byId[trigger.taskId]
         trigger.key !in previous.fired && task != null && when (trigger.kind) {
             TriggerKind.LATE_CHOICE -> trigger.key in late && couldMove(task).size > 1
-            TriggerKind.NO_ESTIMATE -> task.isAvailable(nowMillis, waiting) && !hooks.hasEstimate(task) && !hooks.hasLearnedKind(task)
+            // No longer asked unprompted; one saved by an earlier version is dropped.
+            TriggerKind.NO_ESTIMATE -> false
             TriggerKind.UNRATED_ITEMS -> task.isAvailable(nowMillis, waiting) && hooks.unratedItems(task) > 0
             // Requests are handled as they come and never wait here.
             TriggerKind.ASKED -> false
