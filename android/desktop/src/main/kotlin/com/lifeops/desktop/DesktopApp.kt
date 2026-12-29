@@ -66,6 +66,12 @@ import com.lifeops.briefing.withDue
 import java.time.LocalDate
 import com.lifeops.briefing.ui.RoutineCard
 import com.lifeops.briefing.sync.RoutineEdit
+import com.lifeops.briefing.sync.RoutineDef
+import com.lifeops.briefing.sync.RoutineShape
+import com.lifeops.briefing.sync.shape
+import com.lifeops.briefing.sync.withRoutineDefs
+import com.lifeops.briefing.data.SnapshotRoutine
+import androidx.compose.runtime.LaunchedEffect
 import com.lifeops.briefing.scheduling.HourSets
 import com.lifeops.briefing.ui.TodaySummary
 import com.lifeops.briefing.ui.MissingSource
@@ -119,10 +125,15 @@ fun DesktopApp(
     onMoveDone: ((routine: String, from: LocalDate, to: LocalDate) -> Unit)? = null,
     breakdowns: DesktopBreakdownHost? = null,
     refreshState: RefreshState = RefreshState.Idle,
+    shortcuts: Shortcuts? = null,
+    /** Routines added or changed here; shown until the phone's data is newer. */
+    routineDefs: List<RoutineDef> = emptyList(),
+    /** A null routine is a new one. */
+    onRoutineDef: ((routine: String?, was: RoutineShape?, shape: RoutineShape) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val ticks = remember { Ticks(scope) }
-    val phone = state.snapshot?.withMoves(completionMoves)
+    val phone = state.snapshot?.withMoves(completionMoves)?.withRoutineDefs(routineDefs)
     // The task tapped on Today, shown when the Tasks page opens.
     var opened by remember { mutableStateOf<String?>(null) }
     // The set being edited in Settings, and the limit a "short" verdict sent there.
@@ -154,7 +165,9 @@ fun DesktopApp(
                             onOpenSettings = { onPage(Page.SETTINGS) }.takeUnless { config.canReachFlowSavvy })
                         Page.TASKS -> TasksPage(shared.tasks, commands, config.workHours.including(shared.hourSets),
                             Instant.ofEpochMilli(nowEpochMillis),
-                            state.snapshot?.busyTime().orEmpty(), shared.timers, breakdowns = breakdowns, open = opened,
+                            state.snapshot?.busyTime().orEmpty(), shared.timers, breakdowns = breakdowns, shortcuts = shortcuts,
+                            // A key asking for something else must not reopen the last task from Today.
+                            open = opened.takeUnless { shortcuts?.newWanted == true || shortcuts?.searchWanted == true },
                             propose = if (!config.ai.ready) null else ({ listed ->
                                 val at = Instant.now()
                                 val zone = java.time.ZoneId.systemDefault()
@@ -173,7 +186,7 @@ fun DesktopApp(
                             })
                         Page.CALENDAR -> CalendarPage(shared.tasks, state.snapshot, config.workHours.including(shared.hourSets),
                             commands, onOpenTask = { opened = it; onPage(Page.TASKS) })
-                        Page.ROUTINES -> phone?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit, onMoveDone) } ?: NothingYet()
+                        Page.ROUTINES -> phone?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit, onMoveDone, onRoutineDef, shortcuts) } ?: NothingYet()
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours,
                             routines = state.snapshot?.routines.orEmpty().map { it.title to it.window },
                             openHours = openHours, onOpenHours = { openHours = it }, show = showLimit)
@@ -360,12 +373,34 @@ private fun RoutinesPage(
     snapshot: PhoneSnapshot, now: LocalDateTime, hours: HourSets,
     edits: Map<String, RoutineEdit>, onEdit: ((String, String, String) -> Unit)?,
     onMove: ((String, LocalDate, LocalDate) -> Unit)?,
+    onDefine: ((String?, RoutineShape?, RoutineShape) -> Unit)?, shortcuts: Shortcuts?,
 ) {
+    // The routine in the form; a null one inside is a new routine.
+    var form by remember { mutableStateOf<Pair<String?, RoutineShape?>?>(null) }
+    fun edit(routine: SnapshotRoutine) { form = routine.id to routine.shape() }
+    LaunchedEffect(shortcuts?.newWanted) {
+        if (shortcuts?.newWanted == true) {
+            shortcuts.newWanted = false
+            if (onDefine != null && form == null) form = null to null
+        }
+    }
+    form?.let { (id, was) ->
+        RoutineForm(was, onDismiss = { form = null }) { shape ->
+            form = null
+            if (shape != was) onDefine?.invoke(id, was, shape)
+        }
+    }
     // The rule script runs on the phone; its answer only holds for the day it was given.
     val rules = snapshot.rules.takeIf {
         isoLocalDateTime(snapshot.exportedAtEpochMillis).take(10) == now.toLocalDate().toString()
     }.orEmpty()
     LazyColumn {
+        if (onDefine != null) item("add") {
+            Row(Modifier.fillMaxWidth()) {
+                Spacer(Modifier.weight(1f))
+                Button(onClick = { form = null to null }) { Text("New routine") }
+            }
+        }
         items(snapshot.openRoutines(now, hours).sortedByDescending { rules[it.id]?.priority ?: 0 }, key = { it.id }) { routine ->
             val rule = rules[routine.id]
             val day = snapshot.routineDay(routine, now, hours)
@@ -381,6 +416,7 @@ private fun RoutinesPage(
                 today = now.toLocalDate(),
                 label = rule?.label,
                 next = rule?.next?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+                onEdit = if (onDefine == null) null else ({ edit(routine) }),
                 onMove = onMove?.let { move -> { from, to -> move(routine.id, from, to) } },
             )
         }
@@ -393,6 +429,8 @@ private fun RoutinesPage(
                     routine.title, hours,
                     edit?.window ?: routine.window.orEmpty(),
                     edit?.notBefore ?: routine.notBefore.orEmpty(),
+                    // Also the way to one whose window is shut.
+                    onOpen = if (onDefine == null) null else ({ edit(routine) }),
                 ) { window, notBefore -> onEdit(routine.id, window, notBefore) }
             }
         }

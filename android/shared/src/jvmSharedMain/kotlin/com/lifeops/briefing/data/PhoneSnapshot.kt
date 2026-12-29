@@ -35,6 +35,8 @@ data class SnapshotRoutine(
     /** See [RoutineGate]; the effective values when a script sets them. */
     val window: String? = null,
     val notBefore: String? = null,
+    /** "notify" or "schedule_task". */
+    val onDue: String = "notify",
 ) {
     fun gate(sets: HourSets): RoutineGate = RoutineGate(window, RoutineGate.parseTime(notBefore), sets)
 }
@@ -123,7 +125,7 @@ data class PhoneSnapshot(
         put("routines", JSONArray(routines.map {
             JSONObject().put("id", it.id).put("title", it.title).put("times", it.timesPerWindow)
                 .put("perDays", it.perDays).put("anchor", it.anchor).putOpt("window", it.window)
-                .putOpt("notBefore", it.notBefore)
+                .putOpt("notBefore", it.notBefore).put("onDue", it.onDue)
         }))
         put("history", JSONArray(history.map {
             JSONObject().put("domain", it.domain).put("at", it.timestampEpochMillis)
@@ -158,7 +160,8 @@ data class PhoneSnapshot(
                     SnapshotRoutine(it.getString("id"), it.getString("title"), it.getInt("times"),
                         it.getInt("perDays"), it.getString("anchor"),
                         it.optString("window").takeIf { v -> v.isNotBlank() },
-                        it.optString("notBefore").takeIf { v -> v.isNotBlank() })
+                        it.optString("notBefore").takeIf { v -> v.isNotBlank() },
+                        it.optString("onDue").ifBlank { "notify" })
                 },
                 history = (0 until history.length()).map { history.getJSONObject(it) }.map {
                     SnapshotEvent(it.getString("domain"), it.getLong("at"))

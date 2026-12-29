@@ -64,18 +64,7 @@ internal fun SettingsPage(
         return
     }
     Column(Modifier.verticalScroll(rememberScrollState()).widthIn(max = 1000.dp)) {
-        // Fields stay narrow; hours take the width, list left and set right.
-        Column(Modifier.widthIn(max = 560.dp)) {
-        Section("Connections")
-        if (syncKey.isNotEmpty()) PhoneRow(syncKey, onNewKey)
-        FlowSavvyRows(config, onSave)
-        Spacer(Modifier.height(16.dp))
-        AiSettingsBlock(config.ai) { onSave(config.copy(ai = it)) }
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = { docs = true }) { Text("Script docs") }
-        TasteSettings(shared.stored, onHours)
-        }
-
+        // Hours first, as they change most. Fields stay narrow; hours take the width.
         Section("Hours")
         HoursScreen(
             hours = config.workHours.including(shared.hourSets),
@@ -89,6 +78,17 @@ internal fun SettingsPage(
             pickScript = { ScriptButton(it) },
             show = show,
         )
+
+        Column(Modifier.widthIn(max = 560.dp)) {
+        Section("Connections")
+        if (syncKey.isNotEmpty()) PhoneRow(syncKey, onNewKey)
+        FlowSavvyRows(config, onSave)
+        Spacer(Modifier.height(16.dp))
+        AiSettingsBlock(config.ai) { onSave(config.copy(ai = it)) }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = { docs = true }) { Text("Script docs") }
+        TasteSettings(shared.stored, onHours)
+        }
     }
 }
 
