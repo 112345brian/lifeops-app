@@ -1,6 +1,7 @@
 package com.lifeops.desktop
 
 import com.lifeops.briefing.ui.TodayCosts
+import com.lifeops.briefing.ui.TonightBudget
 import com.lifeops.briefing.ai.orderPrompt
 import com.lifeops.briefing.ai.proposeOrder
 import com.lifeops.briefing.ai.provider
@@ -274,6 +275,7 @@ private fun TodayPage(
     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         UndoLine(ticks)
+        TonightBudget(Modifier.padding(vertical = 4.dp))
         TodaySummary(
             briefing = briefing.copy(notableEvents = state.snapshot?.let {
                 comingUp(it.calendar, now.atZone(zone).toInstant(), zone)

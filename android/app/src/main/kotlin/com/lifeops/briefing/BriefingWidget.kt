@@ -126,9 +126,11 @@ class BriefingWidget : GlanceAppWidget() {
                 val busy = upcomingBusy(context)
                 val flowSavvy = WidgetConfigStore.getFlowSavvyBaseUrl(context) != null &&
                     WidgetConfigStore.getFlowSavvyToken(context) != null
-                BriefingContent(briefing.withoutRoutines(off).ranked(owned, hours, busy, flowSavvy),
-                    withLocalTasks(nextTasks.withoutRoutines(off), owned, hours, busy = busy), config, phoneWeather = phoneWeather, ruleLabels = ruleLabels,
-                    cadence = socialCadence(routines))
+                WithTonight(context) {
+                    BriefingContent(briefing.withoutRoutines(off).ranked(owned, hours, busy, flowSavvy),
+                        withLocalTasks(nextTasks.withoutRoutines(off), owned, hours, busy = busy), config, phoneWeather = phoneWeather, ruleLabels = ruleLabels,
+                        cadence = socialCadence(routines))
+                }
             }
         }
     }

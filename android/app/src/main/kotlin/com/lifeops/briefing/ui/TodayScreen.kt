@@ -354,6 +354,7 @@ fun TodayScreen(
             // The sign's colour runs under the status bar and stays put.
             Box(Modifier.fillMaxWidth().background(signColor()).statusBarsPadding())
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                TonightBudget(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 TodaySummary(
                     // A routine skipped or done today stops asking here; the next
                     // refresh recomputes the rest.
