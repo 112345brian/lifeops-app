@@ -147,12 +147,16 @@ internal fun ComboEventsTile(
         horizontalAlignment = Alignment.Start,
         verticalAlignment = Alignment.Top,
     ) {
-        Text(
-            text = if (events.isEmpty() && nudges.isNotEmpty()) "Nudges" else "Coming up",
-            maxLines = 1,
-            style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (COMBO_EVENTS_HEADER_SP * scale).sp,
-                color = Sign.PanelInk),
-        )
+        Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = if (events.isEmpty() && nudges.isNotEmpty()) "Nudges" else "Coming up",
+                maxLines = 1,
+                modifier = GlanceModifier.defaultWeight(),
+                style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (COMBO_EVENTS_HEADER_SP * scale).sp,
+                    color = Sign.PanelInk),
+            )
+            AddButton(Sign.PanelInk, scale, size = 22)
+        }
         // Always renders the card (background/padding above), even when
         // empty -- a genuinely empty upcoming-events list is a normal,
         // common result (most weeks have zero one-off events), not a
@@ -215,6 +219,8 @@ internal fun NextEventRow(events: List<NotableEvent>, nudge: String?, scale: Flo
         } else {
             NotableEventLine(next, scale, COMBO_TILE_VALUE_SP)
         }
+        Spacer(modifier = GlanceModifier.defaultWeight())
+        AddButton(Sign.PanelInk, scale)
     }
 }
 

@@ -1,5 +1,9 @@
 <resources>
     <string name="app_name">LifeOps Briefing</string>
+    <string name="add_task">Add task</string>
+    <string name="voice_label">LifeOps Voice</string>
+    <string name="voice_shortcut">Voice</string>
+    <string name="what_now">What now</string>
     <string name="widget_placeholder_text">LifeOps Briefing — not yet configured</string>
     <string name="widget_name_gym">LifeOps Gym</string>
     <string name="widget_name_money">LifeOps Money</string>

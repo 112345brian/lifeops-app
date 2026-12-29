@@ -6,12 +6,19 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- To find the phone's speech recognizer. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
     </queries>
 
     <!-- Needed for LifeOpsComputeWorker's periodic GET/POST calls and for
          registering the FCM token with the server (the briefing push itself,
          once delivered, needs no permission: Firebase handles that). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Voice commands; asked for the first time one is spoken. Words are recognised
+         on the phone and no audio is kept. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Phone calendar events, asked for only when turned on in Settings. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!-- Only for the app's own "LifeOps" calendar, asked for when that is turned on. -->
@@ -64,13 +71,53 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- Voice commands. Any app or assistant may open it; see VoiceActivity for
+             what that does and does not allow. ASSIST lets it be picked as the
+             digital assistant app. -->
+        <activity
+            android:name=".ui.VoiceActivity"
+            android:label="@string/voice_label"
+            android:exported="true"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <action android:name="android.intent.action.VOICE_COMMAND" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- Quick settings tile that opens the add form. Only the system binds it. -->
+        <service
+            android:name=".AddTaskTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_add"
+            android:label="@string/add_task"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <!-- Text shared from another app: opens a filled add sheet and saves
-             only when Add is pressed. -->
+             only when Add is pressed. Also the add form for the tile, the
+             launcher shortcut and the widget, in a task of its own so it sits
+             over whatever was on screen. -->
         <activity
             android:name=".ui.ShareActivity"
             android:exported="true"
+            android:taskAffinity=""
             android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode"
             android:theme="@android:style/Theme.Translucent.NoTitleBar">

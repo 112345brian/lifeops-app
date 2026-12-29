@@ -51,25 +51,34 @@ internal fun AttentionHeader(
     state: BriefingState, compact: Boolean, showInlineDots: Boolean, scale: Float, reasonLines: Boolean,
     signLines: List<String>,
 ) {
-    if (state.attentionState == null) return
     // A good day has no badge, and no sign at all with nothing else to say.
     val quiet = state.attentionState.equals("ok", ignoreCase = true)
-    if (quiet && state.reasons.isEmpty() && signLines.isEmpty()) return
+    // Without a sign, and before the first tick, the add button stands alone.
+    if (state.attentionState == null || (quiet && state.reasons.isEmpty() && signLines.isEmpty())) {
+        Row(modifier = GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+            AddButton(Sign.Ink, scale)
+        }
+        return
+    }
     Column {
         Column(
             modifier = GlanceModifier.fillMaxWidth().cornerRadius(10.dp).background(Sign.Header)
                 .padding(horizontal = 10.dp, vertical = if (compact) 2.dp else 6.dp),
         ) {
-            if (!quiet) Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "${state.attentionSymbol ?: "●"} ${state.attentionLabel ?: state.attentionState!!.uppercase()}",
-                    style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (BASE_BADGE_FONT_SP * scale).sp,
-                        color = Sign.HeaderInk),
-                )
-                if (showInlineDots && state.reasons.isNotEmpty()) {
-                    Spacer(modifier = GlanceModifier.width(8.dp))
-                    SeverityDots(state.reasons, scale)
+            Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (!quiet) {
+                    Text(
+                        text = "${state.attentionSymbol ?: "●"} ${state.attentionLabel ?: state.attentionState!!.uppercase()}",
+                        style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (BASE_BADGE_FONT_SP * scale).sp,
+                            color = Sign.HeaderInk),
+                    )
+                    if (showInlineDots && state.reasons.isNotEmpty()) {
+                        Spacer(modifier = GlanceModifier.width(8.dp))
+                        SeverityDots(state.reasons, scale)
+                    }
                 }
+                Spacer(modifier = GlanceModifier.defaultWeight())
+                AddButton(Sign.HeaderInk, scale, size = if (compact) 20 else 28)
             }
             if (reasonLines) {
                 for (reason in state.reasons.take(HEADER_REASON_LINES)) {

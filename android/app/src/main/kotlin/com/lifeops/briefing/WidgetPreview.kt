@@ -125,6 +125,8 @@ internal fun WidgetPreview(
                 Spacer(modifier = Modifier.width((8 * scale).dp))
                 PreviewSeverityDots(previewState.reasons, scale)
             }
+            Spacer(modifier = Modifier.weight(1f))
+            Text("+", color = Signboard.Charcoal, fontWeight = FontWeight.Black, fontSize = (22 * scale).sp)
         }
 
         for (group in plan.groups) {
@@ -240,6 +242,8 @@ internal fun ComboGridPreview(
                         color = PREVIEW_ON_BG, fontWeight = FontWeight.Bold,
                         fontSize = (COMBO_TILE_VALUE_SP * scale).sp, maxLines = 1,
                     )
+                    Spacer(modifier = Modifier.weight(1f))
+                    Text("+", color = PREVIEW_ON_BG, fontWeight = FontWeight.Black, fontSize = (22 * scale).sp)
                 }
             }
         } else {

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long press on the launcher icon. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="add_task"
+        android:enabled="true"
+        android:icon="@drawable/ic_add_task"
+        android:shortcutShortLabel="@string/add_task">
+        <intent
+            android:action="com.lifeops.briefing.ADD_TASK"
+            android:targetPackage="com.lifeops.briefing"
+            android:targetClass="com.lifeops.briefing.ui.ShareActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="voice"
+        android:enabled="true"
+        android:icon="@drawable/ic_add_task"
+        android:shortcutShortLabel="@string/voice_shortcut">
+        <intent
+            android:action="android.intent.action.VOICE_COMMAND"
+            android:targetPackage="com.lifeops.briefing"
+            android:targetClass="com.lifeops.briefing.ui.VoiceActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="what_now"
+        android:enabled="true"
+        android:icon="@drawable/ic_add_task"
+        android:shortcutShortLabel="@string/what_now">
+        <intent
+            android:action="com.lifeops.briefing.WHAT_NOW"
+            android:targetPackage="com.lifeops.briefing"
+            android:targetClass="com.lifeops.briefing.ui.VoiceActivity" />
+    </shortcut>
+</shortcuts>
