@@ -23,7 +23,7 @@ import org.junit.Test
 import java.time.Duration
 import java.time.Instant
 
-/** Tapping a task opens its screen, with everything that can be done with it; its fields are behind Edit. */
+/** Tapping a task opens its form, and everything that can be done with it is there. */
 @OptIn(ExperimentalTestApi::class)
 class TaskEditScreenTest {
     private val now = Instant.parse("2027-01-04T12:00:00Z")
@@ -66,39 +66,41 @@ class TaskEditScreenTest {
         waitForIdle()
     }
 
+    private fun ComposeUiTest.menu(label: String) {
+        onNodeWithContentDescription("More").performScrollTo().performClick()
+        waitForIdle()
+        onNodeWithText(label).performClick()
+        waitForIdle()
+    }
+
     @Test
-    fun `tapping a task opens its screen, and Edit its fields`() = runComposeUiTest {
+    fun `tapping a task opens its form with its actions`() = runComposeUiTest {
         setContent { PlanInline {
             LifeOpsTheme { Surface { TasksPage(listOf(task, other), commands, WorkHours(Duration.ofHours(3)), now) } }
         } }
         press("Laundry")
-        onNodeWithText("Done").assertExists()
-        onNodeWithText("Save").assertDoesNotExist()
-        onNodeWithText("Edit").performClick()
-        waitForIdle()
         onNodeWithText("Save").assertExists()
-        onNodeWithText("Done").assertDoesNotExist()
-        // Out of the fields is back to the task.
-        onNodeWithContentDescription("Close").performClick()
-        waitForIdle()
-        press("Delete")
-        // The confirmation, over the task.
+        onNodeWithText("Done").assertExists()
+        onNodeWithText("Edit").assertDoesNotExist()
+        menu("Delete")
+        // The confirmation, over the form.
         onNodeWithText("Keep").performClick()
         waitForIdle()
         assertEquals(emptyList<String>(), calls)
-        onAllNodesWithText("Delete")[0].performScrollTo().performClick()
-        waitForIdle()
+        menu("Delete")
         onNodeWithText("Delete this task?").assertExists()
-        onAllNodesWithText("Delete")[1].performClick()
+        onNodeWithText("Delete").performClick()
         waitForIdle()
         assertEquals(listOf("delete local:1"), calls)
-        onNodeWithText("Done").assertDoesNotExist()
+        onNodeWithText("Save").assertDoesNotExist()
     }
 
     @Test
     fun `an open task can be worked on`() = runComposeUiTest {
         setContent { PlanInline { Panel(task) } }
-        for (label in listOf("Done", "Start", "Log 15 min", "Delete")) press(label)
+        for (label in listOf("Done", "Start")) press(label)
+        menu("Log 15 min")
+        menu("Delete")
         onNodeWithText("Waits for").assertExists()
         onNodeWithText("Steps").assertExists()
         assertEquals(
@@ -120,7 +122,7 @@ class TaskEditScreenTest {
     fun `the last session's time can be fixed`() = runComposeUiTest {
         val sessions = mutableListOf<Boolean>()
         setContent { PlanInline { Panel(task.copy(spentJson = """{"log:1:a":60000}"""), sessions = sessions) } }
-        press("Fix time")
+        menu("Fix time")
         assertEquals(listOf(false), sessions)
     }
 

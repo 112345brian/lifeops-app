@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.AskTotal
 import com.lifeops.briefing.ui.BLOCK_PRESETS
 import com.lifeops.briefing.ui.DurationDialog
 import com.lifeops.briefing.ui.HourChips
@@ -106,6 +107,10 @@ internal fun TaskForm(
     /** Lists already in use, to pick from. */
     lists: List<String>,
     onClose: () -> Unit,
+    /** An existing task's state and actions, above its fields. */
+    panel: (@Composable () -> Unit)? = null,
+    /** Asks Claude for the total; null where nothing can. */
+    spark: (() -> Unit)? = null,
     onSave: (TaskFormResult) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
@@ -215,6 +220,7 @@ internal fun TaskForm(
                 }
                 FilterChip(selected = asTyped, onClick = { asTyped = !asTyped }, label = { Text("As typed") })
             }
+            panel?.invoke()
             FormCard {
                 FieldRow("List") {
                     Pick(listName.ifBlank { "None" },
@@ -229,6 +235,7 @@ internal fun TaskForm(
                     TextButton(onClick = { pickingDuration = true }) {
                         Text(durationWords((minutes?.takeIf { it > 0 } ?: (learned.millis / 60_000)) * 60_000))
                     }
+                    spark?.let { AskTotal(it) }
                 }
                 learned.why?.takeIf { pickedMinutes == null }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 FieldRow("Due by") {
@@ -314,10 +321,10 @@ internal fun TaskForm(
                     label = { Text("Location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
 
-            FormCard {
+            }
+            if (more || !task?.notes.isNullOrBlank()) FormCard {
                 OutlinedTextField(details.notes.orEmpty(), { details = details.copy(notes = it) },
                     label = { Text("Notes") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth())
-            }
             }
             Spacer(Modifier.height(16.dp))
         }

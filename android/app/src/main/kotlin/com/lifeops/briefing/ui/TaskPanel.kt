@@ -7,10 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.ui.Alignment
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -70,8 +68,6 @@ internal fun TaskPanel(
     actions: TaskPanelActions,
     limit: Limit? = null,
     onLimit: (Limit) -> Unit = {},
-    /** Asks Claude for the total; null where nothing can. */
-    spark: (() -> Unit)? = null,
     /** Ways to fix a task that does not fit, under its verdict. */
     waysOut: @Composable () -> Unit = {},
     extras: @Composable () -> Unit = {},
@@ -93,15 +89,8 @@ internal fun TaskPanel(
         }
         limit?.let { LimitLine(it, onLimit) }
         waysOut()
-        task.deadlineEpochMillis?.let {
-            Text("Due ${at(it)}", style = MaterialTheme.typography.bodyMedium,
-                color = if (!done && it < now.toEpochMilli()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (done) "Done" else leftLabel(task.estimatedDurationMillis, task.spentDurationMillis, task.remainingDurationMillis),
-                style = MaterialTheme.typography.bodyMedium)
-            spark?.let { AskTotal(it) }
-        }
+        Text(if (done) "Done" else leftLabel(task.estimatedDurationMillis, task.spentDurationMillis, task.remainingDurationMillis),
+            style = MaterialTheme.typography.bodySmall)
         if (isLingering(task.deadlineEpochMillis, task.earliestStartEpochMillis, done, now.toEpochMilli())) {
             Text("Lingering", style = MaterialTheme.typography.bodySmall)
         }
@@ -126,30 +115,26 @@ internal fun TaskPanel(
                 Text(waitingWords(ids) { id -> tasks.find { it.id == id }?.title }, style = MaterialTheme.typography.bodySmall)
             }
         }
-        if (!later) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = !busy, onClick = { actions.setDone(!done) }) { Text(if (done) "Undo done" else "Done") }
-            if (started != null) {
-                OutlinedButton(enabled = !busy, onClick = actions::stop) { Text("Stop") }
-                OutlinedButton(enabled = !busy, onClick = actions::partDone) { Text("Part done") }
-            } else if (!done) {
-                OutlinedButton(enabled = !busy, onClick = actions::start) { Text("Start") }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!later) {
+                Button(enabled = !busy, onClick = { actions.setDone(!done) }) { Text(if (done) "Undo done" else "Done") }
+                if (started != null) {
+                    OutlinedButton(enabled = !busy, onClick = actions::stop) { Text("Stop") }
+                    OutlinedButton(enabled = !busy, onClick = actions::partDone) { Text("Part done") }
+                } else if (!done) {
+                    OutlinedButton(enabled = !busy, onClick = actions::start) { Text("Start") }
+                }
             }
+            MoreMenu(listOfNotNull(
+                ("Log 15 min" to actions::log15).takeIf { !later && !done },
+                ("Fix time" to actions::fixTime).takeIf { !later && started == null && lastSession(task.spentJson) != null },
+                "Delete" to actions::delete,
+            ), enabled = !busy)
         }
-        task.notes?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-        task.location?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         TaskBreakdown(shared, learning.plan(shared), change = actions::change, finish = actions::finishItem,
             unbreak = actions::undoBreakdown)
         // Files and notes can be added before the task can be started.
         if (!done) extras()
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (!later) {
-                if (!done) TextButton(enabled = !busy, onClick = actions::log15) { Text("Log 15 min") }
-                if (started == null && lastSession(task.spentJson) != null) {
-                    TextButton(enabled = !busy, onClick = actions::fixTime) { Text("Fix time") }
-                }
-            }
-            if (!done) WaitsFor(shared, synced, actions::setDependencies)
-            TextButton(enabled = !busy, onClick = actions::delete) { Text("Delete") }
-        }
+        if (!done) WaitsFor(shared, synced, actions::setDependencies)
     }
 }

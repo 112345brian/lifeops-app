@@ -82,6 +82,10 @@ fun TaskEditor(
     /** Set when the form is a screen of its own: it gets a close button, and its
      * fields scroll between that and the button that saves. */
     onClose: (() -> Unit)? = null,
+    /** An existing task's state and actions, above its fields. */
+    panel: (@Composable () -> Unit)? = null,
+    /** Asks Claude for the total; null where nothing can. */
+    spark: (() -> Unit)? = null,
     onSave: (TaskDraft) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
@@ -204,6 +208,7 @@ fun TaskEditor(
             }
             FilterChip(selected = asTyped, onClick = { asTyped = !asTyped }, label = { Text("As typed") })
         }
+        panel?.invoke()
 
         FormCard {
             FieldRow("List") {
@@ -219,6 +224,7 @@ fun TaskEditor(
                 TextButton(onClick = { pickingDuration = true }) {
                     Text(minutes.toLongOrNull()?.takeIf { it > 0 }?.let { durationWords(it * 60_000) } ?: "Set")
                 }
+                spark?.let { AskTotal(it) }
             }
             learned.why?.takeIf { pickedMinutes == null && (task == null || kind != task.kind.orEmpty()) }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             FieldRow("Due by") {
@@ -365,10 +371,10 @@ fun TaskEditor(
                 label = { Text("Location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         }
 
-        FormCard {
+        }
+        if (more || !task?.notes.isNullOrBlank()) FormCard {
             OutlinedTextField(details.notes.orEmpty(), { details = details.copy(notes = it) },
                 label = { Text("Notes") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth())
-        }
         }
         }
         // Below the fields, so it stays by the keyboard.

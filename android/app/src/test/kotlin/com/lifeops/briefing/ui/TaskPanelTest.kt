@@ -34,7 +34,7 @@ import java.io.File
 import java.time.Duration
 import java.time.Instant
 
-/** Everything that can be done with a task is on its screen; its fields are behind Edit. */
+/** Everything that can be done with a task is on its screen. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class TaskPanelTest {
@@ -105,10 +105,24 @@ class TaskPanelTest {
         idle()
     }
 
+    /** Opens the menu, a window of its own, and presses [label] there. */
+    private fun FormHost.menu(label: String) {
+        nodes().first { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("More") == true }
+            .config[SemanticsActions.OnClick].action!!.invoke()
+        idle()
+        android.view.inspector.WindowInspector.getGlobalWindowViews().reversed()
+            .firstNotNullOf { view -> root(view)?.semanticsOwner?.getAllSemanticsNodes(mergingEnabled = true)
+                ?.firstOrNull { it.says(label) && it.config.getOrNull(SemanticsActions.OnClick) != null } }
+            .config[SemanticsActions.OnClick].action!!.invoke()
+        idle()
+    }
+
     @Test
     fun `an open task can be worked on`() {
         val screen = show(task)
-        for (label in listOf("Done", "Start", "Log 15 min", "Delete")) screen.press(label)
+        for (label in listOf("Done", "Start")) screen.press(label)
+        screen.menu("Log 15 min")
+        screen.menu("Delete")
         assertEquals(listOf("completed true", "start", "log", "delete"), calls)
         for (label in listOf("Waits for", "Steps", "Attachments")) assertTrue(label, screen.has(label))
         assertFalse(screen.has("Edit"))
@@ -168,7 +182,7 @@ class TaskPanelTest {
             task.copy(spentJson = """{"log:1:a":60000}"""),
             block = Pomodoro.Block(task.id, working = false, endsAt = millis + 60_000),
         )
-        screen.press("Fix time")
+        screen.menu("Fix time")
         screen.press("Start now")
         assertEquals(listOf("fix", "next"), calls)
     }
@@ -177,7 +191,7 @@ class TaskPanelTest {
     fun `a finished task can be reopened or deleted`() {
         val screen = show(task.copy(completed = true))
         screen.press("Undo done")
-        screen.press("Delete")
+        screen.menu("Delete")
         assertEquals(listOf("completed false", "delete"), calls)
         assertFalse(screen.has("Start"))
         assertFalse(screen.has("Attachments"))
@@ -188,29 +202,18 @@ class TaskPanelTest {
         val screen = show(task.copy(earliestStartEpochMillis = millis + 86_400_000))
         assertFalse(screen.has("Done"))
         assertFalse(screen.has("Start"))
-        assertTrue(screen.has("Delete"))
-    }
-
-    @Test
-    fun `the task screen shows its title and leads to the fields`() {
-        val pressed = mutableListOf<String>()
-        FormHost.content = { TaskScreen("Laundry", { pressed += "close" }, { pressed += "edit" }) { Text("Verdict") } }
-        val screen = Robolectric.buildActivity(FormHost::class.java).setup().get()
-        idle()
-        assertTrue(screen.has("Laundry"))
-        assertTrue(screen.has("Verdict"))
-        screen.press("Edit")
-        assertEquals(listOf("edit"), pressed)
+        screen.menu("Delete")
+        assertEquals(listOf("delete"), calls)
     }
 
     /** What only a device would show. */
     @Test
-    fun `tapping a task opens its screen, which has what the phone adds`() {
+    fun `tapping a task opens the editor, which has what the phone adds`() {
         val screen = listOf(File("src/main/kotlin"), File("app/src/main/kotlin")).first { it.exists() }
             .resolve("com/lifeops/briefing/ui/LocalTasksScreen.kt").readText()
-        for (part in listOf("onOpen = { editing = task; form = false }", "clickable { editing = task; form = false }", "PhoneBreakdown(current.toSync(), repository)", "SwipeRow(handle, onDone")) {
+        for (part in listOf("onOpen = { editing = task }", "clickable { editing = task }", "PhoneBreakdown(current.toSync(), repository)", "SwipeRow(handle, onDone")) {
             assertTrue(part, part in screen)
         }
-        assertTrue("onEdit = { editing = live ?: task; form = true }" in screen)
+        assertFalse("Text(\"Edit\")" in screen)
     }
 }

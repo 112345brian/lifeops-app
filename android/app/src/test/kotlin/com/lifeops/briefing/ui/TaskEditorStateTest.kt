@@ -120,6 +120,16 @@ class TaskEditorStateTest {
     }
 
     @Test
+    fun `notes a task already has stay in view`() {
+        val task = OwnedTaskEntity("local:n", "Essay", 60_000L, earliestStartEpochMillis = 0, notes = "Draft")
+        FormHost.content = { TaskEditor(task, busy = false, onBadInput = {}, onClose = {}) {} }
+        val host = Robolectric.buildActivity(FormHost::class.java).setup().get()
+        idle()
+        assertTrue(host.has("Notes"))
+        assertTrue(!host.has("Repeat"))
+    }
+
+    @Test
     fun `shared text is read before the keyboard comes up`() {
         FormHost.content = { TaskEditor(null, busy = false, initialText = "A page", onBadInput = {}, onClose = {}) {} }
         val host = Robolectric.buildActivity(FormHost::class.java).setup().get()
