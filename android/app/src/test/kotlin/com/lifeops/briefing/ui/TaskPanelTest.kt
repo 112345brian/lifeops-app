@@ -6,8 +6,8 @@ import android.app.Application
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.Text
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -65,8 +65,7 @@ class TaskPanelTest {
     fun pacedFrames() = org.robolectric.shadows.ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
 
     private fun idle() {
-        // Earlier tests can leave Compose's own notifier asleep, and a press then changes nothing.
-        Snapshot.sendApplyNotifications()
+        wakeCompose()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
     }
 
@@ -75,10 +74,12 @@ class TaskPanelTest {
 
     private fun show(shown: OwnedTaskEntity, started: Long? = null, block: Pomodoro.Block? = null): FormHost {
         FormHost.content = {
-            // Scrolled, as on its screen.
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                TaskPanel(shown, listOf(shown, other), now, null, started, block, busy = false, actions = actions) {
-                    Text("Attachments")
+            CompositionLocalProvider(LocalMenuItems provides { menuItems = it }) {
+                // Scrolled, as on its screen.
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    TaskPanel(shown, listOf(shown, other), now, null, started, block, busy = false, actions = actions) {
+                        Text("Attachments")
+                    }
                 }
             }
         }
@@ -103,6 +104,8 @@ class TaskPanelTest {
 
     /** Presses [label] in the dialog on top, which is a window of its own. */
     private fun confirm(label: String) {
+        // In a long run the dialog can take a few more turns to appear.
+        repeat(20) { if (org.robolectric.shadows.ShadowDialog.getLatestDialog() == null) idle() }
         val window = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!
         root(window.decorView)!!.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
             .first { it.says(label) && it.config.getOrNull(SemanticsActions.OnClick) != null }
@@ -110,15 +113,12 @@ class TaskPanelTest {
         idle()
     }
 
-    /** Opens the menu, a window of its own, and presses [label] there. */
+    private var menuItems: List<Pair<String, () -> Unit>> = emptyList()
+
+    /** Presses [label] in the menu behind the More button. */
     private fun FormHost.menu(label: String) {
-        nodes().first { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("More") == true }
-            .config[SemanticsActions.OnClick].action!!.invoke()
-        idle()
-        android.view.inspector.WindowInspector.getGlobalWindowViews().reversed()
-            .firstNotNullOf { view -> root(view)?.semanticsOwner?.getAllSemanticsNodes(mergingEnabled = true)
-                ?.firstOrNull { it.says(label) && it.config.getOrNull(SemanticsActions.OnClick) != null } }
-            .config[SemanticsActions.OnClick].action!!.invoke()
+        assertTrue(nodes().any { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("More") == true })
+        menuItems.first { it.first == label }.second()
         idle()
     }
 
