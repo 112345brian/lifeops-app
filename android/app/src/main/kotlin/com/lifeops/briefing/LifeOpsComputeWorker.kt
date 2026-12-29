@@ -341,15 +341,6 @@ internal suspend fun gymCompletedInTrailingWindow(db: LifeOpsDatabase, today: ja
         .toSet()
 }
 
-/** Shows [alertText] on every widget for the rest of today (the "block day" action);
- * the next tick recomputes it with its fuller context. */
-internal suspend fun applyGymPlanAlertToNudges(context: Context, alertText: String) {
-    val today = java.time.LocalDate.now()
-    StickyNudges.publish(context, StickyNudges.GYM, alertText, today)
-    // A refused post is not recorded, so the next tick tries again.
-    Reminders.postOnce(context, StickyNudges.GYM, "$today|$alertText", "Gym", alertText)
-}
-
 private fun daysSince(lastEpochMillis: Long?, now: LocalDateTime): Int? =
     lastEpochMillis?.let { Duration.between(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDateTime(), now).toDays().toInt() }
 
@@ -392,7 +383,7 @@ internal suspend fun computeMealNudge(db: LifeOpsDatabase, now: LocalDateTime): 
     val routine = persistedRoutine(db, "meal", mealRoutine()) ?: return null
     val done = db.historyEventDao().getTimestampsIsoForDomain("meal")
     if (isRoutineSkipped(db, routine, done, now)) return null
-    return if (status(routine, done, now).due) "Meal prep is due -- plan groceries and cook." else null
+    return if (status(routine, done, now).due) "Meal prep due" else null
 }
 
 /** Full output of one [runComputeTick] run -- everything

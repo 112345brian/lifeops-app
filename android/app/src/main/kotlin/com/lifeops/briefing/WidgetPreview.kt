@@ -112,13 +112,13 @@ internal fun WidgetPreview(
                 color = PREVIEW_ON_BG_DIM, fontSize = 10.sp,
             )
         }
-        if (plan.showBadge) Row(
+        if (plan.showBadge && !previewState.attentionState.equals("ok", ignoreCase = true)) Row(
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Signboard.Yellow)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "${previewState.attentionSymbol ?: "●"} ${previewState.attentionLabel ?: "OK"}",
+                text = "${previewState.attentionSymbol ?: "●"} ${previewState.attentionLabel.orEmpty()}",
                 color = Signboard.Charcoal, fontWeight = FontWeight.Black, fontSize = (17 * scale).sp,
             )
             if (plan.dotsInline && previewState.reasons.isNotEmpty()) {

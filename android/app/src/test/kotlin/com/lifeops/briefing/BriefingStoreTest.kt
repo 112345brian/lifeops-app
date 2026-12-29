@@ -5,6 +5,7 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.LifeOpsDatabase
+import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.NextTasksState
 import java.io.File
@@ -39,6 +40,11 @@ class BriefingStoreTest {
     @Before
     fun setUp() {
         db = Room.inMemoryDatabaseBuilder(context, LifeOpsDatabase::class.java).allowMainThreadQueries().build()
+        // The app's own database is made new here, where built-ins start off; these are about one in use.
+        runBlocking {
+            val dao = LifeOpsDatabase.getInstance(context).routineDao()
+            RoutineDefaults.ALL.forEach { dao.setOff(it.id, false) }
+        }
     }
 
     @After

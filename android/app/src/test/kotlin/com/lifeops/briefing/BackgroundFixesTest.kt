@@ -348,7 +348,7 @@ class BackgroundFixesTest {
         val nudges = computeSocialNudges(db, now)
 
         assertEquals(1, nudges.size)
-        assertTrue(nudges[0].contains("friend"))
+        assertTrue(nudges[0].startsWith("Friends"))
     }
 
     @Test

@@ -82,7 +82,7 @@ class SummaryLineTest {
 
     @Test
     fun `a stored text over the limit is not shown`() {
-        fun shows(text: String) = Suggestion("s", 1, text).current(emptySet(), 1)
+        fun shows(text: String) = Suggestion("s", 1, text).current(emptyMap(), 1)
         assertTrue(shows("Memo first."))
         assertFalse(shows("Your plan is empty: no tasks, no deadlines, and no calendar events."))
         assertFalse(shows("Memo first.\nThen rent."))
@@ -94,7 +94,7 @@ class SummaryLineTest {
     fun `every reader of the computer's text checks the limit`() {
         val readers = listOf("../app/src/main", "../desktop/src/main").flatMap { File(it).walk().toList() }
             .filter { it.extension == "kt" }
-            .filter { file -> file.readText().let { "getString(\"text\")" in it && "uggestion" in it } }
+            .filter { file -> file.readText().let { ("getString(\"text\")" in it || "suggestion.text" in it) && "uggestion" in it } }
         assertTrue(readers.isNotEmpty())
         readers.forEach { assertTrue(it.name, "summaryLine(" in it.readText()) }
     }

@@ -255,8 +255,10 @@ class Watcher(
     ): String? {
         val pressed = competingTasks(all, calendar, evaluation.fits, at, zone)
         val line = summaryLine(reply).takeIf { pressed.isNotEmpty() }
-        // One about the plan goes when nothing pressed is left; one about tasks goes when they do.
-        val tasks = if (about.any { it.taskId.isBlank() }) pressed else about.map { it.taskId }.distinct()
+        // It goes when a task it is about stops being pressed, so only pressed ones are named.
+        val named = about.map { it.taskId }.distinct()
+        val tasks = if (about.any { it.taskId.isBlank() }) pressed
+        else named.filter { it in pressed }.ifEmpty { pressed.ifEmpty { named } }
         writeAtomically(
             File(stateDir, SUGGESTION_FILE_NAME),
             Suggestion(UUID.randomUUID().toString(), at.toEpochMilli(), line.orEmpty(), tasks).toJson(),

@@ -6,7 +6,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -43,7 +42,5 @@ class CalendarHeaderTest {
         listOf("Today", "+", "3 days", "Show").forEach {
             assertTrue(it, onNodeWithText(it).getUnclippedBoundsInRoot().right <= 320.dp)
         }
-        val refresh = onNodeWithContentDescription("Recalculate").getUnclippedBoundsInRoot()
-        assertTrue("$refresh", refresh.right <= 320.dp && refresh.right - refresh.left >= 36.dp)
     }
 }

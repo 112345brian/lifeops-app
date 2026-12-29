@@ -71,6 +71,9 @@ import com.lifeops.briefing.ui.TodaySummary
 import com.lifeops.briefing.ui.MissingSource
 import com.lifeops.briefing.ui.RowActions
 import com.lifeops.briefing.ui.reasonTaskId
+import com.lifeops.briefing.ui.rankSign
+import com.lifeops.briefing.ui.taskNotes
+import com.lifeops.briefing.scheduling.syncFits
 import com.lifeops.briefing.scheduling.comingUp
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.CoroutineScope
@@ -153,8 +156,7 @@ fun DesktopApp(
                     when (page) {
                         Page.TODAY -> TodayPage(state.copy(snapshot = phone), shared.tasks, config.workHours.including(shared.hourSets), completingTaskId,
                             ticks, commands, onComplete, now, suggestion,
-                            onOpenTask = { opened = it; onPage(Page.TASKS) },
-                            onOpenSettings = { onPage(Page.SETTINGS) }.takeUnless { config.canReachFlowSavvy })
+                            onOpenTask = { opened = it; onPage(Page.TASKS) }, flowSavvy = config.canReachFlowSavvy)
                         Page.TASKS -> TasksPage(shared.tasks, undoable, config.workHours.including(shared.hourSets),
                             Instant.ofEpochMilli(nowEpochMillis),
                             state.snapshot?.busyTime().orEmpty(), shared.timers, breakdowns = breakdowns, open = opened,
@@ -217,8 +219,7 @@ private fun TodayPage(
     state: DesktopState, shared: List<SyncTask>, hours: WorkHours, completingTaskId: String?, ticks: Ticks,
     commands: TaskCommands?, onComplete: ((String) -> Unit)?, now: LocalDateTime, update: String?,
     onOpenTask: (String) -> Unit,
-    /** Null once FlowSavvy is set up. */
-    onOpenSettings: (() -> Unit)?,
+    flowSavvy: Boolean,
 ) {
     var note by remember { mutableStateOf<String?>(null) }
     // With shared tasks on the board every row has a live tick, so say why one did nothing.
@@ -245,7 +246,17 @@ private fun TodayPage(
     fun openTask(id: String) {
         if (shared.any { it.id == id }) onOpenTask(id) else note = open.firstOrNull { it.first == id }?.let { "${it.second} \u00b7 FlowSavvy" }
     }
-    val briefing = state.snapshot?.quietBriefing(now, hours.sets) ?: BriefingState.empty()
+    val summary = state.snapshot?.quietBriefing(now, hours.sets) ?: BriefingState.empty()
+    // The same verdicts the Tasks page works out, so the two cannot disagree.
+    val at = now.atZone(zone).toInstant()
+    val verdicts by computed(shared, hours, state.snapshot, at, initial = null) {
+        syncFits(shared, hours, at, zone, state.snapshot?.busyTime().orEmpty())
+    }
+    val remoteTasks = flowSavvy || state.tasks.tasks.isNotEmpty()
+    val ranked = rankSign(summary.reasons, shared, verdicts.orEmpty(), next.events, remoteTasks, at, zone)
+    val theirs = state.tasks.tasks.map { it.id to it.title }
+    val briefing = summary.copy(reasons = ranked.items
+        .filterNot { reason -> reason.title?.let { reasonTaskId(it, theirs) } in ticks.sending })
     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         UndoLine(ticks)
@@ -255,11 +266,14 @@ private fun TodayPage(
             }.orEmpty()),
             nextTasks = shown,
             notice = "Waiting for the phone's first sync.".takeIf { state.snapshot == null },
+            loading = verdicts == null,
+            oldOverdue = ranked.oldOverdue,
+            notes = taskNotes(shared, verdicts.orEmpty(), now.toLocalDate(), zone),
             completingTaskId = completingTaskId,
             onComplete = complete?.let { ::tick },
             wide = true,
             reasonActions = { reason ->
-                val id = reason.title?.takeIf { reason.domain == "coursework" }?.let { reasonTaskId(it, open) }
+                val id = reason.taskId ?: reason.title?.takeIf { reason.domain == "coursework" }?.let { reasonTaskId(it, open) }
                 if (id == null) RowActions()
                 else RowActions(onDone = complete?.let { { tick(id) } }, onOpen = { openTask(id) })
             },
@@ -267,7 +281,6 @@ private fun TodayPage(
             update = update,
             missing = listOfNotNull(
                 MissingSource("Allow calendar on your phone", null).takeIf { state.snapshot?.calendarOn == false },
-                onOpenSettings?.let { MissingSource("Connect FlowSavvy", it) },
             ),
         )
     }

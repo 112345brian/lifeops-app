@@ -123,10 +123,10 @@ class WatcherTest {
         val written = Suggestion.load(dir)!!
         val ids = store.list().tasks.map { it.id }.toSet()
         assertTrue(written.tasks.isNotEmpty() && ids.containsAll(written.tasks))
-        assertTrue(written.stillApplies(ids))
-        assertTrue(written.stillApplies(setOf(written.tasks.first())))
-        assertFalse(written.stillApplies(emptySet()))
-        assertFalse(written.stillApplies(setOf("another task")))
+        val pressed = written.tasks.associateWith { null as Long? }
+        assertTrue(written.current(pressed, written.at))
+        assertFalse(written.current(pressed - written.tasks.first(), written.at))
+        assertFalse(written.current(mapOf("another task" to null), written.at))
     }
 
     @Test
@@ -153,7 +153,7 @@ class WatcherTest {
         // As written before suggestions named their tasks.
         file.writeText("""{"id":"old","at":1,"text":"Move it."}""")
         assertEquals(emptyList<String>(), Suggestion.load(dir)!!.tasks)
-        assertTrue(Suggestion.load(dir)!!.stillApplies(emptySet()))
+        assertTrue(Suggestion.load(dir)!!.current(emptyMap(), 1))
     }
 
     @Test
