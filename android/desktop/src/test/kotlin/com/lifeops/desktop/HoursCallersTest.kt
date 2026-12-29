@@ -23,7 +23,7 @@ class HoursCallersTest {
 
     @Test
     fun `only the query override and the editor replace the maximum`() {
-        assertEquals(listOf("HourSets.kt", "Limits.kt", "McpServer.kt", "WorkHours.kt", "HoursScreen.kt").sorted(),
+        assertEquals(listOf("HourSets.kt", "Limits.kt", "McpServer.kt", "WorkHours.kt", "HoursScreen.kt", "WaysOut.kt").sorted(),
             naming("""copy\(\s*(perDay|weekly) ="""))
     }
 

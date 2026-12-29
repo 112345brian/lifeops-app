@@ -5,7 +5,13 @@ import com.lifeops.briefing.progressOf
 import com.lifeops.briefing.ui.computed
 import com.lifeops.briefing.scheduling.syncFits
 import com.lifeops.briefing.scheduling.syncLimits
-import com.lifeops.briefing.ui.LimitLine
+import com.lifeops.briefing.ui.Planned
+import com.lifeops.briefing.ui.SweepScreen
+import com.lifeops.briefing.ui.Way
+import com.lifeops.briefing.ui.WayDialog
+import com.lifeops.briefing.ui.WaysOutButtons
+import com.lifeops.briefing.ui.WeekLine
+import com.lifeops.briefing.scheduling.sweepTasks
 import com.lifeops.briefing.scheduling.Limit
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -146,6 +152,8 @@ fun TasksPage(
     var showDone by remember { mutableStateOf(false) }
     var list by remember { mutableStateOf<String?>(null) }
     var session by remember { mutableStateOf<Pair<SyncTask, Boolean>?>(null) }
+    var way by remember { mutableStateOf<Way?>(null) }
+    var sweeping by remember { mutableStateOf(false) }
     val zone = ZoneId.systemDefault()
     // Work not yet available or waiting is listed apart, but a deadline it cannot meet is still counted.
     val waiting = waitingOn(tasks)
@@ -182,7 +190,9 @@ fun TasksPage(
                     "Lingering".takeIf { lingering(task, now) },
                 ).joinToString(" · "),
                 warning = fit?.takeIf { !task.completed && (it.short || it.tight) }?.let { fitLabel(it, task.id, tasks) },
-                limit = limits[task.id]?.takeIf { !task.completed }, onLimit = onOpenLimit,
+                ways = fit?.takeIf { !task.completed && it.short }?.let { {
+                    WaysOutButtons(task.id, limits[task.id], onWay = { way = it }, onBreakDown = { editing = task.id })
+                } },
                 enabled = !later,
                 onToggle = { commands?.setCompleted(task.id, !task.completed) },
                 onOpen = { editing = task.id },
@@ -218,7 +228,9 @@ fun TasksPage(
             item("summary") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Tasks", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    if (sweepTasks(tasks, verdicts, now).isNotEmpty()) TextButton(onClick = { sweeping = true }) { Text("Sweep") }
                 }
+                WeekLine(Planned(tasks, hours, now, zone, busy), verdicts)
                 if (verdicts.isNotEmpty()) {
                     val short = verdicts.values.count { it.short }
                     Text(
@@ -259,6 +271,16 @@ fun TasksPage(
         FloatingActionButton(onClick = { adding = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
             Icon(Icons.Default.Add, contentDescription = "Add a task")
         }
+    }
+
+    val planned = Planned(tasks, hours, now, zone, busy)
+    if (sweeping) SweepScreen(planned, verdicts, onWay = { way = it }, onClose = { sweeping = false })
+    // After the sweep, so that it opens over it.
+    way?.let { shownWay ->
+        WayDialog(shownWay, planned, onClose = { way = null },
+            onDeadline = { id, deadline -> commands?.change(id) { it.copy(deadlineEpochMillis = deadline) } },
+            onDrop = { commands?.delete(it) },
+            onOpenLimit = { sweeping = false; onOpenLimit(it) })
     }
 
     val edited = editing?.let { id -> tasks.find { it.id == id } }
@@ -355,7 +377,7 @@ private fun shortStamp(at: Instant, zone: ZoneId): String {
 @Composable
 private fun TaskRow(
     title: String, done: Boolean, due: String?, late: Boolean, rest: String, warning: String?,
-    enabled: Boolean, onToggle: () -> Unit, onOpen: () -> Unit, limit: Limit? = null, onLimit: (Limit) -> Unit = {},
+    enabled: Boolean, onToggle: () -> Unit, onOpen: () -> Unit, ways: (@Composable () -> Unit)? = null,
 ) {
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).clickable(onClick = onOpen)
         .padding(vertical = 6.dp)) {
@@ -377,7 +399,7 @@ private fun TaskRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             warning?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-            limit?.let { LimitLine(it, onLimit) }
+            ways?.invoke()
         }
     }
 }

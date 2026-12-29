@@ -187,7 +187,7 @@ class TaskStoreTest {
         val fit = tool("deadline_fit").first
         assertEquals(1, fit.getInt("short_count"))
         val row = fit.getJSONArray("with_deadline").getJSONObject(0)
-        assertEquals("Late by 1 day. Move this", row.getString("verdict"))
+        assertEquals("Short 1 h", row.getString("verdict"))
         assertEquals(1, row.getInt("late_days"))
         assertEquals(0, tool("deadline_fit", JSONObject("""{"hours_per_day":8}""")).first.getInt("short_count"))
         assertEquals("Essay 2", tool("edit_task", JSONObject().put("id", id).put("title", "Essay 2")).first.getString("title"))
