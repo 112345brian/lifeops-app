@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.attach.Proposal
+import com.lifeops.briefing.attach.ProposedStep
 import android.app.Application
 import android.os.Looper
 import android.view.View
@@ -115,6 +117,32 @@ class TaskPanelTest {
     }
 
     @Test
+    fun `a proposal keeps the total the user gave unless Claude's is picked`() {
+        val own = SyncTask("t", "Problem set", 600 * 60_000L, earliestStartEpochMillis = 0)
+        val proposal = Proposal("p", "t", 1, "steps", listOf(ProposedStep("Q1", 60), ProposedStep("Q2", 660)))
+        val accepted = mutableListOf<Boolean>()
+        val breakdown = object : BreakdownActions {
+            override fun breakDown() = Unit
+            override fun pickFiles() = Unit
+            override fun addLink(url: String) = Unit
+            override fun addNote(text: String) = Unit
+            override fun remove(id: String) = Unit
+            override fun accept(proposal: Proposal, kept: List<ProposedStep>, keepTotal: Boolean) { accepted += keepTotal }
+            override fun askTotal() = Unit
+            override fun reject(proposal: Proposal) = Unit
+        }
+        FormHost.content = { BreakdownPanel(own, emptyList(), proposal, null, null, breakdown) }
+        val screen = Robolectric.buildActivity(FormHost::class.java).setup().get()
+        idle()
+        assertTrue(screen.has("Yours 10 h"))
+        assertTrue(screen.has("→ 50 min"))
+        screen.press("Accept")
+        screen.press("Claude 12 h")
+        screen.press("Accept")
+        assertEquals(listOf(true, false), accepted)
+    }
+
+    @Test
     fun `a running timer can be stopped or counted as a part`() {
         val screen = show(task, started = millis - 60_000)
         screen.press("Stop")
@@ -156,7 +184,7 @@ class TaskPanelTest {
     fun `tapping a task opens the editor, which has what the phone adds`() {
         val screen = listOf(File("src/main/kotlin"), File("app/src/main/kotlin")).first { it.exists() }
             .resolve("com/lifeops/briefing/ui/LocalTasksScreen.kt").readText()
-        for (part in listOf("onOpen = { editing = task }", "clickable { editing = task }", "PhoneBreakdown(current.id, repository)", "SwipeRow(onDone")) {
+        for (part in listOf("onOpen = { editing = task }", "clickable { editing = task }", "PhoneBreakdown(current.toSync(), repository)", "SwipeRow(onDone")) {
             assertTrue(part, part in screen)
         }
         assertFalse("Text(\"Edit\")" in screen)

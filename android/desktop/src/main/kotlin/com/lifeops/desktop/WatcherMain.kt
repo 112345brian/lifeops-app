@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.attach.parseEstimate
+import com.lifeops.briefing.attach.TOTAL
 import com.lifeops.briefing.scheduling.syncTaskOrder
 import com.lifeops.briefing.ai.SUGGESTION_FILE_NAME
 import com.lifeops.briefing.data.NextTask
@@ -347,7 +349,7 @@ class Watcher(
             if (task !in open || task in queued || current == proposal.signature || attachments.pending(task) ||
                 millis - attachments.changedAt(task) < RERUN_SETTLE_MS
             ) continue
-            appendAsks(stateDir, listOf(Ask.new(task, millis, breakdown = true)))
+            appendAsks(stateDir, listOf(Ask.new(task, millis, breakdown = true, estimate = proposal.shape == TOTAL)))
             // Asked once for this set, whatever comes of it.
             attachments.save(proposal.copy(signature = current))
         }
@@ -367,7 +369,7 @@ class Watcher(
         }
         val attached = attachments.list(task.id)
         val files = attachments.localFiles(task.id)
-        val message = breakdownMessage(task, attached, files.map { it.first }, tasks, at, zone)
+        val message = breakdownMessage(task, attached, files.map { it.first }, tasks, at, zone, total = ask.estimate)
         val grant = Grant(breakdown = task.id, files = files.map { it.second })
         val trigger = Trigger(TriggerKind.ASKED, "breakdown:${ask.id}", task.id, ask.at)
 
@@ -385,13 +387,18 @@ class Watcher(
                 set(AskState.FAILED, reply.reason.ifBlank { NO_ANSWER })
             }
             is Reply.Answered -> {
-                val proposal = parseProposal(reply.text, task.id, now, signature(attached))
+                val parse = if (ask.estimate) ::parseEstimate else ::parseProposal
+                val proposal = parse(reply.text, task.id, now, signature(attached), UUID.randomUUID().toString())
                 if (proposal == null) {
                     record(at, listOf(trigger), "failed", "No usable proposal")
-                    set(AskState.FAILED, "No usable steps. Ask again.")
+                    set(AskState.FAILED, if (ask.estimate) "No usable total. Ask again." else "No usable steps. Ask again.")
                 } else {
                     attachments.save(proposal)
-                    val text = if (proposal.steps.isEmpty()) "Claude has questions" else "${proposal.steps.size} steps proposed"
+                    val text = when {
+                        proposal.shape == TOTAL -> "Total proposed"
+                        proposal.steps.isEmpty() -> "Claude has questions"
+                        else -> "${proposal.steps.size} steps proposed"
+                    }
                     record(at, listOf(trigger), "answered", text)
                     set(AskState.ANSWERED, text)
                 }

@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.progressLabel
+import com.lifeops.briefing.progressOf
 import com.lifeops.briefing.ui.computed
 import com.lifeops.briefing.scheduling.syncFits
 import com.lifeops.briefing.scheduling.syncLimits
@@ -232,7 +234,8 @@ fun TasksPage(
                 )
             } }
             Box(drop) {
-                TaskForm(edited, past, hours.sets, lists, onClose = close, panel = panel) { saved ->
+                val spark = edited?.takeIf { !it.completed }?.let { task -> breakdowns?.let { host -> { host.actions(task.id).askTotal() } } }
+                TaskForm(edited, past, hours.sets, lists, onClose = close, panel = panel, spark = spark) { saved ->
                     close()
                     if (edited == null) {
                         commands?.add(saved.title, saved.minutes, saved.due, saved.priority, saved.kind, saved.recurrenceJson,
@@ -360,8 +363,8 @@ internal fun TaskPanel(
         Text(if (done) "Done" else leftLabel(task.estimatedDurationMillis, task.spentDurationMillis, task.remainingDurationMillis),
             style = MaterialTheme.typography.bodySmall)
         if (lingering(task, now)) Text("Lingering", style = MaterialTheme.typography.bodySmall)
-        if (shownMinutes(task.spentDurationMillis) > 0) {
-            Text("${durationWords(task.spentDurationMillis)} spent", style = MaterialTheme.typography.bodySmall)
+        progressOf(task).let { (worked, total) ->
+            if (shownMinutes(worked) > 0) Text(progressLabel(worked, total), style = MaterialTheme.typography.bodySmall)
         }
         started?.let {
             Text("Timing since ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall)
@@ -404,8 +407,9 @@ internal fun TaskPanel(
             if (!done) WaitsFor(task, tasks) { ids -> commands?.change(task.id) { it.withDependencies(ids, tasks) } }
             TextButton(onClick = onDelete) { Text("Delete") }
         }
-        if (!done && !later) {
-            breakdowns?.let { DesktopBreakdown(task.id, it) }
+        // Files and notes can be added before the task can be started.
+        if (!done) {
+            breakdowns?.let { DesktopBreakdown(task, it) }
         }
     }
 }

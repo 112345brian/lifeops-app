@@ -69,8 +69,9 @@ object PhoneAsks {
      * Sends the tasks first, so the computer judges what is on this phone now; with
      * [breakdown], also the attachments still waiting here.
      */
-    suspend fun send(context: Context, task: String?, breakdown: Boolean = false) = withContext(Dispatchers.IO) {
-        val ask = Ask.new(task, breakdown = breakdown)
+    suspend fun send(context: Context, task: String?, breakdown: Boolean = false, estimate: Boolean = false) =
+        withContext(Dispatchers.IO) {
+        val ask = Ask.new(task, breakdown = breakdown, estimate = estimate)
         save(context, load(context) + Asked(ask))
         TaskSync.syncIfConfigured(context)
         val problem = try {

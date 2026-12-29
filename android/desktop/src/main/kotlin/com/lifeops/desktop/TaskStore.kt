@@ -1,9 +1,11 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.withTotal
+import com.lifeops.briefing.scheduling.ESTIMATE_KEY
 import com.lifeops.briefing.tasks.cleanTitle
 import com.lifeops.briefing.tasks.completedWithRepeat
 import com.lifeops.briefing.tasks.parseDueAt
-import com.lifeops.briefing.DEFAULT_ESTIMATE_MILLIS
+import com.lifeops.briefing.defaultEstimateMillis
 import com.lifeops.briefing.MAX_LOG_MILLIS
 import com.lifeops.briefing.availability.RoutineGate
 import com.lifeops.briefing.availability.checkedDependencies
@@ -79,8 +81,8 @@ class TaskStore(
     private val stateFile = File(stateDir, "tasks-state.jsonl")
 
     /** A request made on this computer, for the watcher to act on. */
-    fun ask(task: String?, at: Long, breakdown: Boolean = false) =
-        locked { appendAsks(stateDir, listOf(Ask.new(task, at, breakdown))) }
+    fun ask(task: String?, at: Long, breakdown: Boolean = false, estimate: Boolean = false) =
+        locked { appendAsks(stateDir, listOf(Ask.new(task, at, breakdown, estimate))) }
 
     fun list(): TaskList = change { it }.copy(timers = timers())
 
@@ -103,6 +105,8 @@ class TaskStore(
             }
             if (ops.isNotEmpty()) state.merge(ops).save(stateFile)
         }
+        // Estimates the app filled in follow a new default at once.
+        if (ESTIMATE_KEY in changes) list()
     }
 
     /**
@@ -171,7 +175,7 @@ class TaskStore(
         val task = SyncTask(
             id = id,
             title = name,
-            estimatedDurationMillis = minutes?.let(::millisFor) ?: DEFAULT_ESTIMATE_MILLIS,
+            estimatedDurationMillis = minutes?.let(::millisFor) ?: hourSets().defaultEstimate,
             earliestStartEpochMillis = from ?: now(),
             deadlineEpochMillis = deadline,
             priority = checkedPriority(priority),
@@ -352,6 +356,7 @@ class TaskStore(
     private fun change(edit: (List<SyncTask>) -> List<SyncTask>): TaskList = locked {
         val loaded = TaskSyncState.load(stateFile)
         val before = materialize(loaded.log)
+        defaultEstimateMillis = setsOf(loaded).defaultEstimate
         val state = loaded.merge(changes(loaded.log, before, replan(edit(before)), loaded.device, now()))
         // Reading is not a reason to rewrite the only copy.
         if (state != loaded || !stateFile.exists()) state.save(stateFile)

@@ -78,6 +78,8 @@ fun TaskEditor(
     onClose: (() -> Unit)? = null,
     /** An existing task's state and actions, above its fields. */
     panel: (@Composable () -> Unit)? = null,
+    /** Asks Claude for the total; null where nothing can. */
+    spark: (() -> Unit)? = null,
     onSave: (TaskDraft) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
@@ -89,7 +91,7 @@ fun TaskEditor(
     var title by rememberSaveable(task?.id) { mutableStateOf(task?.title ?: initialText.orEmpty()) }
     var asTyped by rememberSaveable(task?.id) { mutableStateOf(false) }
     // Null until the user gives one; what is shown meanwhile is learned.
-    var pickedMinutes by rememberSaveable(task?.id) {
+    var pickedMinutes by rememberSaveable(task?.id, task?.takeIf { !it.estimateGuessed }?.estimatedDurationMillis) {
         mutableStateOf(task?.takeIf { !it.estimateGuessed }?.let { "${startingMinutes(it, it.kind.orEmpty(), 0)}" })
     }
     var typedKind by rememberSaveable(task?.id) { mutableStateOf(task?.let { it.kind.orEmpty() }) }
@@ -210,6 +212,7 @@ fun TaskEditor(
                 TextButton(onClick = { pickingDuration = true }) {
                     Text(minutes.toLongOrNull()?.takeIf { it > 0 }?.let { durationWords(it * 60_000) } ?: "Set")
                 }
+                spark?.let { AskTotal(it) }
             }
             learned.why?.takeIf { pickedMinutes == null && (task == null || kind != task.kind.orEmpty()) }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             FieldRow("during") { HourChips(sets, hours, { pickedHours = it }) }

@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.scheduling.estimateChange
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
 import com.lifeops.briefing.scheduling.timesText
@@ -216,6 +217,16 @@ private fun SetList(
                     val value = if (stored == "any") ANY_TIME else sets.picked(stored).joinToString(",") { "@${it.id}" }
                     Text(list, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
                     HourChips(sets, value, { onChange(listChange(list, it)) })
+                }
+            }
+        }
+
+        Heading("Default estimate")
+        Panel {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(30L, 60L).forEach { minutes ->
+                    FilterChip(selected = sets.defaultEstimate == minutes * 60_000,
+                        onClick = { onChange(estimateChange(minutes)) }, label = { Text("$minutes min") })
                 }
             }
         }

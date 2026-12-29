@@ -1,5 +1,7 @@
 package com.lifeops.briefing.data
 
+import com.lifeops.briefing.withTotal
+import com.lifeops.briefing.defaultEstimateMillis
 import com.lifeops.briefing.tasks.cleanTitle
 import com.lifeops.briefing.tasks.completedWithRepeat
 import androidx.room.withTransaction
@@ -82,6 +84,7 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
     /** Puts what has been learned into open tasks: those whose estimate the user never
      * gave, and those broken into steps or items. */
     suspend fun applyLearned() = database.withTransaction {
+        defaultEstimateMillis = database.hourSets().defaultEstimate
         val all = database.ownedTaskDao().getAll()
         val estimates = Learning(all.map { it.toSync() }).replan()
         all.forEach { task ->
@@ -150,7 +153,15 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
             val mine = was.saving(title, durationMillis, deadlineEpochMillis, priority, recurrence, kind, estimateGuessed, options)
             current.toSync().withChanges(untouched.toSync(), mine.toSync()).toEntity()
         }
-        saved.also { database.ownedTaskDao().update(it) }
+        database.ownedTaskDao().update(saved)
+        // A total typed for a broken down task is shared out among its open items.
+        if (saved.shape == null || saved.estimatedDurationMillis == current.estimatedDurationMillis) return@withTransaction saved
+        val all = database.ownedTaskDao().getAll().map { it.toSync() }
+        val before = current.toSync()
+        val shared = withTotal(saved.toSync(), saved.estimatedDurationMillis, Learning(all).plan(before))
+        database.ownedTaskDao().update(shared.toEntity())
+        applyLearned()
+        requireNotNull(database.ownedTaskDao().getById(id))
     }
 
     private suspend fun OwnedTaskEntity.with(options: TaskOptions, now: Long): OwnedTaskEntity {

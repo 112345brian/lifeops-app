@@ -160,8 +160,11 @@ fun main() = application {
             override fun addLink(url: String) = attaching(task) { attachments.addLink(task, url) }
             override fun addNote(text: String) = attaching(task) { attachments.addNote(task, text) }
             override fun remove(id: String) = attaching(task) { attachments.remove(id) }
-            override fun accept(proposal: Proposal, kept: List<ProposedStep>) = attaching(task) {
-                store.update(task) { acceptProposal(it, proposal.shape, kept) }
+            override fun askTotal() = attaching(task) {
+                store.ask(task, System.currentTimeMillis(), breakdown = true, estimate = true)
+            }
+            override fun accept(proposal: Proposal, kept: List<ProposedStep>, keepTotal: Boolean) = attaching(task) {
+                store.update(task) { acceptProposal(it, proposal.shape, kept, keepTotal) }
                 attachments.decide(proposal.id, ProposalState.ACCEPTED)
             }
             override fun reject(proposal: Proposal) = attaching(task) {

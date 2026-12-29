@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.attach.TOTAL
 import com.lifeops.briefing.ai.SUGGESTION_FILE_NAME
 import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.asUnits
@@ -614,6 +615,23 @@ class WatcherTest {
         poll()
         poll()
         assertEquals(2, messages.size)
+    }
+
+    @Test
+    fun `a total is asked for with the notes as instructions and changes nothing until taken`() {
+        val essay = store.add("Essay", null)
+        AttachmentStore(dir) { now.toEpochMilli() }.addNote(essay.id, "Only the first section.")
+        poll()
+        store.ask(essay.id, now.toEpochMilli(), breakdown = true, estimate = true)
+        reply = Reply.Answered("{\"minutes\": 93, \"why\": \"short\"}")
+        poll()
+        val message = messages.single()
+        assertTrue(message.substringAfter("<<<NOTES").substringBefore("NOTES ").contains("Only the first section."))
+        assertFalse(message.substringAfter("<<<DATA").contains("Only the first section."))
+        val proposal = AttachmentStore(dir) { now.toEpochMilli() }.proposal(essay.id)!!
+        assertEquals(TOTAL, proposal.shape)
+        assertEquals(95L, proposal.steps.single().minutes)
+        assertEquals(essay.estimatedDurationMillis, store.list().tasks.single { it.id == essay.id }.estimatedDurationMillis)
     }
 
     @Test
