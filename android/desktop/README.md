@@ -106,6 +106,8 @@ when a client you configured starts it. It reaches the network only to sync.
    - Steps and item sets: `set_steps`, `set_items`, `finish_item`, `rate_items`
      (Claude's judgement of each item), `set_estimate` (Claude's figure for a
      plain task). Neither changes the user's own numbers.
+   - Outside programs: `feed_upsert`, `feed_list`, `feed_remove`; see
+     [docs/intake.md](../../docs/intake.md).
 
 It uses the desktop app's data and work hours. To keep its data elsewhere,
 append `--state-dir <folder>`.

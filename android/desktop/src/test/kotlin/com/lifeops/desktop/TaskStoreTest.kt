@@ -173,7 +173,7 @@ class TaskStoreTest {
         assertEquals("2025-06-18", hello.getString("protocolVersion"))
         assertTrue(hello.getJSONObject("capabilities").has("tools"))
         assertNull(server.handle("""{"jsonrpc":"2.0","method":"notifications/initialized"}"""))
-        assertEquals(16, send("tools/list").getJSONObject("result").getJSONArray("tools").length())
+        assertEquals(19, send("tools/list").getJSONObject("result").getJSONArray("tools").length())
         assertEquals(-32601, send("resources/list").getJSONObject("error").getInt("code"))
         assertEquals(-32602, send("tools/call", JSONObject().put("name", "delete_task")).getJSONObject("error").getInt("code"))
         assertEquals(-32700, JSONObject(server.handle("{oops")!!).getJSONObject("error").getInt("code"))

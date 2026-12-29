@@ -1,0 +1,1 @@
+Other programs can feed tasks and calendar events into LifeOps through the desktop MCP server (`feed_upsert`, `feed_list`, `feed_remove`). Their updates leave alone what you finished, deleted or changed. See docs/intake.md.

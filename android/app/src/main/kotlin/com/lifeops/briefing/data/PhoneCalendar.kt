@@ -198,14 +198,23 @@ object PhoneCalendar {
      * is noted beside it. False if the calendar refused.
      */
     fun add(context: Context, calendarId: Long, event: NewEvent): Boolean = write("add an event") {
+        val values = values(event).apply { put(Events.CALENDAR_ID, calendarId) }
+        val added = context.contentResolver.insert(Events.CONTENT_URI, values) ?: return@write false
+        val row = added.lastPathSegment?.toLongOrNull()
+        if (row != null && !event.allDay) {
+            EventNotes.setTravel(context, EventNotes.rowKey(row), event.travelBefore, event.travelAfter)
+        }
+        true
+    }
+
+    private fun values(event: NewEvent): ContentValues {
         val zone = ZoneId.systemDefault()
         // All-day events are kept as UTC midnights of their dates.
         fun millis(at: Instant) = if (!event.allDay) at.toEpochMilli() else
             at.atZone(zone).toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
         val start = millis(event.span.start)
         val end = millis(event.span.end)
-        val values = ContentValues().apply {
-            put(Events.CALENDAR_ID, calendarId)
+        return ContentValues().apply {
             put(Events.TITLE, event.title)
             put(Events.DTSTART, start)
             put(Events.EVENT_TIMEZONE, if (event.allDay) "UTC" else zone.id)
@@ -221,12 +230,72 @@ object PhoneCalendar {
                 put(Events.DURATION, if (event.allDay) "P${(end - start) / DAY_MILLIS}D" else "PT${(end - start) / 1000}S")
             }
         }
-        val added = context.contentResolver.insert(Events.CONTENT_URI, values) ?: return@write false
-        val row = added.lastPathSegment?.toLongOrNull()
-        if (row != null && !event.allDay) {
+    }
+
+    /* What follows serves events an outside source keeps up to date; see [EventInbox]. */
+
+    private val SOURCE_COLUMNS = listOf(
+        Events.TITLE, Events.DTSTART, Events.DTEND, Events.DURATION, Events.EVENT_TIMEZONE, Events.ALL_DAY,
+        Events.AVAILABILITY, Events.EVENT_LOCATION, Events.RRULE,
+    )
+
+    /** [event] as [read] would report it. */
+    fun columns(event: NewEvent): Map<String, String> {
+        val values = values(event)
+        val travel = if (event.allDay) 0 to 0 else event.travelBefore to event.travelAfter
+        return SOURCE_COLUMNS.mapNotNull { name -> values.getAsString(name)?.let { name to it } }.toMap() +
+            ("before" to travel.first.toString()) + ("after" to travel.second.toString())
+    }
+
+    /** The new event's row, or null if the calendar refused. */
+    fun insert(context: Context, calendarId: Long, event: NewEvent): Long? {
+        val values = values(event).apply { put(Events.CALENDAR_ID, calendarId) }
+        val row = context.contentResolver.insert(Events.CONTENT_URI, values)?.lastPathSegment?.toLongOrNull()
+            ?: return null
+        if (!event.allDay) {
             EventNotes.setTravel(context, EventNotes.rowKey(row), event.travelBefore, event.travelAfter)
         }
-        true
+        return row
+    }
+
+    private fun noteKey(syncId: String?, row: Long) =
+        syncId?.takeIf { it.isNotEmpty() }?.let(EventNotes::syncKey) ?: EventNotes.rowKey(row)
+
+    /** The event in [row], or null if it is gone. Throws if the calendar cannot say. */
+    fun read(context: Context, row: Long): Map<String, String>? {
+        val asked = SOURCE_COLUMNS + Events.DELETED + Events._SYNC_ID
+        val cursor = checkNotNull(
+            context.contentResolver.query(
+                ContentUris.withAppendedId(Events.CONTENT_URI, row), asked.toTypedArray(), null, null, null,
+            ),
+        ) { "no calendar" }
+        return cursor.use { c ->
+            if (!c.moveToFirst() || c.getString(asked.indexOf(Events.DELETED)) == "1") return@use null
+            val travel = EventNotes.travel(context, noteKey(c.getString(asked.indexOf(Events._SYNC_ID)), row), row)
+            SOURCE_COLUMNS.indices.mapNotNull { i -> c.getString(i)?.let { SOURCE_COLUMNS[i] to it } }.toMap() +
+                ("before" to travel.before.toString()) + ("after" to travel.after.toString())
+        }
+    }
+
+    /** Writes only [names] of [next], as [columns] gives it. */
+    fun update(context: Context, row: Long, next: Map<String, String>, names: Set<String>) {
+        val uri = ContentUris.withAppendedId(Events.CONTENT_URI, row)
+        val values = ContentValues()
+        SOURCE_COLUMNS.filter { it in names }.forEach { name ->
+            next[name]?.let { values.put(name, it) } ?: values.putNull(name)
+        }
+        if (values.size() > 0) check(context.contentResolver.update(uri, values, null, null) > 0) { "not updated" }
+        if ("before" in names) {
+            val syncId = context.contentResolver.query(uri, arrayOf(Events._SYNC_ID), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+            EventNotes.setTravel(context, noteKey(syncId, row), next.getValue("before").toInt(), next.getValue("after").toInt())
+        }
+        revision.value++
+    }
+
+    fun delete(context: Context, row: Long) {
+        context.contentResolver.delete(ContentUris.withAppendedId(Events.CONTENT_URI, row), null, null)
+        revision.value++
     }
 
     /** Notes the travel time of [event] and its series; the calendar is not written. */

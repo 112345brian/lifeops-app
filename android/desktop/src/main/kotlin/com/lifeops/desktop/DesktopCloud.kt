@@ -13,6 +13,7 @@ import com.lifeops.briefing.sync.isSyncKey
 import com.lifeops.briefing.sync.newPairingCode
 import com.lifeops.briefing.sync.writeAtomically
 import java.io.File
+import java.io.RandomAccessFile
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.util.Properties
@@ -121,8 +122,14 @@ class DesktopCloud(
     /** Those older than a month have long reached the phone, or never will, and are dropped. */
     @Synchronized
     fun requestEvent(request: EventRequest) {
-        val kept = eventRequests().filter { request.at - it.at < 31 * 86_400_000L }
-        writeAtomically(eventsFile, (kept + request).joinToString("") { it.toLine() + "\n" })
+        dir.mkdirs()
+        // The window and the MCP server both add to this file.
+        RandomAccessFile(File(dir, "events.lock"), "rw").use { file ->
+            file.channel.lock().use {
+                val kept = eventRequests().filter { request.at - it.at < 31 * 86_400_000L }
+                writeAtomically(eventsFile, (kept + request).joinToString("") { it.toLine() + "\n" })
+            }
+        }
     }
 
     private fun sendEventRequests(remote: Firestore): Int {

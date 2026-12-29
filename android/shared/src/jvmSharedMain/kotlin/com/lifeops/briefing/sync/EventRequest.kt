@@ -39,6 +39,10 @@ data class EventRequest(
     val busy: Boolean = true,
     /** Only sets the travel time of the event that has [title] and [start]. */
     val travelOnly: Boolean = false,
+    /** From an outside source: one key is one event, added once and then updated. */
+    val key: String? = null,
+    /** Takes away the event [key] made. */
+    val remove: Boolean = false,
 ) {
     /** The event to add, as [zone] sees it. */
     fun event(zone: ZoneId = ZoneId.systemDefault()): NewEvent = NewEvent(
@@ -48,7 +52,9 @@ data class EventRequest(
         day != null, location, repeat, travelBefore, travelAfter, busy,
     )
 
-    fun toLine(): String = JSONObject().put("v", "event").put("id", id).put("t", at).put("title", title)
+    // A keyed one has its own kind, so a phone too old to know it does not add it blindly.
+    fun toLine(): String = JSONObject().put("v", if (key == null) "event" else "feed-event")
+        .putOpt("key", key).putOpt("remove", true.takeIf { remove }).put("id", id).put("t", at).put("title", title)
         .put("start", start).put("end", end).put("calendar", calendar).putOpt("day", day).put("days", days)
         .put("location", location).put("repeat", repeat.name).put("before", travelBefore).put("after", travelAfter)
         .put("busy", busy).put("travel", travelOnly).toString()
@@ -79,12 +85,13 @@ data class EventRequest(
         /** Null for any other line, and for one that asks for something impossible. */
         fun parse(line: String): EventRequest? = try {
             val o = JSONTokener(line.trim()).nextValue() as? JSONObject
-            o?.takeIf { it.optString("v") == "event" }?.let {
+            o?.takeIf { it.optString("v") == if (it.has("key")) "feed-event" else "event" }?.let {
                 EventRequest(
                     it.optString("id"), it.optLong("t"), it.optString("title"), it.optLong("start"), it.optLong("end"),
                     it.optLong("calendar"), it.optString("day").takeIf { d -> d.isNotEmpty() }, it.optInt("days"),
                     it.optString("location"), Repeat.entries.first { r -> r.name == it.optString("repeat", "NEVER") },
                     it.optInt("before"), it.optInt("after"), it.optBoolean("busy", true), it.optBoolean("travel"),
+                    it.optString("key").takeIf { k -> k.isNotEmpty() }, it.optBoolean("remove"),
                 )
             }?.takeIf {
                 it.id.length in 1..64 && it.at > 0 && it.title.isNotBlank() && it.title.length <= MAX_TEXT &&
@@ -108,7 +115,8 @@ data class EventRequest(
  * since it was written. A repeating event shows its first time only.
  */
 fun PhoneSnapshot.withEventRequests(requests: List<EventRequest>, zone: ZoneId = ZoneId.systemDefault()): PhoneSnapshot {
-    val waiting = requests.filter { it.at > exportedAtEpochMillis }.sortedBy { it.at }
+    // Keyed ones change events the snapshot may already hold, so they wait for the phone.
+    val waiting = requests.filter { it.at > exportedAtEpochMillis && it.key == null }.sortedBy { it.at }
     if (waiting.isEmpty()) return this
     val events = calendar.toMutableList()
     waiting.forEach { request ->

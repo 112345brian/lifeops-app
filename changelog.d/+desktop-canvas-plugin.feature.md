@@ -1,1 +1,0 @@
-Canvas coursework is an optional part of the desktop app, off until a token is entered under Settings. It adds the assignments of the active courses as tasks, moves a deadline when Canvas moves it, and leaves finished and deleted tasks alone.

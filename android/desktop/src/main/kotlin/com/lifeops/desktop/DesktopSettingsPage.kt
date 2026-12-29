@@ -84,7 +84,6 @@ internal fun SettingsPage(
         Section("Connections")
         if (syncKey.isNotEmpty()) PhoneRow(syncKey, onNewKey)
         FlowSavvyRows(config, onSave)
-        CanvasRows(config, onSave)
         Spacer(Modifier.height(16.dp))
         AiSettingsBlock(config.ai) { onSave(config.copy(ai = it)) }
         Spacer(Modifier.height(8.dp))

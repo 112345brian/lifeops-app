@@ -87,6 +87,10 @@ class McpServer(
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val sync: () -> String? = { null },
     private val phone: () -> PhoneSnapshot? = { null },
+    /** The door for outside programs; see docs/intake.md. */
+    private val feeds: Feeds? = null,
+    /** Like [sync], but null where there is nothing to sync with. */
+    private val pull: () -> String? = sync,
 ) {
     private fun hours() = localHours().including(store.hourSets())
 
@@ -212,10 +216,27 @@ class McpServer(
             hoursJson().putOpt("sync_problem", problem).toString()
         }
         "set_hours" -> setHours(args)
-        else -> deadlineFit(args.whole("hours_per_day")?.toInt())
+        "feed_upsert" -> feed { it.upsert(args.source(), args.objects("items")) }
+        "feed_remove" -> feed { it.remove(args.source(), args.text("kind"), args.ids("ids")) }
+        "feed_list" -> {
+            val problem = pull()
+            requireNotNull(feeds) { "Not available" }.list(args.text("source")).putOpt("sync_problem", problem).toString()
+        }
+        else ->deadlineFit(args.whole("hours_per_day")?.toInt())
     }
 
-    /** A "title" is taken as written; a "line" is read, and fields given win over it. */
+    private fun JSONObject.source(): String = requireNotNull(text("source")) { "A source is needed" }
+
+    /** Changes by an outside program, only once what the user did on the phone is here,
+     * so that it is not written over. */
+    private fun feed(change: (Feeds) -> JSONObject): String {
+        val door = requireNotNull(feeds) { "Not available" }
+        pull()?.let { throw IllegalArgumentException("Nothing was changed, as the phone could not be synced: $it") }
+        val result = change(door)
+        return result.putOpt("sync_problem", pull()).toString()
+    }
+
+    /** A "title" is taken as written;a "line" is read, and fields given win over it. */
     private fun addTask(args: JSONObject): String {
         val line = args.text("line")
         require(line == null || args.text("title") == null) { "Give a title or a line, not both" }
@@ -648,6 +669,31 @@ class McpServer(
                     "delete" to field("boolean", "Remove the set")),
                 tool("list_events", "Events from the phone's calendar, read only", emptyList(),
                     "days" to field("integer", "From today, 1 to 14; default 7")),
+                tool("feed_upsert", "For an outside program that keeps its own tasks and calendar events here: " +
+                    "adds or updates them by its own ids. What the user finished, deleted or changed is left alone",
+                    listOf("source", "items"),
+                    "source" to field("string", "The program's name: lower case letters, digits, - or _"),
+                    "items" to list("Tasks and events", listOf("id"),
+                        "kind" to field("string", "task (default) or event"),
+                        "id" to field("string", "The program's own id; the same work keeps the same id"),
+                        title, due, minutes, priority, from, inList, notes,
+                        "start" to field("string", "Event: 2027-01-04 17:00, or a date with all_day"),
+                        "end" to field("string", "Event end; or give minutes"),
+                        "all_day" to field("boolean", "Event lasts whole days"),
+                        "days" to field("integer", "Days of an all-day event"),
+                        location,
+                        "repeat" to field("string", "never, daily, weekdays, weekly, fortnightly, monthly or yearly"),
+                        "travel_before_minutes" to field("integer", "Travel to the event"),
+                        "travel_after_minutes" to field("integer", "Travel back"),
+                        "busy" to field("boolean", "False shows the time as free"),
+                        "calendar" to field("string", "Phone calendar by name for a new event"))),
+                tool("feed_list", "What an outside program has here; without a source, the sources", emptyList(),
+                    "source" to field("string", "The program's name")),
+                tool("feed_remove", "Remove everything an outside program put here, or only some ids", listOf("source"),
+                    "source" to field("string", "The program's name"),
+                    "kind" to field("string", "Only task or only event"),
+                    "ids" to JSONObject().put("type", "array").put("items", JSONObject().put("type", "string"))
+                        .put("description", "Only these, by the program's ids")),
             ),
         )
     }
@@ -655,7 +701,8 @@ class McpServer(
     private companion object {
         val TOOL_NAMES = setOf("list_tasks", "add_task", "complete_task", "edit_task", "deadline_fit", "list_events",
             "start_task", "stop_task", "task_stats",
-            "set_steps", "set_items", "rate_items", "finish_item", "set_estimate", "list_hours", "set_hours")
+            "set_steps", "set_items", "rate_items", "finish_item", "set_estimate", "list_hours", "set_hours",
+            "feed_upsert", "feed_list", "feed_remove")
     }
 }
 
@@ -676,6 +723,8 @@ fun main(args: Array<String>) {
         localHours = { settings.load().workHours },
         sync = { cloud.sync(store) },
         phone = cloud::snapshot,
+        feeds = Feeds(store, stateDir, send = cloud::requestEvent, calendars = { cloud.snapshot()?.calendars.orEmpty() }),
+        pull = { if (cloud.off) null else cloud.sync(store) },
     )
     System.`in`.bufferedReader(Charsets.UTF_8).forEachLine { line ->
         if (line.isNotBlank()) server.handle(line)?.let { out.print(it + "\n"); out.flush() }
