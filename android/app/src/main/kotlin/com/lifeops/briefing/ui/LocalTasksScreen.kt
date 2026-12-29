@@ -377,6 +377,7 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
                         { scope.launch { PhoneAsks.send(context, current.id, breakdown = true, estimate = true) }; Unit }
                     },
                     lists = tasks.mapNotNull { it.listName }.distinct().sorted(),
+                    canBreakDown = PhoneCloud.isOn(context),
                     panel = live?.let { current -> @Composable {
                         TaskPanel(current, tasks, now, verdicts[current.id], timers[current.id], block, busy,
                             limit = limits[current.id], onLimit = { adding = false; editing = null; onOpenLimit(it) },
@@ -425,9 +426,10 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
                     // The form stays, with what was typed, until the save has worked.
                     command {
                         if (task == null) {
-                            repository.create(draft.title, draft.minutes * 60_000, System.currentTimeMillis(),
+                            val made = repository.create(draft.title, draft.minutes * 60_000, System.currentTimeMillis(),
                                 draft.deadlineEpochMillis, draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed,
                                 draft.options)
+                            if (draft.breakDown) PhoneAsks.send(context, made.id, breakdown = true)
                         } else {
                             repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
                                 draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, draft.options,

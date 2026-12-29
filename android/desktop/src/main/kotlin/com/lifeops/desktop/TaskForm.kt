@@ -63,6 +63,10 @@ import com.lifeops.briefing.details
 import com.lifeops.briefing.durationWords
 import com.lifeops.briefing.learnedEstimate
 import com.lifeops.briefing.suggestDuration
+import com.lifeops.briefing.Field
+import com.lifeops.briefing.Filled
+import com.lifeops.briefing.suggestDetails
+import com.lifeops.briefing.ui.SuggestionChips
 import com.lifeops.briefing.partsLabel
 import com.lifeops.briefing.scheduling.HourSets
 import com.lifeops.briefing.scheduling.label
@@ -109,6 +113,8 @@ internal fun TaskForm(
     panel: (@Composable () -> Unit)? = null,
     /** Asks Claude for the total; null where nothing can. */
     spark: (() -> Unit)? = null,
+    /** Whether a new task can be sent to be broken down. */
+    canBreakDown: Boolean = false,
     onSave: (TaskFormResult) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
@@ -160,6 +166,15 @@ internal fun TaskForm(
     val readRepeat = read?.repeat?.toJson(read.deadline)
     val repeat = if (repeatPicked) pickedRepeat else pickedRepeat ?: Recurrence.parse(readRepeat)
 
+    var breakDown by remember { mutableStateOf(false) }
+    val offers = if (task != null) emptyList() else {
+        val filled = Filled(listName, details.location.orEmpty(), hours, deadline != null || deadlineCleared)
+        val length = minutes ?: (learned.millis / 60_000)
+        remember(wanted, past, length, filled, sets) {
+            suggestDetails(wanted, past, length, filled, sets, LocalDateTime.now(), zone)
+        }.filter { canBreakDown || it.field != Field.BREAKDOWN }
+    }
+
     fun result(): TaskFormResult {
         val count = minutes?.takeIf { it in 1..525_600 }
         val fromText = from?.let(::dueInput).orEmpty()
@@ -171,6 +186,7 @@ internal fun TaskForm(
             dropIfMissed = dropIfMissed,
             repeat = if (repeatPicked) pickedRepeat?.toJson().orEmpty() else null,
             details = details,
+            breakDown = breakDown && offers.any { it.field == Field.BREAKDOWN },
         )
         return TaskFormResult(
             read?.title ?: title, count, deadline?.let(::dueInput).orEmpty(), priority, kind, readRepeat,
@@ -218,6 +234,15 @@ internal fun TaskForm(
                 FilterChip(selected = asTyped, onClick = { asTyped = !asTyped }, label = { Text("As typed") })
             }
             panel?.invoke()
+            SuggestionChips(offers, breakDown, { breakDown = it }) { offer ->
+                when (offer.field) {
+                    Field.LIST -> listName = offer.value
+                    Field.PLACE -> details = details.copy(location = offer.value)
+                    Field.HOURS -> hours = offer.value
+                    Field.DUE -> pickedDeadline = LocalDateTime.parse(offer.value)
+                    Field.BREAKDOWN -> Unit
+                }
+            }
 
             FormCard {
                 FieldRow("List") {

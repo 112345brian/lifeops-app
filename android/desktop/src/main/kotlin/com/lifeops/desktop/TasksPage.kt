@@ -276,7 +276,8 @@ fun TasksPage(
             } }
             Box(drop) {
                 val spark = edited?.takeIf { !it.completed }?.let { task -> breakdowns?.let { host -> { host.actions(task.id).askTotal() } } }
-                TaskForm(edited, past, hours.sets, lists, onClose = close, panel = panel, spark = spark) { saved ->
+                TaskForm(edited, past, hours.sets, lists, onClose = close, panel = panel, spark = spark,
+                    canBreakDown = breakdowns != null) { saved ->
                     close()
                     if (edited == null) {
                         commands?.add(saved.title, saved.minutes, saved.due, saved.priority, saved.kind, saved.recurrenceJson,

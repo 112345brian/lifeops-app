@@ -30,6 +30,10 @@ import com.lifeops.briefing.PastTask
 import com.lifeops.briefing.TaskDetails
 import com.lifeops.briefing.learnedEstimate
 import com.lifeops.briefing.suggestDuration
+import com.lifeops.briefing.Field
+import com.lifeops.briefing.Filled
+import com.lifeops.briefing.suggestDetails
+import com.lifeops.briefing.ui.SuggestionChips
 import com.lifeops.briefing.partsLabel
 import com.lifeops.briefing.suggestKind
 import com.lifeops.briefing.data.OwnedTaskEntity
@@ -60,6 +64,8 @@ data class TaskDraft(
     /** The user did not give [minutes]. */
     val estimateGuessed: Boolean,
     val options: TaskOptions = TaskOptions(),
+    /** The user tapped "Break down": ask for steps once the task exists. */
+    val breakDown: Boolean = false,
 )
 
 /** Add a task, or change [task]. Only the title is needed; the rest is learned or defaulted.
@@ -81,6 +87,8 @@ fun TaskEditor(
     panel: (@Composable () -> Unit)? = null,
     /** Asks Claude for the total; null where nothing can. */
     spark: (() -> Unit)? = null,
+    /** Whether a new task can be sent to be broken down. */
+    canBreakDown: Boolean = false,
     onSave: (TaskDraft) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
@@ -143,6 +151,15 @@ fun TaskEditor(
         read?.repeat?.let { Recurrence.parse(it.toJson(read.deadline)) }
     }
 
+    var breakDown by rememberSaveable(task?.id) { mutableStateOf(false) }
+    val offers = if (task != null) emptyList() else {
+        val filled = Filled(listName, details.location.orEmpty(), hours, deadline != null)
+        val length = minutes.toLongOrNull() ?: 0
+        remember(wanted, past, length, filled, sets) {
+            suggestDetails(wanted, past, length, filled, sets, LocalDateTime.now(), zone)
+        }.filter { canBreakDown || it.field != Field.BREAKDOWN }
+    }
+
     fun bad(text: String) {
         problem = text
         onBadInput(text)
@@ -166,7 +183,8 @@ fun TaskEditor(
             details = details,
         )
         // Nothing is cleared here: the caller closes the form once the save has worked.
-        onSave(TaskDraft(read?.title ?: title, estimate, due, priority, rule, kind, guessed, options))
+        onSave(TaskDraft(read?.title ?: title, estimate, due, priority, rule, kind, guessed, options,
+            breakDown && offers.any { it.field == Field.BREAKDOWN }))
     }
 
     val body = if (onClose == null) Modifier else Modifier.verticalScroll(rememberScrollState())
@@ -198,6 +216,15 @@ fun TaskEditor(
             FilterChip(selected = asTyped, onClick = { asTyped = !asTyped }, label = { Text("As typed") })
         }
         panel?.invoke()
+        SuggestionChips(offers, breakDown, { breakDown = it }) { offer ->
+            when (offer.field) {
+                Field.LIST -> listName = offer.value
+                Field.PLACE -> details = details.copy(location = offer.value)
+                Field.HOURS -> pickedHours = offer.value
+                Field.DUE -> pickedDeadline = LocalDateTime.parse(offer.value)
+                Field.BREAKDOWN -> Unit
+            }
+        }
 
         FormCard {
             FieldRow("List") {

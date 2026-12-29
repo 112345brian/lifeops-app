@@ -123,6 +123,14 @@ private class Reading(title: String) {
     }
 }
 
+internal fun titleWords(title: String): Set<String> = Reading(title).words
+
+internal fun alike(a: Set<String>, b: Set<String>): Boolean =
+    a.isNotEmpty() && b.isNotEmpty() && (a intersect b).size >= SIMILAR * (a union b).size
+
+/** How many pages, problems, chapters or slides the title names. */
+internal fun namedCount(title: String): Double? = Reading(title).quantity?.takeIf { it.unit != WORD }?.count
+
 /** [fromWords]: the title itself says how much work there is. */
 data class TitleGuess(val millis: Long, val why: String, val fromWords: Boolean = false)
 
@@ -166,11 +174,7 @@ class DurationHistory(past: List<PastTask>) {
 
     private fun similar(mine: Reading): TitleGuess? {
         if (mine.words.isEmpty()) return null
-        val found = best(samples.filter {
-            val theirs = it.read.words
-            it.read.quantity == null && theirs.isNotEmpty() &&
-                (mine.words intersect theirs).size >= SIMILAR * (mine.words union theirs).size
-        })
+        val found = best(samples.filter { it.read.quantity == null && alike(mine.words, it.read.words) })
         val millis = median(found.map { it.millis }) ?: return null
         return TitleGuess(minutes(millis / 60_000) * 60_000, "Guess: like \"${clipWords(found.last().title, 40)}\"")
     }

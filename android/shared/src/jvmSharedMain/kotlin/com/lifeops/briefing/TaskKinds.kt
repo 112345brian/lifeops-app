@@ -70,6 +70,11 @@ data class PastTask(
     val partsJson: String = "{}",
     /** The estimate is the user's own, so it can be compared with what happened. */
     val given: Boolean = true,
+    /** What else a later task like it may be offered; see [suggestDetails]. */
+    val listName: String? = null,
+    val location: String? = null,
+    val hoursSpec: String? = null,
+    val deadlineMillis: Long? = null,
 ) {
     /** Only finished work with timed sessions says how long something really takes. */
     val timed: Boolean get() = completed && logEntries(spentJson).any { !it.key.startsWith(CREDIT_SESSION) && it.value > 0 }

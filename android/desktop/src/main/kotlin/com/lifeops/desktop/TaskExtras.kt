@@ -29,6 +29,8 @@ data class TaskExtras(
     val details: TaskDetails? = null,
     /** What an edit form held when it opened; null writes every field given. */
     val opened: TaskFormResult? = null,
+    /** A new task the user asked to have broken down. */
+    val breakDown: Boolean = false,
 ) {
     /** What differs from [was]; details are taken one by one onto those of [current]. */
     internal fun changedFrom(was: TaskExtras, current: SyncTask?): TaskExtras {
