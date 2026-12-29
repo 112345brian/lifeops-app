@@ -58,7 +58,7 @@ internal class SyncCipher(secret: String) {
  * The id of the operations that carry planned costs (names, amounts, payees).
  * Under an old key they stay on the device; a new key sends everything again.
  */
-internal const val MONEY_OPS_ID = "costs"
+internal const val MONEY_OPS_ID = COSTS_ID
 
 /** The computer's document for the phone, without its money figures. */
 internal fun outboxWithoutMoney(json: String): String = try {

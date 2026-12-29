@@ -52,7 +52,8 @@ object TaskSync {
         }
         try {
             // Tasks from the computer reach widgets and alerts now, not at the next tick.
-            syncAndTell(LifeOpsDatabase.getInstance(context), remote, stateFile(context)) {
+            syncAndTell(LifeOpsDatabase.getInstance(context), remote, stateFile(context),
+                costs = PhoneCosts.file(context)) {
                 localTasksChanged(context)
             }
             PhoneCloud.succeeded(context)
@@ -71,11 +72,12 @@ object TaskSync {
         remote: OpsRemote,
         stateFile: File,
         now: Long = System.currentTimeMillis(),
+        costs: CostFile? = null,
         tell: suspend () -> Unit,
     ) {
         var changed = false
         try {
-            withContext(Dispatchers.IO) { sync(db, remote, stateFile, now, { changed = true }, PhoneCosts.file(context)) }
+            withContext(Dispatchers.IO) { sync(db, remote, stateFile, now, { changed = true }, costs) }
         } finally {
             if (changed) tell()
         }

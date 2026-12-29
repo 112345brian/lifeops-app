@@ -1,5 +1,7 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.ai.pressedTasks
+import com.lifeops.briefing.data.ownedFits
 import android.content.Context
 import com.lifeops.briefing.sync.AskState
 import com.lifeops.briefing.availability.NotAvailableException
@@ -94,7 +96,7 @@ internal class VoiceActions(
         val past = db.ownedTaskDao().getAll().map { it.toPast() }
         // The same choices the add form makes for what was left out.
         val kind = suggestKind(task.title, past)?.kind.orEmpty()
-        val minutes = task.minutes ?: (learnedEstimate(kind, past).millis / 60_000)
+        val minutes = task.minutes ?: (suggestDuration(task.title, kind, past).millis / 60_000)
         val zone = ZoneId.systemDefault()
         val rule = task.repeat?.let { Recurrence.parse(it.toJson(task.deadline)) }
         val created = repository.create(
@@ -306,8 +308,8 @@ internal class VoiceActions(
         val owned = db.ownedTaskDao().getAll()
         val board = TodayRepository.load(context).nextTasks
         val tasks = withLocalTasks(board, owned, planningHours(context), clock(), busy = upcomingBusy(context)).tasks
-        val open = owned.filter { !it.completed }.map { it.id } + tasks.mapNotNull { it.id }
-        val call = PhoneAsks.update(context).value?.takeIf { it.current(open.toSet(), clock()) }?.text
+        val call = PhoneAsks.update(context).value?.takeIf { it.current(pressedTasks(owned.map { task -> task.toSync() },
+            ownedFits(owned, planningHours(context), java.time.Instant.ofEpochMilli(clock()), ZoneId.systemDefault(), busy = upcomingBusy(context))), clock()) }?.text
         val timing = TaskTimers.all(context).keys.mapNotNull { id -> owned.firstOrNull { it.id == id }?.title }
         val due = routines().filter {
             it.isOpen(now()) && !it.skipped && it.status.due && now().toLocalDate() !in it.doneDays

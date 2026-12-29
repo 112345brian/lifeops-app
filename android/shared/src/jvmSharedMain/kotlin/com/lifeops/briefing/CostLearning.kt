@@ -22,7 +22,7 @@ import kotlin.math.roundToInt
 
 private const val ENOUGH = 3
 
-data class Estimate(
+data class CostGuess(
     val low: Int, val typical: Int, val high: Int,
     val category: String,
     /** How many past events it rests on; 0 for a model's guess. */
@@ -53,7 +53,7 @@ private fun usualCategory(past: List<PlannedCost>): String {
 }
 
 /** From the user's own past events alone; null when none is alike. */
-fun historyEstimate(values: Map<String, String>, item: String, title: String): Estimate? {
+fun historyEstimate(values: Map<String, String>, item: String, title: String): CostGuess? {
     val past = alike(values, item, title)
     if (past.isEmpty()) return null
     val amounts = past.map { it.amount }.sorted()
@@ -63,7 +63,7 @@ fun historyEstimate(values: Map<String, String>, item: String, title: String): E
     // One event is no spread, so a quarter either way says how little is known.
     val low = if (amounts.size == 1) (typical * 0.75).roundToInt() else amounts[cut]
     val high = if (amounts.size == 1) (typical * 1.25).roundToInt() else amounts[amounts.size - 1 - cut]
-    return Estimate(low, typical, high, usualCategory(past), amounts.size)
+    return CostGuess(low, typical, high, usualCategory(past), amounts.size)
 }
 
 /** All a model is sent: the event's name, when it is, and the category names. */
@@ -79,13 +79,13 @@ fun estimatePrompt(title: String, day: LocalDate, minute: Int?, categories: List
 }
 
 /** Null when the reply is not the asked-for JSON. A category that is not on the list is dropped. */
-fun parseEstimate(reply: String, categories: List<String>): Estimate? = try {
+fun parseEstimate(reply: String, categories: List<String>): CostGuess? = try {
     val o = JSONObject(reply.substring(reply.indexOf('{'), reply.lastIndexOf('}') + 1))
     val three = listOf(o.getDouble("low"), o.getDouble("typical"), o.getDouble("high"))
     if (three.any { it.isNaN() || it < 0 || it > 1_000_000 }) null else {
         val (low, typical, high) = three.map { it.roundToInt() }.sorted()
         val named = o.optString("category")
-        Estimate(low, typical, high, categories.firstOrNull { it.equals(named, ignoreCase = true) }.orEmpty(), 0)
+        CostGuess(low, typical, high, categories.firstOrNull { it.equals(named, ignoreCase = true) }.orEmpty(), 0)
     }
 } catch (e: JSONException) {
     null

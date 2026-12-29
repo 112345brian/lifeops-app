@@ -41,7 +41,7 @@ import com.lifeops.briefing.costFits
 import com.lifeops.briefing.costKey
 import com.lifeops.briefing.data.YnabCategoryBalance
 import com.lifeops.briefing.dayCost
-import com.lifeops.briefing.Estimate
+import com.lifeops.briefing.CostGuess
 import com.lifeops.briefing.Spend
 import com.lifeops.briefing.costHistory
 import com.lifeops.briefing.estimatePrompt
@@ -101,7 +101,7 @@ fun CostRow(item: String, title: String, day: LocalDate, minute: Int? = null) {
     var budget by remember(item, category) { mutableStateOf("") }
     var choosing by remember { mutableStateOf(false) }
     var typing by remember(item) { mutableStateOf(false) }
-    var estimate by remember(item) { mutableStateOf<Estimate?>(null) }
+    var estimate by remember(item) { mutableStateOf<CostGuess?>(null) }
     var suggested by remember(item, saved) { mutableStateOf(saved?.suggested) }
     var status by remember(item) { mutableStateOf("") }
     var history by remember { mutableStateOf(false) }

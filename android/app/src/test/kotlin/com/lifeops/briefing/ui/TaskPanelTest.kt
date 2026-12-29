@@ -24,6 +24,7 @@ import com.lifeops.briefing.sync.SyncTask
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -58,6 +59,10 @@ class TaskPanelTest {
         override fun finishItem(item: String) { calls += "item $item" }
         override fun undoBreakdown() { calls += "unbreak" }
     }
+
+    /** An open menu asks for a frame constantly; without a delay the clock never gets past it. */
+    @Before
+    fun pacedFrames() = org.robolectric.shadows.ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
 
     private fun idle() {
         // Earlier tests can leave Compose's own notifier asleep, and a press then changes nothing.

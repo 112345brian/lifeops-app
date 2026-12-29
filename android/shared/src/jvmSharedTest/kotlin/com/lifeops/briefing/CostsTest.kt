@@ -116,12 +116,12 @@ class CostsTest {
     @Test
     fun theUsersOwnHistoryGivesARoughRangeFromFewAndTrustsWhatWasSpent() {
         val one = values(past(1, "Dinner with Sam", 40), past(2, "Movie night", 15, "Fun"))
-        assertEquals(Estimate(30, 40, 50, "Food", 1), historyEstimate(one, "e:new", "Dinner with Alex"))
+        assertEquals(CostGuess(30, 40, 50, "Food", 1), historyEstimate(one, "e:new", "Dinner with Alex"))
         assertNull(historyEstimate(one, "e:new", "Dentist"))
         assertNull(historyEstimate(one, "e:1", "Dinner with Sam"))
         val three = values(past(1, "Dinner out", 40, spent = 62), past(2, "Dinner out", 30), past(3, "Dinner out", 20))
         val found = historyEstimate(three, "e:new", "Dinner out")!!
-        assertEquals(Estimate(20, 30, 62, "Food", 3), found)
+        assertEquals(CostGuess(20, 30, 62, "Food", 3), found)
         assertFalse(found.rough)
     }
 
@@ -138,7 +138,7 @@ class CostsTest {
     fun theModelIsSentOnlyNameDateAndCategoriesAndItsReplyIsChecked() {
         val prompt = estimatePrompt("Dinner", today, 19 * 60, listOf("Food"))
         assertTrue("Dinner" in prompt && "2027-01-10 19:00" in prompt && "Food" in prompt)
-        assertEquals(Estimate(10, 20, 30, "Food", 0), parseEstimate("""ok {"low":30,"typical":20,"high":10,"category":"food"}""", listOf("Food")))
+        assertEquals(CostGuess(10, 20, 30, "Food", 0), parseEstimate("""ok {"low":30,"typical":20,"high":10,"category":"food"}""", listOf("Food")))
         assertEquals("", parseEstimate("""{"low":1,"typical":2,"high":3,"category":"Other"}""", listOf("Food"))!!.category)
         assertNull(parseEstimate("about twenty", emptyList()))
         assertNull(parseEstimate("}{", emptyList()))
