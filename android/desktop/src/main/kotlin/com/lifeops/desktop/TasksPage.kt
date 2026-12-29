@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -44,6 +46,7 @@ import com.lifeops.briefing.shownMinutes
 import com.lifeops.briefing.Learning
 import com.lifeops.briefing.toPastTask
 import com.lifeops.briefing.ui.TaskBreakdown
+import com.lifeops.briefing.ui.MoreMenu
 import com.lifeops.briefing.lastSession
 import com.lifeops.briefing.availability.isAvailable
 import com.lifeops.briefing.availability.waitingOn
@@ -404,7 +407,7 @@ private fun TaskRow(
     }
 }
 
-/** Where a task stands and what can be done with it, above its form. */
+/** Where a task stands and what can be done with it: the verdict, Done, Start and the steps. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TaskPanel(
@@ -413,6 +416,8 @@ internal fun TaskPanel(
     /** Opens "Part done" when true, else "Fix time". */
     onSession: (Boolean) -> Unit,
     onDelete: () -> Unit,
+    /** Ways to fix a task that does not fit, under its verdict. */
+    waysOut: @Composable () -> Unit = {},
 ) {
     val zone = ZoneId.systemDefault()
     val stamp = DateTimeFormatter.ofPattern("EEE MMM d, h:mm a")
@@ -423,6 +428,11 @@ internal fun TaskPanel(
     val later = !done && !task.isAvailable(now.toEpochMilli(), waiting)
     val opens = task.earliestStartEpochMillis.takeIf { it > now.toEpochMilli() }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        fit?.let {
+            Text(fitLabel(it, task.id, tasks), style = MaterialTheme.typography.titleMedium,
+                color = if (it.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+        }
+        waysOut()
         Text(if (done) "Done" else leftLabel(task.estimatedDurationMillis, task.spentDurationMillis, task.remainingDurationMillis),
             style = MaterialTheme.typography.bodySmall)
         if (lingering(task, now)) Text("Lingering", style = MaterialTheme.typography.bodySmall)
@@ -438,41 +448,35 @@ internal fun TaskPanel(
                 Text(waitingWords(ids) { id -> tasks.find { it.id == id }?.title }, style = MaterialTheme.typography.bodySmall)
             }
         }
-        fit?.let {
-            Text(fitLabel(it, task.id, tasks), style = MaterialTheme.typography.titleSmall,
-                color = if (it.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (later) {
+                if (opens != null) OutlinedButton(onClick = {
+                    commands?.edit(task.id, task.title, null, task.deadlineEpochMillis?.let { dueText(it) }.orEmpty(),
+                        task.priority, task.kind.orEmpty(), "", task.listName.orEmpty())
+                }) { Text("Available now") }
+            } else {
+                Button(onClick = { commands?.setCompleted(task.id, !done) }) { Text(if (done) "Undo done" else "Done") }
+                if (started != null) {
+                    OutlinedButton(onClick = { commands?.stopTimer(task.id, null, null) }) { Text("Stop") }
+                    OutlinedButton(onClick = { onSession(true) }) { Text("Part done") }
+                } else if (!done) {
+                    OutlinedButton(onClick = { commands?.startTimer(task.id) }) { Text("Start") }
+                }
+            }
+            MoreMenu(listOfNotNull(
+                ("Log 15 min" to { commands?.logTime(task.id, 15); Unit }).takeIf { !later && !done },
+                ("Fix time" to { onSession(false) }).takeIf { !later && started == null && lastSession(task.spentJson) != null },
+                "Delete" to onDelete,
+            ))
         }
         TaskBreakdown(task, learning.plan(task),
             change = { commands?.change(task.id, it) },
             finish = { commands?.finishItem(task.id, it) },
             unbreak = { commands?.undoBreakdown(task.id) })
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (later) {
-                if (opens != null) TextButton(onClick = {
-                    commands?.edit(task.id, task.title, null, task.deadlineEpochMillis?.let { dueText(it) }.orEmpty(),
-                        task.priority, task.kind.orEmpty(), "", task.listName.orEmpty())
-                }) { Text("Available now") }
-            } else {
-                TextButton(onClick = { commands?.setCompleted(task.id, !done) }) {
-                    Text(if (done) "Undo done" else "Mark done")
-                }
-                if (started != null) {
-                    TextButton(onClick = { commands?.stopTimer(task.id, null, null) }) { Text("Stop") }
-                    TextButton(onClick = { onSession(true) }) { Text("Part done") }
-                } else if (!done) {
-                    TextButton(onClick = { commands?.startTimer(task.id) }) { Text("Start") }
-                }
-                if (!done) TextButton(onClick = { commands?.logTime(task.id, 15) }) { Text("Log 15 min") }
-                if (started == null && lastSession(task.spentJson) != null) {
-                    TextButton(onClick = { onSession(false) }) { Text("Fix time") }
-                }
-            }
-            if (!done) WaitsFor(task, tasks) { ids -> commands?.change(task.id) { it.withDependencies(ids, tasks) } }
-            TextButton(onClick = onDelete) { Text("Delete") }
-        }
         // Files and notes can be added before the task can be started.
         if (!done) {
             breakdowns?.let { DesktopBreakdown(task, it) }
         }
+        if (!done) WaitsFor(task, tasks) { ids -> commands?.change(task.id) { it.withDependencies(ids, tasks) } }
     }
 }

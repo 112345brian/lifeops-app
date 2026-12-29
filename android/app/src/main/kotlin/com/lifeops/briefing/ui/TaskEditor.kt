@@ -16,6 +16,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.lifeops.briefing.rememberPlanningHours
@@ -74,7 +79,8 @@ fun TaskEditor(
     onBadInput: (String) -> Unit,
     /** Lists already in use, to pick from. */
     lists: List<String> = emptyList(),
-    /** Set when the form is a screen of its own: it gets a close button and scrolls under its header. */
+    /** Set when the form is a screen of its own: it gets a close button, and its
+     * fields scroll between that and the button that saves. */
     onClose: (() -> Unit)? = null,
     /** An existing task's state and actions, above its fields. */
     panel: (@Composable () -> Unit)? = null,
@@ -165,23 +171,32 @@ fun TaskEditor(
         onSave(TaskDraft(read?.title ?: title, estimate, due, priority, rule, kind, guessed, options))
     }
 
-    val body = if (onClose == null) Modifier else Modifier.verticalScroll(rememberScrollState())
+    // A new task is typed straight away; what another app shared is read first.
+    val titleFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val window = LocalWindowInfo.current
+    if (task == null && initialText == null) LaunchedEffect(Unit) {
+        titleFocus.requestFocus()
+        // A window just opened takes no keyboard until it has focus.
+        snapshotFlow { window.isWindowFocused }.first { it }
+        keyboard?.show()
+    }
 
     Column(if (onClose == null) Modifier else Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth().padding(top = if (onClose == null) 0.dp else 8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            if (onClose != null) IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "Close") }
-            Spacer(Modifier.weight(1f))
-            Button(enabled = !busy && title.isNotBlank(), onClick = ::save) { Text(if (task == null) "Add" else "Save") }
+        if (onClose != null) Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "Close") }
         }
-        Column(body, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TextField(title, { title = it }, placeholder = { Text("Add title", style = MaterialTheme.typography.headlineSmall) },
+        Column(if (onClose == null) Modifier else Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TextField(title, { title = it },
+            placeholder = { Text("essay 2h friday", style = MaterialTheme.typography.headlineSmall) },
             textStyle = MaterialTheme.typography.headlineSmall, singleLine = true,
             colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
                 unfocusedContainerColor = Color.Transparent),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { save() }), modifier = Modifier.fillMaxWidth())
+            keyboardActions = KeyboardActions(onDone = { save() }),
+            modifier = Modifier.fillMaxWidth().focusRequester(titleFocus))
         problem?.takeIf { onClose != null }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (found != null) {
             if (read != null) {
@@ -205,9 +220,6 @@ fun TaskEditor(
             }
             if (newList) OutlinedTextField(listName, { listName = it }, label = { Text("New list") },
                 singleLine = true, modifier = Modifier.fillMaxWidth())
-        }
-
-        FormCard {
             FieldRow("I need") {
                 TextButton(onClick = { pickingDuration = true }) {
                     Text(minutes.toLongOrNull()?.takeIf { it > 0 }?.let { durationWords(it * 60_000) } ?: "Set")
@@ -215,11 +227,6 @@ fun TaskEditor(
                 spark?.let { AskTotal(it) }
             }
             learned.why?.takeIf { pickedMinutes == null && (task == null || kind != task.kind.orEmpty()) }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            FieldRow("during") { HourChips(sets, hours, { pickedHours = it }) }
-            FieldRow("Priority") {
-                val names = listOf(0 to "Normal", 1 to "High", 2 to "ASAP")
-                Pick(names.firstOrNull { it.first == priority }?.second ?: "Normal", names) { pickedPriority = it }
-            }
             FieldRow("Due by") {
                 val due = deadline
                 DateButton(due?.toLocalDate(), "No deadline", plain = true) {
@@ -230,22 +237,29 @@ fun TaskEditor(
                     Icon(Icons.Default.Close, contentDescription = "Clear deadline")
                 }
             }
-            TextButton(onClick = { more = !more }) { Text(if (more) "Fewer options" else "More options") }
-            if (more) {
-                FieldRow("Can be started") {
-                    val opens = from
-                    DateButton(opens?.toLocalDate(), "now", plain = true) {
-                        from = it.atTime(opens?.toLocalTime() ?: LocalTime.MIDNIGHT)
-                    }
-                    if (opens != null) {
-                        TimeButton(opens.toLocalTime(), plain = true) { from = opens.toLocalDate().atTime(it) }
-                        IconButton(onClick = { from = null }) { Icon(Icons.Default.Close, contentDescription = "Start now") }
-                    }
-                }
-                OutlinedTextField(kind, { typedKind = it }, label = { Text("Kind") }, singleLine = true,
-                    supportingText = guess?.let { { Text(it.why) } }, modifier = Modifier.fillMaxWidth())
-                partsLabel(kind, past)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            FieldRow("Priority") {
+                val names = listOf(0 to "Normal", 1 to "High", 2 to "ASAP")
+                Pick(names.firstOrNull { it.first == priority }?.second ?: "Normal", names) { pickedPriority = it }
             }
+        }
+        TextButton(onClick = { more = !more }) { Text(if (more) "Fewer options" else "More options") }
+
+        if (more) {
+        FormCard {
+            FieldRow("during") { HourChips(sets, hours, { pickedHours = it }) }
+            FieldRow("Can be started") {
+                val opens = from
+                DateButton(opens?.toLocalDate(), "now", plain = true) {
+                    from = it.atTime(opens?.toLocalTime() ?: LocalTime.MIDNIGHT)
+                }
+                if (opens != null) {
+                    TimeButton(opens.toLocalTime(), plain = true) { from = opens.toLocalDate().atTime(it) }
+                    IconButton(onClick = { from = null }) { Icon(Icons.Default.Close, contentDescription = "Start now") }
+                }
+            }
+            OutlinedTextField(kind, { typedKind = it }, label = { Text("Kind") }, singleLine = true,
+                supportingText = guess?.let { { Text(it.why) } }, modifier = Modifier.fillMaxWidth())
+            partsLabel(kind, past)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
 
         FormCard {
@@ -346,9 +360,6 @@ fun TaskEditor(
                     }
                 }
             }
-        }
-
-        FormCard {
             FieldRow("Colour") {
                 Pick(TASK_COLOURS.firstOrNull { it.second.equals(details.colour, ignoreCase = true) }?.first
                     ?: details.colour ?: "None",
@@ -356,15 +367,19 @@ fun TaskEditor(
                     details = details.copy(colour = it)
                 }
             }
-        }
-
-        FormCard {
-            OutlinedTextField(details.notes.orEmpty(), { details = details.copy(notes = it) },
-                label = { Text("Notes") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(details.location.orEmpty(), { details = details.copy(location = it) },
                 label = { Text("Location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         }
-        Spacer(Modifier.height(16.dp))
+
+        }
+        if (more || !task?.notes.isNullOrBlank()) FormCard {
+            OutlinedTextField(details.notes.orEmpty(), { details = details.copy(notes = it) },
+                label = { Text("Notes") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth())
+        }
+        }
+        // Below the fields, so it stays by the keyboard.
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.End) {
+            Button(enabled = !busy && title.isNotBlank(), onClick = ::save) { Text(if (task == null) "Add" else "Save") }
         }
     }
     if (pickingDuration) DurationDialog(minutes.toLongOrNull() ?: 30, { pickingDuration = false }) {

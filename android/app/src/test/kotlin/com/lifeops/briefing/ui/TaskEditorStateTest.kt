@@ -101,6 +101,42 @@ class TaskEditorStateTest {
         assertEquals(opened.options, draft.options.copy(hours = opened.options!!.hours))
     }
 
+    private fun FormHost.has(label: String) =
+        nodes(this).any { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true }
+
+    @Test
+    fun `a new task is ready to type, with the rest folded away`() {
+        FormHost.content = { TaskEditor(null, busy = false, onBadInput = {}, onClose = {}) {} }
+        val host = Robolectric.buildActivity(FormHost::class.java).setup().get()
+        idle()
+        assertEquals(true, host.field().config.getOrNull(SemanticsProperties.Focused))
+        for (shown in listOf("essay 2h friday", "List", "I need", "Due by", "Priority", "Add")) {
+            assertTrue(shown, host.has(shown))
+        }
+        val folded = listOf("during", "Repeat", "Splittable", "Buffer before", "Colour", "Location", "Notes")
+        for (label in folded) assertTrue(label, !host.has(label))
+        host.press("More options")
+        for (label in folded) assertTrue(label, host.has(label))
+    }
+
+    @Test
+    fun `notes a task already has stay in view`() {
+        val task = OwnedTaskEntity("local:n", "Essay", 60_000L, earliestStartEpochMillis = 0, notes = "Draft")
+        FormHost.content = { TaskEditor(task, busy = false, onBadInput = {}, onClose = {}) {} }
+        val host = Robolectric.buildActivity(FormHost::class.java).setup().get()
+        idle()
+        assertTrue(host.has("Notes"))
+        assertTrue(!host.has("Repeat"))
+    }
+
+    @Test
+    fun `shared text is read before the keyboard comes up`() {
+        FormHost.content = { TaskEditor(null, busy = false, initialText = "A page", onBadInput = {}, onClose = {}) {} }
+        val host = Robolectric.buildActivity(FormHost::class.java).setup().get()
+        idle()
+        assertEquals(false, host.field().config.getOrNull(SemanticsProperties.Focused))
+    }
+
     /** Composition must not wait for the database. */
     @Test
     fun `no screen reads planning hours while composing`() {

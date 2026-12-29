@@ -7,6 +7,11 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.material3.Text
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -29,7 +34,7 @@ import java.io.File
 import java.time.Duration
 import java.time.Instant
 
-/** Everything that can be done with a task is on its edit screen. */
+/** Everything that can be done with a task is on its screen. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class TaskPanelTest {
@@ -54,15 +59,22 @@ class TaskPanelTest {
         override fun undoBreakdown() { calls += "unbreak" }
     }
 
-    private fun idle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+    private fun idle() {
+        // Earlier tests can leave Compose's own notifier asleep, and a press then changes nothing.
+        Snapshot.sendApplyNotifications()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+    }
 
     private fun root(view: View): RootForTest? = view as? RootForTest
         ?: (view as? ViewGroup)?.let { group -> (0 until group.childCount).firstNotNullOfOrNull { root(group.getChildAt(it)) } }
 
     private fun show(shown: OwnedTaskEntity, started: Long? = null, block: Pomodoro.Block? = null): FormHost {
         FormHost.content = {
-            TaskPanel(shown, listOf(shown, other), now, null, started, block, busy = false, actions = actions) {
-                Text("Attachments")
+            // Scrolled, as on its screen.
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                TaskPanel(shown, listOf(shown, other), now, null, started, block, busy = false, actions = actions) {
+                    Text("Attachments")
+                }
             }
         }
         val host = Robolectric.buildActivity(FormHost::class.java).setup()
@@ -93,10 +105,24 @@ class TaskPanelTest {
         idle()
     }
 
+    /** Opens the menu, a window of its own, and presses [label] there. */
+    private fun FormHost.menu(label: String) {
+        nodes().first { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("More") == true }
+            .config[SemanticsActions.OnClick].action!!.invoke()
+        idle()
+        android.view.inspector.WindowInspector.getGlobalWindowViews().reversed()
+            .firstNotNullOf { view -> root(view)?.semanticsOwner?.getAllSemanticsNodes(mergingEnabled = true)
+                ?.firstOrNull { it.says(label) && it.config.getOrNull(SemanticsActions.OnClick) != null } }
+            .config[SemanticsActions.OnClick].action!!.invoke()
+        idle()
+    }
+
     @Test
     fun `an open task can be worked on`() {
         val screen = show(task)
-        for (label in listOf("Mark done", "Start", "Log 15 min", "Delete")) screen.press(label)
+        for (label in listOf("Done", "Start")) screen.press(label)
+        screen.menu("Log 15 min")
+        screen.menu("Delete")
         assertEquals(listOf("completed true", "start", "log", "delete"), calls)
         for (label in listOf("Waits for", "Steps", "Attachments")) assertTrue(label, screen.has(label))
         assertFalse(screen.has("Edit"))
@@ -156,7 +182,7 @@ class TaskPanelTest {
             task.copy(spentJson = """{"log:1:a":60000}"""),
             block = Pomodoro.Block(task.id, working = false, endsAt = millis + 60_000),
         )
-        screen.press("Fix time")
+        screen.menu("Fix time")
         screen.press("Start now")
         assertEquals(listOf("fix", "next"), calls)
     }
@@ -165,7 +191,7 @@ class TaskPanelTest {
     fun `a finished task can be reopened or deleted`() {
         val screen = show(task.copy(completed = true))
         screen.press("Undo done")
-        screen.press("Delete")
+        screen.menu("Delete")
         assertEquals(listOf("completed false", "delete"), calls)
         assertFalse(screen.has("Start"))
         assertFalse(screen.has("Attachments"))
@@ -174,9 +200,10 @@ class TaskPanelTest {
     @Test
     fun `a task not yet available is not worked on`() {
         val screen = show(task.copy(earliestStartEpochMillis = millis + 86_400_000))
-        assertFalse(screen.has("Mark done"))
+        assertFalse(screen.has("Done"))
         assertFalse(screen.has("Start"))
-        assertTrue(screen.has("Delete"))
+        screen.menu("Delete")
+        assertEquals(listOf("delete"), calls)
     }
 
     /** What only a device would show. */
