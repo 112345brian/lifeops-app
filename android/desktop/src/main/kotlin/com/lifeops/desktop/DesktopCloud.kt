@@ -8,7 +8,7 @@ import com.lifeops.briefing.sync.Firestore
 import com.lifeops.briefing.sync.RoutineEdit
 import com.lifeops.briefing.sync.SyncException
 import com.lifeops.briefing.sync.isSyncKey
-import com.lifeops.briefing.sync.newSyncKey
+import com.lifeops.briefing.sync.newPairingCode
 import com.lifeops.briefing.sync.writeAtomically
 import java.io.File
 import java.nio.file.FileAlreadyExistsException
@@ -56,7 +56,7 @@ class DesktopCloud(
             ?: throw SyncException("Cannot read the sync key. To make another, delete $file")
         if (file.exists()) return read()
         dir.mkdirs()
-        val fresh = newSyncKey()
+        val fresh = newPairingCode()
         // Written in full before it takes the name, and only if nothing has it yet.
         val temp = File.createTempFile("sync-key.", ".tmp", dir)
         try {
@@ -132,9 +132,12 @@ class DesktopCloud(
         try {
             val old = Firestore(project, key(), endpoint)
             // What the phone sent and was not read yet. It fails if already revoked.
-            runCatching { store.sync(old) }
+            runCatching {
+                store.sync(old)
+                AttachmentStore(dir).pull(old)
+            }
             old.revoke()
-            writeAtomically(File(dir, "sync-key"), cipher.encrypt(newSyncKey()))
+            writeAtomically(File(dir, "sync-key"), cipher.encrypt(newPairingCode()))
         } catch (e: Exception) {
             return e.message ?: "Sync failed"
         }
@@ -149,10 +152,12 @@ class DesktopCloud(
     fun sync(store: TaskStore, freshSnapshot: Boolean = false): String? {
         val project = project ?: return "Sync is off: no google-services.json in this build"
         return try {
+            // A snapshot an earlier version left readable.
+            sealFile(snapshotFile, cipher)
             val remote = Firestore(project, key(), endpoint)
             if (!announced) {
                 toldPhone = told()
-                remote.announce(outbox(dir))
+                remote.announce(outbox(dir, cipher))
                 announced = true
             }
             // Changes made here reach a closed app; quietly, as they need no answer.
@@ -161,7 +166,7 @@ class DesktopCloud(
             AttachmentStore(dir).pull(remote)
             val current = told()
             if (current != toldPhone) {
-                remote.announce(outbox(dir))
+                remote.announce(outbox(dir, cipher))
                 toldPhone = current
                 push(urgent = false)
             }
@@ -170,7 +175,7 @@ class DesktopCloud(
                 remote.getSnapshot()?.let {
                     // Checked first, so a bad one never replaces a good one.
                     PhoneSnapshot.fromJson(it)
-                    writeAtomically(snapshotFile, it)
+                    writeSealed(snapshotFile, it, cipher)
                 }
                 snapshotAt = now()
             }
@@ -191,7 +196,7 @@ class DesktopCloud(
     fun publishSuggestion(): String? {
         val project = project ?: return "Sync is off: no google-services.json in this build"
         return try {
-            Firestore(project, key(), endpoint).announce(outbox(dir))
+            Firestore(project, key(), endpoint).announce(outbox(dir, cipher))
             pushNews()
             null
         } catch (e: Exception) {
@@ -224,7 +229,7 @@ class DesktopCloud(
 
     /** The phone's last snapshot, if one has arrived. */
     fun snapshot(): PhoneSnapshot? =
-        runCatching { PhoneSnapshot.fromJson(snapshotFile.readText()) }.getOrNull()
+        runCatching { PhoneSnapshot.fromJson(readSealed(snapshotFile, cipher)) }.getOrNull()
 
     private companion object {
         const val SNAPSHOT_EVERY_MS = 5 * 60 * 1000L

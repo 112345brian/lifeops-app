@@ -38,14 +38,20 @@ Credentials, that key needs Cloud Firestore API among its allowed APIs and no
 
 ### Who can read it
 
-Nobody signs in. The 40-character sync key is the secret: anyone who has it, and
-the API key, can read your task titles, money figures and calendar titles, and
-add changes. Keys cannot be listed. Google stores the data. That includes what
-you attach to tasks for "Break down", unencrypted (see
-[`assistant/README.md`](assistant/README.md#break-down-a-task)). Attachments need
-the current rules: publish `../firestore.rules` again. To start over with a
-new key, delete `%APPDATA%\LifeOps\tasks\sync-key`, paste the new one into
-the phone, and delete the old `lifeops/<key>` collection in the console.
+Nobody signs in. The sync key has two parts, `name.secret`. The name says where
+the data is in Firestore: whoever has it can add or delete there. The secret never
+leaves your devices, and everything synced is encrypted with it (AES-256-GCM), so
+Google, or anyone with access to the Firebase project, sees only sizes and times.
+Anyone with the whole key can read your tasks, money figures and calendar titles.
+Files stay unencrypted on the computer and the phone themselves (see
+[`assistant/README.md`](assistant/README.md#break-down-a-task)).
+
+A key made before this has no secret: tasks still sync, readable by Google, and
+money figures are not sent. Settings, **New key**, then paste it into the phone,
+after both apps are updated. The new key deletes what was stored under the old one.
+If the key is lost or cannot be read, delete `%APPDATA%\LifeOps\tasks\sync-key`
+and paste the new one into the phone: the devices send everything again. No
+change to `../firestore.rules` is needed for this.
 
 ### Free limits
 

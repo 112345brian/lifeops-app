@@ -36,11 +36,6 @@ fun opId(op: TaskOp): String {
 private fun sha256(text: String): String =
     MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
-private val SYNC_KEY = Regex("[A-Za-z0-9_-]{32,128}")
-
-/** Whether [key] has the shape the security rules accept. */
-fun isSyncKey(key: String): Boolean = SYNC_KEY.matches(key)
-
 /** 40 characters of a 32-letter alphabet: 200 random bits, easy to type. */
 fun newSyncKey(): String {
     val random = SecureRandom()
@@ -50,35 +45,48 @@ fun newSyncKey(): String {
 /**
  * The Firestore REST API, without an SDK and without signing in: the sync key is
  * part of every path and is what the security rules (android/firestore.rules)
- * let through. Operations are never changed once written.
+ * let through. Operations are never changed once written. With a pairing code
+ * that carries a secret, all content is encrypted with it, see [SyncCipher].
  */
 class Firestore(
     private val project: FirebaseProject,
-    key: String,
+    code: String,
     private val endpoint: String = "https://firestore.googleapis.com",
     private val pageSize: Int = 300,
 ) : OpsRemote, FileRemote {
     init {
-        require(isSyncKey(key)) { "That is not a sync key" }
+        require(isSyncKey(code)) { "That is not a sync key" }
     }
+
+    private val key = code.substringBefore('.')
+    private val cipher = code.substringAfter('.', "").takeIf { it.isNotEmpty() }?.let(::SyncCipher)
 
     private val documents = "projects/${project.projectId}/databases/(default)/documents"
     private val space = "$documents/lifeops/$key"
 
     override val id: String = sha256("${project.projectId}/$key").take(16)
 
-    override fun paired(): Boolean = get("$space/snapshot/desktop") != null
+    /** Fails with the wrong secret, so nothing is uploaded that the computer cannot read. */
+    override fun paired(): Boolean {
+        val mark = get("$space/snapshot/desktop") ?: return false
+        if (mark.optJSONObject("fields")?.has("gz") != true) return cipher == null
+        unpacked(mark, DESKTOP)
+        return true
+    }
 
     /**
      * The computer's mark that this key is in use; see [paired]. It also carries
      * the watcher's latest suggestion, so that writing the mark again keeps it.
      */
-    fun announce(suggestion: String? = null) =
-        overwrite("desktop", suggestion?.let(::packed) ?: JSONObject())
+    fun announce(suggestion: String? = null) {
+        // With a secret there is always content, which [paired] checks the secret against.
+        val content = if (cipher != null) suggestion ?: EMPTY else suggestion?.let(::outboxWithoutMoney)
+        overwrite("desktop", content?.let { packed(it, DESKTOP) } ?: JSONObject())
+    }
 
     /** Null until the computer has sent one. */
     fun getSuggestion(): String? = get("$space/snapshot/desktop")?.takeIf { it.optJSONObject("fields")?.has("gz") == true }
-        ?.let(::unpacked)
+        ?.let { unpacked(it, DESKTOP) }?.takeIf { it != EMPTY }
 
     /**
      * Ends this key for every device that has it: nothing can be written under it
@@ -129,7 +137,8 @@ class Firestore(
         for (n in 0 until chunkCount(bytes.size.toLong())) {
             val chunk = bytes.copyOfRange(n * CHUNK_BYTES, minOf(bytes.size, (n + 1) * CHUNK_BYTES))
             val name = "$space/files/$id-$n"
-            val data = JSONObject().put("data", JSONObject().put("bytesValue", Base64.getEncoder().encodeToString(chunk)))
+            val stored = cipher?.seal(chunk, "files/$id-$n") ?: chunk
+            val data = JSONObject().put("data", JSONObject().put("bytesValue", Base64.getEncoder().encodeToString(stored)))
             val reply = commit(listOf(write(name, data).put("currentDocument", JSONObject().put("exists", false))))
             if (reply.code == 200 || reply.code == 409) continue
             // A rule that only allows creating can answer 403 for a document that exists.
@@ -141,7 +150,8 @@ class Firestore(
         val out = ByteArrayOutputStream()
         for (n in 0 until chunks) {
             val doc = get("$space/files/$id-$n") ?: return null
-            out.write(parsing { Base64.getDecoder().decode(doc.getJSONObject("fields").getJSONObject("data").getString("bytesValue")) })
+            val stored = parsing { Base64.getDecoder().decode(doc.getJSONObject("fields").getJSONObject("data").getString("bytesValue")) }
+            out.write(cipher?.open(stored, "files/$id-$n") ?: stored)
         }
         return out.toByteArray()
     }
@@ -207,7 +217,9 @@ class Firestore(
                         JSONArray().put(JSONObject().put("timestampValue", stamp))
                             .put(JSONObject().put("referenceValue", name)),
                     )
-                    val line = fields.getJSONObject("line").getString("stringValue")
+                    // Null for a line nobody holding the secret wrote.
+                    val line = opened(fields.getJSONObject("line").getString("stringValue"), name.substringAfterLast('/'))
+                        ?: continue
                     val op = TaskOp.parse(line)
                     if (op != null) {
                         ops.add(op)
@@ -265,7 +277,7 @@ class Firestore(
     /** A line among the task changes that is not one. */
     private fun post(name: String, line: String) {
         val reply = commit(listOf(
-            write("$space/ops/$name", JSONObject().put("line", JSONObject().put("stringValue", line)))
+            write("$space/ops/$name", JSONObject().put("line", JSONObject().put("stringValue", sealed(line, name))))
                 .put("currentDocument", JSONObject().put("exists", false)),
         ))
         if (reply.code != 200 && reply.code != 409) throw failure(reply)
@@ -286,7 +298,8 @@ class Firestore(
     override fun create(ops: List<TaskOp>) {
         var batch = mutableListOf<Pair<TaskOp, String>>()
         var bytes = 0
-        for (item in ops.flatMap(::pieces).map { it to it.toLine() }) {
+        val sendable = if (cipher == null) ops.filter { it.id != MONEY_OPS_ID } else ops
+        for (item in sendable.flatMap(::pieces).map { it to it.toLine() }) {
             val size = item.second.toByteArray().size
             if (batch.size == BATCH || (batch.isNotEmpty() && bytes + size > BATCH_BYTES)) {
                 createBatch(batch)
@@ -307,20 +320,22 @@ class Firestore(
     private fun pieces(op: TaskOp): List<TaskOp> {
         fun size(value: TaskOp) = value.toLine().toByteArray().size
         val set = op.set
-        if (set == null || size(op) <= MAX_FIELD) return listOf(op)
+        // Encrypted, a line grows by a third; the rules limit what is stored.
+        val limit = if (cipher == null) MAX_FIELD else MAX_FIELD / 4 * 3 - SEAL_SPARE
+        if (set == null || size(op) <= limit) return listOf(op)
         val empty = size(op.copy(set = emptyMap()))
         val out = mutableListOf<TaskOp>()
         var chunk = linkedMapOf<String, Any?>()
         var bytes = empty
         for ((key, value) in set) {
             val entry = size(op.copy(set = mapOf(key to value))) - empty + 1
-            if (empty + entry > MAX_FIELD) {
+            if (empty + entry > limit) {
                 if (key == "title" && value is String) {
                     out += op.copy(at = maxOf(1, op.at - 1), set = mapOf(key to value.take(CUT_TITLE)))
                 }
                 continue
             }
-            if (bytes + entry > MAX_FIELD) {
+            if (bytes + entry > limit) {
                 out += op.copy(set = chunk)
                 chunk = linkedMapOf()
                 bytes = empty
@@ -335,7 +350,8 @@ class Firestore(
     /** One commit is all or nothing, so one duplicate means going one by one. */
     private fun createBatch(batch: List<Pair<TaskOp, String>>) {
         val reply = commit(batch.map { (op, line) ->
-            write("$space/ops/${opId(op)}", JSONObject().put("line", JSONObject().put("stringValue", line)))
+            val name = opId(op)
+            write("$space/ops/$name", JSONObject().put("line", JSONObject().put("stringValue", sealed(line, name))))
                 .put("currentDocument", JSONObject().put("exists", false))
         })
         if (reply.code == 200) return
@@ -346,27 +362,44 @@ class Firestore(
     }
 
     /** The phone's read-only snapshot, compressed to stay inside one document. */
-    fun putSnapshot(json: String) = overwrite("latest", packed(json))
+    fun putSnapshot(json: String) =
+        overwrite("latest", packed(if (cipher == null) snapshotWithoutMoney(json) else json, LATEST))
 
     /** Null until the phone has sent one. */
     fun getSnapshot(): String? {
-        return unpacked(get("$space/snapshot/latest") ?: return null)
+        return unpacked(get("$space/snapshot/latest") ?: return null, LATEST)
     }
 
     /** Text as the one compressed field the rules allow. */
-    private fun packed(content: String): JSONObject {
+    private fun packed(content: String, place: String): JSONObject {
         if (content.toByteArray().size > MAX_UNPACKED) throw SyncException("Phone data is too large to sync")
         val packed = ByteArrayOutputStream().also { out ->
             GZIPOutputStream(out).use { it.write(content.toByteArray()) }
         }.toByteArray()
-        val text = Base64.getEncoder().encodeToString(packed)
+        val text = Base64.getEncoder().encodeToString(cipher?.seal(packed, place) ?: packed)
         if (text.length > MAX_FIELD) throw SyncException("Phone data is too large to sync")
         return JSONObject().put("gz", JSONObject().put("bytesValue", text))
     }
 
-    private fun unpacked(doc: JSONObject): String = parsing {
-        val packed = Base64.getDecoder().decode(doc.getJSONObject("fields").getJSONObject("gz").getString("bytesValue"))
+    private fun unpacked(doc: JSONObject, place: String): String = parsing {
+        val stored = Base64.getDecoder().decode(doc.getJSONObject("fields").getJSONObject("gz").getString("bytesValue"))
+        val packed = cipher?.open(stored, place) ?: stored
+        // Only the key of a code that has a secret was pasted.
+        if (cipher == null && !gzipped(packed)) throw SyncException("Paste the whole sync key")
         GZIPInputStream(ByteArrayInputStream(packed)).use { readCapped(it).decodeToString() }
+    }
+
+    private fun gzipped(bytes: ByteArray) =
+        bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()
+
+    private fun sealed(line: String, name: String): String =
+        cipher?.let { SEALED + Base64.getEncoder().encodeToString(it.seal(line.toByteArray(), "ops/$name")) } ?: line
+
+    private fun opened(stored: String, name: String): String? {
+        val cipher = cipher ?: return stored
+        if (!stored.startsWith(SEALED)) return null
+        val bytes = parsing { Base64.getDecoder().decode(stored.removePrefix(SEALED)) }
+        return cipher.open(bytes, "ops/$name").decodeToString()
     }
 
     /** A few hundred bytes can unpack to gigabytes, so the size is checked while reading. */
@@ -468,6 +501,11 @@ class Firestore(
 
     private companion object {
         const val REVOKED = "Sync key revoked"
+        private const val SEALED = "e1:"
+        private const val SEAL_SPARE = 100
+        private const val DESKTOP = "snapshot/desktop"
+        private const val LATEST = "snapshot/latest"
+        private const val EMPTY = "{}"
         const val CUT_TITLE = 10_000
         const val BATCH = 100
         const val BATCH_BYTES = 4_000_000

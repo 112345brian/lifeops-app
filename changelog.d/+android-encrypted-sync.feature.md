@@ -1,0 +1,1 @@
+Sync between the phone and the computer can be encrypted end to end: press New key on the computer and paste the key into the phone. Until then money figures are no longer synced. The computer also keeps the money figures it has encrypted for your Windows account.
