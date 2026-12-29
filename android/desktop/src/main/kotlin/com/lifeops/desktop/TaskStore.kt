@@ -60,6 +60,8 @@ data class TaskList(
     val timers: Map<String, Long> = emptyMap(),
     /** The named scheduling hours shared with the phone. */
     val hourSets: HourSets = HourSets(),
+    /** The synced settings as stored; the taste choices are among them. */
+    val stored: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -222,6 +224,8 @@ class TaskStore(
             deadlineEpochMillis = deadline,
             recurrenceJson = if (availableFrom == null) rule else withLead(rule, parseAvailable(availableFrom, zone), deadline, zone),
             priority = priority?.let(::checkedPriority) ?: task.priority,
+            // A newer choice of priority replaces where it was dragged.
+            placedAfter = task.placedAfter.takeIf { priority == null || priority == task.priority },
             kind = if (kind == null) task.kind else cleanKind(kind),
             dependenciesJson = if (waitsFor == null) task.dependenciesJson
                 else checkedDependencies(task.id, waitsFor, dependencyLinks(all)),
@@ -352,7 +356,8 @@ class TaskStore(
         val state = loaded.merge(changes(loaded.log, before, replan(edit(before)), loaded.device, now()))
         // Reading is not a reason to rewrite the only copy.
         if (state != loaded || !stateFile.exists()) state.save(stateFile)
-        TaskList(materialize(state.log), hourSets = setsOf(state))
+        TaskList(materialize(state.log), hourSets = setsOf(state),
+            stored = hourValues(state.log).mapValues { it.value.value })
     }
 
     /** A change to the steps, items or whose estimate counts. */

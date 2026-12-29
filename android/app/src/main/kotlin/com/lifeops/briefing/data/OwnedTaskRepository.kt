@@ -122,6 +122,7 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
                                            estimateGuessed: Boolean?, options: TaskOptions?) = let { task -> task.copy(
             title = cleanTitle(title), estimatedDurationMillis = durationMillis,
             deadlineEpochMillis = deadlineEpochMillis, priority = priority,
+            placedAfter = task.placedAfter.takeIf { priority == task.priority },
             // Null leaves the kind; blank removes it.
             kind = if (kind == null) task.kind else cleanKind(kind),
             estimateGuessed = estimateGuessed ?: (task.estimateGuessed && durationMillis == task.estimatedDurationMillis),

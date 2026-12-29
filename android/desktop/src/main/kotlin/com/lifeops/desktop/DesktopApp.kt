@@ -1,5 +1,9 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ai.orderPrompt
+import com.lifeops.briefing.ai.proposeOrder
+import com.lifeops.briefing.ai.provider
+import com.lifeops.briefing.taste.tasteNote
 import com.lifeops.briefing.ui.computed
 import com.lifeops.briefing.tasks.todayTasks
 import com.lifeops.briefing.scheduling.Limit
@@ -151,6 +155,15 @@ fun DesktopApp(
                         Page.TASKS -> TasksPage(shared.tasks, commands, config.workHours.including(shared.hourSets),
                             Instant.ofEpochMilli(nowEpochMillis),
                             state.snapshot?.busyTime().orEmpty(), shared.timers, breakdowns = breakdowns, open = opened,
+                            propose = if (!config.ai.ready) null else ({ listed ->
+                                val at = Instant.now()
+                                val zone = java.time.ZoneId.systemDefault()
+                                val note = tasteNote(shared.stored)
+                                val answer = config.ai.provider().complete(orderPrompt(listed,
+                                    state.snapshot?.calendar.orEmpty(), at, zone, note), 400)
+                                proposeOrder(answer, shared.tasks, listed, state.snapshot?.busyTime().orEmpty(),
+                                    config.workHours.including(shared.hourSets), at, zone, note.isNotEmpty())
+                            }),
                             onOpenLimit = { limit ->
                                 if (limit == Limit.Events) onPage(Page.CALENDAR) else {
                                     openHours = (limit as? Limit.Hours)?.ids?.firstOrNull()

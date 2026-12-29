@@ -1,5 +1,7 @@
 package com.lifeops.briefing.data
 
+import com.lifeops.briefing.taste.Choice
+import com.lifeops.briefing.taste.remembering
 import kotlinx.coroutines.flow.Flow
 import androidx.room.Dao
 import androidx.room.Entity
@@ -43,3 +45,8 @@ suspend fun LifeOpsDatabase.setHourSettings(changes: Map<String, String>, now: L
             .map { (key, value) -> HourSettingEntity(key, value, maxOf(now, (old[key]?.changedAt ?: 0) + 1)) }
         if (rows.isNotEmpty()) hourSettingDao().put(rows)
     }
+
+/** The synced settings as stored, the taste choices among them. */
+suspend fun LifeOpsDatabase.tasteSettings(): Map<String, String> = hourSettingDao().getAll().associate { it.key to it.value }
+
+suspend fun LifeOpsDatabase.remember(made: List<Choice>) = setHourSettings(remembering(tasteSettings(), made))

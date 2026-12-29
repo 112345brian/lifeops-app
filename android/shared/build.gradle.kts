@@ -43,6 +43,8 @@ kotlin {
             api(compose.foundation)
             api(compose.material3)
             api(compose.ui)
+            // Long-press drag to reorder a lazy list, on both platforms.
+            api("sh.calvin.reorderable:reorderable:3.1.0")
             // Refresh runs off the screen and reports through a StateFlow.
             api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
         }

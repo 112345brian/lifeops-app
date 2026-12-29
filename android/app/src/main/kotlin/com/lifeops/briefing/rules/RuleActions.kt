@@ -109,6 +109,7 @@ internal class RuleActions(
                     deadlineEpochMillis = due,
                     recurrenceJson = if (from == null) rule else withLead(rule, from.takeIf { args.text("available_from") != null }, due),
                     priority = if (args.has("priority")) args.getInt("priority") else task.priority,
+                    placedAfter = task.placedAfter.takeIf { !args.has("priority") || args.getInt("priority") == task.priority },
                 )
                 // A done that would be refused is refused before anything is written, or
                 // the retries on later ticks would keep writing over the user's edits.

@@ -2,7 +2,6 @@ package com.lifeops.desktop
 
 import com.lifeops.briefing.calendar.todayPlan
 import com.lifeops.briefing.scheduling.syncFits
-import com.lifeops.briefing.scheduling.syncTaskOrder
 import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.cleanKind
 import com.lifeops.briefing.isDone
@@ -373,6 +372,8 @@ fun judgmentMessage(
     grant: Grant = grantFor(triggers, tasks, hooks),
     /** FlowSavvy's next tasks from the phone; those also in [tasks] are not repeated. */
     scheduled: List<NextTask> = emptyList(),
+    /** The taste profile: what the user has tended to put first. */
+    taste: List<String> = emptyList(),
 ): String {
     val byId = tasks.associateBy { it.id }
     val wanted = triggers.flatMap { listOf(it.taskId) + it.others }.filter { it in byId }.distinct().take(MAX_TASKS)
@@ -417,6 +418,7 @@ fun judgmentMessage(
             JSONObject().put("title", cleanText(it.title)).putOpt("start", it.start)
         }))
     }
+    if (taste.isNotEmpty()) data.put("user_usually", JSONArray(taste.map(::cleanText)))
     return buildString {
         appendLine(
             if (asked) "The user asked this from LifeOps; the answer is shown to them there."
@@ -434,6 +436,9 @@ fun judgmentMessage(
         }
         appendLine("Now: ${dueText(now.toEpochMilli(), zone)}. Working hours today: ${hours.on(now.atZone(zone).toLocalDate()).toMinutes() / 60.0}.")
         appendLine("Answer in at most five short lines, naming tasks by title. It is shown on a phone.")
+        if (taste.isNotEmpty()) {
+            appendLine("user_usually is how they have ordered work before: lean that way, but it is not a rule.")
+        }
         appendLine()
         questions.forEach(::appendLine)
         appendLine()

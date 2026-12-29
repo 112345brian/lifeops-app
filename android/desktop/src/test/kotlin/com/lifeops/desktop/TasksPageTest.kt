@@ -37,6 +37,7 @@ class TasksPageTest {
     )
 
     private val done = mutableListOf<Pair<String, Boolean>>()
+    private var changed = tasks
     private val commands = object : TaskCommands {
         override fun add(title: String, minutes: Long?, due: String, priority: Int, kind: String,
             recurrenceJson: String?, availableFrom: String, listName: String, extras: TaskExtras) = Unit
@@ -48,10 +49,16 @@ class TasksPageTest {
         override fun startTimer(id: String) = Unit
         override fun stopTimer(id: String, part: String?, minutes: Long?) = Unit
         override fun fixLast(id: String, minutes: Long) = Unit
-        override fun change(id: String, edit: (SyncTask) -> SyncTask) = Unit
+        override fun change(id: String, edit: (SyncTask) -> SyncTask) {
+            changed = changed.map { if (it.id == id) edit(it) else it }
+        }
         override fun finishItem(id: String, item: String) = Unit
+        override fun remember(made: List<com.lifeops.briefing.taste.Choice>) = Unit
         override fun addAt(title: String, minutes: Long, locked: com.lifeops.briefing.scheduling.TimeSpan?) = Unit
     }
+
+    private val CHAPTER = 312f
+    private val LAUNDRY = 415f
 
     private class Screen(width: Int, height: Int, content: @Composable () -> Unit) : AutoCloseable {
         private var time = 0L
@@ -65,6 +72,23 @@ class TasksPageTest {
                 frame()
             }
             repeat(30) { frame() }
+        }
+
+        /** Holds at [from] for [holdMillis], then moves to [to] and lets go. */
+        fun drag(from: Offset, to: Offset, holdMillis: Long) {
+            fun send(type: PointerEventType, at: Offset) {
+                scene.sendPointerEvent(type, at, timeMillis = time / 1_000_000)
+                frame()
+            }
+            repeat(5) { frame() }
+            send(PointerEventType.Move, from)
+            send(PointerEventType.Press, from)
+            Thread.sleep(holdMillis)
+            repeat((holdMillis / 16).toInt()) { frame() }
+            for (step in 1..30) send(PointerEventType.Move, from + (to - from) * (step / 30f))
+            repeat(30) { frame() }
+            send(PointerEventType.Release, to)
+            repeat(30) { Thread.sleep(16); frame() }
         }
 
         fun save(name: String) {
@@ -99,6 +123,30 @@ class TasksPageTest {
             while (done.isEmpty() && y < 700) screen.click(22f, y).also { y += 12f }
         }
         assertEquals(listOf("local:1" to true), done)
+    }
+
+    // Down the page: "Do ASAP" and the essay, "High priority" and the chapter, "Normal" and the laundry.
+    @Test
+    fun `holding a task and dragging it up moves it and takes that heading's priority`() {
+        Screen(900, 760) { Page() }.use {
+            it.save("tasks-before-drag")
+            it.drag(Offset(300f, LAUNDRY), Offset(300f, CHAPTER - 20), 900)
+            it.save("tasks-after-drag")
+        }
+        val laundry = changed.first { it.id == "local:3" }
+        assertEquals(1, laundry.priority)
+        assertEquals("[\"local:1\"]", laundry.placedAfter)
+        assertTrue(done.isEmpty())
+        assertTrue(changed.filter { it.id != "local:3" }.all { it.placedAfter == null })
+    }
+
+    @Test
+    fun `a swipe is still done and moves nothing`() {
+        Screen(900, 760) { Page() }.use {
+            it.drag(Offset(300f, LAUNDRY), Offset(700f, LAUNDRY), 0)
+        }
+        assertEquals(listOf("local:3" to true), done)
+        assertEquals(tasks, changed)
     }
 
     @Test

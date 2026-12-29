@@ -1,5 +1,8 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.runtime.rememberCoroutineScope
+import com.lifeops.briefing.localTasksChanged
+import com.lifeops.briefing.data.setHourSettings
 import com.lifeops.briefing.scheduling.summary
 import com.lifeops.briefing.ComputerMoney
 import com.lifeops.briefing.data.YnabCategoryBalance
@@ -176,6 +179,14 @@ private fun SettingsHome(
         }
         NavRow("Script docs", "") { open(SettingsPage.SCRIPTS) }
         onOpenRules?.let { NavRow("Rules", if (RuleStore(context).script == null) "Default" else "Custom script", onClick = it) }
+    }
+    Group("Planning choices") {
+        val db = remember(context) { LifeOpsDatabase.getInstance(context) }
+        val rows by remember(db) { db.hourSettingDao().observeAll() }.collectAsState(emptyList())
+        val scope = rememberCoroutineScope()
+        TasteSettings(rows.associate { it.key to it.value }, { changes ->
+            scope.launch { db.setHourSettings(changes); localTasksChanged(context) }
+        }, Modifier.padding(horizontal = 16.dp))
     }
     Group("App") {
         ChoiceRow("Theme", ThemePref.Mode.entries.map { it to it.name }, ThemePref.mode) { ThemePref.set(context, it) }

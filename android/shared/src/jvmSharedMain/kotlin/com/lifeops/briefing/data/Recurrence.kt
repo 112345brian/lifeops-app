@@ -240,7 +240,7 @@ fun nextInstance(task: SyncTask, now: Long, zone: ZoneId = ZoneId.systemDefault(
         id = nextInstanceId(task.id), completed = false, completedDurationMillis = 0, spentJson = "{}", partsJson = "{}",
         itemsJson = freshItems(task.itemsJson), claudeMillis = 0, claudeWhy = null, sheet = null,
         earliestStartEpochMillis = start, deadlineEpochMillis = deadline,
-        pinnedBlocksJson = "[]", sourceProvider = null, sourceId = null,
+        pinnedBlocksJson = "[]", sourceProvider = null, sourceId = null, placedAfter = null,
         sourceJson = JSONObject().put("repeatDeadline", deadline ?: -1L).toString(),
     )
 }

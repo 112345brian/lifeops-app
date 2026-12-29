@@ -79,6 +79,8 @@ data class SyncTask(
     /** Time kept free before and after the work. */
     val bufferBeforeMinutes: Int = 0,
     val bufferAfterMinutes: Int = 0,
+    /** Where the user moved it in the list, see [placedUnder]; null if never moved. */
+    val placedAfter: String? = null,
 ) {
     val spentDurationMillis: Long
         get() = spentMillis(completedDurationMillis, spentJson)
@@ -117,6 +119,7 @@ data class SyncTask(
         "colour" to colour,
         "bufferBeforeMinutes" to bufferBeforeMinutes.toLong(),
         "bufferAfterMinutes" to bufferAfterMinutes.toLong(),
+        "placedAfter" to placedAfter,
     ) + logEntries(spentJson).mapKeys { SPENT + it.key } + partMarks(partsJson).mapKeys { PART + it.key } +
         itemMap(itemsJson).flatMap { (id, props) -> props.map { "$ITEM$id:${it.key}" to it.value.wire() } }
 
@@ -204,7 +207,7 @@ data class TaskOp(
                 "completed", "splittable", "estimateGuessed", "wholeBlock", "dropIfMissed", REVIVE -> flag()
                 "dependenciesJson", "pinnedBlocksJson" -> text()
                 "recurrenceJson", "sourceProvider", "sourceId", "sourceJson", "kind", "shape", "claudeWhy", "sheet", "listName", "hoursSpec",
-                "notes", "location", "colour" -> optionalText()
+                "notes", "location", "colour", "placedAfter" -> optionalText()
                 "bufferBeforeMinutes", "bufferAfterMinutes" -> number(0..1440L)
                 "claudeMillis" -> number(0..Long.MAX_VALUE / 1000)
                 else -> when {
@@ -280,6 +283,7 @@ fun materialize(ops: Collection<TaskOp>): List<SyncTask> =
             colour = fields["colour"] as? String,
             bufferBeforeMinutes = (fields["bufferBeforeMinutes"] as? Long ?: 0).toInt(),
             bufferAfterMinutes = (fields["bufferAfterMinutes"] as? Long ?: 0).toInt(),
+            placedAfter = fields["placedAfter"] as? String,
             itemsJson = itemsJson(
                 fields.entries.filter { it.key.startsWith(ITEM) && it.value != null }
                     .groupBy { it.key.removePrefix(ITEM).substringBeforeLast(':') }

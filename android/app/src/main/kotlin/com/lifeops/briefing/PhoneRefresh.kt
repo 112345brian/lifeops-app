@@ -7,6 +7,8 @@ import com.lifeops.briefing.ai.judgePrompt
 import com.lifeops.briefing.ai.provider
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.PhoneCalendar
+import com.lifeops.briefing.data.tasteSettings
+import com.lifeops.briefing.taste.tasteNote
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -30,7 +32,8 @@ object PhoneRefresh {
                 // Without the calendar permission the tasks are still judged.
                 val events = runCatching { PhoneCalendar.events(app, now, now.plus(Duration.ofDays(7)), zone) }
                     .getOrDefault(emptyList())
-                ai.provider().complete(judgePrompt(tasks, events, now, zone), 400)
+                val taste = tasteNote(LifeOpsDatabase.getInstance(app).tasteSettings())
+                ai.provider().complete(judgePrompt(tasks, events, now, zone) + taste, 400)
             },
             keep = { it.save(app.filesDir) },
         )

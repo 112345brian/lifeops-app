@@ -53,6 +53,8 @@ data class OwnedTaskEntity(
     /** Time kept free before and after the work. */
     @ColumnInfo(defaultValue = "0") val bufferBeforeMinutes: Int = 0,
     @ColumnInfo(defaultValue = "0") val bufferAfterMinutes: Int = 0,
+    /** Where the user moved it in the list; see placedUnder. */
+    val placedAfter: String? = null,
 ) {
     init {
         require(id.isNotBlank()) { "Task ID must not be blank" }

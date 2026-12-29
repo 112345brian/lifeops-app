@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.TasteSettings
 import com.lifeops.briefing.ui.ScriptDocs
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.layout.Column
@@ -72,6 +73,7 @@ internal fun SettingsPage(
         AiSettingsBlock(config.ai) { onSave(config.copy(ai = it)) }
         Spacer(Modifier.height(8.dp))
         OutlinedButton(onClick = { docs = true }) { Text("Script docs") }
+        TasteSettings(shared.stored, onHours)
         }
 
         Section("Hours")

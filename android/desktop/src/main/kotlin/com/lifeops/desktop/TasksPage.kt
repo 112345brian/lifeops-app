@@ -3,7 +3,6 @@ package com.lifeops.desktop
 import com.lifeops.briefing.ui.computed
 import com.lifeops.briefing.scheduling.syncFits
 import com.lifeops.briefing.scheduling.syncLimits
-import com.lifeops.briefing.scheduling.syncTaskOrder
 import com.lifeops.briefing.ui.LimitLine
 import com.lifeops.briefing.scheduling.Limit
 import androidx.compose.foundation.layout.Arrangement
@@ -78,6 +77,21 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.lifeops.briefing.scheduling.Fit
 import com.lifeops.briefing.ui.SwipeRow
+import com.lifeops.briefing.ui.ProposeOrder
+import com.lifeops.briefing.taste.choiceFrom
+import com.lifeops.briefing.taste.Decided
+import com.lifeops.briefing.taste.Choice
+import com.lifeops.briefing.scheduling.reordered
+import com.lifeops.briefing.ai.OrderProposal
+import com.lifeops.briefing.ui.rememberMovableRows
+import com.lifeops.briefing.ui.movableRows
+import com.lifeops.briefing.ui.ListRow
+import com.lifeops.briefing.scheduling.moveChanges
+import com.lifeops.briefing.scheduling.listGroup
+import com.lifeops.briefing.scheduling.inTaskOrder
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.PaddingValues
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -98,6 +112,8 @@ interface TaskCommands {
     fun fixLast(id: String, minutes: Long)
     fun change(id: String, edit: (SyncTask) -> SyncTask)
     fun finishItem(id: String, item: String)
+    /** Keeps what the user put ahead of what. */
+    fun remember(made: List<Choice>)
     /** From the calendar: locked to [locked], or finding its own time when null. */
     fun addAt(title: String, minutes: Long, locked: TimeSpan?)
 }
@@ -117,6 +133,8 @@ fun TasksPage(
     open: String? = null,
     /** Opens the setting behind a "short" verdict. */
     onOpenLimit: (Limit) -> Unit = {},
+    /** Asks the model for an order of the tasks as listed; null when none can be asked. */
+    propose: ((List<SyncTask>) -> OrderProposal?)? = null,
 ) {
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(open) }
@@ -138,7 +156,7 @@ fun TasksPage(
     val past = tasks.map { it.toPastTask() }
 
     @Composable
-    fun row(task: SyncTask, later: Boolean = false) = key(task.id) {
+    fun row(task: SyncTask, later: Boolean = false, handle: Modifier = Modifier) = key(task.id) {
         val fit = verdicts[task.id]
         val due = task.deadlineEpochMillis?.let(Instant::ofEpochMilli)
         val late = !task.completed && (fit?.short == true || due?.isBefore(now) == true)
@@ -146,7 +164,7 @@ fun TasksPage(
         val drop = breakdowns?.let { attachmentDrop(task.id, it) } ?: Modifier
         // Work that cannot be started yet cannot be finished either.
         val finish: (() -> Unit)? = if (task.completed || later) null else ({ commands?.setCompleted(task.id, true) })
-        SwipeRow(drop, onDone = finish) {
+        SwipeRow(handle.then(drop), onDone = finish) {
             TaskRow(
                 title = task.title,
                 done = task.completed,
@@ -169,48 +187,71 @@ fun TasksPage(
         }
     }
 
+    val (open, done) = inTaskOrder(tasks, verdicts).filter { task -> available.any { it.id == task.id } }
+        .partition { !it.completed }
+    fun here(task: SyncTask) = inList == null || task.listName == inList
+    val headings = listOf(2 to "Do ASAP", 1 to "High priority", 0 to "Normal")
+    // Every open task, headed by priority, whatever list is shown: moves are worked out over all.
+    val listed = headings.flatMap { (group, _) -> open.filter { listGroup(it.priority) == group } }
+    val rows = headings.flatMap { (group, title) ->
+        val under = listed.filter { listGroup(it.priority) == group && here(it) }
+        if (under.isEmpty()) emptyList()
+        else listOf(ListRow.Heading(group, title)) + under.map { ListRow.Open(it.id) }
+    }
+    val finished = done.filter(::here)
+    val listState = rememberLazyListState()
+    val movable = rememberMovableRows(rows, listState) { drop ->
+        moveChanges(listed, drop.moved, drop.above, drop.below, drop.group)
+            .forEach { (id, edit) -> commands?.change(id, edit) }
+        choiceFrom(Decided.MOVED, drop.moved, listed, reordered(listed.map { it.id }, drop.moved, drop.above, drop.below),
+            System.currentTimeMillis())?.let { commands?.remember(listOf(it)) }
+    }
+
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Tasks", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            }
-            if (verdicts.isNotEmpty()) {
-                val short = verdicts.values.count { it.short }
-                Text(
-                    if (short == 0) "Everything with a deadline fits." else "Not enough time for $short of ${verdicts.size}.",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (short == 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
-                )
-            }
-            if (tasks.isEmpty()) Text("No tasks yet.")
-            if (lists.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = inList == null, onClick = { list = null }, label = { Text("All") })
-                    lists.forEach { name ->
-                        FilterChip(selected = inList == name, onClick = { list = name }, label = { Text(name) })
+        LazyColumn(Modifier.fillMaxSize(), listState,
+            // Room for the add button.
+            contentPadding = PaddingValues(bottom = 88.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            item("summary") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Tasks", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                }
+                if (verdicts.isNotEmpty()) {
+                    val short = verdicts.values.count { it.short }
+                    Text(
+                        if (short == 0) "Everything with a deadline fits." else "Not enough time for $short of ${verdicts.size}.",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (short == 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+                    )
+                }
+                if (tasks.isEmpty()) Text("No tasks yet.")
+                if (propose != null) ProposeOrder(listed, ask = propose, decide = { offered, accepted ->
+                    if (accepted) offered.changes.forEach { (id, edit) -> commands?.change(id, edit) }
+                    commands?.remember(offered.choices(accepted))
+                })
+                if (lists.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = inList == null, onClick = { list = null }, label = { Text("All") })
+                        lists.forEach { name ->
+                            FilterChip(selected = inList == name, onClick = { list = name }, label = { Text(name) })
+                        }
                     }
                 }
-            }
-            val shown = available.sortedWith(syncTaskOrder(verdicts)).filter { inList == null || it.listName == inList }
-            listOf(2 to "Do ASAP", 1 to "High priority", 0 to "Normal").forEach { (priority, heading) ->
-                val group = shown.filter { !it.completed && it.priority.coerceIn(0, 2) == priority }
-                if (group.isNotEmpty()) {
-                    Text(heading, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+            } }
+            movableRows(movable, heading = { heading ->
+                Column {
+                    Text(heading.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
                     HorizontalDivider()
-                    group.forEach { row(it) }
                 }
-            }
-            if (upcoming.isNotEmpty()) {
+            }) { id, handle -> listed.find { it.id == id }?.let { row(it, handle = handle) } }
+            if (upcoming.isNotEmpty()) item("upcoming") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick = { showUpcoming = !showUpcoming }) { Text("Upcoming (${upcoming.size})") }
                 if (showUpcoming) upcoming.sortedBy { it.earliestStartEpochMillis }.forEach { row(it, later = true) }
-            }
-            val finished = shown.filter { it.completed }
-            if (finished.isNotEmpty()) {
+            } }
+            if (finished.isNotEmpty()) item("completed") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick = { showDone = !showDone }) { Text("Completed (${finished.size})") }
                 if (showDone) finished.forEach { row(it) }
-            }
-            // Room for the add button.
-            Spacer(Modifier.height(88.dp))
+            } }
         }
         FloatingActionButton(onClick = { adding = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
             Icon(Icons.Default.Add, contentDescription = "Add a task")

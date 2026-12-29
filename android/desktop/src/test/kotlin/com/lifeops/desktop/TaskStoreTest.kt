@@ -46,6 +46,15 @@ class TaskStoreTest {
     )
     private var phone: PhoneSnapshot? = null
 
+    @Test
+    fun `a new priority replaces where a task was dragged`() {
+        val store = store("placed")
+        val id = store.add("Read", 30).id
+        store.update(id) { it.copy(placedAfter = "[]") }
+        assertEquals("[]", store.edit(id, title = "Read more").placedAfter)
+        assertNull(store.edit(id, priority = 1).placedAfter)
+    }
+
     @After
     fun tearDown() {
         root.deleteRecursively()
@@ -237,6 +246,7 @@ class TaskStoreTest {
             override fun fixLast(id: String, minutes: Long) = Unit
             override fun change(id: String, edit: (SyncTask) -> SyncTask) = Unit
             override fun finishItem(id: String, item: String) = Unit
+            override fun remember(made: List<com.lifeops.briefing.taste.Choice>) = Unit
             override fun addAt(title: String, minutes: Long, locked: com.lifeops.briefing.scheduling.TimeSpan?) = Unit
         }
         val complete = completer(desk.list().tasks, commands) { ticked.add("remote:$it") }!!

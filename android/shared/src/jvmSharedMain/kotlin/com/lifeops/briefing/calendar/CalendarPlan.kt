@@ -11,7 +11,7 @@ import com.lifeops.briefing.scheduling.planningDay
 import com.lifeops.briefing.scheduling.toDue
 import com.lifeops.briefing.scheduling.isLingering
 import com.lifeops.briefing.scheduling.syncFits
-import com.lifeops.briefing.scheduling.syncTaskOrder
+import com.lifeops.briefing.scheduling.inTaskOrder
 import com.lifeops.briefing.sync.SyncTask
 import java.time.Duration
 import java.time.Instant
@@ -123,9 +123,8 @@ fun planDays(
     val waiting = waitingOn(planned)
     fun due(task: SyncTask, deadline: Instant) = task.toDue(deadline, waiting[task.id].orEmpty())
     val verdicts = syncFits(open, hours, now, zone, busy)
-    val order = planned
+    val order = inTaskOrder(planned, verdicts)
         .filter { !isLingering(it.deadlineEpochMillis, it.earliestStartEpochMillis, false, now.toEpochMilli()) || it.id in verdicts }
-        .sortedWith(syncTaskOrder(verdicts))
 
     val byId = planned.associateBy { it.id }
     val left = order.associate { it.id to it.unpinned() }.toMutableMap()

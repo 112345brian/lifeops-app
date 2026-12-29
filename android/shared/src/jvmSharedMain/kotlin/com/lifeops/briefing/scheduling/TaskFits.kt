@@ -23,5 +23,33 @@ private fun owedTasks(tasks: List<SyncTask>): List<Due> {
     }
 }
 
-fun syncTaskOrder(fits: Map<String, Fit>): Comparator<SyncTask> =
+private fun syncTaskOrder(fits: Map<String, Fit>): Comparator<SyncTask> =
     taskOrder<SyncTask>(fits, { it.id }, { it.remainingDurationMillis == 0L }, { it.priority }, { it.deadlineEpochMillis }).thenBy { it.id }
+
+/** [tasks] in the order every list and planner uses: automatic, then what was moved
+ * by hand. Give every task, and filter afterwards, so that places hold. */
+fun inTaskOrder(tasks: List<SyncTask>, fits: Map<String, Fit>): List<SyncTask> = arranged(
+    tasks.sortedWith(syncTaskOrder(fits)),
+    { it.id }, { it.remainingDurationMillis == 0L }, { listGroup(it.priority) }, { it.placedAfter },
+)
+
+/** The heading a task is listed under. */
+fun listGroup(priority: Int): Int = priority.coerceIn(0, PRIORITY_ASAP)
+
+/** The changes that move [moved] between [above] and [below] in [listed], the open tasks
+ * as listed, top to bottom; [priority] is the heading it was dropped under. */
+fun moveChanges(
+    listed: List<SyncTask>, moved: String, above: String?, below: String?, priority: Int,
+): Map<String, (SyncTask) -> SyncTask> {
+    val task = listed.find { it.id == moved } ?: return emptyMap()
+    val kept = listed.mapNotNull { row -> row.placedAfter?.let { row.id to it } }.toMap()
+    val places = movedPlaces(listed.map { it.id }, moved, above, below, kept)
+    val changes = places.mapValuesTo(mutableMapOf<String, (SyncTask) -> SyncTask>()) { (_, place) ->
+        { it: SyncTask -> it.copy(placedAfter = place) }
+    }
+    if (listGroup(task.priority) != priority) {
+        val place = places[moved] ?: task.placedAfter
+        changes[moved] = { it.copy(priority = priority, placedAfter = place) }
+    }
+    return changes
+}

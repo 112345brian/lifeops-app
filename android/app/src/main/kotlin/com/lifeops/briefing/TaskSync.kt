@@ -265,6 +265,7 @@ internal fun OwnedTaskEntity.toSync() = SyncTask(
     colour = colour,
     bufferBeforeMinutes = bufferBeforeMinutes,
     bufferAfterMinutes = bufferAfterMinutes,
+    placedAfter = placedAfter,
 )
 
 internal fun SyncTask.toEntity() = OwnedTaskEntity(
@@ -302,4 +303,5 @@ internal fun SyncTask.toEntity() = OwnedTaskEntity(
     colour = colour,
     bufferBeforeMinutes = bufferBeforeMinutes,
     bufferAfterMinutes = bufferAfterMinutes,
+    placedAfter = placedAfter,
 )

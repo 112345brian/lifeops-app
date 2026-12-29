@@ -1,7 +1,7 @@
 package com.lifeops.desktop
 
 import com.lifeops.briefing.scheduling.syncFits
-import com.lifeops.briefing.scheduling.syncTaskOrder
+import com.lifeops.briefing.scheduling.inTaskOrder
 import com.lifeops.briefing.scheduling.Due
 import com.lifeops.briefing.scheduling.shortLimits
 import com.lifeops.briefing.scheduling.Limit
@@ -153,10 +153,10 @@ class McpServer(
             val upcoming = args.optBoolean("include_upcoming", false)
             val wanted = args.text("list")
             val waiting = waitingOn(list.tasks)
-            val tasks = list.tasks.filter { all || it.remainingDurationMillis > 0 }
+            val tasks = inTaskOrder(list.tasks, syncFits(list.tasks, hours(), now(), zone, busy()))
+                .filter { all || it.remainingDurationMillis > 0 }
                 .filter { upcoming || it.completed || it.isAvailable(at, waiting) }
                 .filter { wanted == null || it.listName.equals(wanted, ignoreCase = true) }
-                .sortedWith(syncTaskOrder(syncFits(list.tasks, hours(), now(), zone, busy())))
             val learning = Learning(list.tasks)
             JSONObject().put("tasks", JSONArray(tasks.map { json(it, list.tasks, learning, list.hourSets) })).putOpt("sync_problem", problem).toString()
         }
@@ -352,7 +352,7 @@ class McpServer(
         val verdicts = syncFits(open, used, now(), zone, busy())
         val titles = open.associate { it.id to it.title }
         val learning = Learning(list.tasks)
-        val rows = open.filter { it.id in verdicts }.sortedWith(syncTaskOrder(verdicts)).map { task ->
+        val rows = inTaskOrder(open, verdicts).filter { it.id in verdicts }.map { task ->
             val fit = verdicts.getValue(task.id)
             json(task, list.tasks, learning, list.hourSets).put("verdict", fit.label(task.id, titles::get)).put("short", fit.short)
                 .putOpt("late_days", fit.lateDays).putOpt("move", fit.move)

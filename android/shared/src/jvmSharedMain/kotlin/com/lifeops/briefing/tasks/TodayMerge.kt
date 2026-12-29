@@ -7,7 +7,9 @@ import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.scheduling.syncFits
-import com.lifeops.briefing.scheduling.syncTaskOrder
+import com.lifeops.briefing.scheduling.arranged
+import com.lifeops.briefing.scheduling.inTaskOrder
+import com.lifeops.briefing.scheduling.listGroup
 import com.lifeops.briefing.sync.SyncTask
 import java.time.Instant
 import java.time.ZoneId
@@ -46,8 +48,14 @@ fun todayTasks(
         else copies[task.id]?.takeIf { it.isAvailable(millis, waiting) }?.let { task.copy(id = it.id, title = it.title) }
     }
     val shown = remote.mapTo(mutableSetOf()) { it.id }
-    val local = open.filter { it.id !in shown && it.isAvailable(millis, waiting) }
-        .sortedWith(syncTaskOrder(syncFits(tasks, hours, now, zone, busy)))
+    val local = inTaskOrder(tasks, syncFits(tasks, hours, now, zone, busy))
+        .filter { it.remainingDurationMillis > 0 && it.id !in shown && it.isAvailable(millis, waiting) }
         .map { NextTask(id = it.id, title = it.title, start = null) }
-    return next.copy(tasks = remote + local)
+    // One moved by hand keeps its place among FlowSavvy's too.
+    val own = open.associateBy { it.id }
+    val merged = arranged(
+        remote + local, { it.id.orEmpty() }, { false },
+        { own[it.id]?.let { task -> listGroup(task.priority) } ?: -1 }, { own[it.id]?.placedAfter },
+    )
+    return next.copy(tasks = merged)
 }

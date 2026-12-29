@@ -7,6 +7,9 @@ import com.lifeops.briefing.scheduling.TimeSpan
 import androidx.compose.runtime.collectAsState
 import com.lifeops.briefing.ai.Refresher
 import com.lifeops.briefing.ai.judgePrompt
+import com.lifeops.briefing.taste.Choice
+import com.lifeops.briefing.taste.remembering
+import com.lifeops.briefing.taste.tasteNote
 import com.lifeops.briefing.ai.provider
 import java.time.Instant
 import java.time.ZoneId
@@ -119,6 +122,7 @@ fun main() = application {
                 override fun stopTimer(id: String, part: String?, minutes: Long?) = run { stopTimer(id, part, minutes) }
                 override fun fixLast(id: String, minutes: Long) = run { fixLast(id, minutes) }
                 override fun change(id: String, edit: (SyncTask) -> SyncTask) = run { update(id, edit) }
+                override fun remember(made: List<Choice>) = run { changeHours(remembering(storedHours(), made)) }
                 override fun finishItem(id: String, item: String) = run { finishItem(id, item) }
                 override fun addAt(title: String, minutes: Long, locked: TimeSpan?) = run {
                     val task = add(title, minutes)
@@ -218,7 +222,7 @@ fun main() = application {
                         judge = {
                             val zone = ZoneId.systemDefault()
                             val prompt = judgePrompt(store.list().tasks, state.snapshot?.calendar.orEmpty(), Instant.now(), zone)
-                            ai.provider().complete(prompt, 400)
+                            ai.provider().complete(prompt + tasteNote(store.storedHours()), 400)
                         },
                         keep = {
                             it.save(TaskStore.defaultStateDir())
