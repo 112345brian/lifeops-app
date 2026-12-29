@@ -7,6 +7,7 @@ import com.lifeops.briefing.ui.computed
 import com.lifeops.briefing.scheduling.syncFits
 import com.lifeops.briefing.scheduling.syncLimits
 import com.lifeops.briefing.ui.Planned
+import com.lifeops.briefing.ui.MissedCard
 import com.lifeops.briefing.ui.SweepScreen
 import com.lifeops.briefing.ui.Way
 import com.lifeops.briefing.ui.WayDialog
@@ -262,11 +263,13 @@ fun TasksPage(
                     } else SearchField(searched, { query = it }, { query = null }, Modifier.width(320.dp), searchFocus)
                 }
                 if (query == null) {
+                    MissedCard(Planned(tasks, hours, now, zone, busy), onWay = { way = it }) { commands?.setCompleted(it, true) }
                     WeekLine(Planned(tasks, hours, now, zone, busy), verdicts)
                     if (verdicts.isNotEmpty()) {
-                        val short = verdicts.values.count { it.short }
+                        val counted = verdicts.values.filterNot { it.released }
+                        val short = counted.count { it.short }
                         Text(
-                            if (short == 0) "Everything with a deadline fits." else "Not enough time for $short of ${verdicts.size}.",
+                            if (short == 0) "Everything with a deadline fits." else "Not enough time for $short of ${counted.size}.",
                             style = MaterialTheme.typography.titleMedium,
                             color = if (short == 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
                         )

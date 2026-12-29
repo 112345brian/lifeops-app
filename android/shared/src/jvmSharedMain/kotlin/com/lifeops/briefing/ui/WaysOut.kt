@@ -43,6 +43,7 @@ import com.lifeops.briefing.scheduling.isLingering
 import com.lifeops.briefing.scheduling.isOverdue
 import com.lifeops.briefing.scheduling.label
 import com.lifeops.briefing.scheduling.laterOutcome
+import com.lifeops.briefing.scheduling.missedTasks
 import com.lifeops.briefing.scheduling.overBy
 import com.lifeops.briefing.scheduling.sweepTasks
 import com.lifeops.briefing.scheduling.syncDayLoads
@@ -196,6 +197,25 @@ fun WeekLine(planned: Planned, verdicts: Map<String, Fit>) {
                 "${day.date.format(DateTimeFormatter.ofPattern("EEE d"))} · ${day.due.words()} due · ${day.free.words()} free",
                 style = MaterialTheme.typography.bodyMedium, color = if (tooMuch) error else plain,
             )
+        }
+    }
+}
+
+/** Asks about one missed task at a time, the newest first. Unanswered, it goes after a week. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun MissedCard(planned: Planned, onWay: (Way) -> Unit, onDone: (id: String) -> Unit) {
+    val missed = missedTasks(planned.tasks, planned.now)
+    val task = missed.firstOrNull() ?: return
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(
+            "Missed: ${task.title}" + if (missed.size > 1) " (+${missed.size - 1})" else "",
+            style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = { onWay(Way.Later(task.id)) }) { Text("New date") }
+            TextButton(onClick = { onDone(task.id) }) { Text("Done") }
+            TextButton(onClick = { onWay(Way.Drop(task.id)) }) { Text("Drop") }
         }
     }
 }

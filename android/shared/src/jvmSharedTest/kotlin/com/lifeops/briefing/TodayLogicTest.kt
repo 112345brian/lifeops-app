@@ -173,11 +173,12 @@ class TodayLogicTest {
     fun theSignLeadsWithWhatCanStillBeActedOn() {
         val essay = task("essay", 9, "2026-12-29T00:00:00", "Essay")
         val bank = task("bank", 1, "2026-12-26T12:00:00", "Call the bank")
-        val ancient = task("ancient", 1, "2026-12-01T12:00:00", "Ancient")
+        val ancient = task("ancient", 1, "2026-12-22T12:00:00", "Ancient")
+        val gone = task("gone", 1, "2026-12-01T12:00:00", "Gone")
         val tonight = task("tonight", 1, "2026-12-27T23:00:00", "Tonight")
         val easy = task("easy", 1, "2027-02-01T12:00:00", "Easy")
-        val tasks = listOf(easy, tonight, ancient, essay, bank)
-        val verdicts = fits(easy, tonight, ancient, essay, bank)
+        val tasks = listOf(easy, tonight, ancient, essay, bank, gone)
+        val verdicts = fits(easy, tonight, ancient, essay, bank, gone)
         fun stored(domain: String, title: String) = AttentionReason(domain, "risk", title, "x")
         val summary = listOf(
             stored("money", "Money low after plans"), stored("coursework", "Overdue: Easy"),
@@ -196,8 +197,8 @@ class TodayLogicTest {
         assertEquals(7, sign.count)
         assertEquals("Overdue", sign.items[0].recommendedAction)
         assertEquals("essay", sign.items[1].taskId)
-        // Every task the list calls short is in the count.
-        assertEquals(verdicts.values.count { it.short }, sign.items.count { it.taskId in setOf("bank", "essay") } + sign.oldOverdue)
+        // Every task the list calls short is in the count, but for what was missed over a week ago.
+        assertEquals(verdicts.values.count { it.short && !it.released }, sign.items.count { it.taskId in setOf("bank", "essay") } + sign.oldOverdue)
         // Without FlowSavvy, the stored summary's task reasons are only old news.
         val own = rankSign(summary, tasks, verdicts, emptyList(), remote = false, at("2026-12-27T12:00:00"), zone)
         assertEquals(listOf("Call the bank", "Essay", "Tonight", "Money low after plans"), own.items.map { it.title })

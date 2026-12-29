@@ -28,7 +28,8 @@ class TasksPageTest {
 
     private val tasks = listOf(
         SyncTask("local:1", "Submit essay", 90 * 60_000, earliestStartEpochMillis = 0,
-            deadlineEpochMillis = millis - day, priority = 2, listName = "Course"),
+            // Moves on by itself, so no "Missed" card shifts the rows the drags below aim at.
+            deadlineEpochMillis = millis - day, priority = 2, listName = "Course", dropIfMissed = true),
         SyncTask("local:2", "Read chapter 4", 60 * 60_000, earliestStartEpochMillis = 0,
             deadlineEpochMillis = millis + 3 * day, priority = 1, listName = "Course", notes = "Pages 80 to 110"),
         SyncTask("local:3", "Laundry", 30 * 60_000, earliestStartEpochMillis = 0),
