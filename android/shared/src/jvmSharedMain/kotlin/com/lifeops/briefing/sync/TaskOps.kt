@@ -385,7 +385,12 @@ fun changes(
                 // What the log already says was not changed here: a sync cut short
                 // leaves the table ahead of [before].
                 val known = said[task.id]?.fields().orEmpty()
-                task.fields().filter { (k, v) -> previous[k] != v && !(k in known && known[k] == v) }
+                // An undone breakdown says its total even where it is unchanged, past any
+                // total of steps another device worked out without hearing of it.
+                val undone = previous["shape"] != null && task.shape == null
+                task.fields().filter { (k, v) ->
+                    (undone && k == "estimatedDurationMillis") || (previous[k] != v && !(k in known && known[k] == v))
+                }
             }
             // A repeat undone and then finished again.
             task.id in deleted && task.id !in said && isRepeat(task) -> task.fields() + (REVIVE to true)

@@ -13,6 +13,50 @@ import org.json.JSONObject
 const val CREDIT_SESSION = "done:0:"
 
 const val DEFAULT_ESTIMATE_MILLIS = 30 * 60_000L
+
+/** The estimate where the user gave none, as chosen in Settings. Each app sets it from
+ * the stored setting before it plans. */
+@Volatile
+var defaultEstimateMillis = DEFAULT_ESTIMATE_MILLIS
+
+/** Estimates proposed or fitted come in these steps, at least one each. */
+private const val STEP_MINUTES = 5L
+
+fun stepMinutes(minutes: Long): Long = maxOf(1, (minutes + STEP_MINUTES / 2) / STEP_MINUTES) * STEP_MINUTES
+
+/**
+ * [total] minutes shared in the proportions of [weights], in 5 minute steps of at least
+ * 5, adding up exactly to [total] rounded to a step. With more parts than steps, each
+ * gets 5 and the sum is larger.
+ */
+fun fitMinutes(weights: List<Long>, total: Long): List<Long> {
+    if (weights.isEmpty()) return emptyList()
+    val slots = maxOf(weights.size.toLong(), stepMinutes(total) / STEP_MINUTES)
+    val sum = weights.sumOf { maxOf(it, 1) }.toDouble()
+    val ideal = weights.map { maxOf(it, 1) * slots / sum }
+    val given = ideal.map { maxOf(1L, it.toLong()) }.toMutableList()
+    var over = given.sum() - slots
+    while (over > 0) {
+        val i = given.indices.filter { given[it] > 1 }.maxBy { given[it] - ideal[it] }
+        given[i] = given[i] - 1
+        over--
+    }
+    while (over < 0) {
+        val i = given.indices.maxBy { ideal[it] - given[it] }
+        given[i] = given[i] + 1
+        over++
+    }
+    return given.map { it * STEP_MINUTES }
+}
+
+/** "3 of 5 h", "20 of 45 min". */
+fun progressLabel(done: Long, total: Long): String {
+    val words = durationWords(total)
+    val part = durationWords(done)
+    val unit = words.substringAfterLast(' ')
+    val bare = part.removeSuffix(" $unit")
+    return "${if (bare != part && ' ' !in bare) bare else part} of $words"
+}
 private const val MIN_KIND_SAMPLES = 3
 
 /** What a task tells the learning, on the phone or the computer. */
@@ -151,9 +195,9 @@ fun learnedEstimate(kind: String?, past: List<PastTask>): Learned {
     val factor = overallFactor(past)
     val why = usualLabel(factor)
     return if (factor == null || why == null) {
-        Learned(DEFAULT_ESTIMATE_MILLIS, null)
+        Learned(defaultEstimateMillis, null)
     } else {
-        Learned(rounded((DEFAULT_ESTIMATE_MILLIS * factor).toLong()), why)
+        Learned(rounded((defaultEstimateMillis * factor).toLong()), why)
     }
 }
 

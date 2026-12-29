@@ -154,6 +154,48 @@ fun unbreak(task: SyncTask, plan: Plan, recovered: Long? = null): SyncTask {
     return given?.let { out.copy(estimatedDurationMillis = it) } ?: out
 }
 
+/** Ticked items with no timed session: work done that the log does not hold. */
+private fun tickedMillis(task: SyncTask): Long {
+    val times = marked(task)
+    return items(task).filter { isDone(it, task) && (times[it.id.lowercase()] ?: 0) <= 0 }
+        .sumOf { it.userMillis.takeIf { m -> m > 0 } ?: it.claudeMillis }
+}
+
+/** Time the finished items took: timed where it was, else their figure. */
+internal fun doneItemsMillis(task: SyncTask): Long {
+    val times = marked(task)
+    val done = items(task).filter { isDone(it, task) }.map { it.id.lowercase() }.toSet()
+    return tickedMillis(task) + times.filterKeys { it in done }.values.sum()
+}
+
+/** The total the user gave or accepted, which [unbreak] returns to; the estimate
+ * of a broken down task itself follows what is left. */
+fun acceptedTotal(task: SyncTask): Long =
+    (itemMap(task.itemsJson)[WAS]?.get("user") as? Number)?.toLong()?.takeIf { it > 0 && task.shape != null }
+        ?: task.estimatedDurationMillis
+
+internal fun SyncTask.accepting(total: Long): SyncTask =
+    copy(estimatedDurationMillis = total, estimateGuessed = false).let {
+        if (it.shape == null) it else it.withItem(WAS, "gone" to true, "user" to total)
+    }
+
+/** A total set by hand. The open items of a breakdown share what the finished ones
+ * leave of it, in the proportions they had. */
+fun withTotal(task: SyncTask, millis: Long, plan: Plan): SyncTask {
+    if (task.shape == null) return task.accepting(millis)
+    val open = plan.items.filter { !it.done }
+    if (open.isEmpty()) return task.accepting(millis)
+    val done = doneItemsMillis(task)
+    val minutes = fitMinutes(open.map { it.estimate.typical / 60_000 }, (millis - done) / 60_000)
+    var out = task
+    open.zip(minutes).forEach { (row, m) -> out = out.withItem(row.item.id, "user" to m * 60_000) }
+    return out.accepting(maxOf(millis, done + minutes.sum() * 60_000))
+}
+
+/** Work done and the total it is part of. */
+fun progressOf(task: SyncTask): Pair<Long, Long> =
+    (task.spentDurationMillis + tickedMillis(task)) to acceptedTotal(task)
+
 /** Ends an unnamed portion at the last session of a plain task, so that the first
  * item finished is not recorded as having taken all the time spent before. */
 private fun closePlainTime(task: SyncTask): SyncTask {

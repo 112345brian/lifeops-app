@@ -74,7 +74,9 @@ class BreakdownTest {
         val (outline, draft) = items(made)
         assertEquals(STEPS, made.shape)
         assertEquals(30 * 60_000L, outline.claudeMillis)
-        assertEquals(0L, outline.userMillis)
+        // The accepted plan is what the user agreed to, so the steps add up to the total.
+        assertEquals(30 * 60_000L, outline.userMillis)
+        assertEquals(150 * 60_000L, made.estimatedDurationMillis)
         assertEquals(90 * 60_000L, draft.claudeMillis)
         assertEquals(120 * 60_000L, draft.userMillis)
     }

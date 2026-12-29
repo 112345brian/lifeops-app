@@ -23,10 +23,10 @@ class UnbreakTest : PlatformTest() {
         pinnedBlocksJson = "[{\"start\":1,\"end\":2}]", sourceProvider = "flowsavvy", sourceId = "77",
         listName = "Course", notes = "n", kind = "essay",
     )
-    private val steps = listOf(ProposedStep("Outline", 30), ProposedStep("Draft", 90), ProposedStep("Edit", 40))
+    private val steps = listOf(ProposedStep("Outline", 30), ProposedStep("Draft", 90), ProposedStep("Edit", 60))
 
     private fun SyncTask.replanned() = replan(listOf(this)).single()
-    private fun SyncTask.broken() = acceptProposal(this, STEPS, steps).replanned()
+    private fun SyncTask.broken() = acceptProposal(this, STEPS, steps, keepTotal = true).replanned()
     private fun SyncTask.id(name: String) = items(this).single { it.name == name }.id
     private fun SyncTask.tick(name: String) = withItem(id(name), "done" to true).replanned()
     private fun SyncTask.timed(name: String, minutes: Long): SyncTask {
@@ -70,8 +70,9 @@ class UnbreakTest : PlatformTest() {
         val all = original.broken().tick("Outline").tick("Draft").tick("Edit")
         val back = all.unbroken()
         assertFalse(back.completed)
-        assertEquals(160 * min, back.spentDurationMillis)
-        assertEquals(20 * min, back.remainingDurationMillis)
+        assertEquals(180 * min, back.spentDurationMillis)
+        // A quarter is kept for what is evidently not finished.
+        assertEquals(45 * min, back.remainingDurationMillis)
     }
 
     @Test
@@ -92,7 +93,8 @@ class UnbreakTest : PlatformTest() {
     @Test
     fun `an app estimate is the app's again`() {
         val guessed = original.copy(estimateGuessed = true, estimatedDurationMillis = 30 * min).replanned()
-        val back = guessed.broken().unbroken()
+        // Steps made by hand accept no total.
+        val back = asSteps(guessed, listOf(NewStep("Outline", 30)), byClaude = false).replanned().unbroken()
         assertTrue(back.estimateGuessed)
         assertEquals(guessed.estimatedDurationMillis, back.estimatedDurationMillis)
     }
