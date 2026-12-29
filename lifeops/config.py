@@ -32,10 +32,6 @@ def _env_int(name, default):
 FLOWSAVVY_BASE_URL = os.environ.get("FLOWSAVVY_BASE_URL", "https://my.flowsavvy.app/api")
 FLOWSAVVY_TOKEN    = os.environ.get("FLOWSAVVY_TOKEN", "")
 
-# Set to the command that starts the LifeOps MCP server on this computer to keep
-# Canvas coursework there instead of in FlowSavvy (see lifeops/coursework.py).
-LIFEOPS_MCP_COMMAND = os.environ.get("LIFEOPS_MCP_COMMAND", "")
-
 # YNAB
 YNAB_TOKEN   = os.environ.get("YNAB_TOKEN", "")
 YNAB_BUDGET  = os.environ.get("YNAB_BUDGET", "last-used")
