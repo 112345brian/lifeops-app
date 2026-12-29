@@ -3,6 +3,7 @@ package com.lifeops.briefing.data
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.calendar.CalEvent
 import com.lifeops.briefing.calendar.CalCalendar
+import com.lifeops.briefing.calendar.NewEvent
 import android.provider.CalendarContract.Events
 import android.provider.CalendarContract
 import android.database.Cursor
@@ -28,6 +29,7 @@ import com.lifeops.briefing.scheduling.todayEvents
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 
@@ -99,6 +101,10 @@ object PhoneCalendar {
 
     private fun own(context: Context): Set<Long> = runCatching { LifeOpsCalendar.ids(context) }.getOrDefault(emptySet())
 
+    /** Whether events may be added: the calendar is on and both permissions are granted. */
+    fun canWrite(context: Context): Boolean = isOn(context) && hasPermission(context) &&
+        ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
+
     /** Every occurrence, recurring ones expanded by the system, touching [from]..[to].
      * An event's id is its row in Events, then when it begins. */
     fun occurrences(context: Context, from: Instant, to: Instant, zone: ZoneId = ZoneId.systemDefault()): List<CalEvent> {
@@ -118,6 +124,7 @@ object PhoneCalendar {
                     Instances.TITLE, Instances.BEGIN, Instances.END, Instances.ALL_DAY, Instances.AVAILABILITY,
                     Instances.SELF_ATTENDEE_STATUS, Instances.STATUS, Instances.CALENDAR_ID, Instances.EVENT_ID,
                     Instances.DISPLAY_COLOR, Instances.CALENDAR_ACCESS_LEVEL, Instances.RRULE, Events.IS_ORGANIZER,
+                    Events.EVENT_LOCATION, Events._SYNC_ID, Events.ORIGINAL_SYNC_ID, Events.ORIGINAL_ID,
                 ),
                 "${Instances.VISIBLE} = 1", null, Instances.BEGIN,
             )?.use { c ->
@@ -133,12 +140,20 @@ object PhoneCalendar {
                         ) ?: continue
                         // Someone else's invitation is not ours to move; nor is an all-day event.
                         val mine = c.isNull(12) || c.getInt(12) != 0
+                        // A changed occurrence is a row of its own; its notes are the series'.
+                        val row = c.getString(16)?.toLongOrNull() ?: c.getLong(8)
+                        val syncId = c.getString(15)?.takeIf { it.isNotEmpty() } ?: c.getString(14)?.takeIf { it.isNotEmpty() }
+                        val noteKey = syncId?.let(EventNotes::syncKey) ?: EventNotes.rowKey(row)
+                        val travel = EventNotes.travel(context, noteKey, row)
                         add(CalEvent(
                             id = "${c.getLong(8)}@${c.getLong(1)}", calendarId = calendarId, title = read.title,
                             span = read.span, allDay = read.allDay, busy = read.busy,
                             colour = if (c.isNull(9)) null else c.getInt(9) or 0xFF000000.toInt(),
                             editable = !allDay && mine && c.getInt(10) >= Calendars.CAL_ACCESS_CONTRIBUTOR,
                             repeats = !c.getString(11).isNullOrBlank(),
+                            travelBefore = travel.before, travelAfter = travel.after,
+                            location = c.getString(13)?.takeIf { it.isNotBlank() },
+                            noteKey = noteKey,
                         ))
                     }
                 }.filter { it.span.end > from && it.span.start < to }
@@ -152,7 +167,9 @@ object PhoneCalendar {
 
     /** [occurrences] as the planner reads them. */
     fun events(context: Context, from: Instant, to: Instant, zone: ZoneId = ZoneId.systemDefault()): List<CalendarEvent> =
-        occurrences(context, from, to, zone).map { CalendarEvent(it.title, it.span, it.allDay, it.busy) }
+        occurrences(context, from, to, zone).map {
+            CalendarEvent(it.title, it.span, it.allDay, it.busy, it.travelBefore, it.travelAfter, it.location)
+        }
 
     /** The Events row and the time the occurrence begins. */
     private fun parts(event: CalEvent): Pair<Long, Long> =
@@ -176,15 +193,53 @@ object PhoneCalendar {
         }
     }
 
-    fun add(context: Context, calendarId: Long, title: String, span: TimeSpan): Boolean = write("add an event") {
+    /**
+     * Adds [event], repeating ones as a series the system expands. Its travel time
+     * is noted beside it. False if the calendar refused.
+     */
+    fun add(context: Context, calendarId: Long, event: NewEvent): Boolean = write("add an event") {
+        val zone = ZoneId.systemDefault()
+        // All-day events are kept as UTC midnights of their dates.
+        fun millis(at: Instant) = if (!event.allDay) at.toEpochMilli() else
+            at.atZone(zone).toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val start = millis(event.span.start)
+        val end = millis(event.span.end)
         val values = ContentValues().apply {
             put(Events.CALENDAR_ID, calendarId)
-            put(Events.TITLE, title)
-            put(Events.DTSTART, span.start.toEpochMilli())
-            put(Events.DTEND, span.end.toEpochMilli())
-            put(Events.EVENT_TIMEZONE, ZoneId.systemDefault().id)
+            put(Events.TITLE, event.title)
+            put(Events.DTSTART, start)
+            put(Events.EVENT_TIMEZONE, if (event.allDay) "UTC" else zone.id)
+            put(Events.ALL_DAY, if (event.allDay) 1 else 0)
+            put(Events.AVAILABILITY, if (event.busy) Events.AVAILABILITY_BUSY else Events.AVAILABILITY_FREE)
+            if (event.location.isNotBlank()) put(Events.EVENT_LOCATION, event.location)
+            val rule = event.repeat.rrule
+            if (rule == null) {
+                put(Events.DTEND, end)
+            } else {
+                // A series has a length instead of an end.
+                put(Events.RRULE, rule)
+                put(Events.DURATION, if (event.allDay) "P${(end - start) / DAY_MILLIS}D" else "PT${(end - start) / 1000}S")
+            }
         }
-        context.contentResolver.insert(Events.CONTENT_URI, values) != null
+        val added = context.contentResolver.insert(Events.CONTENT_URI, values) ?: return@write false
+        val row = added.lastPathSegment?.toLongOrNull()
+        if (row != null && !event.allDay) {
+            EventNotes.setTravel(context, EventNotes.rowKey(row), event.travelBefore, event.travelAfter)
+        }
+        true
+    }
+
+    /** Notes the travel time of [event] and its series; the calendar is not written. */
+    fun setTravel(context: Context, event: CalEvent, before: Int, after: Int) {
+        EventNotes.setTravel(context, event.noteKey.ifEmpty { EventNotes.rowKey(parts(event).first) }, before, after)
+        revision.value++
+    }
+
+    /** The occurrence called [title] that begins at [startMillis], or null. */
+    fun find(context: Context, title: String, startMillis: Long): CalEvent? {
+        val start = Instant.ofEpochMilli(startMillis)
+        return occurrences(context, start, start.plusSeconds(60))
+            .firstOrNull { it.title == title && it.span.start == start }
     }
 
     fun viewUri(event: CalEvent) = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, parts(event).first)

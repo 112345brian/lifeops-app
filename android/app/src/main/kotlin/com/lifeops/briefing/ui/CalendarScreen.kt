@@ -151,7 +151,12 @@ fun CalendarScreen(onOpenTask: (String) -> Unit) {
         events = EventWrites(
             calendars,
             move = { event: CalEvent, to: TimeSpan -> deviceWrite { PhoneCalendar.move(context, event, to) } },
-            add = { calendarId, title, span -> deviceWrite { PhoneCalendar.add(context, calendarId, title, span) } },
+            add = { calendarId, event -> deviceWrite { PhoneCalendar.add(context, calendarId, event) } },
+            travel = { event, before, after ->
+                PhoneCalendar.setTravel(context, event, before, after)
+                changed++
+                scope.launch { localTasksChanged(context) }
+            },
         ).takeIf { on },
     )
 

@@ -10,7 +10,23 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /** One occurrence from the phone's calendar. [busy] is false for events marked free. */
-data class CalendarEvent(val title: String, val span: TimeSpan, val allDay: Boolean, val busy: Boolean)
+data class CalendarEvent(
+    val title: String,
+    val span: TimeSpan,
+    val allDay: Boolean,
+    val busy: Boolean,
+    /** Minutes of travel kept beside the event, not part of it. */
+    val travelBefore: Int = 0,
+    val travelAfter: Int = 0,
+    val location: String? = null,
+) {
+    /** The time it takes up: the event and the travel to and from it. */
+    val taken: TimeSpan
+        get() = if (allDay || travelBefore <= 0 && travelAfter <= 0) span else TimeSpan(
+            span.start.minusSeconds(travelBefore.coerceAtLeast(0) * 60L),
+            span.end.plusSeconds(travelAfter.coerceAtLeast(0) * 60L),
+        )
+}
 
 /**
  * One row of Android's `Instances` table; null when it was declined or
@@ -38,8 +54,8 @@ fun calendarEvent(
     return CalendarEvent(title, span, allDay, availability != 1)
 }
 
-/** The merged, sorted time the busy events take. */
-fun busySpans(events: List<CalendarEvent>): List<TimeSpan> = mergedSpans(events.filter { it.busy }.map { it.span })
+/** The merged, sorted time the busy events take, travel included. */
+fun busySpans(events: List<CalendarEvent>): List<TimeSpan> = mergedSpans(events.filter { it.busy }.map { it.taken })
 
 /** [spans] sorted, none overlapping or touching. */
 fun mergedSpans(spans: List<TimeSpan>): List<TimeSpan> {
@@ -125,7 +141,7 @@ fun ruleCalendarEvents(events: List<CalendarEvent>, from: LocalDate, days: Int, 
 fun busyEvenings(events: List<CalendarEvent>, zone: ZoneId): Set<LocalDate> =
     events.filter { it.busy }.flatMap { event ->
         event.dates(zone).filter { date ->
-            event.span.overlaps(
+            event.taken.overlaps(
                 TimeSpan(
                     date.atTime(LocalTime.of(18, 0)).atZone(zone).toInstant(),
                     date.atTime(LocalTime.of(21, 0)).atZone(zone).toInstant(),

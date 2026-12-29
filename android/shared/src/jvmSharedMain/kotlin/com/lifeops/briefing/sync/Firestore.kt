@@ -178,6 +178,7 @@ class Firestore(
         val routineEdits = mutableListOf<RoutineEdit>()
         val moves = mutableListOf<CompletionMove>()
         val routineDefs = mutableListOf<RoutineDef>()
+        val eventRequests = mutableListOf<EventRequest>()
         var pushToken: String? = null
         val notes = mutableListOf<Attachment>()
         var newest: Instant? = null
@@ -231,13 +232,14 @@ class Firestore(
                             ?: RoutineEdit.parse(line)?.let(routineEdits::add)
                             ?: CompletionMove.parse(line)?.let(moves::add)
                             ?: RoutineDef.parse(line)?.let(routineDefs::add)
+                            ?: EventRequest.parse(line)?.let(eventRequests::add)
                             ?: Attachment.parse(line)?.let(notes::add)
                             ?: parsePushToken(line)?.let { pushToken = it }
                     }
                 }
             }
         } while (count == pageSize)
-        return Fetched(ops, ids, cursor(since, newest, readTime), asks, pushToken, routineEdits, notes, moves, routineDefs)
+        return Fetched(ops, ids, cursor(since, newest, readTime), asks, pushToken, routineEdits, notes, moves, routineDefs, eventRequests)
     }
 
     /** Sends a request to the computer. */
@@ -259,6 +261,17 @@ class Firestore(
         val name = "routinedef-${def.id}"
         try {
             post(name, def.toLine())
+        } catch (e: SyncException) {
+            // Already there from a try whose answer was lost.
+            if (get("$space/ops/$name") == null) throw e
+        }
+    }
+
+    /** Sends a calendar change to the phone. */
+    fun eventRequest(request: EventRequest) {
+        val name = "event-${request.id}"
+        try {
+            post(name, request.toLine())
         } catch (e: SyncException) {
             // Already there from a try whose answer was lost.
             if (get("$space/ops/$name") == null) throw e

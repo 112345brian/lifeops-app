@@ -35,7 +35,9 @@ Status: `[x]` built, `[ ]` not built, `[~]` partly.
 - [~] Completed tasks stay on the calendar, with a show/hide setting : only tasks ticked on the calendar or locked have a time to show
 
 ## Creating and editing
-- [x] Tap an empty slot to create an event or fixed task : events on the phone only
+- [x] Tap an empty slot to create an event or fixed task : from the computer, the phone writes the event at its next sync
+- [x] New events with location, repeat, all day, busy or free
+- [x] Travel time before and after an event : kept by the app beside the event, counted as busy
 - [x] Drag on empty grid to set the length of a new item
 - [x] + button
 - [x] Tap a block: details, with actions
@@ -75,6 +77,8 @@ Status: `[x]` built, `[ ]` not built, `[~]` partly.
 ## Differences and limits
 - Changing a device event covers its time. Title, delete and repeat rule are edited in the system calendar (Open).
 - All-day events and other people's invitations cannot be dragged.
-- The computer shows the phone's events read-only, as of the last sync.
+- The computer shows the phone's events as of the last sync. It can add events and set travel time; it cannot move or delete them.
+- Travel time is not drawn on the grid; it shows in the event's details.
+- A request the phone cannot do yet (calendar off, no permission) waits there; one for a missing calendar or event is dropped without a message.
 - A locked time is stored in the task (`pinnedBlocksJson`); the Tasks day schedule and the computer's plan keep it.
 - Not tried on a phone: drag gestures, and writing to a real calendar provider.

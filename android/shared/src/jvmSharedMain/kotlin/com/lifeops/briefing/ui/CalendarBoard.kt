@@ -44,7 +44,9 @@ class EventWrites(
     val calendars: List<CalCalendar>,
     /** Moves or resizes one occurrence; a repeating event's others are left alone. */
     val move: (CalEvent, TimeSpan) -> Unit,
-    val add: (calendarId: Long, title: String, span: TimeSpan) -> Unit,
+    val add: (calendarId: Long, event: NewEvent) -> Unit,
+    /** Sets the travel minutes the app keeps beside an event; the calendar itself is not written. */
+    val travel: (CalEvent, before: Int, after: Int) -> Unit,
 )
 
 /** What the platform does for the calendar; anything null is not offered. */
@@ -279,6 +281,8 @@ private fun Details(item: CalItem, host: CalendarHost, zone: ZoneId, onTick: () 
                 }
                 task?.listName?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (event?.repeats == true || task?.recurrenceJson != null) Text("Repeats")
+                event?.location?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (event != null && !event.allDay) EventTravel(event, host.events)
                 if (task != null) {
                     if (!item.preview) TaskCostRow(task)
                 } else {
@@ -365,6 +369,42 @@ private fun DropDialog(
     )
 }
 
+/** The travel time of [event], and where it can be changed. */
+@Composable
+private fun EventTravel(event: CalEvent, writes: EventWrites?) {
+    var before by remember(event) { mutableStateOf(event.travelBefore) }
+    var after by remember(event) { mutableStateOf(event.travelAfter) }
+    var editing by remember(event) { mutableStateOf(false) }
+    var newBefore by remember(event) { mutableStateOf("") }
+    var newAfter by remember(event) { mutableStateOf("") }
+    if (before > 0 || after > 0) Text("Travel $before / $after min")
+    if (writes == null) return
+    if (!editing) {
+        TextButton(onClick = {
+            newBefore = before.toString(); newAfter = after.toString(); editing = true
+        }) { Text("Travel") }
+        return
+    }
+    TravelFields(newBefore, newAfter, { newBefore = it }, { newAfter = it })
+    TextButton(onClick = {
+        before = travelMinutes(newBefore); after = travelMinutes(newAfter)
+        writes.travel(event, before, after)
+        editing = false
+    }) { Text("Save travel") }
+}
+
+private fun travelMinutes(text: String) = (text.toIntOrNull() ?: 0).coerceIn(0, MAX_TRAVEL)
+
+@Composable
+private fun TravelFields(before: String, after: String, onBefore: (String) -> Unit, onAfter: (String) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(before, { onBefore(it.filter(Char::isDigit).take(4)) }, label = { Text("Travel before") },
+            singleLine = true, modifier = Modifier.weight(1f))
+        OutlinedTextField(after, { onAfter(it.filter(Char::isDigit).take(4)) }, label = { Text("Travel after") },
+            singleLine = true, modifier = Modifier.weight(1f))
+    }
+}
+
 @Composable
 private fun NewItem(span: TimeSpan, host: CalendarHost, zone: ZoneId, onClose: () -> Unit) {
     val writable = host.events?.calendars?.filter { it.writable }.orEmpty()
@@ -374,12 +414,25 @@ private fun NewItem(span: TimeSpan, host: CalendarHost, zone: ZoneId, onClose: (
     var minutes by remember { mutableStateOf(span.duration.toMinutes().toString()) }
     var calendar by remember { mutableStateOf(writable.firstOrNull()) }
     var choosing by remember { mutableStateOf(false) }
+    var allDay by remember { mutableStateOf(false) }
+    var days by remember { mutableStateOf("1") }
+    var location by remember { mutableStateOf("") }
+    var repeat by remember { mutableStateOf(Repeat.NEVER) }
+    var repeating by remember { mutableStateOf(false) }
+    var travelBefore by remember { mutableStateOf("") }
+    var travelAfter by remember { mutableStateOf("") }
+    // As calendars do it: an all-day event leaves the day free unless it is said to be busy.
+    var busyChoice by remember { mutableStateOf<Boolean?>(null) }
+    val wholeDays = isEvent && allDay
+    val busy = busyChoice ?: !allDay
     val length = minutes.toLongOrNull()?.takeIf { it in 1..1440 }
+    val dayCount = days.toIntOrNull()?.takeIf { it in 1..366 }
+    val day = span.start.atZone(zone).toLocalDate()
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text(DAY.format(span.start.atZone(zone)) + " · " + timeRange(span, zone)) },
+        title = { Text(DAY.format(span.start.atZone(zone)) + if (wholeDays) "" else " · " + timeRange(span, zone)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true)
                 if (writable.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(!isEvent, onClick = { isEvent = false }, label = { Text("Task") })
@@ -394,21 +447,48 @@ private fun NewItem(span: TimeSpan, host: CalendarHost, zone: ZoneId, onClose: (
                             }
                         }
                     }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(allDay, onClick = { allDay = !allDay }, label = { Text("All day") })
+                        FilterChip(busy, onClick = { busyChoice = !busy }, label = { Text("Busy") })
+                        Box {
+                            TextButton(onClick = { repeating = true }) {
+                                Text(if (repeat == Repeat.NEVER) "Repeat" else repeat.label)
+                            }
+                            DropdownMenu(repeating, onDismissRequest = { repeating = false }) {
+                                Repeat.entries.forEach {
+                                    DropdownMenuItem(text = { Text(it.label) }, onClick = { repeat = it; repeating = false })
+                                }
+                            }
+                        }
+                    }
+                    OutlinedTextField(location, { location = it }, label = { Text("Location") }, singleLine = true)
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Auto-schedule", Modifier.weight(1f))
                         Switch(auto, onCheckedChange = { auto = it })
                     }
                 }
-                OutlinedTextField(minutes, { minutes = it.filter(Char::isDigit).take(4) }, label = { Text("Minutes") },
-                    singleLine = true, isError = length == null)
+                if (wholeDays) {
+                    OutlinedTextField(days, { days = it.filter(Char::isDigit).take(3) }, label = { Text("Days") },
+                        singleLine = true, isError = dayCount == null)
+                } else {
+                    OutlinedTextField(minutes, { minutes = it.filter(Char::isDigit).take(4) }, label = { Text("Minutes") },
+                        singleLine = true, isError = length == null)
+                    if (isEvent) TravelFields(travelBefore, travelAfter, { travelBefore = it }, { travelAfter = it })
+                }
             }
         },
         confirmButton = {
-            TextButton(enabled = title.isNotBlank() && length != null, onClick = {
-                val chosen = TimeSpan(span.start, span.start + Duration.ofMinutes(length!!))
-                if (isEvent) calendar?.let { host.events?.add?.invoke(it.id, title.trim(), chosen) }
-                else host.addTask(title.trim(), length, chosen.takeUnless { auto })
+            val ready = title.isNotBlank() && if (wholeDays) dayCount != null else length != null
+            TextButton(enabled = ready, onClick = {
+                val chosen = if (wholeDays) allDaySpan(day, dayCount!!, zone)
+                    else TimeSpan(span.start, span.start + Duration.ofMinutes(length!!))
+                if (isEvent) calendar?.let {
+                    host.events?.add?.invoke(it.id, NewEvent(
+                        title.trim(), chosen, allDay, location.trim(), repeat,
+                        if (allDay) 0 else travelMinutes(travelBefore), if (allDay) 0 else travelMinutes(travelAfter), busy,
+                    ))
+                } else host.addTask(title.trim(), length!!, chosen.takeUnless { auto })
                 onClose()
             }) { Text(if (isEvent) "Add to calendar" else "Add") }
         },
