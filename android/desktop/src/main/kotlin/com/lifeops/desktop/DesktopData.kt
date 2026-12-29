@@ -45,14 +45,16 @@ data class DesktopState(
  * half-synced keeps the last good one, so a sync in progress never blanks the
  * screen.
  */
-fun refresh(previous: DesktopState, snapshotFile: File, tasks: Tasks?, now: LocalDateTime): DesktopState {
+fun refresh(
+    previous: DesktopState, snapshotFile: File, tasks: Tasks?, now: LocalDateTime, cipher: SecretCipher = DpapiCipher,
+): DesktopState {
     var snapshot = previous.snapshot
     var snapshotProblem: String? = null
     if (!snapshotFile.isFile) {
         snapshotProblem = "No phone data yet. Paste the sync key into the phone's Settings."
     } else {
         try {
-            snapshot = PhoneSnapshot.fromJson(snapshotFile.readText())
+            snapshot = PhoneSnapshot.fromJson(readSealed(snapshotFile, cipher))
         } catch (e: Exception) {
             snapshotProblem = "Could not read the phone data: ${e.message}"
         }

@@ -7,6 +7,7 @@ import com.google.firebase.FirebaseApp
 import com.lifeops.briefing.sync.FirebaseProject
 import com.lifeops.briefing.sync.Firestore
 import com.lifeops.briefing.sync.SyncException
+import com.lifeops.briefing.sync.isEncryptedSyncKey
 import com.lifeops.briefing.sync.isSyncKey
 import java.io.IOException
 
@@ -15,6 +16,10 @@ object PhoneCloud {
     private fun prefs(context: Context) = context.getSharedPreferences("cloud_sync", Context.MODE_PRIVATE)
 
     fun isOn(context: Context): Boolean = WidgetConfigStore.getSyncKey(context) != null
+
+    /** False under a key made before sync was encrypted. */
+    fun isEncrypted(context: Context): Boolean =
+        WidgetConfigStore.getSyncKey(context)?.let(::isEncryptedSyncKey) == true
 
     /** False when [key] is not the shape the computer makes. Null turns sync off. */
     fun setKey(context: Context, key: String?): Boolean {

@@ -21,8 +21,8 @@ private data class MoneyFile(val triedAt: Long, val failed: Boolean, val sent: B
         .putOpt("report", report?.toJson()).toString()
 }
 
-private fun loadMoney(dir: File): MoneyFile? = try {
-    val o = JSONObject(File(dir, MONEY_FILE).readText())
+private fun loadMoney(dir: File, cipher: SecretCipher): MoneyFile? = try {
+    val o = JSONObject(readSealed(File(dir, MONEY_FILE), cipher))
     MoneyFile(o.getLong("triedAt"), o.getBoolean("failed"), o.getBoolean("sent"),
         o.optJSONObject("report")?.let(MoneyReport::fromJson))
 } catch (e: IOException) {
@@ -32,7 +32,7 @@ private fun loadMoney(dir: File): MoneyFile? = try {
 }
 
 /** What the phone is told about money; null when nothing has been found out. */
-fun moneyReport(dir: File): MoneyReport? = loadMoney(dir)?.report
+fun moneyReport(dir: File, cipher: SecretCipher = DpapiCipher): MoneyReport? = loadMoney(dir, cipher)?.report
 
 /**
  * The computer's money source: reads the YNAB categories through Claude's
@@ -46,10 +46,12 @@ class MoneyWatch(
     private val read: () -> String,
     private val publish: () -> String?,
     private val now: () -> Long = System::currentTimeMillis,
+    private val cipher: SecretCipher = DpapiCipher,
 ) {
     /** Reads when due. Returns what to log, or null. */
     fun tick(config: WatcherConfig): String? {
-        val before = loadMoney(dir)
+        sealFile(File(dir, MONEY_FILE), cipher)
+        val before = loadMoney(dir, cipher)
         val at = now()
         val on = config.judge && config.moneyHours > 0
         val wait = if (before?.failed == true) RETRY_MS else config.moneyHours * HOUR_MS
@@ -69,7 +71,7 @@ class MoneyWatch(
 
     private fun save(file: MoneyFile) {
         dir.mkdirs()
-        writeAtomically(File(dir, MONEY_FILE), file.toJson())
+        writeSealed(File(dir, MONEY_FILE), file.toJson(), cipher)
     }
 
     private fun attempt(before: MoneyFile?, at: Long): Pair<MoneyFile, String?> {

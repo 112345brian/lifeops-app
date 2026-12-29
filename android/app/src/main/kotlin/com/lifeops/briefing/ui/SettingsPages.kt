@@ -100,6 +100,7 @@ internal fun ComputerPage(context: Context) {
     }
     Result(if (syncing) "Syncing" else status)
     if (on) {
+        if (!PhoneCloud.isEncrypted(context)) Result("Not encrypted · money not synced")
         Group {
             NavRow("Sync now", "") { if (!syncing) sync() }
             NavRow("Disconnect", "This phone") { asking = "Disconnect" }

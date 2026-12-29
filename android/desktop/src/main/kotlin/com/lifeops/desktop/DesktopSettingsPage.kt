@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.sync.isEncryptedSyncKey
 import com.lifeops.briefing.ui.TasteSettings
 import com.lifeops.briefing.ui.ScriptDocs
 import androidx.compose.material3.OutlinedButton
@@ -106,6 +107,7 @@ private fun PhoneRow(syncKey: String, onNewKey: () -> Unit) {
             replacing = !replacing
         }) { Text(if (replacing) "Revoke old key?" else "New key") }
     }
+    if (!isEncryptedSyncKey(syncKey)) Text("Not encrypted · money not synced", color = MaterialTheme.colorScheme.error)
     if (shown) SelectionContainer { Text(syncKey, style = MaterialTheme.typography.bodyLarge) }
 }
 

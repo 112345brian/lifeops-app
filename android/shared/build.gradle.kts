@@ -52,10 +52,16 @@ kotlin {
         jvmSharedMain.dependencies {
             implementation("io.github.dokar3:quickjs-kt:1.1.4")
         }
+        // Encrypts what is synced (SyncCrypto.kt). Android stays on the version
+        // security-crypto already brings, which holds the stored tokens.
+        getByName("androidMain").dependencies {
+            implementation("com.google.crypto.tink:tink-android:1.8.0")
+        }
         getByName("desktopMain").resources.srcDir("src/androidMain/res")
         getByName("desktopMain").dependencies {
             // Android has org.json built in; desktop needs the artifact.
             implementation("org.json:json:20250517")
+            implementation("com.google.crypto.tink:tink:1.24.0")
         }
         getByName("androidHostTest") {
             dependsOn(jvmSharedTest)

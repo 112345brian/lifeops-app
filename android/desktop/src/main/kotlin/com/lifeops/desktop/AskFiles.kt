@@ -47,13 +47,13 @@ fun saveStatus(dir: File, status: AskStatus) {
 }
 
 /** The computer's document for the phone: the latest suggestion and what became of its requests. */
-fun outbox(dir: File): String? {
+fun outbox(dir: File, cipher: SecretCipher = DpapiCipher): String? {
     val suggestion = Suggestion.load(dir)
     val statuses = loadStatuses(dir).takeLast(SENT)
     val attachments = AttachmentStore(dir)
     val files = attachments.outboxFiles()
     val proposals = attachments.outboxProposals()
-    val money = moneyReport(dir)
+    val money = moneyReport(dir, cipher)
     if (suggestion == null && statuses.isEmpty() && files.length() == 0 && proposals.length() == 0 && money == null) return null
     val json = suggestion?.let { JSONObject(it.toJson()) } ?: JSONObject()
     return json.put("asks", JSONArray(statuses.map { it.toJson() }))

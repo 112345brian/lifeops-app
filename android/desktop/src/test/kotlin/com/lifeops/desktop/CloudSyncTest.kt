@@ -39,7 +39,7 @@ import java.util.zip.GZIPOutputStream
 import java.io.ByteArrayOutputStream
 
 /** Enough of the Firestore REST API and of firestore.rules, on loopback. */
-private class FakeFirestore {
+internal class FakeFirestore {
     val docs = sortedMapOf<String, JSONObject>()
     var time: Instant = Instant.parse("2027-01-04T09:00:00Z")
     var served = 0
@@ -435,7 +435,7 @@ class CloudSyncTest {
         assertNull(cloud.newKey(desk))
         val second = cloud.key()
         assertTrue(first != second)
-        assertEquals(listOf("mark"), fake.docs.keys.filter { first in it }.map { it.substringAfterLast('/') })
+        assertEquals(listOf("mark"), fake.docs.keys.filter { first.substringBefore('.') in it }.map { it.substringAfterLast('/') })
         val fresh = store("fresh")
         fresh.sync(remote(syncKey = second))
         assertEquals(setOf("Mine", "Unread"), fresh.titles())
