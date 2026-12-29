@@ -87,8 +87,8 @@ fun TodaySummary(
     routines: List<RoutineLane> = emptyList(),
     reasonActions: (AttentionReason) -> RowActions = { RowActions() },
     footer: String? = null,
-    /** Sentences to act on: social, meal, alerts and the rule script's. */
-    nudges: List<String> = emptyList(),
+    /** Due date and size under each task, by id; see [taskNotes]. */
+    notes: Map<String, TaskNote> = emptyMap(),
     /** The model's update as markdown, already known to be current. */
     update: String? = null,
     /** The Refresh button, with its progress and errors; it draws nothing without a model key. */
@@ -97,28 +97,28 @@ fun TodaySummary(
     gym: RowActions = RowActions(),
     missing: List<MissingSource> = emptyList(),
 ) {
-    val caughtUp = allCaughtUp(loading, notice, missing, briefing, nudges, routines)
+    val caughtUp = allCaughtUp(loading, notice, missing, briefing, routines)
     BoxWithConstraints {
         val columns = wide && maxWidth >= 760.dp
         val board: @Composable () -> Unit = {
-            Board(nextTasks, completingTaskId, onComplete, onOpenTask, caughtUp)
+            Board(nextTasks, notes, completingTaskId, onComplete, onOpenTask, caughtUp)
             missing.forEach { MissingRow(it) }
         }
         Column {
-            AttentionSign(briefing, nextTasks, notice, reasonActions, update, refresh, missing.isEmpty())
+            AttentionSign(briefing, nextTasks, loading, notice, reasonActions, update, refresh, missing.isEmpty())
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (columns) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Column(Modifier.weight(1.35f)) { board() }
                     Column(Modifier.weight(1f)) {
                         Gates(briefing, gym)
-                        Lanes(routines, briefing, nudges)
+                        Lanes(routines, briefing)
                     }
                 }
             } else {
                 board()
                 Gates(briefing, gym)
-                Lanes(routines, briefing, nudges)
+                Lanes(routines, briefing)
             }
             footer?.takeIf { it.isNotEmpty() }?.let {
                 Text(it, Modifier.padding(16.dp, 12.dp, 16.dp, 6.dp), style = MaterialTheme.typography.bodySmall,
@@ -144,6 +144,7 @@ private fun headline(count: Int): String = when (count) {
 private fun AttentionSign(
     briefing: BriefingState,
     nextTasks: NextTasksState,
+    loading: Boolean,
     notice: String?,
     actionsFor: (AttentionReason) -> RowActions,
     update: String?,
@@ -180,7 +181,7 @@ private fun AttentionSign(
                     update?.let { Text(markdownText(it), fontSize = 22.sp, lineHeight = 27.sp, fontWeight = FontWeight.Black) }
                 }
             } else {
-                Mechanical(briefing, nextTasks, notice, actionsFor, allSeen)
+                Mechanical(briefing, nextTasks, loading, notice, actionsFor, allSeen)
             }
             if (paged || refresh != null) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -214,6 +215,7 @@ private fun AttentionSign(
 private fun Mechanical(
     briefing: BriefingState,
     nextTasks: NextTasksState,
+    loading: Boolean,
     notice: String?,
     actionsFor: (AttentionReason) -> RowActions,
     allSeen: Boolean,
@@ -221,14 +223,21 @@ private fun Mechanical(
     val ink = MaterialTheme.colorScheme.onPrimaryContainer
     Column {
         Text(
-            if (notice != null) "Not synced yet" else headline(briefing.reasons.size),
+            // Before the first load, an empty list says nothing about what is due.
+            when {
+                loading && briefing.reasons.isEmpty() -> "Loading"
+                notice != null -> "Not synced yet"
+                else -> headline(briefing.reasons.size)
+            },
             Modifier.padding(top = 16.dp, bottom = 12.dp).semantics { heading() },
             fontSize = 34.sp,
             lineHeight = 36.sp,
             fontWeight = FontWeight.Black,
         )
         fun rule() = Modifier.fillMaxWidth()
-        if (notice != null || briefing.reasons.isEmpty()) {
+        if (loading && briefing.reasons.isEmpty()) {
+            // Nothing to say yet.
+        } else if (notice != null || briefing.reasons.isEmpty()) {
             val line = notice ?: nextUp(nextTasks) ?: "You are clear.".takeIf { allSeen }
             if (line != null) {
                 HorizontalDivider(rule(), thickness = 3.dp, color = ink)
@@ -237,8 +246,8 @@ private fun Mechanical(
         } else {
             // Keyed rows here and below: a swipe belongs to its item, not to
             // whatever moves into that position when the list changes.
-            briefing.reasons.forEach { reason ->
-                key(reason.domain, reason.title) {
+            briefing.reasons.take(SIGN_ROWS).forEach { reason ->
+                key(reason.domain, reason.taskId ?: reason.title) {
                     HorizontalDivider(rule(), thickness = 3.dp, color = ink)
                     val actions = actionsFor(reason)
                     val title = reason.title ?: reason.domain.replaceFirstChar { it.uppercase() }
@@ -256,9 +265,13 @@ private fun Mechanical(
                     }
                 }
             }
+            val more = briefing.reasons.size - SIGN_ROWS
+            if (more > 0) Text("+$more more", Modifier.padding(vertical = 8.dp), fontWeight = FontWeight.Bold)
         }
     }
 }
+
+private const val SIGN_ROWS = 6
 
 private fun Modifier.opens(title: String, onOpen: (() -> Unit)?): Modifier =
     if (onOpen == null) this else clickable(onClickLabel = "Open $title", onClick = onOpen)
@@ -290,20 +303,24 @@ private fun nextUp(state: NextTasksState): String? {
     return "Next up: ${next.first}" + (next.second?.let { " at ${boardTime(it)}" } ?: "") + "."
 }
 
-/** "10:00" today, "Sat" another day, "Next" with no time. */
+/** "10:00" today, "Sat" another day, blank with no time. */
 private fun boardTime(start: String?): String {
-    if (start == null) return "Next"
-    val at = runCatching { LocalDateTime.parse(start.take(19)) }.getOrNull() ?: return "Next"
+    if (start == null) return ""
+    val at = runCatching { LocalDateTime.parse(start.take(19)) }.getOrNull() ?: return ""
     return at.format(DateTimeFormatter.ofPattern(if (at.toLocalDate() == LocalDate.now()) "H:mm" else "EEE", Locale.US))
 }
 
 @Composable
 private fun darkTheme() = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
+/** Red that reads on the board, which is dark in both themes. */
+private val BOARD_SHORT = Color(0xFFFF8A7A)
+
 /** The departure board: today's events and tasks, soonest first. */
 @Composable
 private fun Board(
     state: NextTasksState,
+    notes: Map<String, TaskNote>,
     completingTaskId: String?,
     onComplete: ((String) -> Unit)?,
     onOpen: ((String) -> Unit)?,
@@ -314,6 +331,8 @@ private fun Board(
     // With nothing to list and no leave to say so, the heading alone would say nothing.
     if (rows.isEmpty() && !caughtUp) return
     SectionLabel("Today")
+    // With no times to show, the titles start at the edge.
+    val timed = rows.any { it.first != null || it.third == null }
     val board = if (darkTheme()) MaterialTheme.colorScheme.surfaceContainer else Signboard.Charcoal
     Surface(Modifier.padding(horizontal = 10.dp), color = board, contentColor = Signboard.BoardInk, shape = RoundedCornerShape(6.dp)) {
         Column(Modifier.fillMaxWidth()) {
@@ -329,10 +348,14 @@ private fun Board(
                                 .heightIn(min = 52.dp).padding(start = 12.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(if (taskId == null && start == null) "All day" else boardTime(start), Modifier.width(52.dp), color = Signboard.Yellow, fontWeight = FontWeight.ExtraBold)
+                            if (timed) Text(if (taskId == null && start == null) "All day" else boardTime(start), Modifier.width(52.dp), color = Signboard.Yellow, fontWeight = FontWeight.ExtraBold)
                             Column(Modifier.weight(1f)) {
                                 Text(title, fontWeight = FontWeight.Bold, textDecoration = if (busy) TextDecoration.LineThrough else null)
-                                Text(if (taskId == null) "Event" else "Task", color = Signboard.BoardMuted, fontSize = 12.sp)
+                                if (taskId == null) Text("Event", color = Signboard.BoardMuted, fontSize = 12.sp)
+                                else notes[taskId]?.let {
+                                    Text(it.text, color = if (it.short) BOARD_SHORT else Signboard.BoardMuted, fontSize = 12.sp,
+                                        fontWeight = if (it.short) FontWeight.Bold else null)
+                                }
                             }
                             if (taskId != null && onComplete != null) {
                                 RoundCheck(busy, Signboard.BoardInk, "Done: $title") { complete?.invoke() }
@@ -427,11 +450,7 @@ private fun Gate(label: String, value: String, note: String, modifier: Modifier,
 
 /** Routines and the coming events as ruled lines. */
 @Composable
-private fun Lanes(routines: List<RoutineLane>, briefing: BriefingState, nudges: List<String>) {
-    if (nudges.isNotEmpty()) {
-        SectionLabel("Nudges")
-        nudges.forEach { Lane(it, "") }
-    }
+private fun Lanes(routines: List<RoutineLane>, briefing: BriefingState) {
     if (routines.isNotEmpty()) {
         SectionLabel("Routines")
         routines.forEach { lane ->

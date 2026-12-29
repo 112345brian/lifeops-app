@@ -345,11 +345,11 @@ fun plan(input: GymInput): GymPlan {
     val alert = when {
         floorNeeded > viableLeft -> GymAlert(
             AlertLevel.HIGH,
-            "Heads up: set to miss ${floor}x this week — only $viableLeft viable day(s) left.",
+            "Gym: only $viableLeft viable day(s) left for ${floor}x",
         )
         floorNeeded > 0 && floorNeeded == viableLeft -> GymAlert(
             AlertLevel.URGENT,
-            "GO TODAY — last viable day to hit ${floor}x this week.",
+            "Gym today: last day for ${floor}x",
         )
         else -> GymAlert(AlertLevel.NONE)
     }

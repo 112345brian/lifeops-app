@@ -32,6 +32,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import com.lifeops.briefing.FirstRun
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -110,7 +114,18 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
             LifeOpsTheme(darkTheme = dark) {
-                LifeOpsApp()
+                val context = LocalContext.current
+                // Only a first start has to make the database before it knows.
+                val made = remember { getDatabasePath(LifeOpsDatabase.DATABASE_NAME).exists() }
+                var setup by remember { mutableStateOf(if (made) FirstRun.pending(context) else null) }
+                LaunchedEffect(Unit) {
+                    if (setup == null) setup = withContext(Dispatchers.IO) { FirstRun.pending(context.applicationContext) }
+                }
+                when (setup) {
+                    true -> SetupScreen { setup = false }
+                    false -> LifeOpsApp()
+                    null -> {}
+                }
             }
         }
     }

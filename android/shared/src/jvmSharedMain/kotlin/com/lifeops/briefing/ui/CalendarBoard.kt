@@ -89,7 +89,6 @@ fun CalendarBoard(
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = clock() } }
     val today = now.atZone(zone).toLocalDate()
     var anchor by remember { mutableStateOf(today) }
-    var recalculated by remember { mutableStateOf(0) }
     val weekStart: DayOfWeek = remember { WeekFields.of(Locale.getDefault()).firstDayOfWeek }
     val view = settings.view
     val days = remember(view, anchor, weekStart) { shownDays(view, anchor, weekStart) }
@@ -97,7 +96,7 @@ fun CalendarBoard(
 
     // Planned again only when something changes, never just because time passed.
     val plan by computed(
-        tasks, events, hours, days.last(), recalculated, today, from, until,
+        tasks, events, hours, days.last(), today, from, until,
         initial = CalendarPlan(emptyList(), emptyList()),
     ) { calendarPlan(tasks, events, hours, clock(), days.last(), zone, from, until) }
     val items = remember(plan, settings.filter) { visible(plan.items, settings.filter) }
@@ -161,7 +160,6 @@ fun CalendarBoard(
             onPrevious = { page(false, false) }, onNext = { page(true, false) }, onToday = { anchor = today },
             onSettings = onSettings,
             onAdd = { creating = newAt() },
-            onRecalculate = { recalculated++ },
         )
         if (plan.unplaced.isNotEmpty()) {
             TextButton(onClick = { showUnplaced = true }) {
@@ -200,7 +198,7 @@ fun CalendarBoard(
 private fun Header(
     first: LocalDate, settings: CalendarSettings, calendars: List<CalCalendar>, tasks: List<SyncTask>, touch: Boolean,
     onMonth: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onToday: () -> Unit,
-    onSettings: (CalendarSettings) -> Unit, onAdd: () -> Unit, onRecalculate: () -> Unit,
+    onSettings: (CalendarSettings) -> Unit, onAdd: () -> Unit,
 ) {
     var views by remember { mutableStateOf(false) }
     var filters by remember { mutableStateOf(false) }
@@ -244,13 +242,6 @@ private fun Header(
                     }
                 }
             }
-        }
-        if (touch) {
-            HeaderAction(onRecalculate, Modifier.semantics { contentDescription = "Recalculate" }) {
-                Text("↻", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge)
-            }
-        } else {
-            Button(onClick = onRecalculate, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Recalculate") }
         }
     }
 }

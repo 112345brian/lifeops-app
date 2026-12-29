@@ -20,6 +20,8 @@ data class AttentionReason(
     val title: String? = null,
     val recommendedAction: String? = null,
     val due: String? = null,
+    /** The task this names, when worked out on screen; never stored. */
+    val taskId: String? = null,
 )
 
 /** One entry from the server's deterministic notable_events.py -- an

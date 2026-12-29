@@ -2,7 +2,14 @@ package com.lifeops.briefing.ui
 
 import com.lifeops.briefing.completeRemoteTask
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.produceState
 import com.lifeops.briefing.rememberPlanningHours
+import com.lifeops.briefing.rules.RULES_NOT_RUNNING
+import com.lifeops.briefing.data.ownedFits
+import com.lifeops.briefing.scheduling.TimeSpan
+import com.lifeops.briefing.toSync
+import java.time.Instant
+import java.time.ZoneId
 import com.lifeops.briefing.data.PhoneCalendar
 import com.lifeops.briefing.data.TodayEvent
 import kotlinx.coroutines.withContext
@@ -13,8 +20,6 @@ import androidx.compose.runtime.collectAsState
 import com.lifeops.briefing.rules.RoutineRules
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Box
@@ -49,7 +54,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.PanelActivity
-import com.lifeops.briefing.currentNudges
 import java.time.LocalDateTime
 import com.lifeops.briefing.WidgetConfigStore
 import com.lifeops.briefing.TaskCompletion
@@ -85,9 +89,7 @@ import com.lifeops.briefing.upcomingBusy
  * The new home/launcher screen (see [MainActivity]): status badge, the
  * LLM-narrated briefing headline, today's events, this week's notable
  * events, money and gym status cards, next tasks with complete actions, and
- * the quick actions docs/lifeops_capability_todo.md's "Full App Home"
- * section calls out (run catchup, log gym, skip gym, block today/tomorrow,
- * refresh widget/briefing, open full panel).
+ * the web panel.
  *
  * The money/gym/notable-events sections are all pure reads of fields
  * [TodayData.briefing] ([com.lifeops.briefing.data.BriefingState]) already
@@ -114,8 +116,8 @@ fun TodayScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     var data by remember { mutableStateOf(TodayData.EMPTY) }
+    // Only before the first load: what is already shown stays while it is read again.
     var loading by remember { mutableStateOf(true) }
-    var actionInFlight by remember { mutableStateOf(false) }
     // Ticked FlowSavvy tasks, out of sight while they can still be taken back.
     var sending by remember { mutableStateOf(emptySet<String>()) }
     var shownRemote by remember { mutableStateOf<NextTask?>(null) }
@@ -125,7 +127,6 @@ fun TodayScreen(
 
     var phoneDay by remember { mutableStateOf(emptyList<TodayEvent>()) }
     suspend fun reload() {
-        loading = true
         val loaded = TodayRepository.load(context)
         val (today, coming) = withContext(Dispatchers.IO) {
             PhoneCalendar.addToday(context, loaded.nextTasks).events to PhoneCalendar.comingUp(context, loaded.nextTasks)
@@ -140,17 +141,15 @@ fun TodayScreen(
     }
 
     var routines by remember { mutableStateOf(emptyList<RoutineView>()) }
-    var nudges by remember { mutableStateOf(emptyList<String>()) }
+    var rulesStopped by remember { mutableStateOf(false) }
     suspend fun reloadRoutines() {
-        val (views, current) = withContext(Dispatchers.IO) {
-            val (views, ruled) = RoutineRules.loadRuled(context)
-            views to currentNudges(context, LifeOpsDatabase.getInstance(context), ruled, LocalDateTime.now())
-        }
+        val (views, ruled) = withContext(Dispatchers.IO) { RoutineRules.loadRuled(context) }
         routines = keepOrder(routines, views)
-        nudges = current
+        rulesStopped = RULES_NOT_RUNNING in ruled.nudges
     }
     val db = remember(context) { LifeOpsDatabase.getInstance(context) }
-    val owned by remember(db) { db.ownedTaskDao().observeAll() }.collectAsState(emptyList())
+    val saved by remember(db) { db.ownedTaskDao().observeAll() }.collectAsState(null)
+    val owned = saved.orEmpty()
     // Again on every return, as access may have been given in Settings meanwhile.
     LifecycleResumeEffect(Unit) {
         scope.launch {
@@ -218,23 +217,6 @@ fun TodayScreen(
         }
     }
 
-    fun runAction(label: String, block: suspend () -> Unit) {
-        if (actionInFlight) return
-        actionInFlight = true
-        scope.launch {
-            try {
-                block()
-                snackbarHostState.showSnackbar("$label done")
-            } catch (e: Exception) {
-                snackbarHostState.showSnackbar("$label failed: ${e.message ?: "unknown error"}")
-            } finally {
-                actionInFlight = false
-                reload()
-                reloadRoutines()
-            }
-        }
-    }
-
     /** A swipe: record it, then offer to take it back. */
     fun log(routineId: String, title: String, skipped: Boolean) {
         scope.launch {
@@ -290,6 +272,24 @@ fun TodayScreen(
     val tasks by computed(board, owned, hours, initial = board) { withLocalTasks(board, owned, hours, busy = upcomingBusy(context)) }
     val shownTasks = tasks.copy(tasks = tasks.tasks.filterNot { it.id in sending })
     val open = owned.filter { !it.completed }.map { it.id to it.title } + shownTasks.tasks.map { it.id to it.title }
+    // The same verdicts the task list works out, so the two screens cannot disagree.
+    val now = Instant.now()
+    val zone = ZoneId.systemDefault()
+    val lastDeadline = owned.filter { !it.completed }.mapNotNull { it.deadlineEpochMillis }.maxOrNull()
+    val busyTime by produceState<List<TimeSpan>?>(null, lastDeadline, calendarOn) {
+        value = withContext(Dispatchers.IO) {
+            val endOfToday = LocalDate.now().plusDays(1).atStartOfDay(zone).toInstant()
+            PhoneCalendar.busy(context, now, maxOf(endOfToday, lastDeadline?.let(Instant::ofEpochMilli) ?: endOfToday))
+        }
+    }
+    val verdicts by computed(saved, hours, busyTime, now.epochSecond / 60, initial = null) {
+        val busy = busyTime
+        if (saved == null || busy == null) null else ownedFits(owned, hours, now, zone, busy)
+    }
+    val synced = owned.map { it.toSync() }
+    val reasons = liveReasons(data.briefing.quietFor(routines).reasons, synced, verdicts.orEmpty(), flowSavvySet)
+    // A ticked FlowSavvy task has not been sent yet, so it is not asked for here either.
+    val asked = reasons.filterNot { reason -> reason.title?.let { reasonTaskId(it, data.nextTasks.tasks.map { t -> t.id to t.title }) } in sending }
     val update = suggestion?.takeIf { it.current(open.map { task -> task.first }.toSet(), System.currentTimeMillis()) }?.text
 
     fun openTask(taskId: String) {
@@ -306,7 +306,8 @@ fun TodayScreen(
     fun reasonActions(reason: AttentionReason): RowActions {
         routines.firstOrNull { it.routine.id == reason.domain }?.let { return routineActions(it) }
         if (reason.domain == "system") return RowActions(onOpen = onOpenSystem)
-        val taskId = reason.title?.takeIf { reason.domain == "coursework" }?.let { reasonTaskId(it, open) }
+        val taskId = reason.taskId
+            ?: reason.title?.takeIf { reason.domain == "coursework" }?.let { reasonTaskId(it, open) }
             ?: return RowActions()
         val title = open.first { it.first == taskId }.second
         return RowActions(onDone = { complete(taskId, title) }, onOpen = {
@@ -337,7 +338,7 @@ fun TodayScreen(
                 askCalendar.launch(Manifest.permission.READ_CALENDAR)
             }
         }.takeIf { !calendarOn },
-        MissingSource("Connect FlowSavvy", onOpenSettings).takeIf { !flowSavvySet },
+        MissingSource("Rule script not running", onOpenSettings).takeIf { rulesStopped },
     )
 
     Scaffold(
@@ -351,9 +352,10 @@ fun TodayScreen(
                 TodaySummary(
                     // A routine skipped or done today stops asking here; the next
                     // refresh recomputes the rest.
-                    briefing = data.briefing.quietFor(routines),
+                    briefing = data.briefing.quietFor(routines).copy(reasons = asked),
                     nextTasks = shownTasks,
-                    loading = loading,
+                    loading = loading || verdicts == null,
+                    notes = taskNotes(synced, verdicts.orEmpty(), LocalDate.now(), zone),
                     notice = "No summary yet.".takeIf { !data.computed && !loading },
                     onComplete = { taskId -> open.firstOrNull { it.first == taskId }?.let { complete(taskId, it.second) } },
                     onOpenTask = ::openTask,
@@ -368,7 +370,6 @@ fun TodayScreen(
                     },
                     reasonActions = ::reasonActions,
                     gym = routines.firstOrNull { it.routine.id == "gym" }?.let(::routineActions) ?: RowActions(),
-                    nudges = nudges,
                     footer = listOfNotNull(
                         data.briefing.fetchedAtEpochMillis?.takeIf { it > 0 }?.let {
                             "Updated ${((System.currentTimeMillis() - it) / 60_000).coerceAtLeast(0)} min ago."
@@ -378,53 +379,17 @@ fun TodayScreen(
                     refresh = { RefreshButton { scope.launch { reload() } } },
                     missing = missing,
                 )
-                MoreMenu(
-                    enabled = !actionInFlight,
-                    actions = listOf(
-                        "Refresh now" to {
-                            TodayRepository.forceRefresh(context)
-                            scope.launch {
-                                snackbarHostState.showSnackbar("Refresh queued")
-                                reload()
-                            }
-                            Unit
-                        },
-                        *listOfNotNull(
-                            ("Skip gym today" to { runAction("Skip gym") { PanelActionsClient.skipGym(context); Unit } })
-                                .takeIf { routines.any { it.routine.id == "gym" } },
-                        ).toTypedArray(),
-                        "Block today" to {
-                            runAction("Block today") { PanelActionsClient.blockDay(context, LocalDate.now().toString()) }
-                        },
-                        "Block tomorrow" to {
-                            runAction("Block tomorrow") {
-                                PanelActionsClient.blockDay(context, LocalDate.now().plusDays(1).toString())
-                            }
-                        },
-                        "Open web panel" to {
-                            val baseUrl = WidgetConfigStore.getBaseUrl(context)
-                            if (baseUrl == null) {
-                                scope.launch { snackbarHostState.showSnackbar("Set the web panel address in Settings first") }
-                            } else {
-                                context.startActivity(PanelActivity.authenticatedIntent(context, baseUrl))
-                            }
-                            Unit
-                        },
-                    ),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun MoreMenu(enabled: Boolean, actions: List<Pair<String, () -> Unit>>) {
-    var open by remember { mutableStateOf(false) }
-    Box(Modifier.padding(start = 4.dp, bottom = 12.dp)) {
-        TextButton(onClick = { open = true }, enabled = enabled) { Text("More actions") }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            actions.forEach { (label, run) ->
-                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; run() })
+                TextButton(
+                    onClick = {
+                        val baseUrl = WidgetConfigStore.getBaseUrl(context)
+                        if (baseUrl == null) {
+                            scope.launch { snackbarHostState.showSnackbar("Set the web panel address in Settings") }
+                        } else {
+                            context.startActivity(PanelActivity.authenticatedIntent(context, baseUrl))
+                        }
+                    },
+                    modifier = Modifier.padding(start = 4.dp, bottom = 12.dp),
+                ) { Text("Open web panel") }
             }
         }
     }
