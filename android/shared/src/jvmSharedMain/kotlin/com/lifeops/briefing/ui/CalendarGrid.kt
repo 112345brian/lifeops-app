@@ -116,6 +116,7 @@ internal fun DayHeaders(days: List<LocalDate>, today: LocalDate, onDay: (LocalDa
                     Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.labelLarge,
                         color = if (here) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
                 }
+                DayCostMark(day)
             }
         }
     }

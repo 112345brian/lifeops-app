@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
             LifeOpsTheme(darkTheme = dark) {
-                LifeOpsApp()
+                ProvidePhoneCosts { LifeOpsApp() }
             }
         }
     }

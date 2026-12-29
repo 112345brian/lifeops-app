@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.foundation.verticalScroll
+import com.lifeops.briefing.eventCostItem
 import com.lifeops.briefing.calendar.CalendarPlan
 import com.lifeops.briefing.calendar.DAY_FROM
 import com.lifeops.briefing.calendar.DAY_UNTIL
@@ -277,7 +279,7 @@ private fun Details(item: CalItem, host: CalendarHost, zone: ZoneId, onTick: () 
         onDismissRequest = onClose,
         title = { Text(item.title) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 val start = item.span.start.atZone(zone)
                 Text(DAY.format(start) + if (item.allDay) "" else " · " + timeRange(item.span, zone))
                 task?.deadlineEpochMillis?.let {
@@ -286,6 +288,13 @@ private fun Details(item: CalItem, host: CalendarHost, zone: ZoneId, onTick: () 
                 }
                 task?.listName?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (event?.repeats == true || task?.recurrenceJson != null) Text("Repeats")
+                if (task != null) {
+                    if (!item.preview) TaskCostRow(task)
+                } else {
+                    val day = start.toLocalDate()
+                    CostRow(eventCostItem(day, item.title), item.title, day,
+                        if (item.allDay) null else start.hour * 60 + start.minute)
+                }
                 if (task != null && !item.done && !item.preview) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Auto-schedule", Modifier.weight(1f))

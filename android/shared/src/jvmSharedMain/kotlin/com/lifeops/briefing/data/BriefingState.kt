@@ -35,7 +35,8 @@ data class AttentionReason(
  * it; the widget falls back to day-only when it's absent rather than
  * hiding the event. */
 data class NotableEvent(val title: String, val date: String, val weekday: String, val start: String? = null)
-data class YnabCategoryBalance(val name: String, val dollars: Int)
+/** [dollars] is what is available; [budgeted] is what was assigned this month, when the source says. */
+data class YnabCategoryBalance(val name: String, val dollars: Int, val budgeted: Int? = null)
 
 /** In-memory shape of one briefing snapshot -- what BriefingReceiver parses
  * each ntfy "briefing-data" push into, and what the widget UI renders.
@@ -97,6 +98,7 @@ data class BriefingState(
                 put(JSONObject().apply {
                     put("name", c.name)
                     put("dollars", c.dollars)
+                    put("budgeted", c.budgeted)
                 })
             }
         })
@@ -216,7 +218,7 @@ data class BriefingState(
             return (0 until arr.length()).mapNotNull { i ->
                 val c = arr.getJSONObject(i)
                 val name = c.optStringOrNull("name") ?: return@mapNotNull null
-                YnabCategoryBalance(name = name, dollars = c.optInt("dollars"))
+                YnabCategoryBalance(name, c.optInt("dollars"), c.optIntOrNull("budgeted"))
             }
         }
 

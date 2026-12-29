@@ -129,6 +129,7 @@ internal fun TaskPanel(
             if (!done) WaitsFor(shared, synced, actions::setDependencies)
             TextButton(enabled = !busy, onClick = actions::delete) { Text("Delete") }
         }
+        TaskCostRow(shared)
         TaskBreakdown(shared, learning.plan(shared), change = actions::change, finish = actions::finishItem,
             unbreak = actions::undoBreakdown)
         // Files and notes can be added before the task can be started.

@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.TaskCostRow
 import com.lifeops.briefing.progressLabel
 import com.lifeops.briefing.progressOf
 import com.lifeops.briefing.ui.computed
@@ -420,6 +421,7 @@ internal fun TaskPanel(
             Text(fitLabel(it, task.id, tasks), style = MaterialTheme.typography.titleSmall,
                 color = if (it.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
         }
+        TaskCostRow(task)
         TaskBreakdown(task, learning.plan(task),
             change = { commands?.change(task.id, it) },
             finish = { commands?.finishItem(task.id, it) },

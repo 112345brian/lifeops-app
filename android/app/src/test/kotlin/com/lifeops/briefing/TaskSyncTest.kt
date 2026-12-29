@@ -9,6 +9,8 @@ import com.lifeops.briefing.data.hourSets
 import com.lifeops.briefing.data.setHourSettings
 import com.lifeops.briefing.scheduling.defaultChange
 import com.lifeops.briefing.scheduling.nameChange
+import com.lifeops.briefing.sync.costOp
+import com.lifeops.briefing.sync.costValues
 import com.lifeops.briefing.sync.hourOp
 import com.lifeops.briefing.sync.hourValues
 import com.lifeops.briefing.sync.Fetched
@@ -107,6 +109,23 @@ class TaskSyncTest {
         db.setHourSettings(defaultChange(null), now = 150)
         sync()
         assertEquals("", hourValues(cloud.ops).getValue("default").value)
+        assertEquals(false, sync())
+        assertTrue(phoneTasks().isEmpty())
+    }
+
+    @Test
+    fun `planned costs go both ways and the later change wins`() = runBlocking {
+        val costs = CostFile(File(stateFile.parentFile, "costs-test.json").also { it.delete() })
+        fun sync() = runBlocking { TaskSync.sync(db, cloud, stateFile, ++clock * 10, costs = costs) }
+        costs.change(mapOf("c:e:a" to "mine"), now = 100)
+        assertEquals(false, sync())
+        assertEquals("mine", costValues(cloud.ops).getValue("c:e:a").value)
+        cloud.create(listOf(costOp("desk", 200, "c:e:a", "theirs")))
+        assertEquals(true, sync())
+        assertEquals("theirs", costs.values()["c:e:a"])
+        costs.change(mapOf("c:e:a" to ""), now = 300)
+        sync()
+        assertEquals("", costValues(cloud.ops).getValue("c:e:a").value)
         assertEquals(false, sync())
         assertTrue(phoneTasks().isEmpty())
     }

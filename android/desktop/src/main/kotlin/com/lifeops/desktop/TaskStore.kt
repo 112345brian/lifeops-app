@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.sync.costOp
+import com.lifeops.briefing.sync.costValues
 import com.lifeops.briefing.withTotal
 import com.lifeops.briefing.scheduling.ESTIMATE_KEY
 import com.lifeops.briefing.tasks.cleanTitle
@@ -67,6 +69,8 @@ data class TaskList(
     val hourSets: HourSets = HourSets(),
     /** The synced settings as stored; the taste choices are among them. */
     val stored: Map<String, String> = emptyMap(),
+    /** Planned costs shared with the phone, as stored. */
+    val costs: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -365,7 +369,20 @@ class TaskStore(
         // Reading is not a reason to rewrite the only copy.
         if (state != loaded || !stateFile.exists()) state.save(stateFile)
         TaskList(materialize(state.log), hourSets = setsOf(state),
-            stored = hourValues(state.log).mapValues { it.value.value })
+            stored = hourValues(state.log).mapValues { it.value.value },
+            costs = costValues(state.log).mapValues { it.value.value })
+    }
+
+    /** A change to the planned costs; only what differs is written. */
+    fun changeCosts(changes: Map<String, String>) {
+        locked {
+            val state = TaskSyncState.load(stateFile)
+            val known = costValues(state.log)
+            val ops = changes.filter { (key, value) -> (known[key]?.value ?: "") != value }.map { (key, value) ->
+                costOp(state.device, maxOf(now(), (known[key]?.at ?: 0) + 1), key, value)
+            }
+            if (ops.isNotEmpty()) state.merge(ops).save(stateFile)
+        }
     }
 
     /** A change to the steps, items or whose estimate counts. */
