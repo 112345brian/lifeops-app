@@ -6,6 +6,7 @@ import androidx.compose.runtime.produceState
 import com.lifeops.briefing.rememberPlanningHours
 import com.lifeops.briefing.rules.RULES_NOT_RUNNING
 import com.lifeops.briefing.data.ownedFits
+import com.lifeops.briefing.ai.pressedTasks
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.toSync
 import java.time.Instant
@@ -287,10 +288,13 @@ fun TodayScreen(
         if (saved == null || busy == null) null else ownedFits(owned, hours, now, zone, busy)
     }
     val synced = owned.map { it.toSync() }
-    val reasons = liveReasons(data.briefing.quietFor(routines).reasons, synced, verdicts.orEmpty(), flowSavvySet)
+    val pressed = pressedTasks(synced, verdicts.orEmpty())
+    val update = suggestion?.takeIf { verdicts != null && it.current(pressed, now.toEpochMilli(), zone) }?.text
     // A ticked FlowSavvy task has not been sent yet, so it is not asked for here either.
-    val asked = reasons.filterNot { reason -> reason.title?.let { reasonTaskId(it, data.nextTasks.tasks.map { t -> t.id to t.title }) } in sending }
-    val update = suggestion?.takeIf { it.current(open.map { task -> task.first }.toSet(), System.currentTimeMillis()) }?.text
+    val remote = data.nextTasks.tasks.map { it.id to it.title }
+    val ranked = rankSign(data.briefing.quietFor(routines).reasons, synced, verdicts.orEmpty(), shownTasks.events,
+        flowSavvySet, now, zone)
+    val asked = ranked.items.filterNot { reason -> reason.title?.let { reasonTaskId(it, remote) } in sending }
 
     fun openTask(taskId: String) {
         if (owned.any { it.id == taskId }) onOpenTask(taskId) else shownRemote = shownTasks.tasks.find { it.id == taskId }
@@ -355,6 +359,7 @@ fun TodayScreen(
                     briefing = data.briefing.quietFor(routines).copy(reasons = asked),
                     nextTasks = shownTasks,
                     loading = loading || verdicts == null,
+                    oldOverdue = ranked.oldOverdue,
                     notes = taskNotes(synced, verdicts.orEmpty(), LocalDate.now(), zone),
                     notice = "No summary yet.".takeIf { !data.computed && !loading },
                     onComplete = { taskId -> open.firstOrNull { it.first == taskId }?.let { complete(taskId, it.second) } },

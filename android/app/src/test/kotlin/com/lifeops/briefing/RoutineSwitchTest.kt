@@ -266,7 +266,9 @@ class RoutineSwitchTest {
             setOf(
                 "BriefingWidget.kt", "RoutineDao.kt", "RoutineRemoval.kt", "RoutineRules.kt",
                 // Hours names every routine that uses a set, off ones too.
-                "RoutineSwitch.kt", "RoutineLog.kt", "SettingsPages.kt", "SettingsScreen.kt", "SnapshotExport.kt", "WidgetConfigActivity.kt",
+                "RoutineSwitch.kt", "RoutineLog.kt", "SettingsPages.kt",
+                // Puts every built-in in off on a new install.
+                "FirstRun.kt", "SettingsScreen.kt", "SnapshotExport.kt", "WidgetConfigActivity.kt",
             ),
             readers,
         )

@@ -15,7 +15,9 @@ import com.lifeops.briefing.ai.Suggestion
 import com.lifeops.briefing.ui.allCaughtUp
 import com.lifeops.briefing.ui.reasonTaskId
 import com.lifeops.briefing.ui.TaskNote
-import com.lifeops.briefing.ui.liveReasons
+import com.lifeops.briefing.ui.rankSign
+import com.lifeops.briefing.ai.pressedTasks
+import com.lifeops.briefing.data.TodayEvent
 import com.lifeops.briefing.ui.taskNotes
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.scheduling.syncFits
@@ -108,16 +110,34 @@ class TodayLogicTest {
     }
 
     @Test
-    fun anUpdateGoesWithAgeAndWithItsTasks() {
-        val hour = 60 * 60 * 1000L
-        val about = Suggestion("s", 0, "Move it.", listOf("a", "b"))
-        assertTrue(about.current(setOf("b"), hour))
-        assertFalse(about.current(setOf("c"), hour))
-        assertFalse(about.current(setOf("b"), 24 * hour))
-        assertTrue(about.copy(tasks = emptyList()).current(emptySet(), hour))
+    fun aLineLivesOnlyAsLongAsItsReason() {
+        val said = at("2026-12-27T09:00:00").toEpochMilli()
+        fun millis(text: String) = at(text).toEpochMilli()
+        val both = mapOf<String, Long?>("a" to millis("2026-12-27T18:00:00"), "b" to null)
+        val about = Suggestion("s", said, "Move it.", listOf("a", "b"))
+        fun current(pressed: Map<String, Long?>, time: String, line: Suggestion = about) =
+            line.current(pressed, millis(time), zone)
+        assertTrue(current(both, "2026-12-27T12:00:00"))
+        // One done, deleted or with time again is enough.
+        assertFalse(current(both - "b", "2026-12-27T12:00:00"))
+        // Its deadline passed since it was said.
+        assertFalse(current(both, "2026-12-27T19:00:00"))
+        // Already overdue when it was said.
+        assertTrue(current(both + ("a" to millis("2026-12-26T12:00:00")), "2026-12-27T19:00:00"))
+        // Gone at midnight, even one about the plan.
+        assertTrue(current(emptyMap(), "2026-12-27T23:59:00", about.copy(tasks = emptyList())))
+        assertFalse(current(emptyMap(), "2026-12-28T00:00:00", about.copy(tasks = emptyList())))
+        assertFalse(current(both, "2026-12-27T12:00:00", about.copy(text = "  ")))
         assertEquals(about, Suggestion.parse(about.toJson()))
         assertNull(Suggestion.parse(JSONObject().put("asks", org.json.JSONArray()).toString()))
-        assertFalse(Suggestion("s", 1, "  ").current(emptySet(), 1))
+    }
+
+    @Test
+    fun onlyShortAndTightTasksCanStillBeTalkedAbout() {
+        val tight = task("tight", 6, "2026-12-29T00:00:00")
+        val easy = task("easy", 1, "2027-02-01T12:00:00")
+        val done = tight.copy(id = "done", completed = true)
+        assertEquals(setOf("tight"), pressedTasks(listOf(tight, easy, done), fits(tight, easy, done)).keys)
     }
 
     @Test
@@ -150,29 +170,41 @@ class TodayLogicTest {
     }
 
     @Test
-    fun theSignAsksForEachTaskTheListCallsShortOverdueFirst() {
+    fun theSignLeadsWithWhatCanStillBeActedOn() {
         val essay = task("essay", 9, "2026-12-29T00:00:00", "Essay")
         val bank = task("bank", 1, "2026-12-26T12:00:00", "Call the bank")
+        val ancient = task("ancient", 1, "2026-12-01T12:00:00", "Ancient")
+        val tonight = task("tonight", 1, "2026-12-27T23:00:00", "Tonight")
         val easy = task("easy", 1, "2027-02-01T12:00:00", "Easy")
-        val tasks = listOf(essay, bank, easy)
-        val verdicts = fits(essay, bank, easy)
+        val tasks = listOf(easy, tonight, ancient, essay, bank)
+        val verdicts = fits(easy, tonight, ancient, essay, bank)
         fun stored(domain: String, title: String) = AttentionReason(domain, "risk", title, "x")
         val summary = listOf(
-            stored("coursework", "Overdue: Easy"), stored("coursework", "3 tasks due today"),
-            stored("coursework", "Overdue: Theirs"), stored("money", "Money low after plans"),
+            stored("money", "Money low after plans"), stored("coursework", "Overdue: Easy"),
+            stored("coursework", "3 tasks due today"), stored("coursework", "Overdue: Theirs"),
         )
-        val live = liveReasons(summary, tasks, verdicts, remote = true)
-        assertEquals(listOf("Call the bank", "Essay", "Overdue: Theirs", "Money low after plans"), live.map { it.title })
-        assertEquals("Overdue", live[0].recommendedAction)
-        assertEquals("essay", live[1].taskId)
-        assertEquals(verdicts.values.count { it.short }, live.count { it.taskId != null })
-        // Without FlowSavvy, the stored summary's task reasons are only old news.
+        val events = listOf(
+            TodayEvent("Later", "2026-12-27T14:00:00"), TodayEvent("Class", "2026-12-27T12:30:00"),
+            TodayEvent("Started", "2026-12-27T11:00:00"), TodayEvent("All day", null),
+        )
+        val sign = rankSign(summary, tasks, verdicts, events, remote = true, at("2026-12-27T12:00:00"), zone)
         assertEquals(
-            listOf("Call the bank", "Essay", "Money low after plans"),
-            liveReasons(summary, tasks, verdicts, remote = false).map { it.title },
+            listOf("Call the bank", "Essay", "Overdue: Theirs", "Class", "Tonight", "Money low after plans"),
+            sign.items.map { it.title },
         )
-        // With nothing kept here, FlowSavvy's are all there is.
-        assertEquals(summary, liveReasons(summary, emptyList(), emptyMap(), remote = true))
+        assertEquals(1, sign.oldOverdue)
+        assertEquals(7, sign.count)
+        assertEquals("Overdue", sign.items[0].recommendedAction)
+        assertEquals("essay", sign.items[1].taskId)
+        // Every task the list calls short is in the count.
+        assertEquals(verdicts.values.count { it.short }, sign.items.count { it.taskId in setOf("bank", "essay") } + sign.oldOverdue)
+        // Without FlowSavvy, the stored summary's task reasons are only old news.
+        val own = rankSign(summary, tasks, verdicts, emptyList(), remote = false, at("2026-12-27T12:00:00"), zone)
+        assertEquals(listOf("Call the bank", "Essay", "Tonight", "Money low after plans"), own.items.map { it.title })
+        // With nothing kept here, FlowSavvy's are all there is, still ahead of money.
+        val theirs = rankSign(summary, emptyList(), emptyMap(), emptyList(), remote = true, at("2026-12-27T12:00:00"), zone)
+        assertEquals("Money low after plans", theirs.items.last().title)
+        assertEquals(4, theirs.count)
     }
 
     @Test

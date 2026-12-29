@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -87,6 +88,8 @@ fun TodaySummary(
     routines: List<RoutineLane> = emptyList(),
     reasonActions: (AttentionReason) -> RowActions = { RowActions() },
     footer: String? = null,
+    /** Overdue tasks too old to lead the sign, counted after what is in [briefing]; see [rankSign]. */
+    oldOverdue: Int = 0,
     /** Due date and size under each task, by id; see [taskNotes]. */
     notes: Map<String, TaskNote> = emptyMap(),
     /** The model's update as markdown, already known to be current. */
@@ -105,7 +108,7 @@ fun TodaySummary(
             missing.forEach { MissingRow(it) }
         }
         Column {
-            AttentionSign(briefing, nextTasks, loading, notice, reasonActions, update, refresh, missing.isEmpty())
+            AttentionSign(briefing, oldOverdue, nextTasks, loading, notice, reasonActions, update, refresh)
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (columns) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -128,14 +131,6 @@ fun TodaySummary(
     }
 }
 
-private fun headline(count: Int): String = when (count) {
-    0 -> "Nothing needs you"
-    1 -> "One thing needs you"
-    2 -> "Two things need you"
-    3 -> "Three things need you"
-    else -> "$count things need you"
-}
-
 /**
  * The yellow sign. With an update from the model it has two pages, the update
  * first; a swipe that no row takes turns them, and so do the dots.
@@ -143,13 +138,13 @@ private fun headline(count: Int): String = when (count) {
 @Composable
 private fun AttentionSign(
     briefing: BriefingState,
+    oldOverdue: Int,
     nextTasks: NextTasksState,
     loading: Boolean,
     notice: String?,
     actionsFor: (AttentionReason) -> RowActions,
     update: String?,
     refresh: (@Composable () -> Unit)?,
-    allSeen: Boolean,
 ) {
     val ink = MaterialTheme.colorScheme.onPrimaryContainer
     val paged = update != null
@@ -181,7 +176,7 @@ private fun AttentionSign(
                     update?.let { Text(markdownText(it), fontSize = 22.sp, lineHeight = 27.sp, fontWeight = FontWeight.Black) }
                 }
             } else {
-                Mechanical(briefing, nextTasks, loading, notice, actionsFor, allSeen)
+                Mechanical(briefing, oldOverdue, nextTasks, loading, notice, actionsFor)
             }
             if (paged || refresh != null) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -210,68 +205,59 @@ private fun AttentionSign(
     }
 }
 
-/** How many things need you, and each one. */
+/** The first thing to act on, big, and how many more; only the date when there is nothing. */
 @Composable
 private fun Mechanical(
     briefing: BriefingState,
+    oldOverdue: Int,
     nextTasks: NextTasksState,
     loading: Boolean,
     notice: String?,
     actionsFor: (AttentionReason) -> RowActions,
-    allSeen: Boolean,
 ) {
     val ink = MaterialTheme.colorScheme.onPrimaryContainer
-    Column {
-        Text(
-            // Before the first load, an empty list says nothing about what is due.
-            when {
-                loading && briefing.reasons.isEmpty() -> "Loading"
-                notice != null -> "Not synced yet"
-                else -> headline(briefing.reasons.size)
-            },
-            Modifier.padding(top = 16.dp, bottom = 12.dp).semantics { heading() },
-            fontSize = 34.sp,
-            lineHeight = 36.sp,
-            fontWeight = FontWeight.Black,
-        )
-        fun rule() = Modifier.fillMaxWidth()
-        if (loading && briefing.reasons.isEmpty()) {
-            // Nothing to say yet.
-        } else if (notice != null || briefing.reasons.isEmpty()) {
-            val line = notice ?: nextUp(nextTasks) ?: "You are clear.".takeIf { allSeen }
-            if (line != null) {
-                HorizontalDivider(rule(), thickness = 3.dp, color = ink)
-                Text(line, Modifier.padding(vertical = 12.dp), fontWeight = FontWeight.Bold)
-            }
-        } else {
-            // Keyed rows here and below: a swipe belongs to its item, not to
-            // whatever moves into that position when the list changes.
-            briefing.reasons.take(SIGN_ROWS).forEach { reason ->
-                key(reason.domain, reason.taskId ?: reason.title) {
-                    HorizontalDivider(rule(), thickness = 3.dp, color = ink)
-                    val actions = actionsFor(reason)
-                    val title = reason.title ?: reason.domain.replaceFirstChar { it.uppercase() }
+    @Composable
+    fun big(text: String, modifier: Modifier = Modifier) = Text(
+        text, modifier.semantics { heading() }, fontSize = 34.sp, lineHeight = 36.sp, fontWeight = FontWeight.Black,
+        maxLines = 3, overflow = TextOverflow.Ellipsis,
+    )
+    @Composable
+    fun small(text: String) = Text(text, Modifier.padding(vertical = 8.dp), fontWeight = FontWeight.Bold)
+    val first = briefing.reasons.firstOrNull()
+    Column(Modifier.padding(top = 12.dp)) {
+        when {
+            first != null -> {
+                // Keyed: a swipe belongs to its item, not to whatever takes its place.
+                key(first.domain, first.taskId ?: first.title) {
+                    val actions = actionsFor(first)
+                    val title = first.title ?: first.domain.replaceFirstChar { it.uppercase() }
                     SwipeRow(onDone = actions.onDone, onSkip = actions.onSkip) {
                         Row(
                             Modifier.fillMaxWidth().background(signColor()).opens(title, actions.onOpen),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
-                                Text(title, fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.ExtraBold)
-                                reason.recommendedAction?.let { Text(it, fontSize = 12.5.sp) }
+                            Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                                big(title)
+                                first.recommendedAction?.let { Text(it, fontWeight = FontWeight.Bold) }
                             }
                             actions.onDone?.let { RoundCheck(actions.done, ink, "Done: $title", it) }
                         }
                     }
                 }
+                val more = briefing.reasons.size - 1 + oldOverdue
+                if (more > 0) small("+$more more")
             }
-            val more = briefing.reasons.size - SIGN_ROWS
-            if (more > 0) Text("+$more more", Modifier.padding(vertical = 8.dp), fontWeight = FontWeight.Bold)
+            oldOverdue > 0 -> big("$oldOverdue overdue")
+            // Unknown is not the same as clear.
+            loading -> small("Loading")
+            notice != null -> {
+                big("Not synced yet")
+                small(notice)
+            }
+            else -> nextUp(nextTasks)?.let { small(it) }
         }
     }
 }
-
-private const val SIGN_ROWS = 6
 
 private fun Modifier.opens(title: String, onOpen: (() -> Unit)?): Modifier =
     if (onOpen == null) this else clickable(onClickLabel = "Open $title", onClick = onOpen)

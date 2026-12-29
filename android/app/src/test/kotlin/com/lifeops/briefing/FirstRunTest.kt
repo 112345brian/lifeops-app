@@ -10,6 +10,7 @@ import java.time.Duration
 import java.time.LocalDateTime
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -27,7 +28,19 @@ class FirstRunTest {
         .addCallback(FirstRun.databaseCallback(context)).allowMainThreadQueries().build().also { opened += it }
 
     @After
-    fun tearDown() = opened.forEach { it.close() }
+    fun tearDown() {
+        opened.forEach { it.close() }
+        forgetAppDatabase()
+    }
+
+    /** The app's one database outlives a test, so one test's hours would be another's. */
+    @Before
+    fun forgetAppDatabase() {
+        LifeOpsDatabase::class.java.getDeclaredField("instance").apply { isAccessible = true }.let { field ->
+            (field.get(null) as LifeOpsDatabase?)?.close()
+            field.set(null, null)
+        }
+    }
 
     private fun asks() = context.getSharedPreferences("first_run", 0).getBoolean("askSetup", false)
 

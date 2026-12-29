@@ -52,12 +52,15 @@ internal fun AttentionHeader(
     signLines: List<String>,
 ) {
     if (state.attentionState == null) return
+    // A good day has no badge, and no sign at all with nothing else to say.
+    val quiet = state.attentionState.equals("ok", ignoreCase = true)
+    if (quiet && state.reasons.isEmpty() && signLines.isEmpty()) return
     Column {
         Column(
             modifier = GlanceModifier.fillMaxWidth().cornerRadius(10.dp).background(Sign.Header)
                 .padding(horizontal = 10.dp, vertical = if (compact) 2.dp else 6.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!quiet) Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "${state.attentionSymbol ?: "●"} ${state.attentionLabel ?: state.attentionState!!.uppercase()}",
                     style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (BASE_BADGE_FONT_SP * scale).sp,

@@ -3,7 +3,15 @@ package com.lifeops.briefing
 import androidx.compose.ui.graphics.Color
 import androidx.glance.color.ColorProvider
 import androidx.glance.unit.ColorProvider
+import com.lifeops.briefing.data.AttentionReason
 import com.lifeops.briefing.data.BriefingState
+import com.lifeops.briefing.data.OwnedTaskEntity
+import com.lifeops.briefing.data.ownedFits
+import com.lifeops.briefing.scheduling.TimeSpan
+import com.lifeops.briefing.scheduling.WorkHours
+import com.lifeops.briefing.ui.rankSign
+import java.time.Instant
+import java.time.ZoneId
 import com.lifeops.briefing.data.GymRing
 import com.lifeops.briefing.ui.Signboard
 
@@ -31,10 +39,33 @@ internal fun quietGym(state: BriefingState, gym: GymRing?): BriefingState {
     return state.without(setOf("gym"))
 }
 
+private const val WIDGET_REASONS = 6
+
+/**
+ * The widget's reasons in the Today sign's order, see [rankSign]. Events are left out,
+ * as the widget lists them already. [remote] is whether there is a FlowSavvy.
+ */
+internal fun BriefingState.ranked(
+    owned: List<OwnedTaskEntity>, hours: WorkHours, busy: List<TimeSpan>, remote: Boolean,
+    now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(),
+): BriefingState {
+    // Nothing worked out yet stays nothing.
+    if (attentionState == null) return this
+    val tasks = owned.map { it.toSync() }
+    val items = rankSign(reasons, tasks, ownedFits(owned, hours, now, zone, busy), emptyList(), remote, now, zone).items
+    // Each other domain stays, for its tile's colour.
+    val shown = (items.take(WIDGET_REASONS) + items.filter { it.domain != "coursework" }).distinct()
+    return if (shown == reasons) this else withReasons(shown)
+}
+
 /** Drops the reasons for [domains] and re-derives the header from what is left. */
 internal fun BriefingState.without(domains: Set<String>): BriefingState {
     val kept = reasons.filterNot { it.domain in domains }
-    if (kept.size == reasons.size) return this
+    return if (kept.size == reasons.size) this else withReasons(kept)
+}
+
+/** [kept] as the reasons, with the header worked out from them. */
+private fun BriefingState.withReasons(kept: List<AttentionReason>): BriefingState {
     val worst = kept.maxByOrNull { SEVERITY_RANK[it.severity] ?: 0 }
     val severity = worst?.severity ?: "ok"
     return copy(

@@ -71,7 +71,7 @@ import com.lifeops.briefing.ui.TodaySummary
 import com.lifeops.briefing.ui.MissingSource
 import com.lifeops.briefing.ui.RowActions
 import com.lifeops.briefing.ui.reasonTaskId
-import com.lifeops.briefing.ui.liveReasons
+import com.lifeops.briefing.ui.rankSign
 import com.lifeops.briefing.ui.taskNotes
 import com.lifeops.briefing.scheduling.syncFits
 import com.lifeops.briefing.scheduling.comingUp
@@ -250,8 +250,10 @@ private fun TodayPage(
         syncFits(shared, hours, at, zone, state.snapshot?.busyTime().orEmpty())
     }
     val remoteTasks = flowSavvy || state.tasks.tasks.isNotEmpty()
-    val briefing = summary.copy(reasons = liveReasons(summary.reasons, shared, verdicts.orEmpty(), remoteTasks)
-        .filterNot { reason -> reason.title?.let { reasonTaskId(it, state.tasks.tasks.map { t -> t.id to t.title }) } in ticks.sending })
+    val ranked = rankSign(summary.reasons, shared, verdicts.orEmpty(), next.events, remoteTasks, at, zone)
+    val theirs = state.tasks.tasks.map { it.id to it.title }
+    val briefing = summary.copy(reasons = ranked.items
+        .filterNot { reason -> reason.title?.let { reasonTaskId(it, theirs) } in ticks.sending })
     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         ticks.title?.let { title ->
@@ -267,6 +269,7 @@ private fun TodayPage(
             nextTasks = shown,
             notice = "Waiting for the phone's first sync.".takeIf { state.snapshot == null },
             loading = verdicts == null,
+            oldOverdue = ranked.oldOverdue,
             notes = taskNotes(shared, verdicts.orEmpty(), now.toLocalDate(), zone),
             completingTaskId = completingTaskId,
             onComplete = complete?.let { ::tick },

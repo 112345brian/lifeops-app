@@ -10,6 +10,8 @@ import com.lifeops.briefing.taste.Choice
 import com.lifeops.briefing.taste.remembering
 import com.lifeops.briefing.taste.tasteNote
 import com.lifeops.briefing.ai.askSummary
+import com.lifeops.briefing.ai.pressedTasks
+import com.lifeops.briefing.ui.computed
 import com.lifeops.briefing.scheduling.syncFits
 import com.lifeops.briefing.scheduling.including
 import com.lifeops.briefing.ai.provider
@@ -208,8 +210,15 @@ fun main() = application {
         }
 
         LifeOpsTheme {
+            // Read again each minute, so a line leaves at midnight or a deadline with nothing else changing.
+            val minute = System.currentTimeMillis() / 60_000
+            val pressed by computed(shared.tasks, shared.hourSets, config.hoursPerDay, config.hoursByDay, state.snapshot, minute, initial = null) {
+                val zone = ZoneId.systemDefault()
+                pressedTasks(shared.tasks, syncFits(shared.tasks, config.workHours.including(shared.hourSets),
+                    Instant.now(), zone, state.snapshot?.busyTime().orEmpty()))
+            }
             val shownSuggestion = suggestion?.takeIf { note ->
-                note.current(shared.tasks.filterNot { it.completed }.map { it.id }.toSet(), System.currentTimeMillis())
+                pressed?.let { note.current(it, System.currentTimeMillis()) } == true
             }?.text
             DesktopApp(
                 state = state,
