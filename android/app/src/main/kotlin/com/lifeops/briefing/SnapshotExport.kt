@@ -83,6 +83,7 @@ object SnapshotExport {
                 rules = ruled.forSnapshot(),
                 calendar = events,
                 calendarOn = on,
+                calendars = if (PhoneCalendar.canWrite(context)) PhoneCalendar.counted(context).filter { it.writable } else emptyList(),
                 later = later(context),
             )
             send(context, remote, snapshot)

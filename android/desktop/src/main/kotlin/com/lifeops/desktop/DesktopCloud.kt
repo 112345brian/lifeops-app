@@ -2,6 +2,7 @@ package com.lifeops.desktop
 
 import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.sync.CompletionMove
+import com.lifeops.briefing.sync.EventRequest
 import com.lifeops.briefing.data.SNAPSHOT_FILE_NAME
 import com.lifeops.briefing.sync.FirebaseProject
 import com.lifeops.briefing.sync.Firestore
@@ -110,6 +111,32 @@ class DesktopCloud(
         return waiting.size
     }
 
+    private val eventsFile = File(dir, "event-requests.jsonl")
+    private val eventsSentFile = File(dir, "event-requests-sent")
+
+    /** Calendar changes asked for here, oldest first. */
+    fun eventRequests(): List<EventRequest> = if (!eventsFile.isFile) emptyList() else
+        eventsFile.readLines().mapNotNull(EventRequest::parse)
+
+    /** Those older than a month have long reached the phone, or never will, and are dropped. */
+    @Synchronized
+    fun requestEvent(request: EventRequest) {
+        val kept = eventRequests().filter { request.at - it.at < 31 * 86_400_000L }
+        writeAtomically(eventsFile, (kept + request).joinToString("") { it.toLine() + "\n" })
+    }
+
+    private fun sendEventRequests(remote: Firestore): Int {
+        val sent = if (eventsSentFile.isFile) eventsSentFile.readLines().toSet() else emptySet()
+        val waiting = eventRequests().filter { "${remote.id} ${it.id}" !in sent }
+        var done = sent
+        waiting.forEach {
+            remote.eventRequest(it)
+            done = done + "${remote.id} ${it.id}"
+            writeAtomically(eventsSentFile, done.joinToString("\n"))
+        }
+        return waiting.size
+    }
+
     private val defsFile = File(dir, "routine-defs.jsonl")
     private val defsSentFile = File(dir, "routine-defs-sent")
 
@@ -187,7 +214,7 @@ class DesktopCloud(
                 announced = true
             }
             // Changes made here reach a closed app; quietly, as they need no answer.
-            if (store.sync(remote) + sendRoutineDefs(remote) + sendRoutineEdits(remote) + sendMoves(remote) > 0) push(urgent = false)
+            if (store.sync(remote) + sendRoutineDefs(remote) + sendRoutineEdits(remote) + sendMoves(remote) + sendEventRequests(remote) > 0) push(urgent = false)
             // Files from the phone; then tell it what is here now.
             AttachmentStore(dir).pull(remote)
             val current = told()

@@ -59,6 +59,8 @@ import com.lifeops.briefing.scheduling.todayEvents
 import java.time.ZoneId
 import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.sync.CompletionMove
+import com.lifeops.briefing.sync.EventRequest
+import com.lifeops.briefing.sync.withEventRequests
 import com.lifeops.briefing.sync.withMoves
 import com.lifeops.briefing.data.cadenceLabel
 import com.lifeops.briefing.data.isoLocalDateTime
@@ -135,7 +137,15 @@ fun DesktopApp(
     routineDefs: List<RoutineDef> = emptyList(),
     /** A null routine is a new one. */
     onRoutineDef: ((routine: String?, was: RoutineShape?, shape: RoutineShape) -> Unit)? = null,
+    /** Calendar changes asked for here; shown until the phone's data is newer. */
+    eventRequests: List<EventRequest> = emptyList(),
+    /** Null when the phone cannot be asked, as in a preview. */
+    onEventRequest: ((EventRequest) -> Unit)? = null,
 ) {
+    // Everything below counts an event asked for here as taken time.
+    val state = remember(state, eventRequests) {
+        state.copy(snapshot = state.snapshot?.withEventRequests(eventRequests))
+    }
     val scope = rememberCoroutineScope()
     val ticks = remember { Ticks(scope) }
     val phone = state.snapshot?.withMoves(completionMoves)?.withRoutineDefs(routineDefs)
@@ -192,7 +202,7 @@ fun DesktopApp(
                                 }
                             })
                         Page.CALENDAR -> CalendarPage(shared.tasks, state.snapshot, config.workHours.including(shared.hourSets),
-                            undoable, onOpenTask = { opened = it; onPage(Page.TASKS) })
+                            undoable, onOpenTask = { opened = it; onPage(Page.TASKS) }, onEventRequest = onEventRequest)
                         Page.ROUTINES -> phone?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit, onMoveDone, onRoutineDef, shortcuts) } ?: NothingYet()
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours,
                             routines = state.snapshot?.routines.orEmpty().map { it.title to it.window },

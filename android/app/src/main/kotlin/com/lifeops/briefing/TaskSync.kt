@@ -53,7 +53,7 @@ object TaskSync {
         try {
             // Tasks from the computer reach widgets and alerts now, not at the next tick.
             syncAndTell(LifeOpsDatabase.getInstance(context), remote, stateFile(context),
-                costs = PhoneCosts.file(context)) {
+                costs = PhoneCosts.file(context), events = EventInbox(context)) {
                 localTasksChanged(context)
             }
             PhoneCloud.succeeded(context)
@@ -73,11 +73,12 @@ object TaskSync {
         stateFile: File,
         now: Long = System.currentTimeMillis(),
         costs: CostFile? = null,
+        events: EventInbox? = null,
         tell: suspend () -> Unit,
     ) {
         var changed = false
         try {
-            withContext(Dispatchers.IO) { sync(db, remote, stateFile, now, { changed = true }, costs) }
+            withContext(Dispatchers.IO) { sync(db, remote, stateFile, now, { changed = true }, costs, events) }
         } finally {
             if (changed) tell()
         }
@@ -125,6 +126,7 @@ object TaskSync {
         now: Long = System.currentTimeMillis(),
         onChange: () -> Unit = {},
         costs: CostFile? = null,
+        events: EventInbox? = null,
     ): Boolean = mutex.withLock {
         var changed = false
         val table = tableStamp(db)
@@ -136,7 +138,7 @@ object TaskSync {
                 throw SyncException("Wrong sync key, or the computer has not synced yet")
             }
             shareOps(remote, since, take = { fetched ->
-                val merged = apply(db, remote.id, fetched, stateFile, table, now, costs) { changed = true }
+                val merged = apply(db, remote.id, fetched, stateFile, table, now, costs, events) { changed = true }
                 state = merged
                 if (changed) onChange()
                 merged.unsent(remote.id)
@@ -152,7 +154,7 @@ object TaskSync {
     /** Takes [fetched] into the table and the state file; [changed] is called for any difference. */
     private suspend fun apply(
         db: LifeOpsDatabase, remoteId: String, fetched: Fetched, stateFile: File, table: Int, now: Long,
-        costs: CostFile?, changed: () -> Unit,
+        costs: CostFile?, events: EventInbox?, changed: () -> Unit,
     ): TaskSyncState {
         // Before the cursor is saved, so a crash fetches them again; applying twice does nothing.
         // Before the windows, so that one set on a new routine finds it.
@@ -166,6 +168,8 @@ object TaskSync {
             db.routineDao().upsert(routine.copy(constraintsJson = constraints))
             changed()
         }
+        // Called with nothing new too, so that waiting requests are tried again.
+        if (events?.take(fetched.eventRequests) == true) changed()
         fetched.completionMoves.sortedBy { it.at }.forEach { move ->
             if (RoutineLog.moveTo(db, move.routine, move.from, move.to)) changed()
         }

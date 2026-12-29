@@ -92,6 +92,7 @@ fun main() = application {
 
         var routineEdits by remember { mutableStateOf(cloud.routineEdits()) }
         var completionMoves by remember { mutableStateOf(cloud.completionMoves()) }
+        var eventRequests by remember { mutableStateOf(cloud.eventRequests()) }
         var routineDefs by remember { mutableStateOf(cloud.routineDefs()) }
 
         var breakdowns by remember { mutableStateOf(DesktopBreakdowns()) }
@@ -296,6 +297,16 @@ fun main() = application {
                 completingTaskId = completing,
                 routineEdits = routineEdits,
                 completionMoves = completionMoves,
+                eventRequests = eventRequests,
+                onEventRequest = { request ->
+                    scope.launch {
+                        eventRequests = withContext(Dispatchers.IO) {
+                            runCatching { cloud.requestEvent(request) }
+                            cloud.eventRequests()
+                        }
+                        syncNow()
+                    }
+                },
                 shortcuts = shortcuts,
                 routineDefs = routineDefs,
                 onRoutineDef = { routine, was, shape ->
