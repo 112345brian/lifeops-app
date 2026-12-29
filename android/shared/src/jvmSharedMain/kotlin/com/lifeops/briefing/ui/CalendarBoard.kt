@@ -283,8 +283,9 @@ private fun Details(item: CalItem, host: CalendarHost, zone: ZoneId, onTick: () 
                     if (!item.preview) TaskCostRow(task)
                 } else {
                     val day = start.toLocalDate()
-                    CostRow(eventCostItem(day, item.title), item.title, day,
-                        if (item.allDay) null else start.hour * 60 + start.minute)
+                    val minute = if (item.allDay) null else start.hour * 60 + start.minute
+                    CostRow(eventCostItem(day, item.title), item.title, day, minute,
+                        minute?.let { it + item.span.duration.toMinutes().toInt() })
                 }
                 if (task != null && !item.done && !item.preview) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

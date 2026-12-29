@@ -45,13 +45,15 @@ data class PlannedCost(
     val txn: String? = null,
     /** What ✨ had proposed, to compare with what the user kept. */
     val suggested: Int? = null,
+    /** End, in minutes after [day]'s midnight, past 1440 when it runs into the next day. */
+    val endMinute: Int? = null,
 ) {
     /** The best figure there is for what this cost. */
     val amount: Int get() = spent ?: dollars
 
     fun encode(): String = JSONObject().put("usd", dollars).put("cat", category).put("day", day.toString())
         .putOpt("min", minute).put("title", title).also { if (paid) it.put("paid", true) }
-        .putOpt("spent", spent).putOpt("payee", payee).putOpt("txn", txn).putOpt("sug", suggested).toString()
+        .putOpt("spent", spent).putOpt("payee", payee).putOpt("txn", txn).putOpt("sug", suggested).putOpt("end", endMinute).toString()
 
     companion object {
         fun decode(item: String, value: String): PlannedCost? = try {
@@ -64,6 +66,7 @@ data class PlannedCost(
                 if (o.has("payee")) o.getString("payee") else null,
                 if (o.has("txn")) o.getString("txn") else null,
                 if (o.has("sug")) o.getInt("sug") else null,
+                if (o.has("end")) o.getInt("end") else null,
             )
         } catch (e: JSONException) {
             null
@@ -121,13 +124,17 @@ fun plannedCosts(
     return storedCosts(values).mapNotNull { cost ->
         if (!cost.item.startsWith("t:")) return@mapNotNull cost
         val task = byId[cost.item.removePrefix("t:")] ?: return@mapNotNull null
-        val day = (task.pinned.firstOrNull()?.start
-            ?: task.deadlineEpochMillis?.let(java.time.Instant::ofEpochMilli))?.atZone(zone)?.toLocalDate()
+        val pin = task.pinned.firstOrNull()
+        val day = (pin?.start ?: task.deadlineEpochMillis?.let(java.time.Instant::ofEpochMilli))?.atZone(zone)?.toLocalDate()
+        // A locked block gives the task's hours.
+        val minute = pin?.start?.atZone(zone)?.let { it.hour * 60 + it.minute }
         // A task with no date of its own that was not done yesterday is still ahead.
         cost.copy(
             title = task.title,
             day = day ?: if (task.completed) cost.day else maxOf(cost.day, today),
             paid = cost.paid || task.completed,
+            minute = minute,
+            endMinute = if (minute == null) null else minute + pin!!.duration.toMinutes().toInt(),
         )
     }.sortedWith(compareBy<PlannedCost> { it.day }.thenBy { it.minute ?: END_OF_DAY }.thenBy { it.item })
 }

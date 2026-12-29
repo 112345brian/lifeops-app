@@ -13,7 +13,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import com.lifeops.briefing.datedCosts
+import com.lifeops.briefing.tonight
+import kotlinx.coroutines.delay
+import java.time.LocalDateTime
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.rememberScrollState
@@ -91,7 +97,7 @@ private fun Figures(fit: CostFit) {
 
 /** The cost of one event or task: its amount, the category that pays, and whether that is enough. */
 @Composable
-fun CostRow(item: String, title: String, day: LocalDate, minute: Int? = null) {
+fun CostRow(item: String, title: String, day: LocalDate, minute: Int? = null, endMinute: Int? = null) {
     val host = LocalCosts.current ?: return
     val saved = host.values[costKey(item)]?.takeIf { it.isNotEmpty() }?.let { PlannedCost.decode(item, it) }
     var open by remember(item) { mutableStateOf(false) }
@@ -113,7 +119,8 @@ fun CostRow(item: String, title: String, day: LocalDate, minute: Int? = null) {
     val typed = amount.toIntOrNull()
     // What was matched stays with the cost when the rest is edited.
     val draft = typed?.let {
-        PlannedCost(item, title, it, category.trim(), day, minute, paid, saved?.spent, saved?.payee, saved?.txn, suggested)
+        PlannedCost(item, title, it, category.trim(), day, minute, paid, saved?.spent, saved?.payee, saved?.txn, suggested,
+            endMinute)
     }
     val typedBudget = budget.toIntOrNull()?.takeIf { category.isNotBlank() }
     val changes = buildMap {
@@ -319,6 +326,27 @@ fun TodayCosts(modifier: Modifier = Modifier) {
                         color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                     )
                 }
+            }
+        }
+    }
+}
+
+/** "Budget for tonight: $120" around a budgeted event; a tap shows each. */
+@Composable
+fun TonightBudget(modifier: Modifier = Modifier) {
+    val host = LocalCosts.current ?: return
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(Unit) { while (true) { delay(30_000); now = LocalDateTime.now() } }
+    var each by remember { mutableStateOf(false) }
+    val costs = remember(host.values, host.tasks, now.toLocalDate()) { datedCosts(host.values, host.tasks, now) }
+    val shown = tonight(costs, now) ?: return
+    Column(modifier.fillMaxWidth().clickable { each = !each }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("${shown.title}: ${dollars(shown.dollars)}", style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary)
+        if (each) shown.events.forEach {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(it.title, Modifier.weight(1f), maxLines = 1)
+                Text(dollars(it.dollars))
             }
         }
     }
