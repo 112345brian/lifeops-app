@@ -6,10 +6,12 @@ import com.lifeops.briefing.sync.withMoves
 import com.lifeops.briefing.scheduling.TimeSpan
 import androidx.compose.runtime.collectAsState
 import com.lifeops.briefing.ai.Refresher
-import com.lifeops.briefing.ai.judgePrompt
 import com.lifeops.briefing.taste.Choice
 import com.lifeops.briefing.taste.remembering
 import com.lifeops.briefing.taste.tasteNote
+import com.lifeops.briefing.ai.askSummary
+import com.lifeops.briefing.scheduling.syncFits
+import com.lifeops.briefing.scheduling.including
 import com.lifeops.briefing.ai.provider
 import java.time.Instant
 import java.time.ZoneId
@@ -221,8 +223,15 @@ fun main() = application {
                         reload = { syncNow(freshSnapshot = true); reload() },
                         judge = {
                             val zone = ZoneId.systemDefault()
-                            val prompt = judgePrompt(store.list().tasks, state.snapshot?.calendar.orEmpty(), Instant.now(), zone)
-                            ai.provider().complete(prompt + tasteNote(store.storedHours()), 400)
+                            val list = store.list()
+                            val now = Instant.now()
+                            val hours = config.workHours.including(list.hourSets)
+                            val fits = syncFits(list.tasks, hours, now, zone,
+                                state.snapshot?.busyTime().orEmpty())
+                            askSummary(list.tasks, state.snapshot?.calendar.orEmpty(), fits, hours, now, zone,
+                                tasteNote(store.storedHours())) {
+                                ai.provider().complete(it, 30)
+                            }
                         },
                         keep = {
                             it.save(TaskStore.defaultStateDir())

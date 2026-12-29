@@ -18,8 +18,6 @@ sealed interface RefreshState {
     data class Done(val suggestion: Suggestion) : RefreshState
 }
 
-private const val MAX_TEXT = 1500
-
 /**
  * Runs one refresh at a time on its own scope, so leaving a screen does not cut
  * it off. The state is only in memory: after a restart it is [RefreshState.Idle],
@@ -37,10 +35,11 @@ class Refresher(
 
     /**
      * [reload] brings in fresh data; its failure does not stop the question.
-     * [judge] asks the model, and [keep] stores an answer that came in time.
+     * [judge] asks the model, and [keep] stores an answer that came in time: a blank
+     * one, which shows nothing, when there is no line to show.
      * Does nothing while a run is under way.
      */
-    fun start(reload: suspend () -> Unit, judge: suspend () -> String, keep: suspend (Suggestion) -> Unit) {
+    fun start(reload: suspend () -> Unit, judge: suspend () -> Summary, keep: suspend (Suggestion) -> Unit) {
         val before = current.value
         if (before == RefreshState.Running || !current.compareAndSet(before, RefreshState.Running)) return
         work.launch {
@@ -50,12 +49,13 @@ class Refresher(
                 val reloading = work.async { reload() }
                 withTimeoutOrNull(reloadTimeoutMs) { reloading.join() }
                 val asking = work.async { judge() }
-                val text = withTimeoutOrNull(judgeTimeoutMs) { asking.await() }
+                val answer = withTimeoutOrNull(judgeTimeoutMs) { asking.await() }
                 end = when {
-                    text == null -> RefreshState.Failed("Timed out").also { asking.cancel() }
-                    text.isBlank() -> RefreshState.Failed("Empty answer")
+                    answer == null -> RefreshState.Failed("Timed out").also { asking.cancel() }
+                    answer.reply?.isBlank() == true -> RefreshState.Failed("Empty answer")
                     else -> {
-                        val suggestion = Suggestion(UUID.randomUUID().toString(), now(), text.trim().take(MAX_TEXT))
+                        val line = answer.reply?.let(::summaryLine).orEmpty()
+                        val suggestion = Suggestion(UUID.randomUUID().toString(), now(), line, answer.tasks)
                         keep(suggestion)
                         RefreshState.Done(suggestion)
                     }

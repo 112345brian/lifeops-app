@@ -33,6 +33,13 @@ fun inTaskOrder(tasks: List<SyncTask>, fits: Map<String, Fit>): List<SyncTask> =
     { it.id }, { it.remainingDurationMillis == 0L }, { listGroup(it.priority) }, { it.placedAfter },
 )
 
+/** The first open tasks in the order listed, once the user has moved any; else none. */
+fun handOrder(tasks: List<SyncTask>, fits: Map<String, Fit>): List<SyncTask> {
+    val open = inTaskOrder(tasks, fits).filter { it.remainingDurationMillis > 0 }
+        .sortedByDescending { listGroup(it.priority) }
+    return if (open.none { it.placedAfter != null }) emptyList() else open.take(10)
+}
+
 /** The heading a task is listed under. */
 fun listGroup(priority: Int): Int = priority.coerceIn(0, PRIORITY_ASAP)
 

@@ -23,7 +23,7 @@ data class Suggestion(
 
     /** Whether Today's sign still shows it: for a day, while what it talks about is open. */
     fun current(open: Set<String>, now: Long): Boolean =
-        text.isNotBlank() && now - at < SHOWN_MS && stillApplies(open)
+        summaryLine(text) != null && now - at < SHOWN_MS && stillApplies(open)
 
     fun save(dir: File) {
         dir.mkdirs()

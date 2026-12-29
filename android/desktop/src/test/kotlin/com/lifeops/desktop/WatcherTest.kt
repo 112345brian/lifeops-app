@@ -82,6 +82,12 @@ class WatcherTest {
         store.add("Laundry", 120, "2027-01-05 22:00")
     }
 
+    /** Two tasks with more work than there is time, so there is a call to make. */
+    private fun pressedTasks() {
+        store.add("Essay", 900, "2027-01-05 22:00")
+        store.add("Laundry", 900, "2027-01-05 22:00")
+    }
+
     private fun busy(title: String = "Shift", until: String = "21:00") {
         calendar = listOf("04", "05").map {
             CalendarEvent(title, TimeSpan(Instant.parse("2027-01-${it}T08:00:00Z"), Instant.parse("2027-01-${it}T$until:00Z")), false, true)
@@ -130,6 +136,7 @@ class WatcherTest {
         File(dir, "asks.jsonl").writeText(Ask("a1", now.toEpochMilli(), id).toLine() + "\n")
         poll()
         assertEquals(listOf(id), Suggestion.load(dir)!!.tasks)
+        store.add("Due", 30, "2027-01-04 22:00")
         File(dir, "asks.jsonl").appendText(Ask("a2", now.toEpochMilli()).toLine() + "\n")
         poll()
         assertEquals(emptyList<String>(), Suggestion.load(dir)!!.tasks)
@@ -463,12 +470,12 @@ class WatcherTest {
     @Test
     fun `asking is answered at once, again and again, without spending the automatic calls`() {
         config = config.copy(batchMinutes = 10, maxCallsPerDay = 0)
-        twoTasks()
+        pressedTasks()
         poll()
         store.ask(null, now.toEpochMilli())
         val first = poll()
         assertEquals(reply, first.asked)
-        assertTrue(messages.single().contains("whole plan"))
+        assertTrue(messages.single().contains("Which of these wins"))
         assertTrue(messages.single().contains("Essay"))
         assertEquals(AskState.ANSWERED, loadStatuses(dir).single().state)
         assertEquals("Move Laundry.", loadStatuses(dir).single().text)
@@ -481,6 +488,32 @@ class WatcherTest {
         poll()
         assertEquals(2, messages.size)
         assertEquals(0, WatchState.load(File(dir, "watch-state.json")).calls)
+    }
+
+    @Test
+    fun `a question with nothing competing is answered without a call`() {
+        twoTasks()
+        poll()
+        store.ask(null, now.toEpochMilli())
+        poll()
+        assertTrue(messages.isEmpty())
+        assertEquals("Nothing competes", loadStatuses(dir).single().text)
+        assertEquals("", Suggestion.load(dir)!!.text)
+        assertEquals(0, WatchState.load(File(dir, "watch-state.json")).manualCalls)
+    }
+
+    @Test
+    fun `a long reply is never shown or sent as it is`() {
+        reply = Reply.Answered("Your essay and your laundry are both short of time this week.")
+        twoTasks()
+        poll()
+        busy()
+        poll()
+        assertEquals("", Suggestion.load(dir)!!.text)
+        store.ask(null, now.toEpochMilli())
+        poll()
+        assertEquals("Nothing competes", loadStatuses(dir).single().text)
+        assertTrue(messages.last().contains("40 characters"))
     }
 
     @Test
@@ -505,7 +538,7 @@ class WatcherTest {
     @Test
     fun `a request that cannot be answered says why`() {
         config = config.copy(maxManualPerDay = 1)
-        twoTasks()
+        pressedTasks()
         poll()
         fun ask(task: String? = null, age: Long = 0): AskStatus {
             val before = loadStatuses(dir).map { it.id }.toSet()
@@ -529,7 +562,7 @@ class WatcherTest {
 
     @Test
     fun `a request that could not start waits, a failed or interrupted one does not`() {
-        twoTasks()
+        pressedTasks()
         poll()
         reply = Reply.NotStarted("busy")
         store.ask(null, now.toEpochMilli())
@@ -637,7 +670,7 @@ class WatcherTest {
     @Test
     fun `more requests in a day than are listed are each answered once`() {
         config = config.copy(maxManualPerDay = 1, maxCallsPerDay = 0)
-        twoTasks()
+        pressedTasks()
         poll()
         repeat(52) { store.ask(null, now.toEpochMilli()) }
         repeat(52) { poll() }

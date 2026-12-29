@@ -1,5 +1,6 @@
 package com.lifeops.briefing.scheduling
 
+import com.lifeops.briefing.ai.judgePrompt
 import com.lifeops.briefing.calendar.todayPlan
 import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.NextTasksState
@@ -18,6 +19,8 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -122,6 +125,14 @@ class ManualOrderTest {
     @Test fun `the next repeat starts where it falls`() {
         val repeating = task("r", 1, placed = "[]").copy(recurrenceJson = Recurrence(1, Recurrence.Unit.DAY).toJson())
         assertNull(nextInstance(repeating, now.toEpochMilli(), ZoneOffset.UTC)!!.placedAfter)
+    }
+
+    @Test fun `the model is told a hand-set order, and only then`() {
+        assertEquals(emptyList<SyncTask>(), handOrder(four, emptyMap()))
+        val moved = four.drag("d", null, "a")
+        assertTrue("set by hand" in judgePrompt(moved, emptyList(), now, ZoneOffset.UTC))
+        assertTrue("d; a; b; c" in judgePrompt(moved, emptyList(), now, ZoneOffset.UTC))
+        assertFalse("set by hand" in judgePrompt(four, emptyList(), now, ZoneOffset.UTC))
     }
 
     @Test fun `a drop is read from the rows around it`() {
