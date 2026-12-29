@@ -22,6 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +69,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.foundation.lazy.items
+import com.lifeops.briefing.ui.SearchField
+import com.lifeops.briefing.ui.matchesSearch
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
@@ -138,8 +143,12 @@ fun TasksPage(
     onOpenLimit: (Limit) -> Unit = {},
     /** Asks the model for an order of the tasks as listed; null when none can be asked. */
     propose: ((List<SyncTask>) -> OrderProposal?)? = null,
+    shortcuts: Shortcuts? = null,
 ) {
     var adding by remember { mutableStateOf(false) }
+    // Null while not searching.
+    var query by remember { mutableStateOf<String?>(null) }
+    var searchFocus by remember { mutableStateOf(0) }
     var editing by remember { mutableStateOf(open) }
     var deleting by remember { mutableStateOf<SyncTask?>(null) }
     var showUpcoming by remember { mutableStateOf(false) }
@@ -210,6 +219,20 @@ fun TasksPage(
             System.currentTimeMillis())?.let { commands?.remember(listOf(it)) }
     }
 
+    LaunchedEffect(shortcuts?.newWanted) {
+        if (shortcuts?.newWanted == true) {
+            shortcuts.newWanted = false
+            if (editing == null) adding = true
+        }
+    }
+    LaunchedEffect(shortcuts?.searchWanted) {
+        if (shortcuts?.searchWanted == true) {
+            shortcuts.searchWanted = false
+            query = query.orEmpty()
+            searchFocus++
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), listState,
             // Room for the add button.
@@ -218,29 +241,49 @@ fun TasksPage(
             item("summary") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Tasks", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    val searched = query
+                    if (searched == null) IconButton(onClick = { query = "" }) {
+                        Icon(Icons.Default.Search, contentDescription = "Search")
+                    } else SearchField(searched, { query = it }, { query = null }, Modifier.width(320.dp), searchFocus)
                 }
-                if (verdicts.isNotEmpty()) {
-                    val short = verdicts.values.count { it.short }
-                    Text(
-                        if (short == 0) "Everything with a deadline fits." else "Not enough time for $short of ${verdicts.size}.",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (short == 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
-                    )
-                }
-                if (tasks.isEmpty()) Text("No tasks yet.")
-                if (propose != null) ProposeOrder(listed, ask = propose, decide = { offered, accepted ->
-                    if (accepted) offered.changes.forEach { (id, edit) -> commands?.change(id, edit) }
-                    commands?.remember(offered.choices(accepted))
-                })
-                if (lists.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = inList == null, onClick = { list = null }, label = { Text("All") })
-                        lists.forEach { name ->
-                            FilterChip(selected = inList == name, onClick = { list = name }, label = { Text(name) })
+                if (query == null) {
+                    if (verdicts.isNotEmpty()) {
+                        val short = verdicts.values.count { it.short }
+                        Text(
+                            if (short == 0) "Everything with a deadline fits." else "Not enough time for $short of ${verdicts.size}.",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (short == 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    if (tasks.isEmpty()) Text("No tasks yet.")
+                    if (propose != null) ProposeOrder(listed, ask = propose, decide = { offered, accepted ->
+                        if (accepted) offered.changes.forEach { (id, edit) -> commands?.change(id, edit) }
+                        commands?.remember(offered.choices(accepted))
+                    })
+                    if (lists.isNotEmpty()) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = inList == null, onClick = { list = null }, label = { Text("All") })
+                            lists.forEach { name ->
+                                FilterChip(selected = inList == name, onClick = { list = name }, label = { Text(name) })
+                            }
                         }
                     }
                 }
             } }
+            val searched = query
+            if (searched != null) {
+                // Everything, whatever list is shown or when it opens: open ones first, then finished.
+                val (unfinished, completed) = inTaskOrder(tasks, verdicts)
+                    .filter { matchesSearch(searched, it.title, it.listName, it.notes) }
+                    .partition { !it.completed }
+                val later = upcoming.mapTo(mutableSetOf()) { it.id }
+                items(unfinished, key = { it.id }) { row(it, later = it.id in later) }
+                if (completed.isNotEmpty()) item("foundDone") {
+                    Text("Completed", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+                }
+                items(completed, key = { it.id }) { row(it) }
+                return@LazyColumn
+            }
             movableRows(movable, heading = { heading ->
                 Column {
                     Text(heading.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
