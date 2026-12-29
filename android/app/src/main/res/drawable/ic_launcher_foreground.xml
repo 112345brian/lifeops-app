@@ -4,11 +4,11 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Before the line: work stacked by priority, all stopping short of the deadline post. -->
+    <!-- An L that turns into an arrow, over the O: LifeOps. -->
     <path
         android:fillColor="#F1F2EE"
-        android:pathData="M30.5,35 h34.0 a1.5,1.5 0 0 1 1.5,1.5 v7.0 a1.5,1.5 0 0 1 -1.5,1.5 h-34.0 a1.5,1.5 0 0 1 -1.5,-1.5 v-7.0 a1.5,1.5 0 0 1 1.5,-1.5 z M30.5,49 h25.0 a1.5,1.5 0 0 1 1.5,1.5 v7.0 a1.5,1.5 0 0 1 -1.5,1.5 h-25.0 a1.5,1.5 0 0 1 -1.5,-1.5 v-7.0 a1.5,1.5 0 0 1 1.5,-1.5 z M30.5,63 h15.0 a1.5,1.5 0 0 1 1.5,1.5 v7.0 a1.5,1.5 0 0 1 -1.5,1.5 h-15.0 a1.5,1.5 0 0 1 -1.5,-1.5 v-7.0 a1.5,1.5 0 0 1 1.5,-1.5 z" />
+        android:pathData="M45.45,34.12 L45.45,59.75 L60.39,59.75 L60.39,46.45 L78.2,61.14 A21.9,21.9 0 0 0 45.45,34.12 Z" />
     <path
         android:fillColor="#FFCC00"
-        android:pathData="M72.5,33 h5.0 a1.5,1.5 0 0 1 1.5,1.5 v39.0 a1.5,1.5 0 0 1 -1.5,1.5 h-5.0 a1.5,1.5 0 0 1 -1.5,-1.5 v-39.0 a1.5,1.5 0 0 1 1.5,-1.5 z" />
+        android:pathData="M29.52,31.88 L42.47,31.88 L42.47,62.74 L63.37,62.74 L63.37,52.78 L83.28,69.21 L63.37,85.64 L63.37,75.68 L29.52,75.68 Z" />
 </vector>
