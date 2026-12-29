@@ -138,7 +138,7 @@ class MainActivity : ComponentActivity() {
                 }
                 when (setup) {
                     true -> SetupScreen { setup = false }
-                    false -> LifeOpsApp(open)
+                    false -> ProvidePhoneCosts { LifeOpsApp(open) }
                     null -> {}
                 }
             }

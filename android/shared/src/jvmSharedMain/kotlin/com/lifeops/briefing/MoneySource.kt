@@ -41,7 +41,7 @@ fun moneySource(
 data class MoneyReport(val atEpochMillis: Long, val reading: MoneyReading?) {
     fun toJson(): JSONObject = JSONObject().put("at", atEpochMillis).also { o ->
         val categories = reading?.categories ?: return@also
-        o.put("categories", JSONArray(categories.map { JSONObject().put("name", it.name).put("dollars", it.dollars) }))
+        o.put("categories", JSONArray(categories.map { JSONObject().put("name", it.name).put("dollars", it.dollars).putOpt("budgeted", it.budgeted) }))
     }
 
     companion object {
@@ -49,7 +49,10 @@ data class MoneyReport(val atEpochMillis: Long, val reading: MoneyReading?) {
             val at = o.getLong("at")
             val categories = o.optJSONArray("categories")?.let { all ->
                 (0 until all.length()).map { all.getJSONObject(it) }
-                    .map { YnabCategoryBalance(it.getString("name"), it.getInt("dollars")) }
+                    .map {
+                        YnabCategoryBalance(it.getString("name"), it.getInt("dollars"),
+                            if (it.has("budgeted")) it.getInt("budgeted") else null)
+                    }
             }
             MoneyReport(at, categories?.let { MoneyReading(it, at) })
         } catch (e: JSONException) {
@@ -59,10 +62,14 @@ data class MoneyReport(val atEpochMillis: Long, val reading: MoneyReading?) {
 }
 
 /** Both sources round and order alike. */
-fun categoryBalances(milliunits: List<Pair<String, Long>>): List<YnabCategoryBalance> =
+fun categoryBalances(
+    milliunits: List<Pair<String, Long>>, budgeted: Map<String, Long> = emptyMap(),
+): List<YnabCategoryBalance> =
     milliunits.filter { it.first.isNotBlank() }
         // Truncating would hide a small overspend as $0.
-        .map { (name, amount) -> YnabCategoryBalance(name, (amount / 1000.0).roundToInt()) }
+        .map { (name, amount) ->
+            YnabCategoryBalance(name, (amount / 1000.0).roundToInt(), budgeted[name]?.let { (it / 1000.0).roundToInt() })
+        }
         .sortedBy { it.name.lowercase() }
 
 // "$1,234.56", "-$5.00" or "-5.00": anything else is refused rather than guessed.
@@ -81,8 +88,11 @@ fun parseConnectorMonth(text: String): List<YnabCategoryBalance>? {
         val amounts = (0 until groups.length()).flatMap { g ->
             val categories = groups.getJSONObject(g).getJSONArray("categories")
             (0 until categories.length()).map { categories.getJSONObject(it) }
-        }.map { it.getString("category_name") to (milliunits(it.getString("available")) ?: return null) }
-        categoryBalances(amounts).takeIf { it.isNotEmpty() }
+        }
+        val available = amounts.map { it.getString("category_name") to (milliunits(it.getString("available")) ?: return null) }
+        val assigned = amounts
+            .mapNotNull { c -> milliunits(c.optString("assigned"))?.let { c.getString("category_name") to it } }.toMap()
+        categoryBalances(available, assigned).takeIf { it.isNotEmpty() }
     } catch (e: JSONException) {
         null
     }

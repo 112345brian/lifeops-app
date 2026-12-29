@@ -131,6 +131,7 @@ internal fun TaskPanel(
                 "Delete" to actions::delete,
             ), enabled = !busy)
         }
+        TaskCostRow(shared)
         TaskBreakdown(shared, learning.plan(shared), change = actions::change, finish = actions::finishItem,
             unbreak = actions::undoBreakdown)
         // Files and notes can be added before the task can be started.

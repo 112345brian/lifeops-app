@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.TaskCostRow
 import com.lifeops.briefing.progressLabel
 import com.lifeops.briefing.progressOf
 import com.lifeops.briefing.ui.computed
@@ -512,6 +513,7 @@ internal fun TaskPanel(
                 "Delete" to onDelete,
             ))
         }
+        TaskCostRow(task)
         TaskBreakdown(task, learning.plan(task),
             change = { commands?.change(task.id, it) },
             finish = { commands?.finishItem(task.id, it) },

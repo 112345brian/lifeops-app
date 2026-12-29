@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.TodayCosts
 import com.lifeops.briefing.ai.orderPrompt
 import com.lifeops.briefing.ai.proposeOrder
 import com.lifeops.briefing.ai.provider
@@ -296,6 +297,7 @@ private fun TodayPage(
                 MissingSource("Allow calendar on your phone", null).takeIf { state.snapshot?.calendarOn == false },
             ),
         )
+        TodayCosts(Modifier.padding(vertical = 4.dp))
     }
 }
 

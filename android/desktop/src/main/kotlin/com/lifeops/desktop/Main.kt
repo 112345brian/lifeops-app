@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import androidx.compose.runtime.CompositionLocalProvider
+import com.lifeops.briefing.ui.LocalCosts
 import com.lifeops.briefing.calendar.locked as lockedTo
 import com.lifeops.briefing.sync.moveOf
 import com.lifeops.briefing.sync.withMoves
@@ -226,6 +228,12 @@ fun main() = application {
             val shownSuggestion = suggestion?.takeIf { note ->
                 pressed?.let { note.current(it, System.currentTimeMillis()) } == true
             }?.text
+            CompositionLocalProvider(LocalCosts provides desktopCosts(shared, config.ai) { changes ->
+                scope.launch {
+                    tasksAfter { changeCosts(changes) }
+                    syncNow()
+                }
+            }) {
             WatchTyping(shortcuts) { DesktopApp(
                 state = state,
                 page = page,
@@ -336,6 +344,7 @@ fun main() = application {
                     }
                 },
             ) }
+            }
         }
     }
 }

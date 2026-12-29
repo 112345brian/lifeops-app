@@ -385,6 +385,7 @@ fun TodayScreen(
                     refresh = { RefreshButton { scope.launch { reload() } } },
                     missing = missing,
                 )
+                TodayCosts(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 TextButton(
                     onClick = {
                         val baseUrl = WidgetConfigStore.getBaseUrl(context)
