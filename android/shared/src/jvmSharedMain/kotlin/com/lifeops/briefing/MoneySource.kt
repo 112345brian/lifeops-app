@@ -97,6 +97,7 @@ fun BriefingState.withMoney(reading: MoneyReading, discretionary: Set<String>): 
         reading.categories.filter { it.name.lowercase() in discretionary }.sumOf { it.dollars }
     },
     moneyAsOfEpochMillis = reading.asOfEpochMillis,
+    moneyCounted = reading.categories.filter { it.name.lowercase() in discretionary }.map { it.name },
 )
 
 /** Every money figure gone, so that nothing draws a money tile or line. */
@@ -106,6 +107,7 @@ fun BriefingState.withoutMoney(): BriefingState = copy(
     discretionaryCurrentDollars = null,
     discretionaryTodayDollars = null,
     moneyAsOfEpochMillis = null,
+    moneyCounted = emptyList(),
     reasons = reasons.filterNot { it.domain == "money" },
 )
 

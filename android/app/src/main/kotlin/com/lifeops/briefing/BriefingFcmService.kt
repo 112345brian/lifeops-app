@@ -94,6 +94,7 @@ internal fun BriefingState.withLocalYnabFallback(existingState: BriefingState?):
         discretionaryCurrentDollars = discretionaryCurrentDollars ?: existingState.discretionaryCurrentDollars,
         moneyAsOfEpochMillis = if (discretionaryCurrentDollars == null) existingState.moneyAsOfEpochMillis else null,
         ynabCategoryBalances = ynabCategoryBalances.ifEmpty { existingState.ynabCategoryBalances },
+        moneyCounted = moneyCounted.ifEmpty { existingState.moneyCounted },
     )
 }
 
