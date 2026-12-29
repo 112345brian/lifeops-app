@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.FirstRun
 import com.lifeops.briefing.completeRemoteTask
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.produceState
@@ -341,7 +342,7 @@ fun TodayScreen(
             } else {
                 askCalendar.launch(Manifest.permission.READ_CALENDAR)
             }
-        }.takeIf { !calendarOn },
+        }.takeIf { !calendarOn && FirstRun.wantsTasks(context) },
         MissingSource("Rule script not running", onOpenSettings).takeIf { rulesStopped },
     )
 

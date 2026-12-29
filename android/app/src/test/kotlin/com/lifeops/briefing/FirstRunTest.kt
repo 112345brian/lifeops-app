@@ -66,18 +66,92 @@ class FirstRunTest {
         assertFalse(asks())
     }
 
+    private val week = DayOfWeek.entries.toSet()
+
+    /** A new install's database, made as a first start makes it. */
+    private fun newInstall(): LifeOpsDatabase {
+        context.deleteDatabase(LifeOpsDatabase.DATABASE_NAME)
+        context.getSharedPreferences("first_run", 0).edit().clear().commit()
+        FirstRun.pending(context)
+        return LifeOpsDatabase.getInstance(context)
+    }
+
+    private suspend fun answer(vararg picks: Pick, hours: Int = 3, days: Set<DayOfWeek> = week) {
+        val before = FirstRun.current(context)
+        FirstRun.save(context, before, SetupAnswers(picks.toSet(), hours, days), changed = {})
+    }
+
+    private suspend fun wroteHours() =
+        LifeOpsDatabase.getInstance(context).hourSettingDao().getAll().any { it.key.startsWith("max") }
+
     @Test
-    fun `the hours and days answered are what planning uses`() = runBlocking {
-        FirstRun.save(context, 5, DayOfWeek.entries.toSet() - DayOfWeek.SUNDAY)
-        val hours = planningHours(context)
-        assertEquals(Duration.ofHours(5), hours.perDay)
-        assertEquals(Duration.ZERO, hours.weekly[DayOfWeek.SUNDAY])
-        assertFalse(asks())
+    fun `a new install starts with nothing picked`() = runBlocking {
+        newInstall()
+        assertEquals(SetupAnswers(emptySet(), 3, week), FirstRun.current(context))
+        assertFalse(FirstRun.wantsTasks(context))
     }
 
     @Test
-    fun `the answer offered writes nothing, so synced hours survive it`() = runBlocking {
-        FirstRun.save(context, 3, DayOfWeek.entries.toSet())
-        assertTrue(LifeOpsDatabase.getInstance(context).hourSettingDao().getAll().none { it.key.startsWith("max") })
+    fun `each pick turns on only its own part`() = runBlocking {
+        val builtIns = RoutineDefaults.ALL.map { it.id }.toSet()
+        for (pick in Pick.entries) {
+            val db = newInstall()
+            answer(pick)
+            assertEquals(pick.name, builtIns - setOfNotNull(pick.routine), db.routineDao().offIds())
+            assertEquals(pick.name, pick == Pick.TASKS, FirstRun.wantsTasks(context))
+            assertFalse(pick.name, wroteHours())
+            assertFalse(pick.name, asks())
+            db.close()
+            forgetAppDatabase()
+        }
+        // Every built-in routine has a pick.
+        assertEquals(builtIns, Pick.entries.mapNotNull { it.routine }.toSet())
+    }
+
+    @Test
+    fun `nothing picked is a plain task app`() = runBlocking {
+        val db = newInstall()
+        answer()
+        assertEquals(RoutineDefaults.ALL.size, db.routineDao().offIds().size)
+        assertFalse(wroteHours())
+    }
+
+    @Test
+    fun `hours are asked for tasks only`() = runBlocking {
+        newInstall()
+        answer(Pick.GYM, hours = 9)
+        assertFalse(wroteHours())
+    }
+
+    @Test
+    fun `the hours and days answered are what planning uses`() = runBlocking {
+        newInstall()
+        answer(Pick.TASKS, hours = 5, days = week - DayOfWeek.SUNDAY)
+        val hours = planningHours(context)
+        assertEquals(Duration.ofHours(5), hours.perDay)
+        assertEquals(Duration.ZERO, hours.weekly[DayOfWeek.SUNDAY])
+    }
+
+    @Test
+    fun `running it again starts from what is in use and can change it`() = runBlocking {
+        val db = newInstall()
+        answer(Pick.TASKS, Pick.GYM, hours = 5, days = week - DayOfWeek.SUNDAY)
+        assertEquals(SetupAnswers(setOf(Pick.TASKS, Pick.GYM), 5, week - DayOfWeek.SUNDAY), FirstRun.current(context))
+        answer(Pick.TASKS, Pick.MEALS, hours = 5, days = week - DayOfWeek.SUNDAY)
+        assertEquals(setOf("gym", "partner", "friends"), db.routineDao().offIds())
+        assertEquals(Duration.ZERO, planningHours(context).weekly[DayOfWeek.SUNDAY])
+    }
+
+    @Test
+    fun `an existing install run again with no change keeps everything`() = runBlocking {
+        // Made before setup existed: routines on, and never asked.
+        val db = newInstall()
+        context.getSharedPreferences("first_run", 0).edit().clear().commit()
+        RoutineDefaults.ALL.forEach { db.routineDao().setOff(it.id, false) }
+        val before = FirstRun.current(context)
+        assertTrue(Pick.TASKS in before.picks)
+        FirstRun.save(context, before, before, changed = {})
+        assertEquals(emptySet<String>(), db.routineDao().offIds())
+        assertFalse(wroteHours())
     }
 }

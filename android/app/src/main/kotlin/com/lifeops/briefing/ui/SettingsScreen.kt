@@ -103,6 +103,7 @@ internal enum class SettingsPage(val title: String) {
     SCRIPTS("Script docs"),
     ROUTINES("Built-in routines"),
     TROUBLESHOOTING("Troubleshooting"),
+    SETUP("Set up"),
 }
 
 /** A short list of what is connected and how it behaves; each row opens its page. */
@@ -115,6 +116,11 @@ fun SettingsScreen(
     var page by rememberSaveable { mutableStateOf(if (hoursAt == null) SettingsPage.HOME else SettingsPage.HOURS) }
     val back = { page = if (page == SettingsPage.CATEGORIES) SettingsPage.YNAB else SettingsPage.HOME }
     if (page != SettingsPage.HOME) BackHandler(onBack = back)
+    // A whole screen with its own scroll and buttons.
+    if (page == SettingsPage.SETUP) {
+        SetupScreen(rerun = true) { page = SettingsPage.HOME }
+        return
+    }
     // Its own scroll position per page, so a page always opens at its top.
     key(page) {
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
@@ -137,6 +143,7 @@ fun SettingsScreen(
                 SettingsPage.SCRIPTS -> ScriptDocs(Modifier.padding(horizontal = 16.dp))
                 SettingsPage.ROUTINES -> Group { BuiltInRoutines(context) }
                 SettingsPage.TROUBLESHOOTING -> TroubleshootingPage(context, onOpenSystem)
+                SettingsPage.SETUP -> {}
             }
         }
     }
@@ -189,6 +196,7 @@ private fun SettingsHome(
         }, Modifier.padding(horizontal = 16.dp))
     }
     Group("App") {
+        NavRow("Set up again", "") { open(SettingsPage.SETUP) }
         ChoiceRow("Theme", ThemePref.Mode.entries.map { it to it.name }, ThemePref.mode) { ThemePref.set(context, it) }
         if (troubleshooting) NavRow("Troubleshooting", "") { open(SettingsPage.TROUBLESHOOTING) }
     }
