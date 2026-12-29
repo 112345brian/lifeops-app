@@ -62,6 +62,7 @@ import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.details
 import com.lifeops.briefing.durationWords
 import com.lifeops.briefing.learnedEstimate
+import com.lifeops.briefing.suggestDuration
 import com.lifeops.briefing.partsLabel
 import com.lifeops.briefing.scheduling.HourSets
 import com.lifeops.briefing.scheduling.label
@@ -149,7 +150,10 @@ internal fun TaskForm(
     val read = found.takeUnless { asTyped }
     val guess = if (typedKind == null) suggestKind(read?.title ?: title, past) else null
     val kind = typedKind ?: guess?.kind.orEmpty()
-    val learned = learnedEstimate(kind, past)
+    val wanted = read?.title ?: title
+    val learned = remember(wanted, kind, past) {
+        if (task == null) suggestDuration(wanted, kind, past) else learnedEstimate(kind, past)
+    }
     val minutes = pickedMinutes ?: read?.minutes
     val deadline = pickedDeadline ?: read?.deadline.takeUnless { deadlineCleared }
     val priority = pickedPriority ?: read?.priority ?: 0
@@ -234,7 +238,7 @@ internal fun TaskForm(
                     }
                     spark?.let { AskTotal(it) }
                 }
-                learned.why?.takeIf { pickedMinutes == null }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                learned.why?.takeIf { pickedMinutes == null && read?.minutes == null }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 FieldRow("during") { HourChips(sets, hours, { hours = it }) }
                 FieldRow("Priority") {
                     val names = listOf(0 to "Normal", 1 to "High", 2 to "ASAP")

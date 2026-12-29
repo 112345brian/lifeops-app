@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.PastTask
 import com.lifeops.briefing.TaskDetails
 import com.lifeops.briefing.learnedEstimate
+import com.lifeops.briefing.suggestDuration
 import com.lifeops.briefing.partsLabel
 import com.lifeops.briefing.suggestKind
 import com.lifeops.briefing.data.OwnedTaskEntity
@@ -131,7 +132,10 @@ fun TaskEditor(
     val read = found.takeUnless { asTyped }
     val guess = if (typedKind == null) suggestKind(read?.title ?: title, past) else null
     val kind = typedKind ?: guess?.kind.orEmpty()
-    val learned = learnedEstimate(kind, past)
+    val wanted = read?.title ?: title
+    val learned = remember(wanted, kind, past) {
+        if (task == null) suggestDuration(wanted, kind, past) else learnedEstimate(kind, past)
+    }
     val minutes = pickedMinutes ?: read?.minutes?.toString() ?: "${startingMinutes(task, kind, learned.millis)}"
     val deadline = pickedDeadline ?: read?.deadline
     val priority = pickedPriority ?: read?.priority ?: 0
@@ -214,7 +218,7 @@ fun TaskEditor(
                 }
                 spark?.let { AskTotal(it) }
             }
-            learned.why?.takeIf { pickedMinutes == null && (task == null || kind != task.kind.orEmpty()) }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            learned.why?.takeIf { pickedMinutes == null && read?.minutes == null && (task == null || kind != task.kind.orEmpty()) }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             FieldRow("during") { HourChips(sets, hours, { pickedHours = it }) }
             FieldRow("Priority") {
                 val names = listOf(0 to "Normal", 1 to "High", 2 to "ASAP")
