@@ -136,6 +136,21 @@ object RoutineLog {
         )
     }
 
+    /** Removes the newest skip, and older ones while history still holds the routine skipped. */
+    suspend fun unskip(db: LifeOpsDatabase, routineId: String, now: LocalDateTime = LocalDateTime.now()) {
+        do {
+            val newest = db.historyEventDao().getForDomain(skipDomain(routineId))
+                .maxByOrNull { it.timestampEpochMillis } ?: return
+            db.historyEventDao().deleteById(newest.id)
+        } while (load(db, now).any { it.routine.id == routineId && it.loggedSkip })
+    }
+
+    suspend fun unskip(context: Context, routineId: String) {
+        val db = LifeOpsDatabase.getInstance(context)
+        unskip(db, routineId)
+        refreshWidgets(context, db, routineId)
+    }
+
     /** A completion's time before and after [moveTo]. */
     data class Moved(val from: Long, val to: Long)
 

@@ -54,6 +54,8 @@ fun RoutineCard(
     doneDays: Set<LocalDate> = emptySet(),
     onDone: (() -> Unit)? = null,
     onSkip: (() -> Unit)? = null,
+    /** Offered on a skipped card. */
+    onUnskip: (() -> Unit)? = null,
     skippedOn: LocalDate? = null,
     today: LocalDate = LocalDate.now(),
     /** From the rule script, when it says something of its own. */
@@ -83,7 +85,7 @@ fun RoutineCard(
         shape = shape,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp),
         onDone = onDone,
-        onSkip = onSkip,
+        onSkip = onSkip.takeUnless { skipped },
     ) {
         Surface(shape = shape, color = colors.surfaceContainer) {
             Column(
@@ -104,6 +106,9 @@ fun RoutineCard(
                         Column(Modifier.weight(1f)) {
                             Text(title, fontSize = 19.sp, fontWeight = FontWeight.Black)
                             Text(summary.line, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
+                        if (skipped && onUnskip != null) {
+                            androidx.compose.material3.TextButton(onClick = onUnskip) { Text("Unskip") }
                         }
                         if (onDone != null) {
                             val doneToday = summary.flag == RoutineFlag.DONE

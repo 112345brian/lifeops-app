@@ -165,6 +165,13 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
         }
     }
 
+    fun unskip(routine: RoutineEntity) {
+        scope.launch {
+            RoutineLog.unskip(context, routine.id)
+            reload()
+        }
+    }
+
     fun move(routine: RoutineEntity, from: LocalDate, to: LocalDate) {
         scope.launch {
             val moved = RoutineLog.move(context, routine.id, from, to) ?: return@launch
@@ -223,6 +230,7 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
                     doneDays = view.doneDays,
                     onDone = { log(routine, false) },
                     onSkip = { log(routine, true) },
+                    onUnskip = { unskip(routine) },
                     skippedOn = view.skippedOn,
                     label = view.label,
                     next = view.next,

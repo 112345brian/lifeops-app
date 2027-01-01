@@ -260,6 +260,13 @@ fun TodayScreen(
             }
         }
     }
+    fun unskip(routineId: String) {
+        scope.launch {
+            RoutineLog.unskip(context, routineId)
+            reloadRoutines()
+            reload()
+        }
+    }
     fun move(routineId: String, from: LocalDate, to: LocalDate) {
         scope.launch {
             val moved = RoutineLog.move(context, routineId, from, to) ?: return@launch
@@ -314,7 +321,8 @@ fun TodayScreen(
 
     fun routineActions(view: RoutineView) = RowActions(
         onDone = { log(view.routine.id, view.routine.title, false) },
-        onSkip = { log(view.routine.id, view.routine.title, true) },
+        onSkip = { log(view.routine.id, view.routine.title, true) }.takeUnless { view.skipped },
+        onUnskip = { unskip(view.routine.id) }.takeIf { view.skipped },
         onOpen = { onOpenRoutine(view.routine.id) },
         done = view.alreadyDone(),
     )

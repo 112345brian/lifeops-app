@@ -57,6 +57,8 @@ data class RowActions(
     val onSkip: (() -> Unit)? = null,
     val onOpen: (() -> Unit)? = null,
     val done: Boolean = false,
+    /** Offered in place of skipping, on what is skipped. */
+    val onUnskip: (() -> Unit)? = null,
 )
 
 /** A routine as one line of Today's list. [due] keeps the day from reading as all done. */
@@ -567,6 +569,7 @@ private fun Lane(
             }
             Text(state, if (inState) move else Modifier.padding(start = 8.dp), fontWeight = FontWeight.SemiBold,
                 textDecoration = TextDecoration.Underline.takeIf { inState })
+            actions.onUnskip?.let { androidx.compose.material3.TextButton(onClick = it) { Text("Unskip") } }
             actions.onDone?.let { RoundCheck(actions.done, MaterialTheme.colorScheme.onBackground, "Done: $title", it) }
         }
         HorizontalDivider(thickness = 2.dp, color = MaterialTheme.colorScheme.outlineVariant)
