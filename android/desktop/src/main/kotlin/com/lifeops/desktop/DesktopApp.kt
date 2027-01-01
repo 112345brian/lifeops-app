@@ -116,7 +116,7 @@ enum class Page(val label: String, val icon: ImageVector) {
     TASKS("Tasks", Icons.Default.DateRange),
     CALENDAR("Calendar", Icons.Default.DateRange),
     ROUTINES("Routines", Icons.Default.Refresh),
-    BRIEFING("Briefing", Icons.Default.DateRange),
+    BRIEFING("Daily briefing", Icons.Default.DateRange),
     SETTINGS("Settings", Icons.Default.Settings),
 }
 
@@ -242,7 +242,7 @@ fun DesktopApp(
             }
         }
     }
-    TaskSearch(shared.tasks, searching, shortcuts) {
+    TaskSearch(shared.tasks, searching, shortcuts, onPage = { opened = null; openHours = null; showLimit = null; onPage(it) }) {
         opened = it
         view = TaskView.All
         found++
@@ -253,7 +253,10 @@ fun DesktopApp(
 /** The one task search, opened by the sidebar, Ctrl+K or "/". */
 @Composable
 internal fun TaskSearch(
-    tasks: List<SyncTask>, searching: MutableState<Boolean>, shortcuts: Shortcuts?, onPick: (String) -> Unit,
+    tasks: List<SyncTask>, searching: MutableState<Boolean>, shortcuts: Shortcuts?,
+    /** Search finds pages by name as well as tasks. */
+    onPage: (Page) -> Unit = {},
+    onPick: (String) -> Unit,
 ) {
     LaunchedEffect(shortcuts?.searchWanted) {
         if (shortcuts?.searchWanted == true) {
@@ -261,10 +264,14 @@ internal fun TaskSearch(
             searching.value = true
         }
     }
-    if (searching.value) SearchDialog(tasks, onDismiss = { searching.value = false }, onPick = {
-        searching.value = false
-        onPick(it)
-    })
+    if (searching.value) SearchDialog(
+        tasks, onDismiss = { searching.value = false },
+        places = Page.entries.map { page -> page.label to { searching.value = false; onPage(page) } },
+        onPick = {
+            searching.value = false
+            onPick(it)
+        },
+    )
 }
 
 private val SIDEBAR = 240.dp
@@ -299,6 +306,7 @@ private fun Sidebar(
         fun show(of: TaskView, dot: Long? = null) =
             SidebarRow(of.title, page == Page.TASKS && view == of, dot) { onView(of) }
         to(Page.TODAY)
+        to(Page.BRIEFING)
         show(TaskView.Inbox)
         show(TaskView.All)
         show(TaskView.Completed)

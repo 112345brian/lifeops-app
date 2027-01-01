@@ -63,7 +63,8 @@ internal fun GymBar(completed: Int, target: Int, scale: Float) {
     Column {
         Text(
             text = "Gym ${completed}/${target} (7d)",
-            style = TextStyle(color = Sign.PanelMuted),
+            // Straight on the screen, not a dark panel, so not the panel's pale ink.
+            style = TextStyle(color = Sign.Muted),
         )
         Row(modifier = GlanceModifier.height(6.dp).padding(top = 2.dp)) {
             if (filledDp > 0) {

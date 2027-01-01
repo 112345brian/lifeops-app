@@ -749,7 +749,7 @@ class BriefingWidgetTest {
         // even though the pre-2026-07-15 code (TODAY_EVENTS had no
         // height-awareness, UP_NEXT computed its own budget in isolation)
         // would have let exactly that happen.
-        setAppWidgetSize(DpSize(250.dp, 250.dp))
+        setAppWidgetSize(DpSize(250.dp, 520.dp))
         provideComposable {
             GlanceTheme {
                 BriefingContent(
@@ -766,6 +766,32 @@ class BriefingWidgetTest {
         // ...but the freshness line -- the thing that silently vanished
         // before this fix -- is still there too, at the base LARGE height
         // where there's no real extra room to share around at all.
+        onNode(hasText("just now", true)).assertExists()
+    }
+
+    @Test
+    fun listsWithoutRoomAreLeftOutWhole_andTheNextTaskStays() = runGlanceAppWidgetUnitTest {
+        // The actual regression this whole allocator exists to fix: TODAY_EVENTS,
+        // NOTABLE_EVENTS, and UP_NEXT enabled TOGETHER at a height that's
+        // comfortable for any ONE of them alone must not let them jointly
+        // assume they each own the full extra height -- that would overflow
+        // past the widget's real placed size and clip the freshness line,
+        // even though the pre-2026-07-15 code (TODAY_EVENTS had no
+        // height-awareness, UP_NEXT computed its own budget in isolation)
+        // would have let exactly that happen.
+        setAppWidgetSize(DpSize(250.dp, 250.dp))
+        provideComposable {
+            GlanceTheme {
+                BriefingContent(
+                    state = fullState.copy(notableEvents = sixNotable),
+                    nextTasks = NextTasksState(tasks = eightTasks, events = sixEvents),
+                )
+            }
+        }
+
+        onNode(hasText("Task 1", true)).assertExists()
+        onNode(hasText("Event 1", true)).assertDoesNotExist()
+        onNode(hasText("Notable 1", true)).assertDoesNotExist()
         onNode(hasText("just now", true)).assertExists()
     }
 
@@ -817,10 +843,7 @@ class BriefingWidgetTest {
             }
         }
 
-        // Day, time, and title are three separate Text nodes now (see
-        // NotableEventLine's doc -- each needs its own fixed-width column
-        // for real cross-row alignment, which one combined string can't
-        // give them), not one combined "Thu 10:00 AM Haircut" node.
+        // The title has its own line, with the day and time under it.
         onNode(hasText("Thu", true)).assertExists()
         onNode(hasText("10:00 AM", true)).assertExists()
         onNode(hasText("Haircut", true)).assertExists()

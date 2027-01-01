@@ -35,14 +35,15 @@ enum class MoneyDisplayMode {
  * Preferences DataStore as BriefingState/NextTasksState -- so it's cleaned
  * up automatically when a widget instance is removed, same as those. */
 data class WidgetDisplayConfig(
-    // Matches the widget's pre-customization hardcoded layout exactly
-    // (paragraph before the tiles, dots pinned first) -- NOT raw
+    // Dots pinned first, then the next tasks: they are what a glance is for, and
+    // what the widget has no room for is dropped from the end -- NOT raw
     // WidgetSection.entries order, which would silently reshuffle every
     // never-configured widget instance's default layout (confirmed via
     // code review: entries declaration order puts the tiles before the
     // paragraph, reversing the original default).
     val sectionOrder: List<WidgetSection> = listOf(
         WidgetSection.SEVERITY_DOTS,
+        WidgetSection.UP_NEXT,
         WidgetSection.BRIEFING_PARAGRAPH,
         WidgetSection.GYM_RING,
         WidgetSection.MONEY_TILE,
@@ -52,7 +53,6 @@ data class WidgetDisplayConfig(
         WidgetSection.SOCIAL,
         WidgetSection.TODAY_EVENTS,
         WidgetSection.NOTABLE_EVENTS,
-        WidgetSection.UP_NEXT,
     ),
     val hiddenSections: Set<WidgetSection> = emptySet(),
     val scale: Float = 1.0f,

@@ -14,16 +14,15 @@ class WidgetDisplayConfigTest : PlatformTest() {
     fun defaultRoundTripsThroughJson() {
         val config = WidgetDisplayConfig.default()
 
-        // Must match the widget's pre-customization hardcoded layout exactly
-        // (paragraph before the tiles, dots pinned first) -- NOT raw
+        // Dots pinned first, then the next tasks, so a glance finds them -- NOT raw
         // WidgetSection.entries declaration order, which would silently
         // reshuffle every never-configured widget's default layout.
         assertEquals(
             listOf(
-                WidgetSection.SEVERITY_DOTS, WidgetSection.BRIEFING_PARAGRAPH,
+                WidgetSection.SEVERITY_DOTS, WidgetSection.UP_NEXT, WidgetSection.BRIEFING_PARAGRAPH,
                 WidgetSection.GYM_RING, WidgetSection.MONEY_TILE, WidgetSection.COURSEWORK_TILE,
                 WidgetSection.SLEEP_TILE, WidgetSection.WEATHER, WidgetSection.SOCIAL,
-                WidgetSection.TODAY_EVENTS, WidgetSection.NOTABLE_EVENTS, WidgetSection.UP_NEXT,
+                WidgetSection.TODAY_EVENTS, WidgetSection.NOTABLE_EVENTS,
             ),
             config.sectionOrder,
         )

@@ -228,9 +228,14 @@ private const val SHOWN_RESULTS = 50
 
 /** Finds a task by its title, notes or location. */
 @Composable
-fun SearchDialog(tasks: List<SyncTask>, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+fun SearchDialog(
+    tasks: List<SyncTask>, onPick: (String) -> Unit, onDismiss: () -> Unit,
+    /** Other things to go to by name, each with how to get there. */
+    places: List<Pair<String, () -> Unit>> = emptyList(),
+) {
     var query by remember { mutableStateOf("") }
     val found = remember(tasks, query) { searchTasks(tasks, query) }
+    val named = if (query.isBlank()) emptyList() else places.filter { it.first.contains(query.trim(), ignoreCase = true) }
     val focus = remember { FocusRequester() }
     Dialog(onDismissRequest = onDismiss) {
         Surface(Modifier.widthIn(max = 520.dp).fillMaxWidth(), shape = MaterialTheme.shapes.large) {
@@ -238,7 +243,13 @@ fun SearchDialog(tasks: List<SyncTask>, onPick: (String) -> Unit, onDismiss: () 
                 OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus),
                     label = { Text("Search tasks") }, singleLine = true)
                 Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                    if (query.isNotBlank() && found.isEmpty()) Text("Nothing found", Modifier.padding(vertical = 12.dp))
+                    if (query.isNotBlank() && found.isEmpty() && named.isEmpty()) {
+                        Text("Nothing found", Modifier.padding(vertical = 12.dp))
+                    }
+                    named.forEach { (name, go) ->
+                        Text("Go to $name", Modifier.fillMaxWidth().clickable(onClick = go).padding(vertical = 10.dp),
+                            style = MaterialTheme.typography.bodyLarge)
+                    }
                     found.take(SHOWN_RESULTS).forEach { task ->
                         Column(Modifier.fillMaxWidth().clickable { onPick(task.id) }.padding(vertical = 10.dp)) {
                             Text(task.title, style = MaterialTheme.typography.bodyLarge)

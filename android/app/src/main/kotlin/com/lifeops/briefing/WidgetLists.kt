@@ -42,7 +42,7 @@ import com.lifeops.briefing.ui.notableEventDay
 import com.lifeops.briefing.ui.notableEventTime
 
 /** Trailing "+N more" line for a truncated list -- so a cap (whether from
- * allocateDynamicListCounts's height budget or a server-side hard cap like
+ * the widget's height budget or a server-side hard cap like
  * EVENTS_HARD_CEILING) is always VISIBLE as a cap, not indistinguishable
  * from "that's everything." A silent cut, even a correctly height-aware
  * one, still looks like a complete list unless it says otherwise. */
@@ -70,7 +70,7 @@ internal fun BoardColumn(content: @Composable ColumnScope.() -> Unit) {
  * is the deterministic "don't forget you have an obligation" line, not
  * advisory.
  *
- * [maxShown] comes from allocateDynamicListCounts (shared across every
+ * [maxShown] comes from fitBlocks (shared across every
  * dynamic list enabled in this instance) rather than showing every event
  * unconditionally -- until 2026-07-15 this rendered the full list with NO
  * height-awareness at all, meaning enough events could already silently
@@ -83,6 +83,7 @@ internal fun EventsSection(events: List<TodayEvent>, maxShown: Int) {
         for (event in toShow) {
             Text(
                 text = formatEventLine(event),
+                maxLines = 1,
                 style = TextStyle(
                     fontWeight = FontWeight.Bold,
                     color = Sign.PanelInk,
@@ -121,7 +122,7 @@ internal fun UpNextSection(tasks: List<NextTask>, maxTasks: Int) {
  * soonest event at small sizes (the "LifeOps Events" solo preset's
  * 1x1/2x1 footprint), shows the fuller (height-budgeted) list otherwise.
  * [maxShown] is only consulted in the list path; it comes from
- * allocateDynamicListCounts, shared with TODAY_EVENTS/UP_NEXT so all three
+ * fitBlocks, shared with TODAY_EVENTS/UP_NEXT so all three
  * can't jointly overflow the widget.
  *
  * Renders an explicit empty state, rather than nothing at all, when
@@ -190,6 +191,9 @@ internal fun SoloNotableEventTile(event: NotableEvent, scale: Float, modifier: G
         accent = MONEY_SOLO_OK_ACCENT,
         scale = scale,
         modifier = modifier,
+        // A name, not a figure: small enough to read on two lines.
+        valueSp = 13f,
+        valueLines = 2,
     )
 }
 
@@ -208,11 +212,16 @@ internal fun NotableEventChip(event: NotableEvent, scale: Float, modifier: Glanc
     ) {
         Text(text = "📅", style = TextStyle(fontSize = (17f * scale).sp))
         Spacer(modifier = GlanceModifier.width(4.dp))
-        // NotableEventLine (day/time in their own fixed-width columns, then
-        // title) -- same reasoning as ComboEventsTile: this is also a
-        // stacked list (NotableEventsSection renders several of these), so
-        // it has the identical alignment need.
-        NotableEventLine(event, scale, 15f)
+        // The name has the whole width; when it is goes underneath.
+        Column {
+            Text(text = event.title, maxLines = 1, style = TextStyle(fontWeight = FontWeight.Bold,
+                fontSize = (NOTABLE_TITLE_SP * scale).sp, color = Sign.PanelInk))
+            Text(
+                text = listOfNotNull(notableEventDay(event), notableEventTime(event)).joinToString(" "),
+                maxLines = 1,
+                style = TextStyle(fontSize = (NOTABLE_WHEN_SP * scale).sp, color = Sign.Time),
+            )
+        }
     }
 }
 
@@ -253,11 +262,19 @@ internal fun formatEventLine(event: TodayEvent): String {
 // layout-measurement API, same caveat as maxTasksForHeight elsewhere in
 // this file) -- just wide enough for "Sat"/"12:00 PM" at each caller's
 // font size without starving the title column.
-internal const val NOTABLE_EVENT_DAY_WIDTH_DP = 26
+internal const val NOTABLE_EVENT_DAY_WIDTH_DP = 32
 
-internal const val NOTABLE_EVENT_TIME_WIDTH_DP = 54
+internal const val NOTABLE_EVENT_TIME_WIDTH_DP = 70
 
-/** Shared by [ComboEventsTile] and [NotableEventChip]: day column, then
+/** The least a title is worth keeping beside the time, and beside the day. */
+private const val TITLE_BESIDE_TIME_DP = 100
+private const val TITLE_BESIDE_DAY_DP = 100
+
+/** The two lines of a [NotableEventChip]. */
+internal const val NOTABLE_TITLE_SP = 15f
+internal const val NOTABLE_WHEN_SP = 13f
+
+/** [ComboEventsTile] and the strip's event row: day column, then
  * time column (both fixed-width, [FontFamily.Monospace] so the digits
  * themselves are equal-width too -- the same tabular-figure technique real
  * UIs use for numeric columns, since Glance's TextStyle has no
@@ -268,13 +285,19 @@ internal const val NOTABLE_EVENT_TIME_WIDTH_DP = 54
  * TODAY_EVENTS, a same-day list where a bare time is enough; NOTABLE_EVENTS
  * spans this whole week, so it needs a day too). */
 @Composable
-internal fun NotableEventLine(event: NotableEvent, scale: Float, fontSp: Float, modifier: GlanceModifier = GlanceModifier) {
+internal fun NotableEventLine(
+    event: NotableEvent, scale: Float, fontSp: Float, widthDp: Float, modifier: GlanceModifier = GlanceModifier,
+) {
+    // The name comes first: in a narrow place the time goes, then the day.
+    val showDay = widthDp >= NOTABLE_EVENT_DAY_WIDTH_DP * scale + TITLE_BESIDE_DAY_DP
+    val showTime = widthDp >=
+        (NOTABLE_EVENT_DAY_WIDTH_DP + NOTABLE_EVENT_TIME_WIDTH_DP) * scale + TITLE_BESIDE_TIME_DP
     val monospaceStyle = TextStyle(fontWeight = FontWeight.Bold, fontSize = (fontSp * scale).sp,
         fontFamily = FontFamily.Monospace, color = Sign.Time)
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        Text(text = notableEventDay(event), maxLines = 1, style = monospaceStyle,
+        if (showDay) Text(text = notableEventDay(event), maxLines = 1, style = monospaceStyle,
             modifier = GlanceModifier.width((NOTABLE_EVENT_DAY_WIDTH_DP * scale).dp))
-        notableEventTime(event)?.let { time ->
+        notableEventTime(event)?.takeIf { showTime }?.let { time ->
             Text(text = time, maxLines = 1, style = monospaceStyle,
                 modifier = GlanceModifier.width((NOTABLE_EVENT_TIME_WIDTH_DP * scale).dp))
         }

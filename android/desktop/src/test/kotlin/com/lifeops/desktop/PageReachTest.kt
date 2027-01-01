@@ -1,0 +1,61 @@
+package com.lifeops.desktop
+
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import com.lifeops.briefing.data.NextTasksState
+import com.lifeops.briefing.ui.LifeOpsTheme
+import com.lifeops.briefing.ui.TaskView
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+
+class PageReachTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val opened = mutableListOf<Page>()
+    private val searching = mutableStateOf(false)
+
+    private fun show() = compose.setContent {
+        LifeOpsTheme {
+            DesktopApp(
+                state = DesktopState(null, NextTasksState.empty(), live = false),
+                page = Page.TODAY, onPage = { opened += it }, config = DesktopConfig(), onSaveConfig = {},
+                onRefresh = {}, completingTaskId = null, onComplete = null, searching = searching,
+            )
+        }
+    }
+
+    @Test
+    fun `the sidebar leads to every page`() {
+        show()
+        for (page in Page.entries) {
+            // The Tasks page is reached through its views.
+            val row = if (page == Page.TASKS) TaskView.All.title else page.label
+            compose.onAllNodes(hasText(row) and hasClickAction()).onFirst().performClick()
+            compose.runOnIdle { assertEquals(page, opened.lastOrNull()) }
+        }
+    }
+
+    @Test
+    fun `search finds every page by name`() {
+        show()
+        for (page in Page.entries) {
+            compose.runOnIdle { searching.value = true }
+            compose.onNodeWithText("Search tasks").performTextClearance()
+            compose.onNodeWithText("Search tasks").performTextInput(page.label.takeLast(6))
+            compose.onNodeWithText("Go to ${page.label}").performClick()
+            compose.runOnIdle {
+                assertEquals(page, opened.lastOrNull())
+                assertEquals(false, searching.value)
+            }
+        }
+    }
+}

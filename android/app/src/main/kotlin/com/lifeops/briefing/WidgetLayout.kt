@@ -10,6 +10,7 @@ import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.data.WeatherInfo
 import com.lifeops.briefing.data.WidgetDisplayConfig
 import com.lifeops.briefing.data.WidgetSection
+import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.sqrt
 import com.lifeops.briefing.ui.SoloStatPresentation
@@ -132,60 +133,66 @@ internal fun sectionPlan(
 
 // ---- How many rows each list gets ----
 
-internal const val LARGE_BASE_HEIGHT_DP = 250
 internal const val TASK_ROW_HEIGHT_DP = 34
 internal const val MIN_TASKS_SHOWN = 3
-internal const val EVENT_ROW_HEIGHT_DP = 24  // plain single-line Text, no checkbox -- shorter than a task row
 internal const val MIN_EVENTS_SHOWN = 2
 internal const val EVENTS_HARD_CEILING = 5  // matches today_events_input(n=5)'s own server-side cap
-
-// Glance/RemoteViews has no scrolling Column, so room for the freshness line is
-// reserved below whatever dynamic lists are enabled.
-internal const val STALE_INDICATOR_RESERVED_DP = 20
 
 // Glance allows 10 direct children per container: a header, 8 rows and the
 // overflow line. More crashes silently on a real device.
 internal const val MAX_TASKS_HARD_CEILING = 8
 
-/** One dynamic list section: TODAY_EVENTS, NOTABLE_EVENTS or UP_NEXT. */
-internal data class DynamicListSpec(
-    val section: WidgetSection,
-    val itemCount: Int,
-    val rowHeightDp: Int,
-    val minShown: Int,
-    val hardCeiling: Int,
-)
+/** The height of one line of [sp] text. Glance cannot measure, so this is an estimate. */
+internal fun lineDp(sp: Float, fontScale: Float = 1f): Int = ceil(sp * fontScale * 1.3f).toInt()
 
-/** Splits the height left after [LARGE_BASE_HEIGHT_DP] and the freshness line
- * across every enabled list at once, so they cannot jointly overflow. Each gets
- * its minShown first, then one row at a time in order, up to its ceiling and
- * item count. A rough heuristic: Glance has no layout measurement. */
-internal fun allocateDynamicListCounts(
-    heightDp: Int,
-    specs: List<DynamicListSpec>,
-    reserveForStaleIndicator: Boolean,
-): Map<WidgetSection, Int> {
-    if (specs.isEmpty()) return emptyMap()
-    val reserved = if (reserveForStaleIndicator) STALE_INDICATOR_RESERVED_DP else 0
-    // LARGE_BASE_HEIGHT_DP already holds each section's minShown rows -- do not
-    // subtract them again here.
-    var extraDp = (heightDp - LARGE_BASE_HEIGHT_DP - reserved).coerceAtLeast(0)
+/** What one section needs. A list ([items] above zero) also has rows and, when cut short, a "+N more" line. */
+internal data class Block(
+    val fixedDp: Int,
+    /** A smaller drawing of the same section, used when the full one does not fit. */
+    val compactDp: Int? = null,
+    val rowDp: Int = 0,
+    val items: Int = 0,
+    val minRows: Int = 0,
+    val maxRows: Int = 0,
+    val overflowDp: Int = 0,
+) {
+    fun listDp(rows: Int) = fixedDp + rows * rowDp + if (rows < items) overflowDp else 0
+}
 
-    // minShown is a target: a user's maxTasksOverride below it still wins.
-    val counts = specs.associate { it.section to minOf(it.minShown, it.hardCeiling, it.itemCount) }.toMutableMap()
-    var progressed = true
-    while (extraDp > 0 && progressed) {
-        progressed = false
-        for (spec in specs) {
-            val current = counts.getValue(spec.section)
-            if (extraDp < spec.rowHeightDp) continue
-            if (current >= spec.hardCeiling || current >= spec.itemCount) continue
-            counts[spec.section] = current + 1
-            extraDp -= spec.rowHeightDp
-            progressed = true
+internal data class Fit(val rows: Int = 0, val compact: Boolean = false)
+
+internal data class Fitted(val fits: List<Fit?>, val spareDp: Int)
+
+/** Gives [availableDp] to [blocks] in order. One that does not fit is dropped whole (null), never
+ * clipped: the launcher cuts off whatever overflows. Lists start at [Block.minRows], or fewer
+ * if that is all there is room for, then take what is left a row at a time. */
+internal fun fitBlocks(availableDp: Int, blocks: List<Block>): Fitted {
+    var left = availableDp
+    val fits = blocks.map { block ->
+        if (block.items > 0) {
+            val most = minOf(block.minRows, block.maxRows, block.items)
+            (most downTo 1).firstOrNull { block.listDp(it) <= left }?.let { left -= block.listDp(it); Fit(rows = it) }
+        } else if (block.fixedDp <= left) {
+            left -= block.fixedDp
+            Fit()
+        } else {
+            block.compactDp?.takeIf { it <= left }?.let { left -= it; Fit(compact = true) }
+        }
+    }.toMutableList()
+    var grew = true
+    while (grew) {
+        grew = false
+        blocks.forEachIndexed { i, block ->
+            val rows = fits[i]?.rows ?: return@forEachIndexed
+            if (block.items == 0 || rows >= minOf(block.maxRows, block.items)) return@forEachIndexed
+            val more = block.listDp(rows + 1) - block.listDp(rows)
+            if (more > left) return@forEachIndexed
+            left -= more
+            fits[i] = Fit(rows = rows + 1)
+            grew = true
         }
     }
-    return counts.mapValues { (section, count) -> count.coerceAtMost(specs.first { it.section == section }.itemCount) }
+    return Fitted(fits, left.coerceAtLeast(0))
 }
 
 // ---- What each tile says ----
