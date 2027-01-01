@@ -108,10 +108,17 @@ internal fun AttentionHeader(
 
 internal const val HEADER_REASON_LINES = 2
 
-internal fun signChromeDp(state: BriefingState, bucket: WidgetSizeBucket, lists: Int): Int {
-    if (bucket != WidgetSizeBucket.LARGE) return 0
-    val header = if (state.attentionState == null) 0 else 8 + 18 * minOf(state.reasons.size, HEADER_REASON_LINES)
-    return header + 12 * lists
+internal fun isQuietSign(state: BriefingState, signLines: List<String>): Boolean = state.attentionState == null ||
+    (state.attentionState.equals("ok", ignoreCase = true) && state.reasons.isEmpty() && signLines.isEmpty())
+
+/** What [AttentionHeader] takes without its nudge lines. */
+internal fun headerDp(state: BriefingState, bucket: WidgetSizeBucket, scale: Float, fontScale: Float): Int {
+    if (isQuietSign(state, emptyList())) return (28 * scale).toInt()
+    val compact = bucket == WidgetSizeBucket.SMALL
+    val badge = maxOf(lineDp(BASE_BADGE_FONT_SP * scale, fontScale), ((if (compact) 20 else 28) * scale).toInt())
+    val reasons = if (bucket != WidgetSizeBucket.LARGE) 0 else
+        minOf(state.reasons.size, HEADER_REASON_LINES) * lineDp(13f * scale, fontScale)
+    return badge + reasons + if (compact) 4 else 16
 }
 
 /** Severity dots rendered as their own standalone row -- used when the user

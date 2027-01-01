@@ -72,6 +72,23 @@ private val MONTH = DateTimeFormatter.ofPattern("MMM yyyy", Locale.US)
 private val SHORT_MONTH = DateTimeFormatter.ofPattern("MMM", Locale.US)
 private val DAY = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
 
+private const val DEFAULT_WORK_START = 8 * 60
+/** How far ahead of the top a block may start and still count as on screen. */
+private const val ON_SCREEN_MINUTES = 6 * 60
+
+/**
+ * The minute of the day to put at the top when the calendar opens: an hour before [now] when a
+ * block is on screen from there, else half an hour before the first block. With no [blocks]
+ * (start to end, in minutes of the day) it is [now] during the working day, else its start.
+ */
+internal fun openingMinute(now: Int, blocks: List<Pair<Int, Int>>, workStart: Int?): Int {
+    val fromNow = (now - 60).coerceAtLeast(0)
+    val work = workStart ?: DEFAULT_WORK_START
+    if (blocks.isEmpty()) return if (now in work..work + 10 * 60) fromNow else (work - 30).coerceAtLeast(0)
+    if (blocks.any { (start, end) -> end > fromNow && start < fromNow + ON_SCREEN_MINUTES }) return fromNow
+    return (blocks.minOf { it.first } - 30).coerceAtLeast(0)
+}
+
 /**
  * The Calendar tab. [events] is what the calendars say between two instants;
  * [eventsVersion] changes when they should be asked again.
@@ -119,9 +136,25 @@ fun CalendarBoard(
 
     var hourHeight by remember { mutableStateOf(if (touch) 56.dp else 48.dp) }
     val density = LocalDensity.current
-    val scroll = rememberScrollState(
-        with(density) { (hourHeight * (now.atZone(zone).hour - 1).coerceAtLeast(0).toFloat()).roundToPx() },
-    )
+    fun pixels(minute: Int) = with(density) { (hourHeight * (minute / 60f)).roundToPx() }
+    val workStart = open?.values?.flatten()?.minOfOrNull { it.start.atZone(zone).toLocalTime().toSecondOfDay() / 60 }
+    val scroll = rememberScrollState()
+    // Where this last put the grid, and whether there were blocks to place it by. Blocks can
+    // arrive after the calendar opens; once placed by them, or once scrolled by hand, it stays.
+    var placed by remember { mutableStateOf<Int?>(null) }
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(items, workStart) {
+        if (settled || placed?.let { it != scroll.value } == true) return@LaunchedEffect
+        val blocks = items.filterNot { it.allDay }.filter { it.span.start.atZone(zone).toLocalDate() in days }
+            .map {
+                val start = it.span.start.atZone(zone).toLocalTime().toSecondOfDay() / 60
+                start to start + Duration.between(it.span.start, it.span.end).toMinutes().toInt()
+            }
+        val time = now.atZone(zone).toLocalTime()
+        scroll.scrollTo(pixels(openingMinute(time.hour * 60 + time.minute, blocks, workStart)))
+        placed = scroll.value
+        settled = blocks.isNotEmpty()
+    }
     var opened by remember { mutableStateOf<CalItem?>(null) }
     var creating by remember { mutableStateOf<TimeSpan?>(null) }
     var dropping by remember { mutableStateOf<Pair<CalItem, TimeSpan>?>(null) }

@@ -24,6 +24,7 @@ import androidx.glance.background
 import androidx.glance.currentState
 import androidx.glance.layout.Column
 import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
@@ -242,58 +243,35 @@ internal fun BriefingContent(
         // because this branch discarded its only content at that size).
         // Not shown at SMALL -- no room for it, and it's about the
         // paragraph specifically, which never renders below MEDIUM anyway.
-        // Shared height budget across every dynamic (unboundedly-sized) list
-        // section enabled in THIS instance -- see allocateDynamicListCounts's
-        // docstring for why this must be computed ONCE, jointly, rather than
-        // each section (as TODAY_EVENTS/NOTABLE_EVENTS/UP_NEXT each
-        // independently would) assuming it alone owns all the extra height.
-        // NOTABLE_EVENTS also participates when solo at MEDIUM+ (its own
-        // dedicated "LifeOps Events" preset, not sharing room with anything
-        // else) -- not at SMALL, where NotableEventsSection collapses to a
-        // single compact line with no list/budget involved at all.
-        val heightDp = LocalSize.current.height.value.toInt()
-        val dynamicSpecs = buildList {
-            if (bucket == WidgetSizeBucket.LARGE && WidgetSection.TODAY_EVENTS in renderableOrder &&
-                nextTasks.events.isNotEmpty()) {
-                add(DynamicListSpec(WidgetSection.TODAY_EVENTS, nextTasks.events.size,
-                    EVENT_ROW_HEIGHT_DP, MIN_EVENTS_SHOWN, EVENTS_HARD_CEILING))
-            }
-            if (WidgetSection.NOTABLE_EVENTS in renderableOrder && state.notableEvents.isNotEmpty() &&
-                (bucket == WidgetSizeBucket.LARGE || (solo && bucket != WidgetSizeBucket.SMALL))) {
-                add(DynamicListSpec(WidgetSection.NOTABLE_EVENTS, state.notableEvents.size,
-                    EVENT_ROW_HEIGHT_DP, MIN_EVENTS_SHOWN, EVENTS_HARD_CEILING))
-            }
-            if (bucket == WidgetSizeBucket.LARGE && WidgetSection.UP_NEXT in renderableOrder &&
-                nextTasks.tasks.isNotEmpty()) {
-                val ceiling = listOfNotNull(config.maxTasksOverride, MAX_TASKS_HARD_CEILING).min()
-                add(DynamicListSpec(WidgetSection.UP_NEXT, nextTasks.tasks.size,
-                    TASK_ROW_HEIGHT_DP, MIN_TASKS_SHOWN, ceiling))
-            }
-        }
-        val dynamicListCounts = allocateDynamicListCounts(
-            heightDp - signChromeDp(state, bucket, dynamicSpecs.size), dynamicSpecs, reserveForStaleIndicator = state.fetchedAtEpochMillis != null)
+        // Nothing here can be measured or scrolled, so height is shared out up front, in the
+        // configured order, and a section with no room is left out whole.
+        val fontScale = systemFontScale()
+        val heightDp = placedSize.height.value.toInt()
+        val stale = if (bucket != WidgetSizeBucket.SMALL && state.fetchedAtEpochMillis != null)
+            lineDp(DEFAULT_SP, fontScale) else 0
+        val header = if (showBadge) headerDp(state, bucket, scale, fontScale) else 0
+        val available = heightDp - outerPadding.value.toInt() * 2 - header - stale
+        val measured = SectionHeights(state, nextTasks, config, bucket, solo, scale, fontScale,
+            placedSize.width.value.toInt(), widgetWeather(phoneWeather, nextTasks, state).temperatureF != null)
+        // A lone section is the whole widget and sizes itself to it.
+        val fitted = fitBlocks(if (solo) Int.MAX_VALUE / 2 else available, plan.groups.map(measured::of))
 
         if (showBadge) {
-            // The base layout assumes each list's minimum rows; a shorter or empty one leaves room.
-            val listSpare = listOf(
-                Triple(WidgetSection.TODAY_EVENTS, MIN_EVENTS_SHOWN, EVENT_ROW_HEIGHT_DP),
-                Triple(WidgetSection.UP_NEXT, MIN_TASKS_SHOWN, TASK_ROW_HEIGHT_DP),
-                Triple(WidgetSection.NOTABLE_EVENTS, MIN_EVENTS_SHOWN, EVENT_ROW_HEIGHT_DP),
-            ).filter { it.first in renderableOrder }
-                .sumOf { (section, min, row) -> (min - (dynamicListCounts[section] ?: 0)) * row }
-            val spare = heightDp - signChromeDp(state, bucket, dynamicSpecs.size) - LARGE_BASE_HEIGHT_DP + listSpare -
-                (if (state.fetchedAtEpochMillis != null) STALE_INDICATOR_RESERVED_DP else 0)
+            // Nudges only get what nothing else took.
+            val boxDp = if (isQuietSign(state, emptyList())) NUDGE_BOX_DP else 0
+            val nudges = nudgeLineCount(bucket, heightDp, fitted.spareDp - boxDp, renderableOrder, state.nudges.size)
+                .coerceAtMost(((fitted.spareDp - boxDp) / lineDp(12f * scale, fontScale)).coerceAtLeast(0))
             AttentionHeader(state, compact = bucket == WidgetSizeBucket.SMALL,
                 showInlineDots = dotsInline, scale = scale,
                 reasonLines = bucket == WidgetSizeBucket.LARGE,
-                signLines = state.nudges.take(
-                    nudgeLineCount(bucket, heightDp, spare, renderableOrder, state.nudges.size)))
+                signLines = state.nudges.take(nudges))
         }
 
-        for (group in plan.groups) {
+        plan.groups.forEachIndexed { index, group ->
+            val fit = fitted.fits[index] ?: return@forEachIndexed
             if (group.size > 1) {
                 TileRow(group, state, nextTasks.gymRing, scale, config = config)
-                continue
+                return@forEachIndexed
             }
             when (val section = group.first()) {
                 WidgetSection.SEVERITY_DOTS -> StandaloneSeverityDots(state.reasons, scale)
@@ -306,8 +284,7 @@ internal fun BriefingContent(
                 }
                 WidgetSection.TODAY_EVENTS ->
                     if (bucket == WidgetSizeBucket.LARGE && nextTasks.events.isNotEmpty()) {
-                        EventsSection(nextTasks.events,
-                            dynamicListCounts[WidgetSection.TODAY_EVENTS] ?: MIN_EVENTS_SHOWN)
+                        EventsSection(nextTasks.events, fit.rows)
                     }
                 WidgetSection.NOTABLE_EVENTS ->
                     // No isNotEmpty() gate -- NotableEventsSection renders
@@ -317,12 +294,11 @@ internal fun BriefingContent(
                     // "LifeOps Events" solo preset rendering nothing at all).
                     if (bucket == WidgetSizeBucket.LARGE || solo) {
                         NotableEventsSection(state.notableEvents,
-                            dynamicListCounts[WidgetSection.NOTABLE_EVENTS] ?: MIN_EVENTS_SHOWN, scale)
+                            if (solo) maxOf(fit.rows, soloEventRows(heightDp, scale, fontScale)) else fit.rows, scale)
                     }
                 WidgetSection.UP_NEXT ->
-                    if (bucket == WidgetSizeBucket.LARGE && nextTasks.tasks.isNotEmpty()) {
-                        UpNextSection(nextTasks.tasks,
-                            dynamicListCounts[WidgetSection.UP_NEXT] ?: MIN_TASKS_SHOWN)
+                    if (bucket != WidgetSizeBucket.SMALL && nextTasks.tasks.isNotEmpty()) {
+                        UpNextSection(nextTasks.tasks, fit.rows)
                     }
                 WidgetSection.WEATHER -> {
                     val w = widgetWeather(phoneWeather, nextTasks, state)
@@ -339,8 +315,9 @@ internal fun BriefingContent(
                         WeatherCard(
                             temperatureF, w.highF, w.lowF, w.condition,
                             scale,
-                            modifier = if (solo) GlanceModifier.fillMaxSize() else GlanceModifier.padding(top = 4.dp),
-                            appPackage = config.weatherAppPackage)
+                            modifier = if (solo) GlanceModifier.fillMaxSize() else GlanceModifier.fillMaxWidth().padding(top = 4.dp),
+                            appPackage = config.weatherAppPackage,
+                            compact = fit.compact || bucket == WidgetSizeBucket.SMALL)
                     } else if (solo) {
                         NoDataTile("WEATHER", scale)
                     }

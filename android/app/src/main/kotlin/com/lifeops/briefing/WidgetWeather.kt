@@ -15,7 +15,6 @@ import androidx.glance.layout.Alignment
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
-import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
@@ -118,8 +117,23 @@ internal fun WeatherCard(
     // explicitly instead of letting this default fire (see ComboCell.compact
     // and the WEATHER branch of ComboGridContent's cell-building loop).
     compact: Boolean = bucketFor(LocalSize.current) == WidgetSizeBucket.SMALL,
+    /** Too short for two lines: the temperature and its glyph alone. */
+    oneLine: Boolean = false,
 ) {
     val temp = temperatureF ?: return
+    if (oneLine) {
+        Row(
+            modifier = externalAppClick(modifier, OpenExternalAppAction.TARGET_WEATHER, appPackage)
+                .cornerRadius(cornerRadiusDp).background(ColorProvider(WEATHER_BG)),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(text = "$temp° ${weatherEmoji(weatherCondition)}", maxLines = 1,
+                style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (COMPACT_WEATHER_TEMP_SP * scale).sp,
+                    color = ColorProvider(Color.White)))
+        }
+        return
+    }
     val tempSp = if (compact) COMPACT_WEATHER_TEMP_SP else BASE_WEATHER_TEMP_SP
     val unitSp = if (compact) COMPACT_WEATHER_UNIT_SP else BASE_WEATHER_UNIT_SP
     val hiloSp = if (compact) COMPACT_WEATHER_HILO_SP else BASE_WEATHER_HILO_SP
@@ -131,7 +145,7 @@ internal fun WeatherCard(
 
     Row(
         modifier = externalAppClick(modifier, OpenExternalAppAction.TARGET_WEATHER, appPackage)
-            .fillMaxWidth()
+            // No width of its own: in a row of cells it takes its share and no more.
             .cornerRadius(cornerRadiusDp)
             .background(ColorProvider(WEATHER_BG))
             .padding(cardPadding),

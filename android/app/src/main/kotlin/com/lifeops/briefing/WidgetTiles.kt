@@ -209,7 +209,23 @@ internal fun SoloStatCard(
     // real solo widget, so the same absolute padding used a
     // disproportionate share of the available vertical room.
     statusVerticalPaddingDp: Dp = 5.dp,
+    valueLines: Int = 1,
+    /** The room there is, when it may be less than everything needs. The label, then the
+     * second figure, are left out whole to keep the value and its status from being cut. */
+    heightDp: Float? = null,
 ) {
+    val fontScale = systemFontScale()
+    fun line(sp: Float) = lineDp(sp * scale, fontScale)
+    val under = if (secondary == null) 0 else line(8f)
+    val tight = heightDp != null && heightDp <
+        line(labelSp) + 3 + line(valueSp) + under + line(statusSp) + statusVerticalPaddingDp.value * 2
+    // Short of room, a second figure needs a smaller first one, and the status keeps its
+    // colour but gives up its word to the label and the figures.
+    val shownValueSp = if (tight && secondary != null) 14f else valueSp
+    val room = heightDp ?: Float.MAX_VALUE
+    val showWord = !tight || (secondary == null && room >= line(labelSp) + line(valueSp) + line(statusSp) + 4)
+    val showLabel = !tight || room >= line(labelSp) + line(shownValueSp) + under + 2
+    val showSecondary = !tight || room >= line(shownValueSp) + under + 2
     Column(
         modifier = modifier
             .cornerRadius(cornerRadiusDp)
@@ -223,7 +239,7 @@ internal fun SoloStatCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            if (showLabel) Text(
                 text = label,
                 maxLines = 1,
                 style = TextStyle(
@@ -236,16 +252,16 @@ internal fun SoloStatCard(
             )
             Text(
                 text = value,
-                maxLines = 1,
+                maxLines = valueLines,
                 style = TextStyle(
                     fontWeight = FontWeight.Bold,
-                    fontSize = (valueSp * scale).sp,
+                    fontSize = (shownValueSp * scale).sp,
                     color = Sign.PanelInk,
                     textAlign = TextAlign.Center,
                 ),
-                modifier = GlanceModifier.fillMaxWidth().padding(top = 2.dp),
+                modifier = GlanceModifier.fillMaxWidth().padding(top = if (tight) 0.dp else 2.dp),
             )
-            secondary?.let {
+            secondary?.takeIf { showSecondary }?.let {
                 Text(
                     text = it,
                     maxLines = 1,
@@ -255,16 +271,18 @@ internal fun SoloStatCard(
                         color = Sign.PanelMuted,
                         textAlign = TextAlign.Center,
                     ),
-                    modifier = GlanceModifier.fillMaxWidth().padding(top = 1.dp),
+                    modifier = GlanceModifier.fillMaxWidth().padding(top = if (tight) 0.dp else 1.dp),
                 )
             }
         }
         Spacer(modifier = GlanceModifier.defaultWeight())
-        Box(
+        if (!showWord) {
+            Spacer(modifier = GlanceModifier.fillMaxWidth().height(2.dp).background(ColorProvider(accent)))
+        } else Box(
             modifier = GlanceModifier
                 .fillMaxWidth()
                 .background(ColorProvider(accent))
-                .padding(vertical = statusVerticalPaddingDp),
+                .padding(vertical = if (tight) 2.dp else statusVerticalPaddingDp),
             contentAlignment = Alignment.Center,
         ) {
             Text(

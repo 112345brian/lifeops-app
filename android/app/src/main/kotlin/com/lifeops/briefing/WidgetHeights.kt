@@ -1,0 +1,97 @@
+package com.lifeops.briefing
+
+import android.content.res.Resources
+import com.lifeops.briefing.data.BriefingState
+import com.lifeops.briefing.data.NextTasksState
+import com.lifeops.briefing.data.WidgetDisplayConfig
+import com.lifeops.briefing.data.WidgetSection
+import kotlin.math.ceil
+
+/** Text with no size of its own. */
+internal const val DEFAULT_SP = 14f
+
+/** The padding a sign gains once it has nudges and nothing else. */
+internal const val NUDGE_BOX_DP = 16
+
+/** Read from the system's resources: a widget composition does not always have a context. */
+internal fun systemFontScale(): Float = Resources.getSystem().configuration.fontScale
+
+private fun notableRowDp(scale: Float, fontScale: Float) =
+    16 + lineDp(NOTABLE_TITLE_SP * scale, fontScale) + lineDp(NOTABLE_WHEN_SP * scale, fontScale)
+
+/** Rows a widget that holds only the events has room for. */
+internal fun soloEventRows(heightDp: Int, scale: Float, fontScale: Float): Int =
+    ((heightDp - 16 - 2 * lineDp(DEFAULT_SP, fontScale)) / notableRowDp(scale, fontScale))
+        .coerceIn(1, EVENTS_HARD_CEILING)
+
+/** How tall each section of the full widget comes out, from the sizes it draws with. */
+internal class SectionHeights(
+    private val state: BriefingState,
+    private val nextTasks: NextTasksState,
+    private val config: WidgetDisplayConfig,
+    private val bucket: WidgetSizeBucket,
+    private val solo: Boolean,
+    private val scale: Float,
+    private val fontScale: Float,
+    private val widthDp: Int,
+    private val hasWeather: Boolean,
+) {
+    private fun line(sp: Float) = lineDp(sp, fontScale)
+    private val large = bucket == WidgetSizeBucket.LARGE
+    private val plain = line(DEFAULT_SP)
+
+    fun of(group: List<WidgetSection>): Block {
+        if (group.size > 1 || group.first() in TILE_SECTIONS) {
+            val tallest = group.maxOf(::tileDp)
+            return Block(if (tallest == 0) 0 else 4 + tallest)
+        }
+        return when (group.first()) {
+            WidgetSection.SEVERITY_DOTS ->
+                Block(if (state.reasons.isEmpty()) 0 else 4 + (BASE_DOT_SIZE_DP * scale).toInt())
+            WidgetSection.BRIEFING_PARAGRAPH -> Block(if (large) paragraphDp(state.text) else 0)
+            WidgetSection.TODAY_EVENTS -> if (!large || nextTasks.events.isEmpty()) Block(0) else
+                list(16, plain, nextTasks.events.size, MIN_EVENTS_SHOWN, EVENTS_HARD_CEILING)
+            WidgetSection.NOTABLE_EVENTS -> when {
+                !(large || solo) -> Block(0)
+                state.notableEvents.isEmpty() -> Block(16 + 2 * plain)
+                else -> list(16 + plain, notableRowDp(scale, fontScale), state.notableEvents.size,
+                    MIN_EVENTS_SHOWN, EVENTS_HARD_CEILING)
+            }
+            WidgetSection.UP_NEXT -> if (bucket == WidgetSizeBucket.SMALL || nextTasks.tasks.isEmpty()) Block(0) else
+                list(16 + plain, TASK_ROW_HEIGHT_DP, nextTasks.tasks.size, MIN_TASKS_SHOWN,
+                    minOf(config.maxTasksOverride ?: MAX_TASKS_HARD_CEILING, MAX_TASKS_HARD_CEILING))
+            WidgetSection.WEATHER -> if (!hasWeather) Block(0) else Block(
+                fixedDp = weatherDp(bucket == WidgetSizeBucket.SMALL), compactDp = weatherDp(true))
+            WidgetSection.SOCIAL -> Block(
+                if (state.partnerDaysSince == null && state.friendDaysSince == null) 0 else 16 + line(17f * scale))
+            else -> Block(0)
+        }
+    }
+
+    private fun list(fixed: Int, row: Int, items: Int, min: Int, max: Int) =
+        Block(fixed, rowDp = row, items = items, minRows = min, maxRows = max, overflowDp = plain)
+
+    private fun tileDp(section: WidgetSection): Int = when {
+        !hasTileData(section, state, nextTasks.gymRing) -> 0
+        section == WidgetSection.GYM_RING ->
+            if (nextTasks.gymRing != null) (BASE_GYM_RING_SIZE_DP * scale).toInt() else plain + 6
+        section == WidgetSection.MONEY_TILE -> 12 + line(BASE_MONEY_FONT_SP * scale)
+        else -> 12 + line(BASE_TILE_VALUE_SP * scale)
+    }
+
+    private fun weatherDp(compact: Boolean): Int {
+        val temp = line((if (compact) COMPACT_WEATHER_TEMP_SP else BASE_WEATHER_TEMP_SP) * scale)
+        val hilo = line((if (compact) COMPACT_WEATHER_HILO_SP else BASE_WEATHER_HILO_SP) * scale)
+        val icon = line((if (compact) COMPACT_WEATHER_ICON_SP else BASE_WEATHER_ICON_SP) * scale)
+        val words = line((if (compact) COMPACT_WEATHER_CONDITION_SP else BASE_WEATHER_CONDITION_SP) * scale)
+        return 4 + (if (compact) 20 else 24) + maxOf(temp + hilo, icon + words)
+    }
+
+    /** Long lines wrap, at about half the type size to a character. */
+    private fun paragraphDp(text: String?): Int {
+        if (text == null) return 0
+        val sp = BASE_PARAGRAPH_FONT_SP * scale
+        val perLine = ((widthDp - 16) / (sp * fontScale * 0.52f)).coerceAtLeast(1f)
+        return text.split("\n").sumOf { if (it.isBlank()) 4 else ceil(it.length / perLine).toInt() * line(sp) }
+    }
+}

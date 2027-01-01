@@ -35,6 +35,9 @@ internal fun stripHasRoomForEventsRow(placedHeightDp: Float): Boolean = placedHe
 
 internal const val COMBO_EVENTS_SHOWN = 3
 
+/** The shortest a stat cell can be and show its figure over its status. */
+private const val MIN_CELL_DP = 50
+
 internal data class ComboCell(
     val section: WidgetSection,
     val stat: SoloStatPresentation? = null,
@@ -145,12 +148,13 @@ private fun stripRow(cells: List<ComboCell>): List<ComboNode> {
 
 /** The tall grid: two to a row, or, with an event cell, a row of two over a
  * column of two beside the events. */
-private fun tallGrid(cells: List<ComboCell>): ComboNode {
+private fun tallGrid(cells: List<ComboCell>, heightDp: Float): ComboNode {
     val events = cells.firstOrNull { it.section == WidgetSection.NOTABLE_EVENTS }
     val others = cells.filter { it.section != WidgetSection.NOTABLE_EVENTS }
     if (events == null) return ComboNode.Column(others.take(6).chunked(2).map(::rowOf))
     val top = others.take(2)
-    val lower = others.drop(2).take(2)
+    // A quarter of a short card holds no figure whole, so one cell gets the half.
+    val lower = others.drop(2).take(if (heightDp / 4 >= MIN_CELL_DP) 2 else 1)
     return ComboNode.Column(
         listOfNotNull(
             top.takeIf { it.isNotEmpty() }?.let(::rowOf),
@@ -189,7 +193,7 @@ internal fun comboBoard(
             ComboLayout.MEDIUM_3X2 -> twoColumns(cells.take(3), leftCount = 2)
             ComboLayout.STRIP_4X1 -> stripRow(cells.take(4))
             ComboLayout.WIDE_4X2 -> twoColumns(cells.take(4), leftCount = 2)
-            ComboLayout.TALL_4X3 -> listOf(tallGrid(cells))
+            ComboLayout.TALL_4X3 -> listOf(tallGrid(cells, placedSize.height.value))
         },
     )
 }
