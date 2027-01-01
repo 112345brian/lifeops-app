@@ -39,6 +39,18 @@ class DesktopKeysTest {
     }
 
     @Test
+    fun `c asks for a task from every page`() {
+        for (from in Page.entries) {
+            page = from
+            shortcuts.newWanted = false
+            assertTrue(press(Key.C))
+            assertEquals(Page.TASKS, page)
+            assertTrue(shortcuts.newWanted)
+        }
+        assertFalse(press(Key.C, modified = true))
+    }
+
+    @Test
     fun `nothing happens on the way down, with a modifier or while typing`() {
         assertFalse(press(Key.N, KeyEventType.KeyDown))
         assertFalse(press(Key.N, modified = true))

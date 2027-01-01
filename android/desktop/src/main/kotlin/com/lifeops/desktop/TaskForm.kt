@@ -160,6 +160,8 @@ internal fun TaskForm(
     events: EventSink? = null,
     /** For a new item: the time picked on the calendar. A task is fixed there unless auto-scheduled. */
     at: TimeSpan? = null,
+    /** Takes over the menu's Delete; null saves it as the form's own action. */
+    deleteLater: (() -> Unit)? = null,
     onSave: (TaskFormResult) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
@@ -366,7 +368,7 @@ internal fun TaskForm(
                 autoIgnore = ignored.takeIf { repeat != null || task.dropIfMissed },
                 onAutoIgnore = { ignorePicked = it },
                 onDuplicate = { menu(FormAction.DUPLICATE) },
-                onDelete = { menu(FormAction.DELETE) },
+                onDelete = { if (deleteLater == null) menu(FormAction.DELETE) else deleteLater() },
             )
         }
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -374,7 +376,8 @@ internal fun TaskForm(
             if (task != null) RoundCheck(task.completed, MaterialTheme.colorScheme.onSurface, "Done") {
                 save(if (task.completed) FormAction.REOPEN else FormAction.COMPLETE)
             }
-            TextField(title, { title = it }, placeholder = { Text("essay 2h friday", style = MaterialTheme.typography.headlineSmall) },
+            TextField(title, { title = it }, label = { Text(if (asEvent) "Event name" else "Task name") },
+                placeholder = { Text("e.g. essay 2h friday") },
                 textStyle = MaterialTheme.typography.headlineSmall, singleLine = true,
                 colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent),

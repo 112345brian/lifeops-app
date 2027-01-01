@@ -23,6 +23,11 @@ import com.lifeops.briefing.laneState
 import androidx.compose.runtime.collectAsState
 import com.lifeops.briefing.rules.RoutineRules
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.WindowInsets
@@ -118,6 +123,7 @@ fun TodayScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
+    var adding by rememberSaveable { mutableStateOf(false) }
     var data by remember { mutableStateOf(TodayData.EMPTY) }
     // Only before the first load: what is already shown stays while it is read again.
     var loading by remember { mutableStateOf(true) }
@@ -361,6 +367,10 @@ fun TodayScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         contentWindowInsets = WindowInsets(0),
+        floatingActionButton = {
+            FloatingActionButton(onClick = { adding = true }, containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary) { Icon(Icons.Default.Add, contentDescription = "Add a task") }
+        },
     ) { padding ->
         Column(modifier = modifier.fillMaxSize().padding(padding)) {
             // The sign's colour runs under the status bar and stays put.
@@ -400,7 +410,14 @@ fun TodayScreen(
                     missing = missing,
                 )
                 TodayCosts(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                // The last row scrolls clear of the add button.
+                Spacer(Modifier.height(88.dp))
             }
         }
+    }
+    if (adding) {
+        // A new item has no panel, so nothing asks for another task or a limit.
+        TaskEditorHost(null, owned, now, verdicts.orEmpty(), emptyMap(),
+            onAddNext = {}, onOpenLimit = {}, onClose = { adding = false })
     }
 }

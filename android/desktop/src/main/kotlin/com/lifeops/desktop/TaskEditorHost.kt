@@ -66,8 +66,8 @@ internal fun TaskEditorHost(
     onAddNext: (String) -> Unit,
     onOpenLimit: (Limit) -> Unit,
     onClose: () -> Unit,
-    /** Deleting from the ways out; the Tasks page offers Undo. */
-    onDelete: (Way) -> Unit = { commands?.delete(it.id) },
+    /** Deleting, from the form or the ways out, for a page that offers Undo; null deletes at once. */
+    onDelete: ((Way) -> Unit)? = null,
 ) {
     val zone = ZoneId.systemDefault()
     var session by remember { mutableStateOf<Pair<SyncTask, Boolean>?>(null) }
@@ -83,7 +83,7 @@ internal fun TaskEditorHost(
                 onAddNext = { onAddNext(task.id) },
                 waysOut = {
                     verdicts[task.id]?.takeIf { !task.completed && it.short }?.let {
-                        WaysOutButtons(task.id, limits[task.id], onWay = { if (it is Way.Delete) { onClose(); onDelete(it) } else way = it }, onBreakDown = {})
+                        WaysOutButtons(task.id, limits[task.id], onWay = { if (it is Way.Delete) { onClose(); if (onDelete == null) commands?.delete(it.id) else onDelete(it) } else way = it }, onBreakDown = {})
                     }
                 },
             )
@@ -94,7 +94,9 @@ internal fun TaskEditorHost(
             key(edited?.id, follows?.id, at) {
                 TaskForm(edited, past, hours.sets, listNames(tasks), onClose = onClose, panel = panel, spark = spark,
                     scheduled = scheduled, canBreakDown = breakdowns != null, follows = follows,
-                    tasks = tasks, events = events, at = at) { saved ->
+                    tasks = tasks, events = events, at = at,
+                    deleteLater = if (edited == null || onDelete == null) null else ({ onClose(); onDelete(Way.Delete(edited.id)) }),
+                ) { saved ->
                     onClose()
                     if (edited == null) {
                         commands?.add(saved.title, saved.minutes, saved.due, saved.priority, saved.kind, saved.recurrenceJson,

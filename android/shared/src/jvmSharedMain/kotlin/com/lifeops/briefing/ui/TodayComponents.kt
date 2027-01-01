@@ -118,7 +118,11 @@ fun TodaySummary(
     )
     val caughtUp = allCaughtUp(loading, notice, missing, briefing, routines)
     BoxWithConstraints {
-        val columns = wide && maxWidth >= 760.dp
+        // A second column only when there is something to put in it.
+        val aside = routines.isNotEmpty() || briefing.notableEvents.isNotEmpty() ||
+            briefing.discretionaryDollars != null || briefing.discretionaryCurrentDollars != null ||
+            (briefing.gymLast7d != null && briefing.gymTarget != null)
+        val columns = wide && aside && maxWidth >= 760.dp
         val board: @Composable () -> Unit = {
             Board(listed, later, notes, completingTaskId, onComplete, onOpenTask, caughtUp)
             missing.forEach { MissingRow(it) }
@@ -368,7 +372,8 @@ private fun Board(
     onOpen: ((String) -> Unit)?,
     caughtUp: Boolean,
 ) {
-    val (after, today) = state.tasks.partition { it.id in later }
+    // Work there is not time for is never folded away.
+    val (after, today) = state.tasks.partition { it.id in later && notes[it.id]?.flag == null }
     val rows = state.events.map { Triple(it.start, it.title, null as String?) } +
         today.map { Triple(it.start, it.title, it.id as String?) }
     // With nothing to list and no leave to say so, the heading alone would say nothing.
@@ -414,6 +419,12 @@ private fun Departures(
                                 else notes[taskId]?.let {
                                     Text(it.text, color = if (it.short) BOARD_SHORT else Signboard.BoardMuted, fontSize = 12.sp,
                                         fontWeight = if (it.short) FontWeight.Bold else null)
+                                    it.flag?.let { flag ->
+                                        Text(flag, Modifier.padding(top = 2.dp)
+                                            .background(BOARD_SHORT, RoundedCornerShape(3.dp))
+                                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                                            color = Signboard.Charcoal, fontSize = 13.sp, fontWeight = FontWeight.Black)
+                                    }
                                 }
                             }
                             if (taskId != null && onComplete != null) {

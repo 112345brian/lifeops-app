@@ -128,6 +128,8 @@ fun TaskEditor(
     at: TimeSpan? = null,
     /** A new event went into the calendar. */
     onEventAdded: () -> Unit = { onClose?.invoke() },
+    /** Takes over deleting, after the form has closed; null deletes at once. */
+    deleteLater: (() -> Unit)? = null,
     onSave: (TaskDraft) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
@@ -383,7 +385,12 @@ fun TaskEditor(
                 onAutoIgnore = { ignorePicked = it },
                 onDuplicate = { act { _, repository -> repository.duplicate(task.id) } },
                 onDelete = {
-                    act { db, _ -> TaskDeletion.delete(context, db, task.id) }
+                    if (deleteLater == null) {
+                        act { db, _ -> TaskDeletion.delete(context, db, task.id) }
+                    } else {
+                        onClose?.invoke()
+                        deleteLater()
+                    }
                 },
             )
         }
@@ -395,7 +402,8 @@ fun TaskEditor(
             val draft = built()
             if (draft != null) act { db, _ -> saveAndMark(context, db, task, draft, zone) }
         }
-        TextField(title, { title = it }, placeholder = { Text("essay 2h friday", style = MaterialTheme.typography.headlineSmall) },
+        TextField(title, { title = it }, label = { Text(if (asEvent) "Event name" else "Task name") },
+            placeholder = { Text("e.g. essay 2h friday") },
             textStyle = MaterialTheme.typography.headlineSmall, singleLine = true,
             colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
                 unfocusedContainerColor = Color.Transparent),

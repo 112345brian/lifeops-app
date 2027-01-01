@@ -18,6 +18,7 @@ import com.lifeops.briefing.ui.TaskNote
 import com.lifeops.briefing.ui.rankSign
 import com.lifeops.briefing.ai.pressedTasks
 import com.lifeops.briefing.data.TodayEvent
+import com.lifeops.briefing.scheduling.howShort
 import com.lifeops.briefing.ui.taskNotes
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.scheduling.syncFits
@@ -165,7 +166,8 @@ class TodayLogicTest {
         val laundry = task("laundry", 1, null)
         val notes = taskNotes(listOf(essay, laundry), fits(essay, laundry), now.toLocalDate(), zone)
         // Midnight ends the 28th.
-        assertEquals(TaskNote("Tomorrow \u00b7 9 h", true), notes["essay"])
+        val short = fits(essay, laundry).getValue("essay").howShort()
+        assertEquals(TaskNote("Tomorrow \u00b7 9 h", true, short), notes["essay"])
         assertEquals(TaskNote("1 h", false), notes["laundry"])
     }
 

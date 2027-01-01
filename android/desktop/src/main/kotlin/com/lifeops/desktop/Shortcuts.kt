@@ -19,7 +19,7 @@ import androidx.compose.ui.platform.InterceptPlatformTextInput
 import kotlinx.coroutines.awaitCancellation
 
 /**
- * The window's keys: N for something new, / to search. Esc closes dialogs by
+ * The window's keys: C for a task, N for something new, / to search. Esc closes dialogs by
  * itself. A key press is held here until the page it is for has taken it.
  */
 class Shortcuts {
@@ -38,6 +38,11 @@ class Shortcuts {
             Key.N -> {
                 // Routines has its own new thing; every other page means a task.
                 if (page != Page.ROUTINES) onPage(Page.TASKS)
+                newWanted = true
+            }
+            // As in FlowSavvy: a task, wherever this is pressed.
+            Key.C -> {
+                onPage(Page.TASKS)
                 newWanted = true
             }
             Key.Slash -> {

@@ -62,3 +62,10 @@ fun crossing(listed: List<SyncTask>, drop: Drop, now: Long): Crossing = Crossing
     choiceFrom(Decided.MOVED, drop.moved, listed, reordered(listed.map { it.id }, drop.moved, drop.above, drop.below), now),
     crossedDue(listed, drop),
 )
+
+/** [picked] with every row of [shown] from [anchor] to [to], or just [to] where there is no run. */
+fun rangePicked(shown: List<String>, picked: Set<String>, anchor: String?, to: String): Set<String> {
+    val from = shown.indexOf(anchor)
+    val end = shown.indexOf(to)
+    return if (from < 0 || end < 0) picked + to else picked + shown.subList(minOf(from, end), maxOf(from, end) + 1)
+}

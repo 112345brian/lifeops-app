@@ -123,4 +123,13 @@ class TaskListTest {
         assertEquals(DueTone.NONE, tone(null))
         assertEquals(DueTone.NONE, tone(null, at = now - 1, done = true))
     }
+
+    @Test
+    fun `a shift click picks the run from the last row picked`() {
+        val shown = listOf("a", "b", "c", "d")
+        assertEquals(setOf("b", "c", "d"), rangePicked(shown, setOf("b"), "b", "d"))
+        assertEquals(setOf("a", "b", "c"), rangePicked(shown, setOf("c"), "c", "a"))
+        assertEquals(setOf("c"), rangePicked(shown, emptySet(), null, "c"))
+        assertEquals(setOf("x", "c"), rangePicked(shown, setOf("x"), "x", "c"))
+    }
 }
