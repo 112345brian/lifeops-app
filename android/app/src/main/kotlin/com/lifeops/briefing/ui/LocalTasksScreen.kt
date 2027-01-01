@@ -510,17 +510,10 @@ fun LocalTasksScreen(
                                 draft.deadlineEpochMillis, draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed,
                                 options)
                             // It may have been deleted while the form was open.
-                            val waits = draft.waitsFor.orEmpty().filter { repository.exists(it) }
-                            if (waits.isNotEmpty()) repository.setDependencies(made.id, waits)
+                            setWaits(repository, made.id, draft)
                             if (draft.breakDown) PhoneAsks.send(context, made.id, breakdown = true)
                         } else {
-                            // Together, so a refused dependency leaves nothing half saved.
-                            db.withTransaction {
-                                repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
-                                    draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, draft.options,
-                                    opened = openedForm(task, zone))
-                                draft.waitsFor?.let { repository.setDependencies(task.id, it) }
-                            }
+                            saveEdit(db, repository, task, draft, zone)
                         }
                         close()
                     }
@@ -600,6 +593,25 @@ private val TaskSaver = Saver<OwnedTaskEntity?, String>(
 )
 
 /** "Dec 17, 10 PM". */
+/** What a new task waits for; one deleted while the form was open is left out. */
+private suspend fun setWaits(repository: OwnedTaskRepository, id: String, draft: TaskDraft) {
+    val waits = draft.waitsFor.orEmpty().filter { repository.exists(it) }
+    if (waits.isNotEmpty()) repository.setDependencies(id, waits)
+}
+
+/** Together, so a refused dependency leaves nothing half saved. */
+private suspend fun saveEdit(
+    db: LifeOpsDatabase, repository: OwnedTaskRepository, task: OwnedTaskEntity, draft: TaskDraft, zone: ZoneId,
+) {
+    db.withTransaction {
+        repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
+            draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, draft.options,
+            opened = openedForm(task, zone))
+        val waits = draft.waitsFor
+        if (waits != null) repository.setDependencies(task.id, waits)
+    }
+}
+
 private fun shortStamp(at: Instant, zone: ZoneId): String {
     val local = at.atZone(zone)
     return DateTimeFormatter.ofPattern(if (local.minute == 0) "MMM d, h a" else "MMM d, h:mm a").format(local)
