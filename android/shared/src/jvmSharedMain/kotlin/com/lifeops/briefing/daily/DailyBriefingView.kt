@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -54,7 +55,9 @@ private fun LinkLine(text: String, url: String) {
         Modifier.fillMaxWidth().clickable { runCatching { handler.openUri(url) } }
             .heightIn(min = 48.dp).wrapContentHeight().padding(vertical = 4.dp),
         style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.primary,
+        // primary is the text's own colour in the light theme.
+        color = MaterialTheme.colorScheme.secondary,
+        textDecoration = TextDecoration.Underline,
     )
 }
 
@@ -65,7 +68,6 @@ private fun Digest(digest: NewsDigest) {
         Column(Modifier.padding(top = 12.dp)) {
             Text(story.title, style = MaterialTheme.typography.titleSmall)
             story.synthesis?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-            Note(story.sources.joinToString(", "))
             story.links.forEach { LinkLine("${it.outlet}: ${it.title}", it.url) }
         }
     }
@@ -85,11 +87,16 @@ private fun dayWords(date: String) = runCatching {
 
 /** The whole briefing; the caller scrolls it. */
 @Composable
-fun DailyBriefingView(briefing: DailyBriefing?, busy: Boolean, onRefresh: () -> Unit, modifier: Modifier = Modifier) {
+fun DailyBriefingView(
+    briefing: DailyBriefing?, busy: Boolean, onRefresh: () -> Unit, modifier: Modifier = Modifier,
+    /** Why the last refresh failed; see [refreshProblem]. */
+    problem: String? = null,
+) {
     Column(modifier.fillMaxWidth()) {
         Button(onClick = onRefresh, enabled = !busy) { Text(if (busy) "Loading" else "Refresh") }
+        problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (briefing == null) {
-            Note("No briefing yet")
+            Note("No briefing yet. Refresh reads your sources and makes one.")
             return@Column
         }
         Note(dayWords(briefing.date))

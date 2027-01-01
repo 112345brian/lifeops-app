@@ -3,6 +3,7 @@ package com.lifeops.briefing.daily
 import com.lifeops.briefing.ai.AiProvider
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -120,6 +121,13 @@ fun makeBriefing(
         week,
         nothingLoaded = nothingLoaded,
     )
+}
+
+/** Says why a refresh threw. Never the message: it could quote a feed address with a key in it. */
+fun refreshProblem(failure: Exception): String = "Couldn't refresh: " + when (failure) {
+    is IOException -> "a file or the network could not be read"
+    is SecurityException -> "permission was refused"
+    else -> "unexpected error (${failure.javaClass.simpleName})"
 }
 
 /** The TODAY lines, for the notification. */
