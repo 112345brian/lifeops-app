@@ -1,6 +1,7 @@
 package com.lifeops.briefing.rules
 
 import com.lifeops.briefing.TaskCompletion
+import com.lifeops.briefing.TaskDeletion
 import com.lifeops.briefing.availability.RoutineGate
 import com.lifeops.briefing.data.isAvailable
 import com.lifeops.briefing.data.ownedWaiting
@@ -164,7 +165,9 @@ object RoutineRules {
         RuleStore(context).labels = answer?.first?.labels().orEmpty()
         val (ruled, actions) = answer ?: return@withLock unscripted(db, now)
         try {
-            RuleActions(db, RuleStore(context), notify) { id, done -> TaskCompletion.set(context, db, id, done) }
+            RuleActions(db, RuleStore(context), notify, { id, done -> TaskCompletion.set(context, db, id, done) }) { id ->
+                TaskDeletion.delete(context, db, id)
+            }
                 .run(actions, now)
         } catch (e: CancellationException) {
             throw e

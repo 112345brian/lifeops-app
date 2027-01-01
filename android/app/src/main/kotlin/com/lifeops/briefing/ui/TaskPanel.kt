@@ -35,13 +35,11 @@ import java.time.format.DateTimeFormatter
 
 /** What can be done with a task from its edit screen. */
 internal interface TaskPanelActions {
-    fun setDone(done: Boolean)
     fun start()
     fun stop()
     fun partDone()
     fun fixTime()
     fun log15()
-    fun delete()
     /** The next Pomodoro block, after a break. */
     fun nextBlock()
     fun setDependencies(ids: List<String>)
@@ -112,9 +110,6 @@ internal fun TaskPanel(
         limit?.let { LimitLine(it, onLimit) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (!later) {
-                TextButton(enabled = !busy, onClick = { actions.setDone(!done) }) {
-                    Text(if (done) "Undo done" else "Mark done")
-                }
                 if (started != null) {
                     TextButton(enabled = !busy, onClick = actions::stop) { Text("Stop") }
                     TextButton(enabled = !busy, onClick = actions::partDone) { Text("Part done") }
@@ -127,7 +122,6 @@ internal fun TaskPanel(
                 if (!done) TextButton(enabled = !busy, onClick = actions::log15) { Text("Log 15 min") }
             }
             if (!done) WaitsFor(shared, synced, actions::setDependencies)
-            TextButton(enabled = !busy, onClick = actions::delete) { Text("Delete") }
         }
         TaskBreakdown(shared, learning.plan(shared), change = actions::change, finish = actions::finishItem,
             unbreak = actions::undoBreakdown)

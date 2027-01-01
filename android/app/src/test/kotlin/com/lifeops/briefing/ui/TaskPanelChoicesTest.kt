@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
 import com.lifeops.briefing.calendar.pins
+import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.Recurrence
 import org.junit.Assert.assertEquals
@@ -21,6 +22,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import kotlinx.coroutines.runBlocking
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.time.Duration
@@ -108,6 +111,22 @@ class TaskPanelChoicesTest {
         form(OwnedTaskEntity("local:i", "Late", 60_000L, earliestStartEpochMillis = 0, dropIfMissed = true,
             deadlineEpochMillis = millis(due))).press("Save")
         assertTrue(saved!!.options.dropIfMissed)
+    }
+
+    @Test
+    fun `done with something wrong in the form neither finishes nor closes`() {
+        val dao = LifeOpsDatabase.getInstance(RuntimeEnvironment.getApplication()).ownedTaskDao()
+        val bad = OwnedTaskEntity("local:bad", "Essay", 60_000L, earliestStartEpochMillis = 0, hoursSpec = "nonsense")
+        runBlocking { dao.insert(bad) }
+        var closed = false
+        FormHost.content = { TaskEditor(bad, busy = false, onBadInput = {}, onClose = { closed = true }) { saved = it } }
+        val host = Robolectric.buildActivity(FormHost::class.java).setup().get().also { idle() }
+        host.nodes().first { node -> node.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("Done") == true }
+            .config[SemanticsActions.OnClick].action!!.invoke()
+        // The write, if there were one, happens off the main thread.
+        repeat(20) { Thread.sleep(50); idle() }
+        assertFalse(runBlocking { dao.getById(bad.id)!!.completed })
+        assertFalse(closed)
     }
 
     @Test

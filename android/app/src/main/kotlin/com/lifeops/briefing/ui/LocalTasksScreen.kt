@@ -53,6 +53,7 @@ import com.lifeops.briefing.FlowSavvyClient
 import com.lifeops.briefing.WidgetConfigStore
 import com.lifeops.briefing.localTasksChanged
 import com.lifeops.briefing.TaskCompletion
+import com.lifeops.briefing.TaskDeletion
 import com.lifeops.briefing.TaskTimers
 import com.lifeops.briefing.Pomodoro
 import com.lifeops.briefing.durationWords
@@ -75,12 +76,9 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import com.lifeops.briefing.taste.tasteNote
-import com.lifeops.briefing.taste.choiceFrom
-import com.lifeops.briefing.taste.Choice
 import com.lifeops.briefing.colourArgb
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
-import com.lifeops.briefing.taste.Decided
 import com.lifeops.briefing.ai.provider
 import com.lifeops.briefing.ai.proposeOrder
 import com.lifeops.briefing.ai.orderPrompt
@@ -171,11 +169,7 @@ fun LocalTasksScreen(
                 Bulk.Complete -> each(inFinishOrder(all.filter { it.id in ids && !it.completed }.map { it.id }, all)) {
                     TaskCompletion.set(context, db, it, true)
                 }
-                Bulk.Delete -> each(ids) {
-                    TaskTimers.discard(context, it)
-                    Pomodoro.stopped(context, it)
-                    repository.delete(it)
-                }
+                Bulk.Delete -> each(ids) { TaskDeletion.delete(context, db, it) }
                 else -> action.edit(zone, System.currentTimeMillis())?.let { edit ->
                     each(ids) { repository.change(it, edit) }
                 }
@@ -242,29 +236,21 @@ fun LocalTasksScreen(
         // Work not yet available or waiting is listed apart, but a deadline it cannot meet is still counted.
         val waiting = ownedWaiting(tasks)
         val synced = tasks.map { it.toSync() }
-        val (available, upcoming) = tasks.partition { it.completed || it.isAvailable(now.toEpochMilli(), waiting) }
-        val (open, done) = ownedInOrder(tasks, hours.sets.prefer).filter { task -> available.any { it.id == task.id } }
-            .partition { !it.completed }
+        val byId = tasks.associateBy { it.id }
+        val sections = taskSections(ownedInOrder(tasks, hours.sets.prefer).map { it.toSync() }, view) {
+            byId.getValue(it.id).isAvailable(now.toEpochMilli(), waiting)
+        }
+        fun owned(list: List<SyncTask>) = list.map { byId.getValue(it.id) }
+        val listed = owned(sections.listed)
         fun lingering(task: OwnedTaskEntity) = isLingering(task.deadlineEpochMillis,
             task.earliestStartEpochMillis, task.completed, now.toEpochMilli())
-        val headings = listOf(2 to "Do ASAP", 1 to "High priority", 0 to "Normal", -1 to "Low priority")
-        // Every open task, headed by priority, whatever list is shown: moves are worked out over all.
-        val listed = headings.flatMap { (group, _) -> open.filter { listGroup(it.priority) == group } }
-        val rows = headings.flatMap { (group, title) ->
-            val under = listed.filter { listGroup(it.priority) == group && here(it) }
-            if (under.isEmpty()) emptyList()
-            else listOf(ListRow.Heading(group, title)) + under.map { ListRow.Open(it.id) }
-        }
-        val finished = done.filter(::here)
-        val upcomingHere = upcoming.filter(::here).sortedBy { it.earliestStartEpochMillis }
+        val finished = owned(sections.finished)
+        val upcomingHere = owned(sections.upcoming)
         val allDone = view == TaskView.Completed
         val onPage = listed.filter(::here) + upcomingHere + finished.takeIf { showDone || allDone }.orEmpty()
-        val movable = rememberMovableRows(rows, listState, putBack) { drop ->
-            val changes = moveChanges(listed.map { it.toSync() }, drop.moved, drop.above, drop.below, drop.group)
-            val choice = choiceFrom(Decided.MOVED, drop.moved, listed.map { it.toSync() },
-                reordered(listed.map { it.id }, drop.moved, drop.above, drop.below), System.currentTimeMillis())
-            val change = Crossing(drop.moved, changes, choice, crossedDue(listed.map { it.toSync() }, drop))
-            if (change.due == null) move(change, changes) else crossing = change
+        val movable = rememberMovableRows(sections.rows, listState, putBack) { drop ->
+            val change = crossing(sections.listed, drop, System.currentTimeMillis())
+            if (change.due == null) move(change, change.changes) else crossing = change
         }
         @Composable
         fun row(task: OwnedTaskEntity, handle: Modifier = Modifier) = key(task.id) {
@@ -441,9 +427,6 @@ fun LocalTasksScreen(
                         TaskPanel(current, tasks, now, verdicts[current.id], timers[current.id], block, busy,
                             limit = limits[current.id], onLimit = { adding = false; editing = null; onOpenLimit(it) },
                             actions = object : TaskPanelActions {
-                                override fun setDone(done: Boolean) = command {
-                                    TaskCompletion.set(context, db, current.id, done)
-                                }
                                 override fun start() = command {
                                     TaskTimers.start(context, current.id)
                                     Pomodoro.started(context, repository, current.id)
@@ -457,7 +440,6 @@ fun LocalTasksScreen(
                                 override fun log15() = command {
                                     repository.recordProgress(current.id, Duration.ofMinutes(15).toMillis())
                                 }
-                                override fun delete() { deleting = current }
                                 override fun nextBlock() = command { Pomodoro.next(context, repository) }
                                 override fun setDependencies(ids: List<String>) = command {
                                     repository.setDependencies(current.id, ids)
@@ -510,7 +492,7 @@ fun LocalTasksScreen(
     crossing?.let { change ->
         val due = change.due ?: return@let
         CrossDueDialog(tasks.find { it.id == change.moved }?.title.orEmpty(), due,
-            onChange = { move(change, withDueChange(change.changes, change.moved, due, zone)); crossing = null },
+            onChange = { move(change, change.withDue(zone)); crossing = null },
             onKeep = { move(change, change.changes); crossing = null },
             onCancel = { crossing = null; putBack++ })
     }
@@ -540,9 +522,7 @@ fun LocalTasksScreen(
             text = { Text("\"${task.title}\" and its logged progress will be removed from this phone.") },
             confirmButton = {
                 TextButton(onClick = { deleting = null; command {
-                    TaskTimers.discard(context, task.id)
-                    Pomodoro.stopped(context, task.id)
-                    repository.delete(task.id)
+                    TaskDeletion.delete(context, db, task.id)
                     if (editing?.id == task.id) editing = null
                 } }) { Text("Delete") }
             },
@@ -562,14 +542,6 @@ fun LocalTasksScreen(
 private val TaskSaver = Saver<OwnedTaskEntity?, String>(
     save = { it?.toSync()?.encode().orEmpty() },
     restore = { decodeTask(it)?.toEntity() },
-)
-
-/** What a drag changes, and the due date it would change if agreed. */
-private class Crossing(
-    val moved: String,
-    val changes: Map<String, (SyncTask) -> SyncTask>,
-    val choice: Choice?,
-    val due: DueChange?,
 )
 
 /** "Dec 17, 10 PM". */

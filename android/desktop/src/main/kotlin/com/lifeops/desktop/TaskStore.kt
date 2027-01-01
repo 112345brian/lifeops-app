@@ -30,6 +30,8 @@ import com.lifeops.briefing.sync.estimateBeforeBreakdown
 import com.lifeops.briefing.unbreak
 import com.lifeops.briefing.suggestKind
 import com.lifeops.briefing.data.reanchored
+import com.lifeops.briefing.data.Recurrence
+import com.lifeops.briefing.ui.savedIgnore
 import com.lifeops.briefing.data.SNAPSHOT_FILE_NAME
 import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.scheduling.TimeSpan
@@ -256,7 +258,14 @@ class TaskStore(
             kind = if (kind == null) task.kind else cleanKind(kind),
             dependenciesJson = if (waitsFor == null) task.dependenciesJson
                 else checkedDependencies(task.id, waitsFor, dependencyLinks(all)),
-        ).withExtras(extras)
+        ).withExtras(extras).let {
+            // A repeat taken off or turned to after-completion takes auto-ignore with it.
+            if (extras.repeat == null) it else it.copy(
+                dropIfMissed = savedIgnore(
+                    extras.dropIfMissed, Recurrence.parse(it.recurrenceJson), task.recurrenceJson, task.dropIfMissed,
+                ),
+            )
+        }
         }
     }
 

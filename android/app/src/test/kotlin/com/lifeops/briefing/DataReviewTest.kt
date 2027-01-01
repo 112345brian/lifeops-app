@@ -141,7 +141,7 @@ class DataReviewTest {
     private val ruleNow = LocalDateTime.parse("2027-01-04T09:00")
 
     private fun rules(vararg actions: Pair<String, String>) = runBlocking {
-        RuleActions(db, RuleStore(context), { _, _, _ -> true }) { id, done -> TaskCompletion.set(context, db, id, done) }
+        RuleActions(db, RuleStore(context), { _, _, _ -> true }, { id, done -> TaskCompletion.set(context, db, id, done) }) { }
             .run(actions.map { RuleAction(it.first, "update_task", JSONObject(it.second)) }, ruleNow)
     }
 

@@ -207,7 +207,7 @@ class TasksPageTest {
     fun `a task's actions render`() {
         Screen(560, 760) {
             TaskPanel(tasks[1], tasks, commands, java.time.Instant.ofEpochMilli(millis), null, null, null,
-                onSession = {}, onDelete = {})
+                onSession = {})
         }.use { it.save("tasks-panel") }
     }
 

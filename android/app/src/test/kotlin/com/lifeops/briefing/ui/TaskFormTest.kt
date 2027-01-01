@@ -51,14 +51,6 @@ class TaskFormTest {
         assertEquals(28, savedRule(rule.copy(dayOfMonth = null), same, null, zone)?.dayOfMonth)
     }
 
-    @Test
-    fun `drop if missed stays on a rule the form cannot show`() {
-        val unread = task.copy(recurrenceJson = "{\"every\":1,\"unit\":\"hour\"}")
-        assertTrue(keepsRule(null, unread))
-        assertFalse(keepsRule(null, task.copy(recurrenceJson = Recurrence(1, Recurrence.Unit.DAY).toJson())))
-        assertFalse(keepsRule(null, null))
-    }
-
     private fun source(name: String): String {
         val root = listOf(File("src/main/kotlin"), File("app/src/main/kotlin")).first { it.exists() }
         return File(root, "com/lifeops/briefing/$name.kt").readText()

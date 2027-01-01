@@ -2,9 +2,11 @@ package com.lifeops.briefing.ui
 
 import com.lifeops.briefing.calendar.CalEvent
 import com.lifeops.briefing.calendar.StandingPlan
+import com.lifeops.briefing.calendar.encodePins
 import com.lifeops.briefing.calendar.pinned
 import com.lifeops.briefing.calendar.unpinned
 import com.lifeops.briefing.data.Recurrence
+import com.lifeops.briefing.scheduling.HourSets
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.sync.SyncTask
@@ -106,3 +108,78 @@ fun fallbackSpan(now: LocalDateTime, minutes: Long, zone: ZoneId): TimeSpan {
     val start = (if (down == now) down else down.plusMinutes(15)).atZone(zone).toInstant()
     return TimeSpan(start, start.plus(Duration.ofMinutes(minutes.coerceAtLeast(1))))
 }
+
+/** The auto-ignore flag either editor, or a tool, writes: [autoIgnore], but taking the
+ * repeat off ([storedJson] read, [rule] gone) ends it. A one-off keeps being ignored,
+ * and so does a task whose rule cannot be read and so is left alone. */
+fun savedIgnore(picked: Boolean?, rule: Recurrence?, storedJson: String?, stored: Boolean): Boolean {
+    val before = Recurrence.parse(storedJson)
+    return if (rule == null && before != null) false else autoIgnore(picked, rule, before, stored)
+}
+
+/** A task that already repeats without a due date may stay that way. */
+fun needsDue(auto: Boolean, repeat: Recurrence?, storedJson: String?, storedDue: LocalDateTime?): Boolean =
+    auto && repeat != null && !(storedJson != null && storedDue == null)
+
+/** What either edit form holds when it is saved. */
+data class FormFields(
+    val title: String,
+    val auto: Boolean,
+    val wasAuto: Boolean,
+    /** Locked times picked in the form; null leaves the task's. */
+    val fixedPins: String? = null,
+    val spans: List<TimeSpan> = emptyList(),
+    val spentMillis: Long = 0,
+    /** Null: not given, so learned. */
+    val minutes: Long? = null,
+    val deadline: LocalDateTime? = null,
+    val hours: String = "",
+    val repeat: Recurrence? = null,
+    val storedRepeatJson: String? = null,
+    val storedDue: LocalDateTime? = null,
+    val storedIgnore: Boolean = false,
+    val ignorePicked: Boolean? = null,
+    val startPicked: NextStart? = null,
+)
+
+/** What saving the form would write, or in [problem] why it cannot be saved. */
+data class FormDraft(
+    val problem: String?,
+    /** As SyncTask.pinnedBlocksJson; null leaves them. */
+    val lockTo: String?,
+    /** Null: learned. */
+    val minutes: Long?,
+    val opens: Opens,
+    val dropIfMissed: Boolean,
+)
+
+private val MINUTES = 1L..525_600L
+
+fun formDraft(form: FormFields, sets: HourSets): FormDraft = with(form) {
+    val lockTo = when {
+        !auto -> fixedPins
+        !wasAuto -> "[]"
+        else -> null
+    }
+    val fixed = !auto && lockTo != null
+    val length = if (fixed) fixedMinutes(spentMillis, spans) else minutes?.takeIf { it in MINUTES }
+    val problem = when {
+        title.isBlank() -> "A title is needed."
+        !fixed && minutes != null && length == null -> "Minutes must be 1 to 525600."
+        needsDue(auto, repeat, storedRepeatJson, storedDue) && deadline == null -> "A repeating task needs a due date."
+        runCatching { sets.spec(hours) }.isFailure -> "Hours: a set name or mon-fri 09:00-17:00."
+        else -> null
+    }
+    val storedStart = nextStart(Recurrence.parse(storedRepeatJson), storedDue)
+    FormDraft(
+        problem, lockTo, length, habitOpens(repeat, deadline, startPicked, storedStart, storedDue),
+        savedIgnore(ignorePicked, repeat, storedRepeatJson, storedIgnore),
+    )
+}
+
+/** Turning auto-schedule off locks where the task is now, or else a time of its length. */
+fun pinsWhenFixed(
+    planned: List<TimeSpan>, minutes: Long?, learnedMillis: Long, now: LocalDateTime, zone: ZoneId,
+): String = encodePins(
+    planned.ifEmpty { listOf(fallbackSpan(now, minutes?.takeIf { it in MINUTES } ?: (learnedMillis / 60_000), zone)) },
+)

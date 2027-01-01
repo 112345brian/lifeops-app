@@ -1,5 +1,6 @@
 package com.lifeops.briefing.calendar
 
+import com.lifeops.briefing.data.dueAt
 import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.sync.SyncTask
 import java.time.Instant
@@ -32,7 +33,7 @@ fun postponed(task: SyncTask, day: LocalDate, zone: ZoneId): SyncTask {
     val due = task.deadlineEpochMillis
         ?: return task.copy(earliestStartEpochMillis = day.atStartOfDay(zone).toInstant().toEpochMilli())
     val time: LocalTime = Instant.ofEpochMilli(due).atZone(zone).toLocalTime()
-    return task.copy(deadlineEpochMillis = day.atTime(time).atZone(zone).toInstant().toEpochMilli())
+    return task.dueAt(day.atTime(time).atZone(zone).toInstant().toEpochMilli(), zone)
 }
 
 /** Whether [changed], in place of the task it came from, would be late, find no time, or be ignored. */

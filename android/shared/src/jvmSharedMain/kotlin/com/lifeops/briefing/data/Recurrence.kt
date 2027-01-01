@@ -195,6 +195,11 @@ fun reanchored(recurrenceJson: String?, from: Long?, to: Long?, zone: ZoneId = Z
     return rule.copy(dayOfMonth = day(to).dayOfMonth).toJson()
 }
 
+/** [this] due at [due]; a monthly repeat follows it. Every change of a due date
+ * outside an edit form goes through here. */
+fun SyncTask.dueAt(due: Long?, zone: ZoneId): SyncTask =
+    copy(deadlineEpochMillis = due, recurrenceJson = reanchored(recurrenceJson, deadlineEpochMillis, due, zone))
+
 /** The instance that follows [task] once it is finished at [now], or null if it does
  * not repeat or its series has ended. Missed periods are skipped, not piled up.
  * One counted from when it is done follows only a finished [task]: a miss is not

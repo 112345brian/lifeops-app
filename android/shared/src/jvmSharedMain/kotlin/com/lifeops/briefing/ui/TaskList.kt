@@ -6,7 +6,7 @@ import com.lifeops.briefing.scheduling.Fit
 import com.lifeops.briefing.TASK_COLOURS
 import com.lifeops.briefing.availability.dependencyIds
 import com.lifeops.briefing.colourArgb
-import com.lifeops.briefing.data.reanchored
+import com.lifeops.briefing.data.dueAt
 import com.lifeops.briefing.data.withLead
 import com.lifeops.briefing.scheduling.listGroup
 import com.lifeops.briefing.sync.SyncTask
@@ -71,10 +71,6 @@ fun crossedDue(listed: List<SyncTask>, drop: Drop): DueChange? {
         else -> null
     }
 }
-
-/** [this] due at [due]; a monthly repeat follows it. */
-fun SyncTask.dueAt(due: Long?, zone: ZoneId): SyncTask =
-    copy(deadlineEpochMillis = due, recurrenceJson = reanchored(recurrenceJson, deadlineEpochMillis, due, zone))
 
 /** [changes] to the order, with the moved task's due date changed too. */
 fun withDueChange(

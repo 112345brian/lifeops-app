@@ -51,7 +51,8 @@ data class TaskExtras(
         }
         return TaskExtras(
             hours.takeIf { it != was.hours }, wholeBlock, minimumBlockMillis,
-            dropIfMissed.takeIf { it != was.dropIfMissed }, repeat.takeIf { it != was.repeat }, merged,
+            // With a new repeat the flag is a choice about it, even when it reads the same.
+            dropIfMissed.takeIf { it != was.dropIfMissed || repeat != was.repeat }, repeat.takeIf { it != was.repeat }, merged,
             pins = pins.takeIf { it != was.pins }, action = action,
         )
     }

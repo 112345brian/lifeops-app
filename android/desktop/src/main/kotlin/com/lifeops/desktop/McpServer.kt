@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.savedIgnore
 import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.scheduling.syncFits
 import com.lifeops.briefing.scheduling.inTaskOrder
@@ -240,9 +241,8 @@ class McpServer(
             args.text("available_from"), args.text("list"), args.text("hours"), waitsFor = args.ids("waits_for").orEmpty())
         var added = options?.let { store.update(plain.id, it) } ?: plain
         // A missed occurrence of a fixed-schedule repeat is let go unless asked otherwise; a habit stays owed.
-        if (args.flag("drop_if_missed") == null && Recurrence.parse(added.recurrenceJson)?.afterDone == false) {
-            added = store.update(added.id) { it.copy(dropIfMissed = true) }
-        }
+        val ignore = savedIgnore(args.flag("drop_if_missed"), Recurrence.parse(added.recurrenceJson), null, false)
+        if (ignore != added.dropIfMissed) added = store.update(added.id) { it.copy(dropIfMissed = ignore) }
         val task = args.text("sheet")?.let { sheet -> store.update(added.id) { it.copy(sheet = sheet.take(2000)) } } ?: added
         val problem = sync()
         return json(task).putOpt("understood", read?.summary()).putOpt("sync_problem", problem).toString()
@@ -267,7 +267,8 @@ class McpServer(
         val after = buffer("buffer_after_minutes")
         if (listOf(whole, drop, block, notes, location, colour, before, after).all { it == null }) return null
         return { task ->
-            task.copy(wholeBlock = whole ?: task.wholeBlock, dropIfMissed = drop ?: task.dropIfMissed,
+            task.copy(wholeBlock = whole ?: task.wholeBlock,
+                dropIfMissed = savedIgnore(drop, Recurrence.parse(task.recurrenceJson), task.recurrenceJson, task.dropIfMissed),
                 minimumBlockMillis = block?.times(60_000) ?: task.minimumBlockMillis,
             ).withDetails(
                 TaskDetails(

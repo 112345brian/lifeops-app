@@ -9,7 +9,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -55,7 +54,7 @@ class TaskEditScreenTest {
             Surface {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     TaskPanel(shown, listOf(shown, other), commands, now, null, started, null,
-                        onSession = { sessions += it }, onDelete = { calls += "asked to delete" })
+                        onSession = { sessions += it })
                 }
             }
         }
@@ -72,31 +71,18 @@ class TaskEditScreenTest {
         } }
         press("Laundry")
         onNodeWithText("Save").assertExists()
-        onNodeWithText("Mark done").assertExists()
+        onNodeWithText("Mark done").assertDoesNotExist()
+        onNodeWithText("Delete").assertDoesNotExist()
         onNodeWithText("Edit").assertDoesNotExist()
-        press("Delete")
-        // The confirmation, over the form.
-        onNodeWithText("Keep").performClick()
-        waitForIdle()
-        assertEquals(emptyList<String>(), calls)
-        onAllNodesWithText("Delete")[0].performScrollTo().performClick()
-        waitForIdle()
-        onNodeWithText("Delete this task?").assertExists()
-        onAllNodesWithText("Delete")[1].performClick()
-        waitForIdle()
-        assertEquals(listOf("delete local:1"), calls)
-        onNodeWithText("Save").assertDoesNotExist()
     }
 
     @Test
     fun `an open task can be worked on`() = runComposeUiTest {
         setContent { PlanInline { Panel(task) } }
-        for (label in listOf("Mark done", "Start", "Log 15 min", "Delete")) press(label)
+        for (label in listOf("Start", "Log 15 min")) press(label)
         onNodeWithText("Waits for").assertExists()
         onNodeWithText("Steps").assertExists()
-        assertEquals(
-            listOf("completed local:1 true", "start local:1", "log local:1 15", "asked to delete"), calls,
-        )
+        assertEquals(listOf("start local:1", "log local:1 15"), calls)
     }
 
     @Test
@@ -118,11 +104,10 @@ class TaskEditScreenTest {
     }
 
     @Test
-    fun `a finished task can be reopened`() = runComposeUiTest {
+    fun `a finished task has nothing to work on`() = runComposeUiTest {
         setContent { PlanInline { Panel(task.copy(completed = true)) } }
-        press("Undo done")
+        onNodeWithText("Undo done").assertDoesNotExist()
         onNodeWithText("Start").assertDoesNotExist()
-        assertEquals(listOf("completed local:1 false"), calls)
     }
 
     @Test
