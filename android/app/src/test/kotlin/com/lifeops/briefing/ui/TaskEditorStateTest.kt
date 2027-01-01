@@ -40,8 +40,10 @@ class FormHost : ComponentActivity() {
     }
 }
 
+// Its own Robolectric sandbox (the made-up package): work left on Compose's
+// main-thread dispatcher by another screen test would stall this one.
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class)
+@Config(sdk = [35], application = Application::class, instrumentedPackages = ["sandbox.editorstate"])
 class TaskEditorStateTest {
     private fun idle() {
         // An earlier test can leave Compose's own notifier on a looper that no longer runs.

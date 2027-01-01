@@ -35,8 +35,10 @@ import java.time.Duration
 import java.time.Instant
 
 /** Everything that can be done with a task is on its screen. */
+// Its own Robolectric sandbox (the made-up package): work left on Compose's
+// main-thread dispatcher by another screen test would stall this one.
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class)
+@Config(sdk = [35], application = Application::class, instrumentedPackages = ["sandbox.panel"])
 class TaskPanelTest {
     private val now = Instant.parse("2027-01-04T12:00:00Z")
     private val millis = now.toEpochMilli()

@@ -32,8 +32,10 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 
 /** What the panel saves for the choices it adds: auto-schedule, auto-ignore and when a habit opens. */
+// Its own Robolectric sandbox (the made-up package): work left on Compose's
+// main-thread dispatcher by another screen test would stall this one.
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class)
+@Config(sdk = [35], application = Application::class, instrumentedPackages = ["sandbox.panelchoices"])
 class TaskPanelChoicesTest {
     private val zone = ZoneId.systemDefault()
     private var saved: TaskDraft? = null

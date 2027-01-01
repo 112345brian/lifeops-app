@@ -19,8 +19,10 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+// Its own Robolectric sandbox (the made-up package): work left on Compose's
+// main-thread dispatcher by another screen test would stall this one.
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], instrumentedPackages = ["sandbox.addtask"])
 class AddTaskTest {
     private val context = RuntimeEnvironment.getApplication()
 
