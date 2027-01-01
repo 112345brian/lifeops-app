@@ -50,6 +50,38 @@ class TaskStoreTest {
     private var phone: PhoneSnapshot? = null
 
     @Test
+    fun `the panel's menu and checkbox are carried out by an edit`() {
+        val store = store("menu")
+        val id = store.add("Read", 30).id
+        store.edit(id, extras = TaskExtras(action = FormAction.DUPLICATE))
+        assertEquals(2, store.list().tasks.size)
+        assertTrue(store.edit(id, title = "Read more", extras = TaskExtras(action = FormAction.COMPLETE)).completed)
+        assertEquals("Read more", store.list().tasks.first { it.id == id }.title)
+        assertFalse(store.edit(id, extras = TaskExtras(action = FormAction.REOPEN)).completed)
+        store.edit(id, extras = TaskExtras(action = FormAction.DELETE))
+        assertEquals(1, store.list().tasks.size)
+    }
+
+    @Test
+    fun `locked times are written and cleared, and left alone when not given`() {
+        val store = store("pins")
+        val locked = "[{\"start\":1000,\"end\":61000}]"
+        val id = store.add("Read", 1, extras = TaskExtras(pins = locked)).id
+        assertEquals(locked, store.edit(id, title = "Read more").pinnedBlocksJson)
+        assertEquals("[]", store.edit(id, extras = TaskExtras(pins = "[]")).pinnedBlocksJson)
+    }
+
+    @Test
+    fun `a habit waits for its day and can be set back to the next one`() {
+        val store = store("habit")
+        val daily = Recurrence(2, Recurrence.Unit.DAY, afterDone = true).toJson()
+        val made = store.add("Water", 10, due = "2027-01-05 17:00", recurrenceJson = daily, availableFrom = "2027-01-05 00:00")
+        assertEquals(17L * 60, Recurrence.parse(made.recurrenceJson)!!.leadMinutes)
+        val back = store.edit(made.id, availableFrom = "", extras = TaskExtras(repeat = daily))
+        assertNull(Recurrence.parse(back.recurrenceJson)!!.leadMinutes)
+    }
+
+    @Test
     fun `a new priority replaces where a task was dragged`() {
         val store = store("placed")
         val id = store.add("Read", 30).id

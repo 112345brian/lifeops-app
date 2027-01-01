@@ -1,0 +1,11 @@
+package com.lifeops.briefing.tasks
+
+import com.lifeops.briefing.freshItems
+import com.lifeops.briefing.sync.SyncTask
+
+/** A copy of [task] as new work: nothing done, and tied to no import. */
+fun duplicated(task: SyncTask, id: String): SyncTask = task.copy(
+    id = id, completed = false, completedDurationMillis = 0, spentJson = "{}", partsJson = "{}",
+    itemsJson = freshItems(task.itemsJson), claudeMillis = 0, claudeWhy = null, sheet = null,
+    sourceProvider = null, sourceId = null, sourceJson = null, placedAfter = null,
+)

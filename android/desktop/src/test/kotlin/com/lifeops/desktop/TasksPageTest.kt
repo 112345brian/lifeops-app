@@ -176,6 +176,34 @@ class TasksPageTest {
     }
 
     @Test
+    fun `an untouched habit keeps its wait and its locked times`() {
+        val due = millis + 3 * day
+        val habit = SyncTask("local:9", "Water", 10 * 60_000, earliestStartEpochMillis = 0,
+            deadlineEpochMillis = due, recurrenceJson = "{\"every\":2,\"unit\":\"day\",\"from\":\"done\"}")
+        var saved: TaskFormResult? = null
+        Screen(340, 1600) { TaskForm(habit, emptyList(), HourSets(), emptyList(), {}, scheduled = { emptyList() }) { saved = it } }.use {
+            it.save("tasks-habit")
+            it.click(290f, 32f)
+        }
+        val result = saved!!
+        assertNull(result.availableFrom)
+        assertNull(result.extras.pins)
+        assertEquals(false, result.extras.dropIfMissed)
+    }
+
+    @Test
+    fun `saving a one-off keeps it ignored`() {
+        val late = SyncTask("local:9", "Late", 10 * 60_000, earliestStartEpochMillis = 0,
+            deadlineEpochMillis = millis + day, dropIfMissed = true)
+        var saved: TaskFormResult? = null
+        Screen(340, 1600) { TaskForm(late, emptyList(), HourSets(), emptyList(), {}, scheduled = { emptyList() }) { saved = it } }.use {
+            it.frame()
+            it.click(290f, 32f)
+        }
+        assertEquals(true, saved!!.extras.dropIfMissed)
+    }
+
+    @Test
     fun `a task's actions render`() {
         Screen(560, 760) {
             TaskPanel(tasks[1], tasks, commands, java.time.Instant.ofEpochMilli(millis), null, null, null,

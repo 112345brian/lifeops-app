@@ -31,6 +31,12 @@ import com.lifeops.briefing.unbreak
 import com.lifeops.briefing.suggestKind
 import com.lifeops.briefing.data.reanchored
 import com.lifeops.briefing.data.SNAPSHOT_FILE_NAME
+import com.lifeops.briefing.data.PhoneSnapshot
+import com.lifeops.briefing.scheduling.TimeSpan
+import com.lifeops.briefing.scheduling.WorkHours
+import com.lifeops.briefing.scheduling.including
+import com.lifeops.briefing.tasks.duplicated
+import com.lifeops.briefing.ui.scheduledSpans
 import com.lifeops.briefing.sync.Ask
 import com.lifeops.briefing.sync.OpsRemote
 import com.lifeops.briefing.sync.SyncTask
@@ -201,6 +207,20 @@ class TaskStore(
         kind: String? = null, availableFrom: String? = null, listName: String? = null, hours: String? = null,
         extras: TaskExtras = TaskExtras(), waitsFor: List<String>? = null,
     ): SyncTask {
+        when (extras.action) {
+            FormAction.DELETE -> {
+                val gone = requireNotNull(list().tasks.find { it.id == id }) { "No such task" }
+                delete(id)
+                return gone
+            }
+            FormAction.DUPLICATE -> return duplicate(id)
+            // What was typed is saved first.
+            FormAction.COMPLETE, FormAction.REOPEN -> {
+                edit(id, title, minutes, due, priority, kind, availableFrom, listName, hours, extras.copy(action = null), waitsFor)
+                return setCompleted(id, extras.action == FormAction.COMPLETE)
+            }
+            null -> Unit
+        }
         // A form hands back every field. Only what differs from what it opened with is
         // written, so what arrived while it was open stays.
         extras.opened?.let { was ->
@@ -246,8 +266,27 @@ class TaskStore(
             wholeBlock = extras.wholeBlock ?: wholeBlock,
             dropIfMissed = extras.dropIfMissed ?: dropIfMissed,
             minimumBlockMillis = extras.minimumBlockMillis ?: minimumBlockMillis,
+            pinnedBlocksJson = extras.pins ?: pinnedBlocksJson,
         )
         return extras.details?.let(task::withDetails) ?: task
+    }
+
+    /** A copy of [id] as new work; attachments stay with the original. */
+    fun duplicate(id: String): SyncTask {
+        val copyId = "local:${UUID.randomUUID()}"
+        val saved = change { tasks ->
+            tasks + duplicated(requireNotNull(tasks.find { it.id == id }) { "No such task" }, copyId)
+        }
+        return saved.tasks.first { it.id == copyId }
+    }
+
+    /** Where the calendar has [id] now, around the phone's events as it last sent them. */
+    fun scheduled(id: String, local: WorkHours): List<TimeSpan> {
+        val list = list()
+        val snapshot = runCatching { PhoneSnapshot.fromJson(File(stateDir, SNAPSHOT_FILE_NAME).readText()) }.getOrNull()
+        return scheduledSpans(
+            id, list.tasks, snapshotEvents(snapshot), local.including(list.hourSets), Instant.ofEpochMilli(now()), zone,
+        )
     }
 
     /** Same effect as the phone: time spent is kept either way, finishing a repeating

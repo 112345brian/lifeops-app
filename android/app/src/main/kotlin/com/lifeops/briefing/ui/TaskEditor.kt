@@ -20,6 +20,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.lifeops.briefing.rememberPlanningHours
 import com.lifeops.briefing.data.OpenedForm
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import java.time.format.DateTimeFormatter
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -34,6 +37,21 @@ import com.lifeops.briefing.suggestKind
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.data.TaskOptions
+import com.lifeops.briefing.data.LifeOpsDatabase
+import com.lifeops.briefing.data.OwnedTaskRepository
+import com.lifeops.briefing.TaskCompletion
+import com.lifeops.briefing.TaskTimers
+import com.lifeops.briefing.Pomodoro
+import com.lifeops.briefing.data.PhoneCalendar
+import com.lifeops.briefing.localTasksChanged
+import com.lifeops.briefing.toSync
+import com.lifeops.briefing.calendar.encodePins
+import com.lifeops.briefing.calendar.pins
+import com.lifeops.briefing.scheduling.TimeSpan
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.Month
@@ -85,7 +103,14 @@ fun TaskEditor(
     val zone = ZoneId.systemDefault()
     // Everything typed or picked is saveable, so rotating the phone keeps it.
     var problem by rememberSaveable { mutableStateOf<String?>(null) }
-    var more by rememberSaveable(task?.id) { mutableStateOf(false) }
+    // A repeating task opens with its repeat in view.
+    var more by rememberSaveable(task?.id) { mutableStateOf(task?.recurrenceJson != null) }
+    var autoPicked by rememberSaveable(task?.id) { mutableStateOf<Boolean?>(null) }
+    // Null leaves the task's locked times.
+    var fixedPins by rememberSaveable(task?.id) { mutableStateOf<String?>(null) }
+    var ignorePicked by rememberSaveable(task?.id) { mutableStateOf<Boolean?>(null) }
+    var startPicked by rememberSaveable(task?.id) { mutableStateOf<NextStart?>(null) }
+    var dueCleared by rememberSaveable(task?.id) { mutableStateOf(false) }
     var newList by rememberSaveable(task?.id) { mutableStateOf(false) }
     var pickingDuration by rememberSaveable { mutableStateOf(false) }
     var title by rememberSaveable(task?.id) { mutableStateOf(task?.title ?: initialText.orEmpty()) }
@@ -110,13 +135,13 @@ fun TaskEditor(
         }?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it.earliestStartEpochMillis), zone) })
     }
     var listName by rememberSaveable(task?.id) { mutableStateOf(task?.listName.orEmpty()) }
-    val sets = rememberPlanningHours().sets
+    val planning = rememberPlanningHours()
+    val sets = planning.sets
     // Null until picked: the named hours may arrive after the form does.
     var pickedHours by rememberSaveable(task?.id) { mutableStateOf<String?>(null) }
     // The stored form, so that several sets keep apart.
     val hours = pickedHours ?: task?.hoursSpec.orEmpty()
     var block by rememberSaveable(task?.id) { mutableStateOf(if (task?.wholeBlock == true) 0L else blockMinutes(task)) }
-    var dropIfMissed by rememberSaveable(task?.id) { mutableStateOf(task?.dropIfMissed ?: false) }
     var details by rememberSaveable(task?.id, stateSaver = DetailsSaver) {
         mutableStateOf(task?.let {
             TaskDetails(it.notes, it.location, it.colour, it.bufferBeforeMinutes, it.bufferAfterMinutes)
@@ -133,10 +158,39 @@ fun TaskEditor(
     val kind = typedKind ?: guess?.kind.orEmpty()
     val learned = learnedEstimate(kind, past)
     val minutes = pickedMinutes ?: read?.minutes?.toString() ?: "${startingMinutes(task, kind, learned.millis)}"
-    val deadline = pickedDeadline ?: read?.deadline
     val priority = pickedPriority ?: read?.priority ?: 0
     val repeat = if (repeatPicked) pickedRepeat else {
         read?.repeat?.let { Recurrence.parse(it.toJson(read.deadline)) }
+    }
+    val wasAuto = remember(task?.id, task?.pinnedBlocksJson) { task?.let { isAutoScheduled(it.toSync()) } ?: true }
+    val auto = autoPicked ?: wasAuto
+    // A task that already repeats without a due date may stay that way.
+    val needsDue = auto && repeat != null && !(task?.recurrenceJson != null && task.deadlineEpochMillis == null)
+    val deadline = pickedDeadline ?: read?.deadline
+        ?: if (needsDue && !dueCleared) defaultRepeatDue(LocalDate.now()) else null
+    val storedRule = Recurrence.parse(task?.recurrenceJson)
+    val storedDue = task?.deadlineEpochMillis?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it), zone) }
+    val storedStart = nextStart(storedRule, storedDue)
+    val habitStart = repeat?.afterDone == true && (startPicked ?: storedStart) == NextStart.NOT_BEFORE && deadline != null
+    val ignored = autoIgnore(ignorePicked, repeat, storedRule, task?.dropIfMissed ?: false)
+    val spans = pins(fixedPins ?: task?.pinnedBlocksJson ?: "[]", task?.completed == true)
+
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // Where the calendar has the task now, for turning auto-schedule off.
+    val planned by produceState<List<TimeSpan>>(emptyList(), task?.id, planning) {
+        if (task != null) value = withContext(Dispatchers.IO) {
+            runCatching {
+                val now = Instant.now()
+                val events = if (PhoneCalendar.isOn(context) && PhoneCalendar.hasPermission(context)) {
+                    PhoneCalendar.occurrences(context, now.minusSeconds(86_400), now.plusSeconds(120 * 86_400L), zone)
+                } else {
+                    emptyList()
+                }
+                val all = LifeOpsDatabase.getInstance(context).ownedTaskDao().getAll().map { it.toSync() }
+                scheduledSpans(task.id, all, events, planning, now, zone, dayFrom(context), dayUntil(context))
+            }.getOrDefault(emptyList())
+        }
     }
 
     fun bad(text: String) {
@@ -144,25 +198,73 @@ fun TaskEditor(
         onBadInput(text)
     }
 
-    fun save() {
-        if (busy || title.isBlank()) return
+    /** What the form would save, or null with [problem] saying why not. */
+    fun built(): TaskDraft? {
+        if (title.isBlank()) return null
         problem = null
-        val estimate = minutes.toLongOrNull()?.takeIf { it in 1..525600 }
-            ?: return bad("Minutes must be 1 to 525600.")
+        // Null leaves the locked times.
+        val lockTo = when {
+            !auto -> fixedPins
+            !wasAuto -> "[]"
+            else -> null
+        }
+        val estimate = if (!auto && lockTo != null) {
+            fixedMinutes(task?.spentDurationMillis ?: 0, spans)
+        } else {
+            minutes.toLongOrNull()?.takeIf { it in 1..525600 } ?: run { bad("Minutes must be 1 to 525600."); return null }
+        }
+        if (needsDue && deadline == null) run { bad("A repeating task needs a due date."); return null }
         val due = deadline?.atZone(zone)?.toInstant()?.toEpochMilli()
         val rule = savedRule(repeat, deadline, task, zone)
-        val guessed = pickedMinutes == null && read?.minutes == null
+        val guessed = pickedMinutes == null && read?.minutes == null && (auto || lockTo == null)
         if (runCatching { sets.spec(hours) }.isFailure) {
-            return bad("Hours: a set name or mon-fri 09:00-17:00.")
+            bad("Hours: a set name or mon-fri 09:00-17:00.")
+            return null
+        }
+        val opens = when (val choice = habitOpens(rule, deadline, startPicked, storedStart, storedDue)) {
+            Opens.Keep -> from
+            Opens.Now -> null
+            is Opens.At -> choice.time
         }
         val options = TaskOptions(
-            availableFrom = from?.atZone(zone)?.toInstant()?.toEpochMilli(), listName = listName, hours = hours,
-            wholeBlock = block == 0L, dropIfMissed = dropIfMissed && keepsRule(rule, task),
+            availableFrom = opens?.atZone(zone)?.toInstant()?.toEpochMilli(), listName = listName, hours = hours,
+            wholeBlock = block == 0L, dropIfMissed = ignored && canBeIgnored(rule, task), pins = lockTo,
             minimumBlockMillis = minimumBlockMillis(block, task),
             details = details,
         )
         // Nothing is cleared here: the caller closes the form once the save has worked.
-        onSave(TaskDraft(read?.title ?: title, estimate, due, priority, rule, kind, guessed, options))
+        return TaskDraft(read?.title ?: title, estimate, due, priority, rule, kind, guessed, options)
+    }
+
+    fun save() {
+        if (busy) return
+        built()?.let(onSave)
+    }
+
+    // The menu and the checkbox act at once; the screen behind follows the database.
+    fun act(block: suspend (LifeOpsDatabase, OwnedTaskRepository) -> Unit) {
+        scope.launch {
+            try {
+                withContext(NonCancellable) {
+                    val db = LifeOpsDatabase.getInstance(context)
+                    block(db, OwnedTaskRepository(db))
+                    localTasksChanged(context)
+                }
+                onClose?.invoke()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                bad(e.message ?: "Couldn't save the task.")
+            }
+        }
+    }
+
+    fun toggleAuto(on: Boolean) {
+        autoPicked = on
+        if (!on && wasAuto && fixedPins == null) {
+            val length = minutes.toLongOrNull()?.takeIf { it in 1..525600 } ?: 30
+            fixedPins = encodePins(planned.ifEmpty { listOf(fallbackSpan(LocalDateTime.now(), length, zone)) })
+        }
     }
 
     val body = if (onClose == null) Modifier else Modifier.verticalScroll(rememberScrollState())
@@ -172,16 +274,47 @@ fun TaskEditor(
         Row(Modifier.fillMaxWidth().padding(top = if (onClose == null) 0.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (onClose != null) IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "Close") }
+            if (task != null) StatusPill(when {
+                task.completed -> "Completed"
+                !auto -> "Fixed time"
+                else -> planned.firstOrNull()?.let {
+                    "Scheduled " + DateTimeFormatter.ofPattern("EEE h:mm a").format(it.start.atZone(zone))
+                } ?: "Not scheduled"
+            })
             Spacer(Modifier.weight(1f))
+            if (task != null) PanelMenu(
+                autoIgnore = ignored.takeIf { repeat != null || task.dropIfMissed },
+                onAutoIgnore = { ignorePicked = it },
+                onDuplicate = { act { _, repository -> repository.duplicate(task.id) } },
+                onDelete = {
+                    act { _, repository ->
+                        TaskTimers.discard(context, task.id)
+                        Pomodoro.stopped(context, task.id)
+                        repository.delete(task.id)
+                    }
+                },
+            )
             Button(enabled = !busy && title.isNotBlank(), onClick = ::save) { Text(if (task == null) "Add" else "Save") }
         }
         Column(body, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (task != null) Checkbox(task.completed, enabled = !busy, onCheckedChange = { done ->
+            // What was typed is kept.
+            act { db, repository ->
+                val draft = built()
+                if (draft != null) repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
+                    draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, draft.options,
+                    opened = openedForm(task, zone))
+                TaskCompletion.set(context, db, task.id, done)
+            }
+        }, modifier = Modifier.semantics { contentDescription = "Done" })
         TextField(title, { title = it }, placeholder = { Text("Add title", style = MaterialTheme.typography.headlineSmall) },
             textStyle = MaterialTheme.typography.headlineSmall, singleLine = true,
             colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
                 unfocusedContainerColor = Color.Transparent),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { save() }), modifier = Modifier.fillMaxWidth())
+            keyboardActions = KeyboardActions(onDone = { save() }), modifier = Modifier.weight(1f))
+        }
         problem?.takeIf { onClose != null }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (found != null) {
             if (read != null) {
@@ -208,6 +341,30 @@ fun TaskEditor(
         }
 
         FormCard {
+            SwitchRow("Auto-schedule", auto, ::toggleAuto)
+            if (!auto && spans.isNotEmpty()) {
+                val start = LocalDateTime.ofInstant(spans.first().start, zone)
+                val end = LocalDateTime.ofInstant(spans.last().end, zone)
+                fun fix(from: LocalDateTime, to: LocalDateTime) {
+                    if (to <= from) return bad("The end must be after the start.")
+                    problem = null
+                    fixedPins = encodePins(listOf(TimeSpan(from.atZone(zone).toInstant(), to.atZone(zone).toInstant())))
+                }
+                // A new start keeps the length.
+                fun move(to: LocalDateTime) = fix(to, to.plus(java.time.Duration.between(start, end)))
+                FieldRow("Starts") {
+                    DateButton(start.toLocalDate(), "Date", plain = true) { move(it.atTime(start.toLocalTime())) }
+                    TimeButton(start.toLocalTime(), plain = true) { move(start.toLocalDate().atTime(it)) }
+                }
+                FieldRow("Ends") {
+                    DateButton(end.toLocalDate(), "Date", plain = true) { fix(start, it.atTime(end.toLocalTime())) }
+                    TimeButton(end.toLocalTime(), plain = true) { fix(start, end.toLocalDate().atTime(it)) }
+                }
+            }
+        }
+
+        FormCard {
+            if (auto) {
             FieldRow("I need") {
                 TextButton(onClick = { pickingDuration = true }) {
                     Text(minutes.toLongOrNull()?.takeIf { it > 0 }?.let { durationWords(it * 60_000) } ?: "Set")
@@ -216,35 +373,44 @@ fun TaskEditor(
             }
             learned.why?.takeIf { pickedMinutes == null && (task == null || kind != task.kind.orEmpty()) }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             FieldRow("during") { HourChips(sets, hours, { pickedHours = it }) }
+            }
             FieldRow("Priority") {
-                val names = listOf(-1 to "Low", 0 to "Normal", 1 to "High", 2 to "ASAP")
-                Pick(names.firstOrNull { it.first == priority }?.second ?: "Normal", names) { pickedPriority = it }
+                Pick(PRIORITIES.firstOrNull { it.first == priority }?.second ?: "Normal", PRIORITIES) { pickedPriority = it }
             }
             FieldRow("Due by") {
                 val due = deadline
                 DateButton(due?.toLocalDate(), "No deadline", plain = true) {
                     pickedDeadline = it.atTime(due?.toLocalTime() ?: LocalTime.of(17, 0))
+                    dueCleared = false
                 }
                 if (due != null) TimeButton(due.toLocalTime(), plain = true) { pickedDeadline = due.toLocalDate().atTime(it) }
-                if (pickedDeadline != null) IconButton(onClick = { pickedDeadline = null }) {
+                if (pickedDeadline != null) IconButton(onClick = { pickedDeadline = null; dueCleared = true }) {
                     Icon(Icons.Default.Close, contentDescription = "Clear deadline")
                 }
             }
-            TextButton(onClick = { more = !more }) { Text(if (more) "Fewer options" else "More options") }
-            if (more) {
-                FieldRow("Can be started") {
-                    val opens = from
-                    DateButton(opens?.toLocalDate(), "now", plain = true) {
-                        from = it.atTime(opens?.toLocalTime() ?: LocalTime.MIDNIGHT)
+            TextButton(onClick = { more = !more }) {
+                Text((if (more) "Fewer options" else "More options") +
+                    (repeatLabel(repeat?.toJson())?.takeIf { !more }?.let { " \u00B7 $it" } ?: ""))
+            }
+        }
+
+        if (more) {
+        FormCard {
+            FieldRow("Can be started") {
+                val opens = if (habitStart) deadline?.toLocalDate()?.atStartOfDay() else from
+                DateButton(opens?.toLocalDate(), "Now", plain = true) {
+                    from = it.atTime(opens?.toLocalTime() ?: LocalTime.MIDNIGHT)
+                    startPicked = NextStart.OTHER
+                }
+                if (opens != null) {
+                    TimeButton(opens.toLocalTime(), plain = true) {
+                        from = opens.toLocalDate().atTime(it)
+                        startPicked = NextStart.OTHER
                     }
-                    if (opens != null) {
-                        TimeButton(opens.toLocalTime(), plain = true) { from = opens.toLocalDate().atTime(it) }
-                        IconButton(onClick = { from = null }) { Icon(Icons.Default.Close, contentDescription = "Start now") }
+                    IconButton(onClick = { from = null; startPicked = NextStart.OTHER }) {
+                        Icon(Icons.Default.Close, contentDescription = "Start now")
                     }
                 }
-                OutlinedTextField(kind, { typedKind = it }, label = { Text("Kind") }, singleLine = true,
-                    supportingText = guess?.let { { Text(it.why) } }, modifier = Modifier.fillMaxWidth())
-                partsLabel(kind, past)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
         }
 
@@ -260,6 +426,19 @@ fun TaskEditor(
                     }
                 }
             }
+        repeat?.let { rule ->
+            HabitChoices(rule, startPicked ?: storedStart, deadline != null,
+                offerNotBefore = deadline?.let(::canWaitForTheDay) == true,
+                onAfterDone = { repeatPicked = true; pickedRepeat = rule.copy(afterDone = it) },
+                onStart = {
+                    // Said on the rule too, so that the repeat is the one being saved.
+                    repeatPicked = true
+                    pickedRepeat = rule.copy(leadMinutes = null)
+                    startPicked = it
+                    if (it == NextStart.NEXT_DAY) from = null
+                })
+            SwitchRow("Auto-ignore", ignored) { ignorePicked = it }
+        }
         repeat?.takeIf { !it.weekdays }?.let { rule ->
             Choices(listOf(1, 2, 3, 4, 6).map { it to if (it == 1) "Every" else "Every $it" }, rule.every) {
                 repeatPicked = true
@@ -310,16 +489,6 @@ fun TaskEditor(
             }, label = { Text("Times left") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
         }
-        if (repeat != null) {
-            FilterChip(selected = dropIfMissed, onClick = { dropIfMissed = !dropIfMissed }, label = { Text("Drop if missed") })
-        }
-        // Without a deadline there is no schedule to keep; it always counts from done.
-        repeat?.takeIf { deadline != null }?.let { rule ->
-            Choices(listOf(false to "On schedule", true to "After done"), rule.afterDone) {
-                repeatPicked = true
-                pickedRepeat = rule.copy(afterDone = it)
-            }
-        }
         }
 
         FormCard {
@@ -346,6 +515,13 @@ fun TaskEditor(
                     }
                 }
             }
+        }
+
+        FormCard {
+            OutlinedTextField(kind, { typedKind = it }, label = { Text("Kind") }, singleLine = true,
+                supportingText = guess?.let { { Text(it.why) } }, modifier = Modifier.fillMaxWidth())
+            partsLabel(kind, past)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        }
         }
 
         FormCard {
@@ -413,7 +589,7 @@ internal fun openedForm(task: OwnedTaskEntity, zone: ZoneId): OpenedForm {
         deadline?.atZone(zone)?.toInstant()?.toEpochMilli(), task.priority, rule, kind, task.estimateGuessed,
         TaskOptions(
             availableFrom = from, listName = task.listName.orEmpty(), hours = task.hoursSpec.orEmpty(),
-            wholeBlock = task.wholeBlock, dropIfMissed = task.dropIfMissed && keepsRule(rule, task),
+            wholeBlock = task.wholeBlock, dropIfMissed = task.dropIfMissed && canBeIgnored(rule, task),
             minimumBlockMillis = minimumBlockMillis(if (task.wholeBlock) 0 else blockMinutes(task), task),
             details = TaskDetails(task.notes, task.location, task.colour, task.bufferBeforeMinutes, task.bufferAfterMinutes),
         ),
@@ -429,6 +605,10 @@ internal fun savedRule(rule: Recurrence?, deadline: LocalDateTime?, task: OwnedT
         ?.takeIf { it.unit == Recurrence.Unit.MONTH && before == deadline?.toLocalDate() }?.dayOfMonth
     return rule.copy(dayOfMonth = kept ?: deadline?.dayOfMonth ?: rule.dayOfMonth)
 }
+
+/** A one-off keeps being ignored (a late task can be set so); taking a repeat off ends it. */
+internal fun canBeIgnored(rule: Recurrence?, task: OwnedTaskEntity?): Boolean =
+    keepsRule(rule, task) || task?.recurrenceJson == null
 
 /** True when the task will still repeat, counting a rule the form cannot show and so leaves alone. */
 internal fun keepsRule(rule: Recurrence?, task: OwnedTaskEntity?): Boolean =
