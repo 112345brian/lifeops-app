@@ -62,7 +62,8 @@ class TimeAndReminderTest {
     }
 
     @Test fun fixingASessionBringsAStepEstimateUpToDate() = runBlocking {
-        val task = repository.create("Essay", 3_600_000, 0)
+        // A repeating task keeps its list.
+        val task = repository.create("Essay", 3_600_000, 0, recurrence = Recurrence(1, Recurrence.Unit.WEEK))
         repository.change(task.id) { asSteps(it, listOf(NewStep("draft", 120)), false) }
         repository.addSession(task.id, "timer:1", 60 * 60_000L)
         val fixed = repository.fixSession(task.id, "timer:1", 10 * 60_000L)

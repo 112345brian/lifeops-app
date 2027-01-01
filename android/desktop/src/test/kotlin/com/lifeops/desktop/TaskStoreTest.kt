@@ -301,9 +301,24 @@ class TaskStoreTest {
     }
 
     @Test
+    fun `steps become tasks the bigger one waits for, on both computers`() {
+        val desk = store("desk")
+        val task = desk.add("Essay", 180)
+        desk.update(task.id) { asSteps(it, listOf(NewStep("Outline", 30)), byClaude = false) }
+        val tasks = desk.list().tasks
+        val child = tasks.single { it.id != task.id }
+        val parent = tasks.single { it.id == task.id }
+        assertEquals("Outline", child.title)
+        assertNull(parent.shape)
+        assertEquals("""["${child.id}"]""", parent.dependenciesJson)
+    }
+
+    @Test
     fun `a breakdown is undone on this computer and the next one`() {
         val desk = store("desk")
         val task = desk.add("Essay", 180)
+        // A repeating task keeps its list.
+        desk.update(task.id) { it.copy(recurrenceJson = Recurrence(1, Recurrence.Unit.WEEK).toJson()) }
         desk.update(task.id) { asSteps(it, listOf(NewStep("Outline", 30), NewStep("Draft", 90)), byClaude = true) }
         val outline = items(desk.list().tasks.single()).first().id
         desk.finishItem(task.id, outline, 25)
@@ -319,6 +334,8 @@ class TaskStoreTest {
     fun `an older breakdown finds its estimate in the log`() {
         val desk = store("desk")
         val task = desk.add("Essay", 180)
+        // A repeating task keeps its list.
+        desk.update(task.id) { it.copy(recurrenceJson = Recurrence(1, Recurrence.Unit.WEEK).toJson()) }
         desk.update(task.id) { asSteps(it, listOf(NewStep("Outline", 30)), byClaude = true) }
         // Made before the breakdown noted the estimate: the note is another number.
         desk.update(task.id) { it.withItem("_was", "user" to 0L) }

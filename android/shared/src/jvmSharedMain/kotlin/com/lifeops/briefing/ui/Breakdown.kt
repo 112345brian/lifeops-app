@@ -120,7 +120,8 @@ private fun UndoBreakdown(task: SyncTask, unbreak: () -> Unit) {
 
 @Composable
 private fun BreakdownDialog(task: SyncTask, plan: Plan, close: () -> Unit, change: ((SyncTask) -> SyncTask) -> Unit) {
-    var shape by remember { mutableStateOf(task.shape) }
+    // Open on the list, ready to type.
+    var shape by remember { mutableStateOf<String?>(task.shape ?: STEPS) }
     var count by remember { mutableStateOf(if (task.shape == UNITS) "${plan.items.size}" else "") }
     var steps by remember {
         mutableStateOf(if (task.shape == STEPS) plan.items.joinToString("\n") { it.item.name } else "")
@@ -145,7 +146,7 @@ private fun BreakdownDialog(task: SyncTask, plan: Plan, close: () -> Unit, chang
         confirmButton = {
             val ready = when (shape) {
                 UNITS -> number != null
-                STEPS -> parseSteps(steps).size in 1..com.lifeops.briefing.MAX_ITEMS
+                STEPS -> parseSteps(steps).size <= com.lifeops.briefing.MAX_ITEMS
                 else -> true
             }
             TextButton(enabled = ready, onClick = {
@@ -155,7 +156,7 @@ private fun BreakdownDialog(task: SyncTask, plan: Plan, close: () -> Unit, chang
                 change { task ->
                     val shaped = when (chosen) {
                         UNITS -> asUnits(task, number!!)
-                        STEPS -> asSteps(task, parsed, byClaude = false)
+                        STEPS -> if (parsed.isEmpty()) task else asSteps(task, parsed, byClaude = false)
                         else -> task
                     }
                     shaped.copy(sheet = link)

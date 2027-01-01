@@ -1,5 +1,6 @@
 package com.lifeops.briefing.data
 
+import com.lifeops.briefing.tasks.splitSteps
 import com.lifeops.briefing.withTotal
 import com.lifeops.briefing.defaultEstimateMillis
 import com.lifeops.briefing.tasks.cleanTitle
@@ -111,7 +112,18 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
      * gave, and those broken into steps or items. Then what their tags give them. */
     suspend fun applyLearned() = database.withTransaction {
         defaultEstimateMillis = database.hourSets().defaultEstimate
-        val all = database.ownedTaskDao().getAll()
+        var all = database.ownedTaskDao().getAll()
+        // Lists become subtasks before anything is worked out.
+        val held = all.map { it.toSync() }
+        val split = splitSteps(held)
+        if (split != held) {
+            val before = held.associateBy { it.id }
+            split.forEach { task ->
+                if (before[task.id] == null) database.ownedTaskDao().insert(task.toEntity())
+                else if (before[task.id] != task) database.ownedTaskDao().update(task.toEntity())
+            }
+            all = database.ownedTaskDao().getAll()
+        }
         val estimates = Learning(all.map { it.toSync() }).replan()
         val stored = database.tasteSettings()
         all.forEach { task ->

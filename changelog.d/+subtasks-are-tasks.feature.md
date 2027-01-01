@@ -1,0 +1,1 @@
+A subtask is now a task of its own that the bigger task waits for, so subtasks can have subtasks. Existing checklists are turned into tasks; repeating tasks and counts of similar items stay as they were.

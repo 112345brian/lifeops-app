@@ -1,5 +1,6 @@
 package com.lifeops.briefing.data
 
+import com.lifeops.briefing.availability.dependencyIds
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import com.lifeops.briefing.NewStep
@@ -39,8 +40,18 @@ class OwnedTaskRepositoryTest {
         assertTrue(db.taskCacheDao().getAll().isEmpty())
     }
 
-    @Test fun aBreakdownCanBeUndoneAfterSomeStepsAreDone() = runBlocking {
+    @Test fun stepsBecomeTasksTheBiggerOneWaitsFor() = runBlocking {
         val a = repository.create("Essay", 180 * 60_000L, 0)
+        val parent = repository.change(a.id) { asSteps(it, listOf(NewStep("Outline", 30)), byClaude = false) }
+        val child = db.ownedTaskDao().getAll().single { it.id != a.id }
+        assertEquals("Outline", child.title)
+        assertNull(parent.shape)
+        assertEquals(listOf(child.id), dependencyIds(parent.dependenciesJson))
+        assertEquals(150 * 60_000L, parent.estimatedDurationMillis)
+    }
+
+    @Test fun aBreakdownCanBeUndoneAfterSomeStepsAreDone() = runBlocking {
+        val a = repository.create("Essay", 180 * 60_000L, 0, recurrence = Recurrence(1, Recurrence.Unit.WEEK))
         repository.change(a.id) { asSteps(it, listOf(NewStep("Outline", 30), NewStep("Draft", 90)), byClaude = true) }
         val outline = items(db.ownedTaskDao().getById(a.id)!!.toSync()).first().id
         repository.change(a.id) { it.withItem(outline, "done" to true) }

@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.tasks.splitSteps
 import com.lifeops.briefing.tags.PRIORITY_AUTO
 import com.lifeops.briefing.tags.PRIORITY_PICKED
 import com.lifeops.briefing.tags.allTags
@@ -448,7 +449,7 @@ class TaskStore(
         val held = before.associateBy { it.id }
         // A priority changed here is the user's, and no tag writes over it.
         val edited = edit(before).map { task -> held[task.id]?.let { ownPriority(it, task) } ?: task }
-        val after = applyTagDefaults(replan(edited), hourValues(loaded.log).mapValues { it.value.value })
+        val after = applyTagDefaults(replan(splitSteps(edited)), hourValues(loaded.log).mapValues { it.value.value })
         val state = loaded.merge(changes(loaded.log, before, after, loaded.device, now()))
         // Reading is not a reason to rewrite the only copy.
         if (state != loaded || !stateFile.exists()) state.save(stateFile)
