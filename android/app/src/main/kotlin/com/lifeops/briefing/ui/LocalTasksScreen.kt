@@ -182,7 +182,7 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
         val waiting = ownedWaiting(tasks)
         val synced = tasks.map { it.toSync() }
         val (available, upcoming) = tasks.partition { it.completed || it.isAvailable(now.toEpochMilli(), waiting) }
-        val (open, done) = ownedInOrder(tasks, verdicts).filter { task -> available.any { it.id == task.id } }
+        val (open, done) = ownedInOrder(tasks, hours.sets.prefer).filter { task -> available.any { it.id == task.id } }
             .partition { !it.completed }
         val lists = tasks.mapNotNull { it.listName }.distinct().sorted()
         val inList = shownList?.takeIf { it in lists }

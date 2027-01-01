@@ -35,7 +35,7 @@ class ManualOrderTest {
             placedAfter = placed)
 
     private fun order(tasks: List<SyncTask>) =
-        inTaskOrder(tasks, syncFits(tasks, hours, now, ZoneOffset.UTC)).map { it.id }
+        inTaskOrder(tasks, hours.sets.prefer).map { it.id }
 
     /** Drags [moved] so that it ends up between [above] and [below], as the list shows it. */
     private fun List<SyncTask>.drag(moved: String, above: String?, below: String?, priority: Int = 0): List<SyncTask> {
@@ -128,7 +128,7 @@ class ManualOrderTest {
     }
 
     @Test fun `the model is told a hand-set order, and only then`() {
-        assertEquals(emptyList<SyncTask>(), handOrder(four, emptyMap()))
+        assertEquals(emptyList<SyncTask>(), handOrder(four, hours.sets.prefer))
         val moved = four.drag("d", null, "a")
         assertTrue("set by hand" in judgePrompt(moved, emptyList(), now, ZoneOffset.UTC))
         assertTrue("d; a; b; c" in judgePrompt(moved, emptyList(), now, ZoneOffset.UTC))

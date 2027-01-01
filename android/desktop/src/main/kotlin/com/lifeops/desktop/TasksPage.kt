@@ -190,7 +190,7 @@ fun TasksPage(
         }
     }
 
-    val (open, done) = inTaskOrder(tasks, verdicts).filter { task -> available.any { it.id == task.id } }
+    val (open, done) = inTaskOrder(tasks, hours.sets.prefer).filter { task -> available.any { it.id == task.id } }
         .partition { !it.completed }
     fun here(task: SyncTask) = inList == null || task.listName == inList
     val headings = listOf(2 to "Do ASAP", 1 to "High priority", 0 to "Normal")

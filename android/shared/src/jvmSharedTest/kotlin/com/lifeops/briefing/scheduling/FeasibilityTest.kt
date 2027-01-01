@@ -115,15 +115,23 @@ class FeasibilityTest {
     }
 
     @Test
-    fun `overdue comes first, then ASAP, then short of time, then priority`() {
-        data class Row(val id: String, val priority: Int, val done: Boolean = false)
-        val verdicts = mapOf(
-            "late" to Fit(Duration.ofHours(-1), Duration.ofHours(1), overdue = true),
-            "short" to Fit(Duration.ofHours(-1), Duration.ofHours(1), overdue = false),
+    fun `the order favours priority or due dates as chosen`() {
+        data class Row(val id: String, val priority: Int, val due: Long?, val done: Boolean = false)
+        val rows = listOf(
+            Row("undated high", 1, null), Row("plain soon", 0, 1), Row("high later", 1, 9),
+            Row("asap", PRIORITY_ASAP, null), Row("done", PRIORITY_ASAP, 0, true),
         )
-        val rows = listOf(Row("plain", 0), Row("high", 1), Row("asap", PRIORITY_ASAP), Row("short", 0), Row("late", 0), Row("done", 2, true))
-        assertEquals(listOf("late", "asap", "short", "high", "plain", "done"),
-            rows.sortedWith(taskOrder<Row>(verdicts, { it.id }, { it.done }, { it.priority }, { null })).map { it.id })
+        fun order(prefer: Prefer) =
+            rows.sortedWith(taskOrder<Row>(prefer, { it.done }, { it.priority }, { it.due })).map { it.id }
+        assertEquals(listOf("asap", "high later", "undated high", "plain soon", "done"), order(Prefer.PRIORITY))
+        assertEquals(listOf("asap", "plain soon", "high later", "undated high", "done"), order(Prefer.DEADLINES))
+    }
+
+    @Test
+    fun `the preference is read from the synced settings`() {
+        assertEquals(Prefer.PRIORITY, hourSets(emptyMap()).prefer)
+        assertEquals(Prefer.DEADLINES, hourSets(preferChange(Prefer.DEADLINES)).prefer)
+        assertEquals(Prefer.PRIORITY, hourSets(mapOf(PREFER_KEY to "nonsense")).prefer)
     }
 
     @Test

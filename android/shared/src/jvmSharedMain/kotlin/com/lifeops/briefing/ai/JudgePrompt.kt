@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ai
 
+import com.lifeops.briefing.scheduling.Prefer
 import com.lifeops.briefing.scheduling.CalendarEvent
 import com.lifeops.briefing.scheduling.Fit
 import com.lifeops.briefing.scheduling.WorkHours
@@ -43,7 +44,7 @@ fun judgePrompt(
                 fits[task.id]?.pressure()?.let { " | $it" }.orEmpty())
         }
         if (open.size > MAX_TASKS) appendLine("(${open.size - MAX_TASKS} more)")
-        val byHand = handOrder(tasks, fits)
+        val byHand = handOrder(tasks, hours?.sets?.prefer ?: Prefer.PRIORITY)
         if (byHand.isNotEmpty()) {
             appendLine("The order they set by hand, first first; it beats your judgment: " +
                 byHand.joinToString("; ") { title(it.title) })

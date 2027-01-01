@@ -3,26 +3,29 @@ package com.lifeops.briefing.scheduling
 /** Task priority is 0 (normal), 1 (high) or this, which is FlowSavvy's "asap". */
 const val PRIORITY_ASAP = 2
 
-/** The order tasks are listed in: done last, overdue first, then ASAP, then short
- * of time, then by priority; the nearest deadline breaks ties. */
+/** What wins when tasks compete for the same time, as chosen in Settings. */
+enum class Prefer(val key: String, val label: String) {
+    /** FlowSavvy's rule: priority, then due date, even if an earlier due date is missed. */
+    PRIORITY("priority", "Priority"),
+    /** Due date, then priority. ASAP still goes first. */
+    DEADLINES("deadlines", "Deadlines"),
+}
+
+/** The order tasks are listed and planned in: done last, then as [prefer] says. */
 fun <T> taskOrder(
-    fits: Map<String, Fit>,
-    id: (T) -> String,
+    prefer: Prefer,
     done: (T) -> Boolean,
     priority: (T) -> Int,
     deadline: (T) -> Long?,
-): Comparator<T> = compareBy<T> { done(it) }
-    .thenBy {
-        val fit = fits[id(it)]
-        when {
-            fit?.overdue == true -> 0
-            priority(it) >= PRIORITY_ASAP -> 1
-            fit?.short == true -> 2
-            else -> 3
-        }
+): Comparator<T> {
+    val due = { it: T -> deadline(it) ?: Long.MAX_VALUE }
+    val open = compareBy<T> { done(it) }
+    return when (prefer) {
+        Prefer.PRIORITY -> open.thenByDescending { priority(it) }.thenBy(due)
+        Prefer.DEADLINES -> open.thenByDescending { priority(it) >= PRIORITY_ASAP }.thenBy(due)
+            .thenByDescending { priority(it) }
     }
-    .thenByDescending { priority(it) }
-    .thenBy { deadline(it) ?: Long.MAX_VALUE }
+}
 
 private const val LINGERING_AFTER_MILLIS = 30L * 24 * 60 * 60 * 1000
 

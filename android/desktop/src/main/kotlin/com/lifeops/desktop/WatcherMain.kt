@@ -318,7 +318,7 @@ class Watcher(
         }
 
         val others = if (task != null) emptyList()
-        else inTaskOrder(open, evaluation.fits).take(MAX_ASKED_TASKS).map { it.id }
+        else inTaskOrder(open, hours.sets.prefer).take(MAX_ASKED_TASKS).map { it.id }
         val sheet = task?.takeIf { t -> t.shape != null && items(t).any { !isDone(it, t) } }?.let(hooks::worksheet)
         val grant = when {
             sheet != null -> Grant(rate = listOf(task.id), sheet = sheet)

@@ -116,6 +116,8 @@ data class HourSets(
     val rules: DateRules = ScriptDateRules,
     /** The estimate where the user gives none, as chosen in Settings. */
     val estimateMinutes: Long? = null,
+    /** What wins when tasks compete for time. */
+    val prefer: Prefer = Prefer.PRIORITY,
 ) {
     val defaultEstimate: Long get() = estimateMinutes?.let { it * 60_000 } ?: DEFAULT_ESTIMATE_MILLIS
     fun byId(id: String?): HourSet? = sets.firstOrNull { it.id == id }
@@ -257,6 +259,7 @@ fun hourSets(values: Map<String, String>): HourSets {
     val daysOff = mutableSetOf<LocalDate>()
     var default: String? = null
     var estimate: Long? = null
+    var prefer = Prefer.PRIORITY
     var maxEveryDay: Duration? = null
     val maxByDay = mutableMapOf<DayOfWeek, Duration>()
     val files = mutableMapOf<String, String>()
@@ -269,6 +272,7 @@ fun hourSets(values: Map<String, String>): HourSets {
             key == "default" -> default = value
             key == ESTIMATE_KEY -> estimate = value.toLongOrNull()?.takeIf { it in 5..1440 }
             key == "max" -> maxEveryDay = minutes(value)
+            key == PREFER_KEY -> prefer = Prefer.entries.firstOrNull { it.key == value } ?: prefer
             key.startsWith("max:") -> {
                 val day = key.removePrefix("max:").toIntOrNull()?.takeIf { it in 1..7 } ?: continue
                 minutes(value)?.let { maxByDay[DayOfWeek.of(day)] = it }
@@ -300,7 +304,7 @@ fun hourSets(values: Map<String, String>): HourSets {
         HourSet(id, name, week[id].orEmpty(), dates[id].orEmpty(), scripts[id], files[id].takeIf { id in scripts })
     }
         .sortedWith(compareBy<HourSet> { it.name.lowercase() }.thenBy { it.id })
-    return HourSets(sets, default, lists, daysOff, maxEveryDay, maxByDay, estimateMinutes = estimate)
+    return HourSets(sets, default, lists, daysOff, maxEveryDay, maxByDay, estimateMinutes = estimate, prefer = prefer)
 }
 
 /* Changes, as the keys to write. */
@@ -363,6 +367,8 @@ fun pickedScript(id: String, fileName: String, bytes: ByteArray): Map<String, St
 fun defaultChange(id: String?) = mapOf("default" to id.orEmpty())
 const val ESTIMATE_KEY = "estimate"
 fun estimateChange(minutes: Long) = mapOf(ESTIMATE_KEY to "$minutes")
+const val PREFER_KEY = "prefer"
+fun preferChange(prefer: Prefer) = mapOf(PREFER_KEY to prefer.key)
 
 /** [id] is a set id or several ("@a,@b"); null or blank follows the default, [ANY_TIME] is any time. */
 fun listChange(list: String, id: String?) = mapOf(

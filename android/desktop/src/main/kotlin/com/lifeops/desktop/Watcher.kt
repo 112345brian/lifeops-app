@@ -417,7 +417,7 @@ fun judgmentMessage(
         }))
     }
     if (taste.isNotEmpty()) data.put("user_usually", JSONArray(taste.map(::cleanText)))
-    val byHand = handOrder(tasks, fits)
+    val byHand = handOrder(tasks, hours.sets.prefer)
     if (byHand.isNotEmpty()) data.put("user_order", JSONArray(byHand.map { cleanText(it.title) }))
     return buildString {
         appendLine(

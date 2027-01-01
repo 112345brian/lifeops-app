@@ -139,7 +139,7 @@ class TasteTest {
         task("c", minutes = 60).copy(earliestStartEpochMillis = at))
 
     private fun order(tasks: List<SyncTask>) =
-        inTaskOrder(tasks, syncFits(tasks, hours, now, ZoneOffset.UTC)).map { it.id }
+        inTaskOrder(tasks, hours.sets.prefer).map { it.id }
 
     private fun propose(answer: String, tasks: List<SyncTask> = listed) =
         proposeOrder(answer, tasks, tasks, emptyList(), hours, now, ZoneOffset.UTC, false)

@@ -48,7 +48,7 @@ fun todayTasks(
         else copies[task.id]?.takeIf { it.isAvailable(millis, waiting) }?.let { task.copy(id = it.id, title = it.title) }
     }
     val shown = remote.mapTo(mutableSetOf()) { it.id }
-    val local = inTaskOrder(tasks, syncFits(tasks, hours, now, zone, busy))
+    val local = inTaskOrder(tasks, hours.sets.prefer)
         .filter { it.remainingDurationMillis > 0 && it.id !in shown && it.isAvailable(millis, waiting) }
         .map { NextTask(id = it.id, title = it.title, start = null) }
     // One moved by hand keeps its place among FlowSavvy's too.

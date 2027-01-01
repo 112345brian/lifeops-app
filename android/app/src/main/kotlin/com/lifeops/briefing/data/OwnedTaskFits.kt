@@ -7,6 +7,7 @@ import com.lifeops.briefing.scheduling.Due
 import com.lifeops.briefing.scheduling.Fit
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
+import com.lifeops.briefing.scheduling.Prefer
 import com.lifeops.briefing.scheduling.inTaskOrder
 import com.lifeops.briefing.scheduling.syncFits
 import com.lifeops.briefing.scheduling.syncLimits
@@ -41,7 +42,7 @@ fun OwnedTaskEntity.isAvailable(now: Long, waiting: Map<String, List<String>>): 
     isAvailable(earliestStartEpochMillis, now) && id !in waiting
 
 /** [tasks] in [inTaskOrder]. */
-fun ownedInOrder(tasks: List<OwnedTaskEntity>, fits: Map<String, Fit>): List<OwnedTaskEntity> {
+fun ownedInOrder(tasks: List<OwnedTaskEntity>, prefer: Prefer): List<OwnedTaskEntity> {
     val byId = tasks.associateBy { it.id }
-    return inTaskOrder(tasks.map { it.toSync() }, fits).map { byId.getValue(it.id) }
+    return inTaskOrder(tasks.map { it.toSync() }, prefer).map { byId.getValue(it.id) }
 }

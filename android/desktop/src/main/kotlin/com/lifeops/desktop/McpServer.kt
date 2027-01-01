@@ -153,7 +153,7 @@ class McpServer(
             val upcoming = args.optBoolean("include_upcoming", false)
             val wanted = args.text("list")
             val waiting = waitingOn(list.tasks)
-            val tasks = inTaskOrder(list.tasks, syncFits(list.tasks, hours(), now(), zone, busy()))
+            val tasks = inTaskOrder(list.tasks, hours().sets.prefer)
                 .filter { all || it.remainingDurationMillis > 0 }
                 .filter { upcoming || it.completed || it.isAvailable(at, waiting) }
                 .filter { wanted == null || it.listName.equals(wanted, ignoreCase = true) }
@@ -352,7 +352,7 @@ class McpServer(
         val verdicts = syncFits(open, used, now(), zone, busy())
         val titles = open.associate { it.id to it.title }
         val learning = Learning(list.tasks)
-        val rows = inTaskOrder(open, verdicts).filter { it.id in verdicts }.map { task ->
+        val rows = inTaskOrder(open, used.sets.prefer).filter { it.id in verdicts }.map { task ->
             val fit = verdicts.getValue(task.id)
             json(task, list.tasks, learning, list.hourSets).put("verdict", fit.label(task.id, titles::get)).put("short", fit.short)
                 .putOpt("late_days", fit.lateDays).putOpt("move", fit.move)

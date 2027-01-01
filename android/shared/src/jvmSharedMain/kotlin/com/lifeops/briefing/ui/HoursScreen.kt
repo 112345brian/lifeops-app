@@ -1,6 +1,8 @@
 package com.lifeops.briefing.ui
 
 import com.lifeops.briefing.scheduling.estimateChange
+import com.lifeops.briefing.scheduling.Prefer
+import com.lifeops.briefing.scheduling.preferChange
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
 import com.lifeops.briefing.scheduling.timesText
@@ -227,6 +229,16 @@ private fun SetList(
                 listOf(30L, 60L).forEach { minutes ->
                     FilterChip(selected = sets.defaultEstimate == minutes * 60_000,
                         onClick = { onChange(estimateChange(minutes)) }, label = { Text("$minutes min") })
+                }
+            }
+        }
+
+        Heading("When time is short, favour")
+        Panel {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Prefer.entries.forEach { choice ->
+                    FilterChip(selected = sets.prefer == choice,
+                        onClick = { onChange(preferChange(choice)) }, label = { Text(choice.label) })
                 }
             }
         }

@@ -123,7 +123,7 @@ fun planDays(
     val waiting = waitingOn(planned)
     fun due(task: SyncTask, deadline: Instant) = task.toDue(deadline, waiting[task.id].orEmpty())
     val verdicts = syncFits(open, hours, now, zone, busy)
-    val order = inTaskOrder(planned, verdicts)
+    val order = inTaskOrder(planned, hours.sets.prefer)
         .filter { !isLingering(it.deadlineEpochMillis, it.earliestStartEpochMillis, false, now.toEpochMilli()) || it.id in verdicts }
 
     val byId = planned.associateBy { it.id }

@@ -1,12 +1,15 @@
 package com.lifeops.briefing.calendar
 
 import com.lifeops.briefing.scheduling.Due
+import com.lifeops.briefing.scheduling.HourSets
+import com.lifeops.briefing.scheduling.Prefer
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.sync.SyncTask
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -173,5 +176,16 @@ class CalendarPlanTest {
     fun `lingering work gets no time`() {
         val old = SyncTask("old", "old", 3_600_000, earliestStartEpochMillis = now.minus(Duration.ofDays(40)).toEpochMilli())
         assertEquals(emptyList<Pair<String, TimeSpan>>(), todayPlan(listOf(old), emptyList(), hours, now, zone))
+    }
+
+    @Test
+    fun `the plan favours priority unless deadlines are chosen`() {
+        val tasks = listOf(task("today", 60, at("10:00")), task("important", 60, at("10:00", 31)).copy(priority = 1))
+        fun order(prefer: Prefer) = planDays(
+            tasks, emptyList(), hours.copy(sets = HourSets(prefer = prefer)), now, monday.plusDays(1), zone,
+            from = LocalTime.of(9, 0), until = LocalTime.of(10, 0),
+        ).blocks.map { it.first }
+        assertEquals(listOf("important", "today"), order(Prefer.PRIORITY))
+        assertEquals(listOf("today", "important"), order(Prefer.DEADLINES))
     }
 }

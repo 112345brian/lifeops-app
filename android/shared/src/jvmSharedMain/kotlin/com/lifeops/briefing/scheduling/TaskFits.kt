@@ -23,19 +23,19 @@ private fun owedTasks(tasks: List<SyncTask>): List<Due> {
     }
 }
 
-private fun syncTaskOrder(fits: Map<String, Fit>): Comparator<SyncTask> =
-    taskOrder<SyncTask>(fits, { it.id }, { it.remainingDurationMillis == 0L }, { it.priority }, { it.deadlineEpochMillis }).thenBy { it.id }
+private fun syncTaskOrder(prefer: Prefer): Comparator<SyncTask> =
+    taskOrder<SyncTask>(prefer, { it.remainingDurationMillis == 0L }, { it.priority }, { it.deadlineEpochMillis }).thenBy { it.id }
 
 /** [tasks] in the order every list and planner uses: automatic, then what was moved
  * by hand. Give every task, and filter afterwards, so that places hold. */
-fun inTaskOrder(tasks: List<SyncTask>, fits: Map<String, Fit>): List<SyncTask> = arranged(
-    tasks.sortedWith(syncTaskOrder(fits)),
+fun inTaskOrder(tasks: List<SyncTask>, prefer: Prefer): List<SyncTask> = arranged(
+    tasks.sortedWith(syncTaskOrder(prefer)),
     { it.id }, { it.remainingDurationMillis == 0L }, { listGroup(it.priority) }, { it.placedAfter },
 )
 
 /** The first open tasks in the order listed, once the user has moved any; else none. */
-fun handOrder(tasks: List<SyncTask>, fits: Map<String, Fit>): List<SyncTask> {
-    val open = inTaskOrder(tasks, fits).filter { it.remainingDurationMillis > 0 }
+fun handOrder(tasks: List<SyncTask>, prefer: Prefer): List<SyncTask> {
+    val open = inTaskOrder(tasks, prefer).filter { it.remainingDurationMillis > 0 }
         .sortedByDescending { listGroup(it.priority) }
     return if (open.none { it.placedAfter != null }) emptyList() else open.take(10)
 }
