@@ -1,25 +1,102 @@
 package com.lifeops.briefing.scheduling
 
 import com.lifeops.briefing.availability.waitingOn
+import com.lifeops.briefing.calendar.pinned
+import com.lifeops.briefing.calendar.planDays
+import com.lifeops.briefing.data.isIgnored
 import com.lifeops.briefing.sync.SyncTask
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
-/** Whether each open task with a deadline fits. */
+/**
+ * Whether each open task with a deadline fits. Lateness is what [planDays] shows:
+ * a task that priority order, the day's hours or a wait pushes past its due time
+ * says so, and one the plan finishes in time is not called short. An ignored
+ * repeat is overdue and takes no time from anything else; Inbox tasks get none.
+ */
 fun syncFits(
     tasks: List<SyncTask>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan> = emptyList(),
-): Map<String, Fit> = fits(owedTasks(tasks), now, hours, zone, busy)
+): Map<String, Fit> {
+    val verdicts = agreeing(fits(owedTasks(tasks, now), now, hours, zone, busy), tasks, hours, now, zone, busy)
+    val missed = tasks.filter { it.isIgnored(now.toEpochMilli()) && !isInbox(it.listName) }
+    return verdicts + missed.associate {
+        it.id to Fit(Duration.ZERO, Duration.ofMillis(it.remainingDurationMillis), overdue = true)
+    }
+}
+
+/** As far ahead as the plan is compared with; see [planDays]. */
+private const val COMPARED_DAYS = 120L
+private const val LOOK_PAST_DAYS = 14L
+
+/** [verdicts] by capacity, corrected to what the plan does. */
+private fun agreeing(
+    verdicts: Map<String, Fit>, tasks: List<SyncTask>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan>,
+): Map<String, Fit> {
+    val open = tasks.filter { it.remainingDurationMillis > 0 && !isInbox(it.listName) }
+    val byId = open.associateBy { it.id }
+    val followers = mutableMapOf<String, MutableList<String>>()
+    waitingOn(tasks).forEach { (id, before) -> before.forEach { followers.getOrPut(it) { mutableListOf() } += id } }
+    val due = mutableMapOf<String, Instant?>()
+    // A task is also owed by whatever waits for it. Remembered first, so that a loop ends.
+    fun owed(id: String): Instant? {
+        if (id in due) return due[id]
+        val own = byId[id]?.deadlineEpochMillis?.let(Instant::ofEpochMilli)
+        due[id] = own
+        return (listOfNotNull(own) + followers[id].orEmpty().mapNotNull(::owed)).minOrNull().also { due[id] = it }
+    }
+    val today = now.atZone(zone).toLocalDate()
+    val last = verdicts.keys.mapNotNull(::owed).maxOrNull()?.atZone(zone)?.toLocalDate() ?: return verdicts
+    // Some days on, to say how late the late ones are.
+    val through = minOf(maxOf(today, last).plusDays(LOOK_PAST_DAYS), today.plusDays(COMPARED_DAYS))
+    val plan = planDays(tasks, busy, hours, now, through, zone)
+    val horizon = through.plusDays(1).atStartOfDay(zone).toInstant()
+
+    return verdicts.mapValues { (id, verdict) ->
+        val task = byId[id] ?: return@mapValues verdict
+        val deadline = owed(id) ?: return@mapValues verdict
+        if (verdict.overdue || deadline >= horizon) return@mapValues verdict
+        val unplaced = plan.left[id] ?: Duration.ZERO
+        val end = listOfNotNull(plan.finished[id], task.pinned.lastOrNull()?.end).maxOrNull()
+        // Behind a task that is late, as much as by itself.
+        val behind = followers[id].orEmpty().mapNotNull { verdicts[it] }.any { it.short }
+        val late = unplaced > Duration.ZERO || end != null && end > deadline
+        if (!late) {
+            if (!verdict.short || behind) verdict
+            else verdict.copy(spare = Duration.ZERO, lateDays = null, move = null)
+        } else {
+            val over = plan.blocks.filter { it.first == id }.map { it.second }.plus(task.pinned)
+                .fold(unplaced) { sum, span ->
+                    sum + maxOf(Duration.ZERO, Duration.between(maxOf(span.start, deadline), span.end))
+                }
+            val days = if (unplaced > Duration.ZERO) null else maxOf(
+                1L, ChronoUnit.DAYS.between(deadline.minusMillis(1).atZone(zone).toLocalDate(), end!!.atZone(zone).toLocalDate()),
+            )
+            if (verdict.short) verdict.copy(lateDays = days ?: verdict.lateDays)
+            else verdict.copy(spare = over.negated(), lateDays = days, move = null)
+        }
+    }
+}
 
 /** What makes each short task short; see [shortLimits]. */
 fun syncLimits(
     tasks: List<SyncTask>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan>, verdicts: Map<String, Fit>,
-): Map<String, Limit> = shortLimits(owedTasks(tasks), now, hours, zone, busy, verdicts)
+): Map<String, Limit> {
+    val owed = owedTasks(tasks, now)
+    // A limit is only named where the time itself is short, not where the order is the cause.
+    val capacity = fits(owed, now, hours, zone, busy).filter { verdicts[it.key]?.short == true }
+    return shortLimits(owed, now, hours, zone, busy, capacity)
+}
 
-/** Every open task as work to place; one without a deadline is owed at no time. */
-private fun owedTasks(tasks: List<SyncTask>): List<Due> {
+/** Every open task that takes time; one without a deadline is owed at no time. */
+private fun owedTasks(tasks: List<SyncTask>, now: Instant): List<Due> {
     val waiting = waitingOn(tasks)
-    return tasks.filter { it.remainingDurationMillis > 0 }.map { task ->
-        task.toDue(task.deadlineEpochMillis?.let(Instant::ofEpochMilli) ?: Instant.MAX, waiting[task.id].orEmpty())
+    val unplanned = tasks.filter { it.isIgnored(now.toEpochMilli()) || isInbox(it.listName) }.mapTo(mutableSetOf()) { it.id }
+    return tasks.filter { it.remainingDurationMillis > 0 && it.id !in unplanned }.map { task ->
+        task.toDue(
+            task.deadlineEpochMillis?.let(Instant::ofEpochMilli) ?: Instant.MAX, waiting[task.id].orEmpty() - unplanned,
+        )
     }
 }
 

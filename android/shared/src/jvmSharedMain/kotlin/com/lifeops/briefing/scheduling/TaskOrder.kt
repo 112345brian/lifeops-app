@@ -30,7 +30,10 @@ fun <T> taskOrder(
 
 private const val LINGERING_AFTER_MILLIS = 30L * 24 * 60 * 60 * 1000
 
+/** Tasks in this list are only noted down; they are never scheduled. */
+fun isInbox(list: String?): Boolean = list?.trim().equals("Inbox", ignoreCase = true)
+
 /** Open work with no deadline that could have started over 30 days ago. It is
- * flagged, and no time is set aside for it. */
+ * flagged, and still planned after dated work of its priority. */
 fun isLingering(deadline: Long?, earliestStart: Long, done: Boolean, now: Long): Boolean =
     !done && deadline == null && now - earliestStart > LINGERING_AFTER_MILLIS
