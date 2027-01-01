@@ -74,12 +74,22 @@ fun CalendarScreen(onOpenLimit: (Limit) -> Unit = {}) {
     val db = remember(context) { LifeOpsDatabase.getInstance(context) }
     val repository = remember(db) { OwnedTaskRepository(db) }
     val rows by db.ownedTaskDao().observeAll().collectAsState(initial = emptyList())
-    val tasks = remember(rows) { rows.map { it.toSync() } }
     val hours = rememberPlanningHours()
     var settings by remember { mutableStateOf(loadSettings(context)) }
     var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    // Deleting is offered back; the task is off the calendar meanwhile.
+    val deletion = remember {
+        DeleteOffer(snackbar, scope) { id ->
+            try {
+                TaskDeletion.delete(context, db, id)
+                localTasksChanged(context)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { message = e.message ?: "Couldn't delete the task." }
+        }
+    }
+    val tasks = remember(rows, deletion.hidden) { rows.filter { it.id !in deletion.hidden }.map { it.toSync() } }
     // The editor opens over the calendar: a task as it was opened, or a new item at the time picked.
     var editing by rememberSaveable(stateSaver = TaskSaver) { mutableStateOf<OwnedTaskEntity?>(null) }
     var newAt by rememberSaveable(stateSaver = SpanSaver) { mutableStateOf<TimeSpan?>(null) }
@@ -165,11 +175,7 @@ fun CalendarScreen(onOpenLimit: (Limit) -> Unit = {}) {
             },
             delete = { event: CalEvent -> deviceWrite { PhoneCalendar.delete(context, event) } },
         ).takeIf { on },
-        deleteTask = { id ->
-            command {
-                TaskDeletion.delete(context, db, id)
-            }
-        },
+        deleteTask = { id -> tasks.find { it.id == id }?.let { deletion.offer(id, deletedWords(it)) } },
         showDeviceCalendar = if (on) null else ({
             ask.launch(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR))
         }),
@@ -206,7 +212,8 @@ fun CalendarScreen(onOpenLimit: (Limit) -> Unit = {}) {
         }
         TaskEditorHost(editing, rows, now, verdicts, limits, follows = rows.find { it.id == after }, at = newAt,
             onAddNext = { after = it; editing = null; newAt = null },
-            onOpenLimit = { close(); onOpenLimit(it) }, onClose = close)
+            onOpenLimit = { close(); onOpenLimit(it) }, onClose = close,
+            onDelete = { deletion.offer(it.id, deletedWords(it.toSync())) })
     }
 }
 

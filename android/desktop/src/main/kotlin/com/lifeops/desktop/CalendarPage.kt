@@ -1,5 +1,18 @@
 package com.lifeops.desktop
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.lifeops.briefing.ui.DeleteOffer
+import com.lifeops.briefing.ui.Way
+import com.lifeops.briefing.ui.deletedWords
 import com.lifeops.briefing.ui.computed
 import com.lifeops.briefing.scheduling.syncFits
 import com.lifeops.briefing.scheduling.syncLimits
@@ -54,7 +67,7 @@ internal fun snapshotEvents(snapshot: PhoneSnapshot?): List<CalEvent> = snapshot
 /** Null [commands]: nothing can be changed, as in a preview. */
 @Composable
 fun CalendarPage(
-    tasks: List<SyncTask>,
+    all: List<SyncTask>,
     snapshot: PhoneSnapshot?,
     hours: WorkHours,
     commands: TaskCommands?,
@@ -71,12 +84,21 @@ fun CalendarPage(
     var after by remember { mutableStateOf<String?>(null) }
     var settings by remember { mutableStateOf(loadSettings()) }
     val events = remember(snapshot) { snapshotEvents(snapshot) }
+    // Deleting is offered back; the task is off the calendar meanwhile.
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val current by rememberUpdatedState(commands)
+    val deletion = remember { DeleteOffer(snackbar, scope) { current?.delete(it) } }
+    val tasks = all.filter { it.id !in deletion.hidden }
+    fun offerDelete(id: String) {
+        all.find { it.id == id }?.let { deletion.offer(id, deletedWords(it)) }
+    }
     val host = CalendarHost(
         changeTask = { id, edit -> commands?.change(id, edit) },
         setDone = { id, done -> commands?.setCompleted(id, done) },
         newItem = { editing = null; after = null; newAt = it },
         openTask = { editing = it },
-        deleteTask = commands?.let { it::delete },
+        deleteTask = if (commands == null) null else ({ offerDelete(it) }),
         // The phone does the writing; only once it has named calendars it may add to.
         events = onEventRequest?.takeIf { !snapshot?.calendars.isNullOrEmpty() }?.let { ask ->
             EventWrites(
@@ -87,12 +109,15 @@ fun CalendarPage(
             )
         },
     )
-    CalendarBoard(
-        tasks, events, hours, emptyList(), host, settings,
-        onSettings = { settings = it; save(it) },
-        onShown = { _, _ -> },
-        touch = false,
-    )
+    Box(Modifier.fillMaxSize()) {
+        CalendarBoard(
+            tasks, events, hours, emptyList(), host, settings,
+            onSettings = { settings = it; save(it) },
+            onShown = { _, _ -> },
+            touch = false,
+        )
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomStart).padding(end = 72.dp))
+    }
     val edited = editing?.let { id -> tasks.find { it.id == id } }
     if (edited != null || newAt != null || after != null) {
         val zone = ZoneId.systemDefault()
@@ -107,6 +132,7 @@ fun CalendarPage(
             eventSink(snapshot, onEventRequest), follows = tasks.find { it.id == after }, at = newAt,
             onAddNext = { after = it; editing = null; newAt = null },
             onOpenLimit = { close(); onOpenLimit(it) }, onClose = close,
+            onDelete = { way -> if (way is Way.Delete) offerDelete(way.id) },
         )
     }
 }
