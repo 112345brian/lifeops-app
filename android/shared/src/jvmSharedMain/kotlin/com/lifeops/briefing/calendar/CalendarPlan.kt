@@ -103,7 +103,8 @@ data class PlannedDays(
  * The one planner behind the calendar, today's schedule and the watcher: the
  * rest of each open task of [tasks] where [dayPlan] puts it, one day after
  * another from today to [through], around [busy] and the locked times, in the
- * order the app lists tasks. Lingering work gets no time unless dated work
+ * order the app lists tasks, except that a task that order would make late goes
+ * first, see [protectDeadlines]. Lingering work gets no time unless dated work
  * waits for it. A task without hours of its own keeps to [from]..[until].
  * Later occurrences of repeats that start before [previewUntil] are planned too.
  * Nothing is planned into the past.
@@ -127,38 +128,91 @@ fun planDays(
         .filter { !isLingering(it.deadlineEpochMillis, it.earliestStartEpochMillis, false, now.toEpochMilli()) || it.id in verdicts }
 
     val byId = planned.associateBy { it.id }
-    val left = order.associate { it.id to it.unpinned() }.toMutableMap()
-    val finished = mutableMapOf<String, Instant>()
-    val blocks = mutableListOf<Pair<String, TimeSpan>>()
-    var date = today
-    while (date <= through && left.values.any { it > Duration.ZERO }) {
-        val todo = order.filter { left.getValue(it.id) > Duration.ZERO }
-        val pinnedDone = order.filter { it.pinned.isNotEmpty() && it.unpinned() == Duration.ZERO }.mapTo(mutableSetOf()) { it.id }
-        val wanted = todo.map { task ->
-            val base = due(task, Instant.MAX)
-            // Waiting for something placed on an earlier day: free from when that ended.
-            val met = base.after.filter { left[it] == Duration.ZERO && it !in pinnedDone }
-            base.copy(
-                remaining = left.getValue(task.id),
-                earliest = met.fold(base.earliest) { at, id ->
-                    // Whichever is later: where it was placed, or its own locked time.
-                    listOfNotNull(at, finished[id], byId[id]?.pinned?.lastOrNull()?.end).max()
-                },
-                after = base.after - met.toSet(),
-            )
+    // Lateness is judged up to the last deadline, not just [through], so every
+    // caller plans in the same order however far ahead it looks.
+    val lastDue = open.mapNotNull { it.deadlineEpochMillis }.maxOrNull()
+        ?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } ?: today
+    val checked = maxOf(through, minOf(lastDue, today.plusDays(MAX_DAYS)))
+
+    fun place(order: List<SyncTask>, through: LocalDate): PlannedDays {
+        val left = order.associate { it.id to it.unpinned() }.toMutableMap()
+        val finished = mutableMapOf<String, Instant>()
+        val blocks = mutableListOf<Pair<String, TimeSpan>>()
+        var date = today
+        while (date <= through && left.values.any { it > Duration.ZERO }) {
+            val todo = order.filter { left.getValue(it.id) > Duration.ZERO }
+            val pinnedDone = order.filter { it.pinned.isNotEmpty() && it.unpinned() == Duration.ZERO }.mapTo(mutableSetOf()) { it.id }
+            val wanted = todo.map { task ->
+                val base = due(task, Instant.MAX)
+                // Waiting for something placed on an earlier day: free from when that ended.
+                val met = base.after.filter { left[it] == Duration.ZERO && it !in pinnedDone }
+                base.copy(
+                    remaining = left.getValue(task.id),
+                    earliest = met.fold(base.earliest) { at, id ->
+                        // Whichever is later: where it was placed, or its own locked time.
+                        listOfNotNull(at, finished[id], byId[id]?.pinned?.lastOrNull()?.end).max()
+                    },
+                    after = base.after - met.toSet(),
+                )
+            }
+            // Locked time is taken out once, here; aroundPins would subtract it again from what is left.
+            val around = aroundPins(wanted, open, busy, hours.on(date), date, zone)
+            val kept = around.due.map { it.copy(remaining = minOf(it.remaining, left.getValue(it.id))) }
+            val (due, window) = planningDay(kept, hours.sets, date, zone, from, until)
+            for ((id, span) in dayPlan(due, window, now, around.busy, zone, hours.sets, limit = around.limit)) {
+                blocks += id to span
+                left[id] = maxOf(Duration.ZERO, left.getValue(id) - span.duration)
+                finished[id] = span.end
+            }
+            date = date.plusDays(1)
         }
-        // Locked time is taken out once, here; aroundPins would subtract it again from what is left.
-        val around = aroundPins(wanted, open, busy, hours.on(date), date, zone)
-        val kept = around.due.map { it.copy(remaining = minOf(it.remaining, left.getValue(it.id))) }
-        val (due, window) = planningDay(kept, hours.sets, date, zone, from, until)
-        for ((id, span) in dayPlan(due, window, now, around.busy, zone, hours.sets, limit = around.limit)) {
-            blocks += id to span
-            left[id] = maxOf(Duration.ZERO, left.getValue(id) - span.duration)
-            finished[id] = span.end
-        }
-        date = date.plusDays(1)
+        return PlannedDays(blocks, left, finished, planned, source)
     }
-    return PlannedDays(blocks, left, finished, planned, source)
+
+    val horizon = checked.plusDays(1).atStartOfDay(zone).toInstant()
+    val best = protectDeadlines(order, { waiting[it].orEmpty() }) { trial ->
+        val run = place(trial, checked)
+        trial.filterTo(mutableListOf()) { task ->
+            val due = task.deadlineEpochMillis?.let(Instant::ofEpochMilli) ?: return@filterTo false
+            // Already past is overdue, which the list order puts first.
+            if (due <= now) return@filterTo false
+            val unfinished = (run.left[task.id] ?: Duration.ZERO) > Duration.ZERO
+            run.finished[task.id]?.let { it > due } == true || (unfinished && due < horizon)
+        }.mapTo(mutableSetOf()) { it.id }
+    }
+    return place(best, through)
+}
+
+/**
+ * [order] with each task it would make late moved to the front, earliest
+ * deadline first and behind those already moved, along with what it waits for
+ * ([after]). A task moves only if that gets it done in time and makes nothing
+ * else late; otherwise the order stands. [late] plans an order and says which
+ * tasks miss their deadline in it.
+ */
+private fun protectDeadlines(
+    order: List<SyncTask>, after: (String) -> List<String>, late: (List<SyncTask>) -> Set<String>,
+): List<SyncTask> {
+    var best = order
+    var missed = late(best)
+    val moved = mutableSetOf<String>()
+    for (task in order.filter { it.id in missed }.sortedBy { it.deadlineEpochMillis }) {
+        if (task.id !in missed) continue
+        val chain = mutableSetOf<String>()
+        fun collect(id: String) {
+            if (chain.add(id)) after(id).forEach(::collect)
+        }
+        collect(task.id)
+        val (ahead, rest) = best.filter { it.id !in moved }.partition { it.id in chain }
+        val trial = best.filter { it.id in moved } + ahead + rest
+        val result = late(trial)
+        if (task.id !in result && missed.containsAll(result)) {
+            best = trial
+            missed = result
+            moved += ahead.map { it.id }
+        }
+    }
+    return best
 }
 
 /** Today's part of [planDays], with the locked times still ahead put back in. */

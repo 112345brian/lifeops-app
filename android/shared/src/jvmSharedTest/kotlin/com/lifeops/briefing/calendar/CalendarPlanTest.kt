@@ -7,6 +7,7 @@ import com.lifeops.briefing.sync.SyncTask
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -173,5 +174,67 @@ class CalendarPlanTest {
     fun `lingering work gets no time`() {
         val old = SyncTask("old", "old", 3_600_000, earliestStartEpochMillis = now.minus(Duration.ofDays(40)).toEpochMilli())
         assertEquals(emptyList<Pair<String, TimeSpan>>(), todayPlan(listOf(old), emptyList(), hours, now, zone))
+    }
+
+    // One free hour a day, 09:00 to 10:00.
+    private val nine = LocalTime.of(9, 0)
+    private val ten = LocalTime.of(10, 0)
+
+    private fun urgent(id: String, minutes: Long, due: Instant, priority: Int = 0, dependencies: String = "[]") =
+        task(id, minutes, due, dependencies = dependencies).copy(priority = priority)
+
+    private fun hourADay(vararg tasks: SyncTask, through: LocalDate = monday.plusDays(3)) =
+        planDays(tasks.toList(), emptyList(), hours, now, through, zone, from = nine, until = ten)
+
+    private fun order(days: PlannedDays) = days.blocks.map { it.first }
+
+    private val dueToday = urgent("today", 60, at("10:00"))
+    private val important = urgent("important", 60, at("10:00", 31), priority = 1)
+
+    @Test
+    fun `a task due today goes ahead of a higher priority one that can wait`() {
+        assertEquals(listOf("today", "important"), order(hourADay(dueToday, important)))
+    }
+
+    @Test
+    fun `priority order stays when nothing would be late`() {
+        val roomy = urgent("roomy", 60, at("10:00", 29))
+        assertEquals(listOf("important", "roomy"), order(hourADay(roomy, important)))
+    }
+
+    @Test
+    fun `a task that would be late either way stays where it is`() {
+        val tooBig = urgent("big", 120, at("10:00"))
+        assertEquals("important", order(hourADay(tooBig, important)).first())
+    }
+
+    @Test
+    fun `a task is not saved at the expense of another deadline`() {
+        val both = urgent("important", 60, at("10:00"), priority = 1)
+        assertEquals(listOf("important", "today"), order(hourADay(dueToday, both)))
+    }
+
+    @Test
+    fun `what a protected task waits for moves ahead with it`() {
+        val first = task("first", 60)
+        val then = urgent("then", 60, at("10:00", 29), dependencies = "[\"first\"]")
+        val busier = urgent("important", 120, at("10:00", 31), priority = 1)
+        assertEquals(listOf("first", "then", "important", "important"), order(hourADay(first, then, busier)))
+    }
+
+    @Test
+    fun `today's plan protects a deadline that falls after today`() {
+        val tomorrow = urgent("tomorrow", 120, at("10:00", 29))
+        val plan = todayPlan(listOf(tomorrow, important), emptyList(), hours, now, zone, nine, ten)
+        assertEquals(listOf("tomorrow"), plan.map { it.first })
+    }
+
+    @Test
+    fun `the calendar shows the protected task on time`() {
+        val result = calendarPlan(
+            listOf(dueToday, important), emptyList(), hours, now, monday.plusDays(3), zone, nine, ten,
+        )
+        assertEquals(listOf(span("09:00", "10:00")), blocks(result, "today"))
+        assertTrue(result.items.none { it.urgency == Urgency.LATE })
     }
 }
