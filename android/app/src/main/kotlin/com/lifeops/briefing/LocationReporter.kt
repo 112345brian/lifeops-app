@@ -75,7 +75,7 @@ internal suspend fun reportLocationIfDue(context: Context) {
     }
 }
 
-private fun hasLocationPermission(context: Context): Boolean =
+internal fun hasLocationPermission(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
         PackageManager.PERMISSION_GRANTED ||
     ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
@@ -87,7 +87,7 @@ private fun hasLocationPermission(context: Context): Boolean =
  * requestLocationUpdates' continuous-tracking API. Returns null if the
  * platform can't produce a fix (GPS/network location off, no recent-enough
  * signal). */
-private suspend fun fetchOneShotLocation(context: Context): Pair<Double, Double>? =
+internal suspend fun fetchOneShotLocation(context: Context): Pair<Double, Double>? =
     suspendCancellableCoroutine { cont ->
         val client = LocationServices.getFusedLocationProviderClient(context)
         val cancellationSource = CancellationTokenSource()

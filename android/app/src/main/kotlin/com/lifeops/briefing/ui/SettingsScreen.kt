@@ -177,6 +177,9 @@ private fun SettingsHome(
         NavRow("Built-in routines", "${RoutineDefaults.ALL.size - off} of ${RoutineDefaults.ALL.size} on") {
             open(SettingsPage.ROUTINES)
         }
+        NavRow("Scheduled widgets", "") {
+            context.startActivity(android.content.Intent(context, com.lifeops.briefing.board.BoardEditorActivity::class.java))
+        }
         NavRow("Script docs", "") { open(SettingsPage.SCRIPTS) }
         onOpenRules?.let { NavRow("Rules", if (RuleStore(context).script == null) "Default" else "Custom script", onClick = it) }
     }

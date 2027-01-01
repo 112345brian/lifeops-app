@@ -1,0 +1,113 @@
+package com.lifeops.briefing.board
+
+import android.appwidget.AppWidgetManager
+import android.content.Context
+import android.content.Intent
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.GlanceId
+import androidx.glance.GlanceModifier
+import androidx.glance.GlanceTheme
+import androidx.glance.action.ActionParameters
+import androidx.glance.action.clickable
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.lazy.LazyColumn
+import androidx.glance.appwidget.lazy.items
+import androidx.glance.appwidget.provideContent
+import androidx.glance.background
+import androidx.glance.layout.Column
+import androidx.glance.layout.Row
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.padding
+import androidx.glance.text.FontWeight
+import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
+
+/** The scheduled widget: the cards of whichever scene its board shows now. */
+class BoardWidget : GlanceAppWidget() {
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
+        fun board() = BoardStore.board(context, BoardStore.boardFor(context, appWidgetId))
+        val first = BoardData.view(context, board())
+        val edit = Intent(context, BoardEditorActivity::class.java)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        provideContent {
+            // A running session reads again when the board or its data changes.
+            val revision by BoardStore.revision.collectAsState()
+            val view by produceState(first, revision) { value = BoardData.view(context, board()) }
+            GlanceTheme {
+                BoardContent(view, GlanceModifier.clickable(actionStartActivity(edit)))
+            }
+        }
+    }
+}
+
+class RefreshBoardAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        BoardRefresh.soon(context, force = true)
+    }
+}
+
+@Composable
+internal fun BoardContent(view: BoardView, openEditor: GlanceModifier = GlanceModifier) {
+    val text = GlanceTheme.colors.onSurface
+    val muted = GlanceTheme.colors.onSurfaceVariant
+    Column(GlanceModifier.fillMaxSize().cornerRadius(20.dp).background(GlanceTheme.colors.surface).padding(8.dp)) {
+        Row(GlanceModifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+            Text(
+                view.scenes.joinToString(" · ").ifEmpty { "Nothing scheduled now" },
+                GlanceModifier.defaultWeight().then(openEditor),
+                TextStyle(color = muted, fontSize = 12.sp, fontWeight = FontWeight.Bold), maxLines = 1,
+            )
+            Text("↻", GlanceModifier.padding(horizontal = 8.dp).clickable(actionRunCallback<RefreshBoardAction>()),
+                TextStyle(color = muted, fontSize = 16.sp))
+        }
+        LazyColumn(GlanceModifier.fillMaxSize()) {
+            items(view.cards.size + view.errors.size) { index ->
+                val card = view.cards.getOrNull(index)
+                if (card == null) {
+                    Text(view.errors[index - view.cards.size],
+                        style = TextStyle(color = GlanceTheme.colors.error, fontSize = 12.sp))
+                } else {
+                    Column(GlanceModifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp).then(openEditor)) {
+                        if (card.title.isNotEmpty()) {
+                            Text(card.title, style = TextStyle(color = muted, fontSize = 11.sp), maxLines = 1)
+                        }
+                        card.headline?.let {
+                            Text(it, style = TextStyle(color = text, fontSize = 28.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                        }
+                        card.lines.take(10).forEach {
+                            Text(it, style = TextStyle(color = text, fontSize = 13.sp), maxLines = 2)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+class BoardWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = BoardWidget()
+
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        BoardRefresh.start(context)
+    }
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        BoardRefresh.stop(context)
+    }
+}

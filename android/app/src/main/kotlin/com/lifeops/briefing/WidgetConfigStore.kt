@@ -122,6 +122,14 @@ object WidgetConfigStore {
             ?.apply()
     }
 
+    /** A key the user typed for a service, such as a travel-time source. */
+    fun getSecret(context: Context, name: String): String? =
+        prefs(context)?.getString(name, null)?.takeIf { it.isNotBlank() }
+
+    fun saveSecret(context: Context, name: String, value: String) {
+        prefs(context)?.edit()?.putString(name, value)?.apply()
+    }
+
     /** The computer's pairing secret for sync; see PhoneCloud. */
     fun getSyncKey(context: Context): String? =
         prefs(context)?.getString("sync_key", null)?.takeIf { it.isNotBlank() }
