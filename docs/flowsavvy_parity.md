@@ -4,6 +4,12 @@ Goal: LifeOps works and lays out like FlowSavvy. Copy behaviour and layout. Do n
 
 The one deliberate difference: the user can choose "Priority" (FlowSavvy's rule, default) or "Deadlines" (`HourSets.prefer`, built).
 
+## Superset, not clone
+
+LifeOps is the open-source, self-hosted alternative. Never remove a LifeOps capability to match FlowSavvy: rule scripts, routines, stronger widgets, habits.
+
+Habits: a repeat can count from completion ("2 days after I finish", the "After done" choice, `Recurrence.afterDone`). A missed one stays owed. It is not auto-ignored, not previewed on guessed dates, and a miss never counts as done.
+
 ## Behaviour
 - Tasks: Auto-schedule on/off. Off means a fixed start and end (LifeOps: a pinned block); due date, priority and progress become reference only. Turning it off keeps the scheduled time.
 - Task fields: list, duration, splittable + minimum block, scheduling hours, priority ASAP/High/Normal/Low, due date, can be started ("Now" or a date and time; repeating: the due day at a time, or N days before), repeat, buffers, dependencies, progress "done X of Y", colour, notes, auto-ignore.
