@@ -114,7 +114,9 @@ fun SwipeRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = if (toDone) Arrangement.Start else Arrangement.End,
             ) {
-                Text(if (toDone) "✓ Done" else "Skip", color = Color.White, fontWeight = FontWeight.ExtraBold)
+                Text(if (toDone) "✓ Done" else "Skip",
+                    color = if (toDone) Color.White else MaterialTheme.colorScheme.onSecondaryContainer,
+                    fontWeight = FontWeight.ExtraBold)
             }
         }
         Box(Modifier.graphicsLayer { translationX = offset() }, propagateMinConstraints = true) { content() }

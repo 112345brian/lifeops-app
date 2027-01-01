@@ -6,6 +6,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -19,8 +24,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.availability.dependencyChoices
 import com.lifeops.briefing.availability.dependencyIds
@@ -68,26 +71,27 @@ fun DependencyField(id: String?, tasks: List<SyncTask>, chosen: List<String>, on
     }
     val choices = open.filterNot { it.id in chosen }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Waits for", style = MaterialTheme.typography.titleSmall)
-        Text(if (held.isEmpty()) "Nothing. It can be scheduled any time." else "Scheduled only after these are done.",
-            style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Waits for", Modifier.weight(1f))
+            when {
+                choices.isEmpty() -> if (held.isEmpty()) Text("None")
+                !adding -> IconButton(onClick = { adding = true }) {
+                    Icon(Icons.Default.Add, contentDescription = "Add a task to wait for")
+                }
+                else -> IconButton(onClick = { adding = false; query = "" }) {
+                    Icon(Icons.Default.Close, contentDescription = "Cancel adding")
+                }
+            }
+        }
         held.forEach { task ->
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(task.title + if (task.completed) " (done)" else "", Modifier.weight(1f))
-                TextButton(onClick = { onChange(chosen - task.id) },
-                    modifier = Modifier.semantics { contentDescription = "Stop waiting for ${task.title}" }) { Text("Remove") }
+                IconButton(onClick = { onChange(chosen - task.id) }) {
+                    Icon(Icons.Default.Close, contentDescription = "Stop waiting for ${task.title}")
+                }
             }
         }
-        if (choices.isEmpty()) {
-            val others = tasks.any { !it.completed && it.id != id && it.id !in chosen }
-            Text(when {
-                others -> "The other open tasks already wait for this one, so choosing one would make a loop."
-                held.isEmpty() -> "There is no other open task to wait for yet. Add one first."
-                else -> "There is no other open task to add."
-            }, style = MaterialTheme.typography.bodySmall)
-        } else if (!adding) {
-            TextButton(onClick = { adding = true }) { Text("Add a task to wait for") }
-        } else {
+        if (adding && choices.isNotEmpty()) {
             OutlinedTextField(query, { query = it }, label = { Text("Search tasks") }, singleLine = true,
                 modifier = Modifier.fillMaxWidth())
             val found = choices.filter { it.title.contains(query.trim(), ignoreCase = true) }
@@ -97,10 +101,8 @@ fun DependencyField(id: String?, tasks: List<SyncTask>, chosen: List<String>, on
                     Text(listOfNotNull(task.title, task.listName).joinToString(" \u00B7 "), Modifier.fillMaxWidth())
                 }
             }
-            if (found.isEmpty()) Text("No open task matches.", style = MaterialTheme.typography.bodySmall)
-            if (found.size > SHOWN) Text("${found.size - SHOWN} more. Type to narrow.",
-                style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { adding = false; query = "" }) { Text("Cancel adding") }
+            if (found.isEmpty()) Text("No match", style = MaterialTheme.typography.bodySmall)
+            if (found.size > SHOWN) Text("+${found.size - SHOWN}", style = MaterialTheme.typography.bodySmall)
         }
     }
 }

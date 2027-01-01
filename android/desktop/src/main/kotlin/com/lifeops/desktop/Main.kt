@@ -37,6 +37,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -122,14 +123,17 @@ fun main() = application {
                 runCatching { loadBreakdowns(TaskStore.defaultStateDir(), System.currentTimeMillis()) }.getOrDefault(breakdowns)
             }
         }
+        // What could not be saved stays on screen: the sync reads again at once.
+        val unsaved = remember { mutableStateListOf<Unsaved>() }
         /** Runs one change, if any, then reads the tasks again. */
-        suspend fun tasksAfter(change: TaskStore.() -> Unit) {
+        suspend fun tasksAfter(retry: (() -> Unit)? = null, change: TaskStore.() -> Unit) {
+            var failure: Throwable? = null
             shared = withContext(Dispatchers.IO) {
-                val failure = runCatching { store.change() }.exceptionOrNull()
-                val list = runCatching { store.list() }
+                failure = runCatching { store.change() }.exceptionOrNull()
+                runCatching { store.list() }
                     .getOrElse { shared.copy(problem = "Could not read tasks: ${it.message}") }
-                if (failure == null) list else list.copy(problem = "Could not save: ${failure.message}")
             }
+            failure?.let { unsaved.add(Unsaved("Could not save: ${it.message}", retry)) }
         }
         /** Shares the tasks with the phone, then shows what came back. */
         suspend fun syncNow(freshSnapshot: Boolean = false) {
@@ -139,17 +143,25 @@ fun main() = application {
         val commands = remember(store) {
             object : TaskCommands {
                 private fun run(change: TaskStore.() -> Unit) {
-                    scope.launch { tasksAfter(change); syncNow() }
+                    scope.launch { tasksAfter(change = change); syncNow() }
+                }
+                /** As [run], but what was typed can be tried again if it fails. */
+                private fun kept(change: TaskStore.() -> Unit) {
+                    scope.launch { tasksAfter({ kept(change) }, change); syncNow() }
                 }
                 override fun add(title: String, minutes: Long?, due: String, priority: Int, kind: String, recurrenceJson: String?,
-                    availableFrom: String, listName: String, extras: TaskExtras) =
-                    run {
-                        val made = add(title, minutes, due, priority, kind, recurrenceJson, availableFrom, listName, extras = extras)
-                        if (extras.breakDown) ask(made.id, System.currentTimeMillis(), breakdown = true)
+                    availableFrom: String, listName: String, extras: TaskExtras) {
+                    // Kept across tries, so one that failed after adding does not add twice.
+                    var made: String? = null
+                    kept {
+                        val id = made ?: add(title, minutes, due, priority, kind, recurrenceJson, availableFrom, listName,
+                            extras = extras).id.also { made = it }
+                        if (extras.breakDown) ask(id, System.currentTimeMillis(), breakdown = true)
                     }
+                }
                 override fun edit(id: String, title: String, minutes: Long?, due: String, priority: Int, kind: String,
                     availableFrom: String?, listName: String, extras: TaskExtras) =
-                    run { edit(id, title, minutes, due, priority, kind, availableFrom, listName, extras = extras) }
+                    kept { edit(id, title, minutes, due, priority, kind, availableFrom, listName, extras = extras) }
                 override fun setCompleted(id: String, completed: Boolean) = run { setCompleted(id, completed) }
                 override fun delete(id: String) = run { delete(id) }
                 override fun logTime(id: String, minutes: Long) = run { logTime(id, minutes) }
@@ -309,6 +321,8 @@ fun main() = application {
                     }
                 },
                 shared = shared,
+                unsaved = unsaved,
+                onDismissUnsaved = { unsaved.remove(it) },
                 onList = { action ->
                     scope.launch {
                         tasksAfter { applyList(action) }

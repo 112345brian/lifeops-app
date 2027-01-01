@@ -58,8 +58,9 @@ class EventWrites(
 class CalendarHost(
     val changeTask: (id: String, edit: (SyncTask) -> SyncTask) -> Unit,
     val setDone: (id: String, done: Boolean) -> Unit,
-    /** Opens the task editor for a new item at this time; it makes tasks and events alike. */
-    val newItem: (at: TimeSpan) -> Unit,
+    /** Opens the task editor for a new item; it makes tasks and events alike. [at] is the time
+     * tapped or drawn on the grid, null from Add, which leaves a task to be scheduled. */
+    val newItem: (at: TimeSpan?) -> Unit,
     val openTask: (id: String) -> Unit,
     val openEvent: ((CalEvent) -> Unit)? = null,
     val events: EventWrites? = null,
@@ -174,10 +175,6 @@ fun CalendarBoard(
     var deleting by remember { mutableStateOf<CalItem?>(null) }
 
     fun page(forward: Boolean, far: Boolean) { anchor = moveAnchor(view, anchor, forward, far) }
-    fun newAt() = TimeSpan(
-        Instant.ofEpochSecond((clock().epochSecond / 900 + 1) * 900),
-        Instant.ofEpochSecond((clock().epochSecond / 900 + 5) * 900),
-    )
     fun tick(item: CalItem) {
         val task = item.task ?: return
         if (!item.done) host.changeTask(task.id) { keptWhereDone(it, item.span) }
@@ -209,7 +206,7 @@ fun CalendarBoard(
         else when (event.key) {
             Key.DirectionLeft -> { page(false, event.isShiftPressed); true }
             Key.DirectionRight -> { page(true, event.isShiftPressed); true }
-            Key.C -> { host.newItem(newAt()); true }
+            Key.C -> { host.newItem(null); true }
             Key.T -> { anchor = today; true }
             // The block under the pointer, as it is now on the calendar.
             Key.Delete -> items.find { it.key == pointed?.key }?.takeIf(::canDelete)?.let { deleting = it; true } ?: false
@@ -223,7 +220,7 @@ fun CalendarBoard(
             onMonth = { picking = true },
             onPrevious = { page(false, false) }, onNext = { page(true, false) }, onToday = { anchor = today },
             onSettings = onSettings,
-            onAdd = { host.newItem(newAt()) },
+            onAdd = { host.newItem(null) },
             onRecalculate = { StandingPlan.shared.recalculate(); recalculated++ },
             onShowDeviceCalendar = host.showDeviceCalendar,
         )
@@ -233,7 +230,7 @@ fun CalendarBoard(
         Box(Modifier.weight(1f)) {
             HourGrid(days, items, now, zone, open, hourHeight, scroll, touch, actions, Modifier.fillMaxSize())
             if (touch) FloatingActionButton(
-                onClick = { host.newItem(newAt()) },
+                onClick = { host.newItem(null) },
                 containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).semantics { contentDescription = "Add" },
             ) { Icon(Icons.Default.Add, contentDescription = null) }

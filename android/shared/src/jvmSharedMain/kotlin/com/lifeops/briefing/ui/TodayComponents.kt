@@ -456,8 +456,8 @@ private fun Departures(
 private fun MissingRow(source: MissingSource) {
     Surface(
         Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        color = Signboard.Blue,
+        contentColor = Color.White,
         shape = RoundedCornerShape(6.dp),
     ) {
         Row(
@@ -499,8 +499,8 @@ private fun Gates(briefing: BriefingState, gymActions: RowActions) {
 
 @Composable
 private fun Gate(label: String, value: String, note: String, modifier: Modifier, actions: RowActions = RowActions()) {
-    Surface(modifier, color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer, shape = RoundedCornerShape(6.dp)) {
+    Surface(modifier, color = Signboard.Blue,
+        contentColor = Color.White, shape = RoundedCornerShape(6.dp)) {
         Row(Modifier.opens(label, actions.onOpen)) {
             Column(Modifier.weight(1f).padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(label, fontSize = 14.sp)
@@ -508,7 +508,7 @@ private fun Gate(label: String, value: String, note: String, modifier: Modifier,
                 Text(note, fontSize = 12.sp, lineHeight = 16.sp)
             }
             actions.onDone?.let {
-                RoundCheck(actions.done, MaterialTheme.colorScheme.onSecondaryContainer, "Done: gym today", it)
+                RoundCheck(actions.done, Color.White, "Done: gym today", it)
             }
         }
     }

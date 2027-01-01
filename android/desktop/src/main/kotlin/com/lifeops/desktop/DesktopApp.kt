@@ -146,6 +146,9 @@ fun DesktopApp(
     now: LocalDateTime = LocalDateTime.now(),
     nowEpochMillis: Long = System.currentTimeMillis(),
     shared: TaskList = TaskList(),
+    /** Changes that could not be saved, shown until dismissed. */
+    unsaved: List<Unsaved> = emptyList(),
+    onDismissUnsaved: (Unsaved) -> Unit = {},
     /** Null only where nothing can be changed, as in a preview. */
     commands: TaskCommands? = null,
     /** How sync with the phone is going, and the key to paste there. */
@@ -228,6 +231,7 @@ fun DesktopApp(
                     shared.problem?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
+                    UnsavedLines(unsaved, onDismissUnsaved)
                     Spacer(Modifier.height(12.dp))
                     // Tasks and Calendar offer the same Undo as Today, which draws its own.
                     val undoable = commands?.let { undoable(it, shared.tasks, ticks) }
