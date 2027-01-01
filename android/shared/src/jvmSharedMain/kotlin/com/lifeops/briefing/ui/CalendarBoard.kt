@@ -63,6 +63,8 @@ class CalendarHost(
     val openEvent: ((CalEvent) -> Unit)? = null,
     val events: EventWrites? = null,
     val deleteTask: ((id: String) -> Unit)? = null,
+    /** Asks to read the device's calendars; null once they are shown, or where there are none. */
+    val showDeviceCalendar: (() -> Unit)? = null,
 )
 
 /** What the calendar remembers between openings. */
@@ -71,6 +73,13 @@ data class CalendarSettings(val view: CalView, val filter: CalFilter = CalFilter
 private val MONTH = DateTimeFormatter.ofPattern("MMM yyyy", Locale.US)
 private val SHORT_MONTH = DateTimeFormatter.ofPattern("MMM", Locale.US)
 private val DAY = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
+
+/** The month and year of the days on screen, or the range of months they span. */
+internal fun periodTitle(first: LocalDate, last: LocalDate): String = when {
+    first.year != last.year -> "${MONTH.format(first)} – ${MONTH.format(last)}"
+    first.month != last.month -> "${SHORT_MONTH.format(first)} – ${MONTH.format(last)}"
+    else -> MONTH.format(first)
+}
 
 private const val DEFAULT_WORK_START = 8 * 60
 /** How far ahead of the top a block may start and still count as on screen. */
@@ -207,7 +216,7 @@ fun CalendarBoard(
         }
     }.focusable()) {
         Header(
-            days.first(), today, settings, calendars, tasks, touch,
+            days.first(), days.last(), settings, calendars, tasks, touch,
             late = late.size,
             onLate = { showLate = true },
             onMonth = { picking = true },
@@ -215,6 +224,7 @@ fun CalendarBoard(
             onSettings = onSettings,
             onAdd = { host.newItem(newAt()) },
             onRecalculate = { StandingPlan.shared.recalculate(); recalculated++ },
+            onShowDeviceCalendar = host.showDeviceCalendar,
         )
         DayHeaders(days, today) { anchor = it; onSettings(settings.copy(view = CalView.DAY)) }
         AllDayRow(days, items, zone, ignored.mapValues { it.value.size }, onIgnored = { showIgnored = it }) { opened = it }
@@ -253,10 +263,11 @@ fun CalendarBoard(
 
 @Composable
 private fun Header(
-    first: LocalDate, today: LocalDate, settings: CalendarSettings, calendars: List<CalCalendar>, tasks: List<SyncTask>,
+    first: LocalDate, last: LocalDate, settings: CalendarSettings, calendars: List<CalCalendar>, tasks: List<SyncTask>,
     touch: Boolean, late: Int, onLate: () -> Unit,
     onMonth: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onToday: () -> Unit,
     onSettings: (CalendarSettings) -> Unit, onAdd: () -> Unit, onRecalculate: () -> Unit,
+    onShowDeviceCalendar: (() -> Unit)?,
 ) {
     var views by remember { mutableStateOf(false) }
     var filters by remember { mutableStateOf(false) }
@@ -282,17 +293,26 @@ private fun Header(
                 filter.copy(calendars = if (it) filter.calendars - calendar.id else filter.calendars + calendar.id)
             }
         }
+        onShowDeviceCalendar?.let { show ->
+            DropdownMenuItem(text = { Text("Show phone calendar") }, onClick = { views = false; filters = false; show() })
+        }
     }
 
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        // This year goes without saying on a narrow screen.
-        val month = if (touch && first.year == today.year) SHORT_MONTH else MONTH
-        HeaderAction(onMonth, narrow = touch) { Text(month.format(first), style = MaterialTheme.typography.titleMedium, maxLines = 1) }
+    @Composable
+    fun title() = HeaderAction(onMonth, narrow = touch) {
+        Text(periodTitle(first, last), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+    }
+
+    @Composable
+    fun pager() {
         HeaderAction(onPrevious, narrow = touch) { Text("‹") }
         HeaderAction(onToday, narrow = touch) { HeaderText("Today") }
         HeaderAction(onNext, narrow = touch) { Text("›") }
         if (late > 0) LateTriangle(late, onLate)
-        Spacer(Modifier.weight(1f))
+    }
+
+    @Composable
+    fun choices() {
         // A touch screen has a round button at the bottom instead.
         if (!touch) HeaderAction(onAdd) { Text("+", style = MaterialTheme.typography.titleLarge) }
         Box {
@@ -308,16 +328,44 @@ private fun Header(
                 }
             }
         }
+        if (!touch) Box {
+            HeaderAction({ filters = true }) { HeaderText("Show") }
+            DropdownMenu(filters, onDismissRequest = { filters = false }) { filterRows() }
+        }
+    }
+
+    @Composable
+    fun recalculate() {
         if (touch) {
             HeaderAction(onRecalculate, Modifier.semantics { contentDescription = "Recalculate" }) {
-                Text("↻", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge)
+                HeaderText("↻ Recalculate")
             }
         } else {
-            Box {
-                HeaderAction({ filters = true }) { HeaderText("Show") }
-                DropdownMenu(filters, onDismissRequest = { filters = false }) { filterRows() }
+            Button(onClick = onRecalculate, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                Text("Recalculate", maxLines = 1, softWrap = false)
             }
-            Button(onClick = onRecalculate, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Recalculate") }
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+        // Too narrow for one row: the title and menus above, moving about below.
+        if (touch || maxWidth < 700.dp) Column {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                title()
+                Spacer(Modifier.weight(1f))
+                choices()
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                pager()
+                Spacer(Modifier.weight(1f))
+                recalculate()
+            }
+        } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            title()
+            pager()
+            Spacer(Modifier.weight(1f))
+            choices()
+            recalculate()
         }
     }
 }
@@ -344,15 +392,27 @@ private fun Details(
 ) {
     val task = item.task
     val event = item.event
+    var more by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onClose,
         title = {
-            if (task == null) Text(item.title)
-            else Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 // A later occurrence is ticked through the one that exists now.
-                RoundCheck(item.done, MaterialTheme.colorScheme.outline, "Done: ${item.title}",
+                if (task != null) RoundCheck(item.done, MaterialTheme.colorScheme.outline, "Done: ${item.title}",
                     enabled = !item.preview, onClick = onTick)
-                Text(item.title, Modifier.padding(start = 4.dp))
+                Text(item.title, Modifier.weight(1f).padding(start = 4.dp))
+                if (onDelete != null) Box {
+                    IconButton(onClick = { more = true }, Modifier.semantics { contentDescription = "More options" }) {
+                        Text("⋮")
+                    }
+                    DropdownMenu(more, onDismissRequest = { more = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                            onClick = { more = false; onDelete() },
+                        )
+                    }
+                }
+                IconButton(onClick = onClose, Modifier.semantics { contentDescription = "Close" }) { Text("✕") }
             }
         },
         text = {
@@ -387,17 +447,13 @@ private fun Details(
             }
         },
         confirmButton = {
-            Row {
-                onDelete?.let { TextButton(onClick = it) { Text("Delete", color = MaterialTheme.colorScheme.error) } }
-                if (task != null) {
-                    // A later occurrence is edited through the one that exists now.
-                    TextButton(onClick = { onClose(); host.openTask(task.id) }) { Text("Edit") }
-                } else if (event != null && host.openEvent != null) {
-                    TextButton(onClick = { onClose(); host.openEvent.invoke(event) }) { Text("Open") }
-                }
+            if (task != null) {
+                // A later occurrence is edited through the one that exists now.
+                TextButton(onClick = { onClose(); host.openTask(task.id) }) { Text("Edit") }
+            } else if (event != null && host.openEvent != null) {
+                TextButton(onClick = { onClose(); host.openEvent.invoke(event) }) { Text("Open") }
             }
         },
-        dismissButton = { TextButton(onClick = onClose) { Text("Close") } },
     )
 }
 

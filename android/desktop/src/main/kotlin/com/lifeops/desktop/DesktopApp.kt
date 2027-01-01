@@ -7,6 +7,7 @@ import com.lifeops.briefing.lists.listEdit
 import com.lifeops.briefing.lists.taskLists
 import com.lifeops.briefing.ui.ListsDialog
 import com.lifeops.briefing.ui.LocalTaskLists
+import com.lifeops.briefing.calendar.CalEvent
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.ui.TodayCosts
 import com.lifeops.briefing.ui.TonightBudget
@@ -267,7 +268,8 @@ fun DesktopApp(
             }
         }
     }
-    TaskSearch(shared.tasks, searching, shortcuts, onPage = { opened = null; openHours = null; showLimit = null; onPage(it) }) {
+    TaskSearch(shared.tasks, searching, shortcuts, onPage = { opened = null; openHours = null; showLimit = null; onPage(it) },
+        events = snapshotEvents(state.snapshot)) {
         opened = it
         view = TaskView.All
         found++
@@ -282,6 +284,7 @@ internal fun TaskSearch(
     tasks: List<SyncTask>, searching: MutableState<Boolean>, shortcuts: Shortcuts?,
     /** Search finds pages by name as well as tasks. */
     onPage: (Page) -> Unit = {},
+    events: List<CalEvent> = emptyList(),
     onPick: (String) -> Unit,
 ) {
     LaunchedEffect(shortcuts?.searchWanted) {
@@ -291,7 +294,7 @@ internal fun TaskSearch(
         }
     }
     if (searching.value) SearchDialog(
-        tasks, onDismiss = { searching.value = false },
+        tasks, onDismiss = { searching.value = false }, events = events,
         places = Page.entries.map { page -> page.label to { searching.value = false; onPage(page) } },
         onPick = {
             searching.value = false

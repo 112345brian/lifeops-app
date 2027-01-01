@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.calendar.CalEvent
 import com.lifeops.briefing.calendar.Urgency
 import com.lifeops.briefing.calendar.rowUrgency
 import com.lifeops.briefing.scheduling.Fit
@@ -130,6 +131,18 @@ fun searchTasks(tasks: List<SyncTask>, query: String): List<SyncTask> {
     return tasks.filter { task ->
         matchesSearch(words, task.title, task.listName, listOfNotNull(task.notes, task.location).joinToString("\n"))
     }.sortedBy { it.completed }
+}
+
+/**
+ * Events with every word of [query] in the title or location: those not over yet soonest
+ * first, then past ones latest first. A repeating event is listed once.
+ */
+fun searchEvents(events: List<CalEvent>, query: String, now: Instant): List<CalEvent> {
+    val words = query.replace("\u0000", "")
+    if (words.isBlank()) return emptyList()
+    val (coming, past) = events.filter { matchesSearch(words, it.title, null, it.location) }
+        .sortedBy { it.span.start }.partition { it.span.end > now }
+    return (coming + past.asReversed()).distinctBy { if (it.repeats) "${it.calendarId} ${it.title}" else it.id }
 }
 
 enum class DueTone { LATE, TIGHT, FITS, NONE }

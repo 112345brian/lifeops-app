@@ -312,12 +312,16 @@ fun RoundCheck(checked: Boolean, ink: Color, label: String, onClick: () -> Unit)
 
 /**
  * [RoundCheck] that can be switched off: faint while open, unchanged once done.
- * [compact] is only for a calendar block, which is too short for the full target.
+ * [compact] is the small mark of a calendar block; there [target] is widened by
+ * drawing it over the block, which is too short to hold a full one.
  */
 @Composable
-fun RoundCheck(checked: Boolean, ink: Color, label: String, enabled: Boolean, compact: Boolean = false, onClick: () -> Unit) {
+fun RoundCheck(
+    checked: Boolean, ink: Color, label: String, enabled: Boolean, compact: Boolean = false,
+    target: Dp = if (compact) 24.dp else 48.dp, onClick: () -> Unit,
+) {
     Box(
-        Modifier.size(if (compact) 24.dp else 48.dp)
+        Modifier.size(target)
             .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = { onClick() })
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,

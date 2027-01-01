@@ -30,7 +30,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import com.lifeops.briefing.ui.ClockButton
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
@@ -125,14 +127,6 @@ fun DailyBriefingView(
     }
 }
 
-private fun clock(minute: Int) = "%02d:%02d".format(Locale.US, minute / 60, minute % 60)
-
-/** "7:30" as a minute of the day, or null. */
-fun minuteOfDay(text: String): Int? {
-    val match = Regex("^([01]?\\d|2[0-3]):([0-5]\\d)$").find(text.trim()) ?: return null
-    return match.groupValues[1].toInt() * 60 + match.groupValues[2].toInt()
-}
-
 @Composable
 private fun Toggle(title: String, on: Boolean, set: (Boolean) -> Unit) {
     Row(
@@ -157,15 +151,12 @@ fun NewsSettingsView(
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (delivery) {
             Toggle("Deliver daily", settings.deliver) { onChange(settings.copy(deliver = it)) }
-            var time by remember { mutableStateOf(clock(settings.minuteOfDay)) }
-            OutlinedTextField(
-                time,
-                { typed ->
-                    time = typed
-                    minuteOfDay(typed)?.let { onChange(settings.copy(minuteOfDay = it)) }
-                },
-                label = { Text("Time (24 h)") }, singleLine = true, isError = minuteOfDay(time) == null,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Time")
+                ClockButton(LocalTime.of(settings.minuteOfDay / 60, settings.minuteOfDay % 60)) {
+                    onChange(settings.copy(minuteOfDay = it.hour * 60 + it.minute))
+                }
+            }
         }
         TextButton(onClick = { onChange(settings.copy(weeklyDay = settings.weeklyDay.plus(1))) }) {
             Text("Weekly roundup: ${settings.weeklyDay.getDisplayName(TextStyle.FULL, Locale.US)}")

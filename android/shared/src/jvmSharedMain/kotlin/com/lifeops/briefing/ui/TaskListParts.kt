@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.lifeops.briefing.calendar.CalEvent
 import com.lifeops.briefing.calendar.Urgency
 import com.lifeops.briefing.sync.SyncTask
 import java.time.Instant
@@ -233,18 +234,23 @@ fun SearchDialog(
     tasks: List<SyncTask>, onPick: (String) -> Unit, onDismiss: () -> Unit,
     /** Other things to go to by name, each with how to get there. */
     places: List<Pair<String, () -> Unit>> = emptyList(),
+    /** Calendar events, found by title or location. */
+    events: List<CalEvent> = emptyList(),
+    /** Null where an event cannot be opened from here. */
+    onEvent: ((CalEvent) -> Unit)? = null,
 ) {
     var query by remember { mutableStateOf("") }
     val found = remember(tasks, query) { searchTasks(tasks, query) }
+    val foundEvents = remember(events, query) { searchEvents(events, query, Instant.now()) }
     val named = if (query.isBlank()) emptyList() else places.filter { it.first.contains(query.trim(), ignoreCase = true) }
     val focus = remember { FocusRequester() }
     Dialog(onDismissRequest = onDismiss) {
         Surface(Modifier.widthIn(max = 520.dp).fillMaxWidth(), shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(16.dp)) {
                 OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus),
-                    label = { Text("Search tasks") }, singleLine = true)
+                    label = { Text(if (events.isEmpty()) "Search tasks" else "Search tasks and events") }, singleLine = true)
                 Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                    if (query.isNotBlank() && found.isEmpty() && named.isEmpty()) {
+                    if (query.isNotBlank() && found.isEmpty() && foundEvents.isEmpty() && named.isEmpty()) {
                         Text("Nothing found", Modifier.padding(vertical = 12.dp))
                     }
                     named.forEach { (name, go) ->
@@ -260,6 +266,21 @@ fun SearchDialog(
                         }
                     }
                     if (found.size > SHOWN_RESULTS) Text("${found.size - SHOWN_RESULTS} more",
+                        style = MaterialTheme.typography.bodySmall)
+                    foundEvents.take(SHOWN_RESULTS).forEach { event ->
+                        Column(Modifier.fillMaxWidth()
+                            .then(if (onEvent == null) Modifier else Modifier.clickable { onEvent(event) })
+                            .padding(vertical = 10.dp)) {
+                            Text(event.title, style = MaterialTheme.typography.bodyLarge)
+                            val start = event.span.start.atZone(ZoneId.systemDefault())
+                            val day = DateTimeFormatter.ofPattern(
+                                if (event.allDay) "EEE, MMM d, yyyy" else "EEE, MMM d, yyyy, h:mm a").format(start)
+                            Text(listOfNotNull("Event", day, event.location).joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    if (foundEvents.size > SHOWN_RESULTS) Text("${foundEvents.size - SHOWN_RESULTS} more events",
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
