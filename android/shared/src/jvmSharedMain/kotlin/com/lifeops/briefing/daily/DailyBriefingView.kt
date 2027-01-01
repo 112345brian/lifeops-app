@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
@@ -27,6 +29,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -47,7 +51,8 @@ private fun LinkLine(text: String, url: String) {
     val handler = LocalUriHandler.current
     Text(
         text,
-        Modifier.fillMaxWidth().clickable { runCatching { handler.openUri(url) } }.padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().clickable { runCatching { handler.openUri(url) } }
+            .heightIn(min = 48.dp).wrapContentHeight().padding(vertical = 4.dp),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.primary,
     )
@@ -73,6 +78,11 @@ private fun Digest(digest: NewsDigest) {
     }
 }
 
+/** "Friday, January 1"; whatever is not a date is shown as it is. */
+private fun dayWords(date: String) = runCatching {
+    LocalDate.parse(date).format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.US))
+}.getOrDefault(date)
+
 /** The whole briefing; the caller scrolls it. */
 @Composable
 fun DailyBriefingView(briefing: DailyBriefing?, busy: Boolean, onRefresh: () -> Unit, modifier: Modifier = Modifier) {
@@ -82,7 +92,7 @@ fun DailyBriefingView(briefing: DailyBriefing?, busy: Boolean, onRefresh: () -> 
             Note("No briefing yet")
             return@Column
         }
-        Note(briefing.date)
+        Note(dayWords(briefing.date))
         listOf("Today" to briefing.agenda.today, "This week" to briefing.agenda.week, "Habits due" to briefing.agenda.habits)
             .filter { it.second.isNotEmpty() }
             .forEach { (title, lines) ->
