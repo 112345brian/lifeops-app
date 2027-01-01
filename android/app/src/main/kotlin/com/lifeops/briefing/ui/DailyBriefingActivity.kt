@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.DailyBriefingStore
 import com.lifeops.briefing.buildDailyBriefing
 import com.lifeops.briefing.daily.DailyBriefingView
+import com.lifeops.briefing.daily.refreshProblem
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 
@@ -37,21 +38,23 @@ class DailyBriefingActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     var briefing by remember { mutableStateOf(DailyBriefingStore.latest(this)) }
                     var busy by remember { mutableStateOf(false) }
+                    var problem by remember { mutableStateOf<String?>(null) }
                     val scope = rememberCoroutineScope()
                     Column(
                         Modifier.statusBarsPadding().navigationBarsPadding()
                             .verticalScroll(rememberScrollState()).padding(16.dp),
                     ) {
                         ScreenTitle("Briefing")
-                        DailyBriefingView(briefing, busy, onRefresh = {
+                        DailyBriefingView(briefing, busy, problem = problem, onRefresh = {
                             busy = true
+                            problem = null
                             scope.launch {
                                 try {
                                     briefing = buildDailyBriefing(applicationContext).briefing
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
-                                    android.widget.Toast.makeText(this@DailyBriefingActivity, "Couldn't refresh", android.widget.Toast.LENGTH_SHORT).show()
+                                    problem = refreshProblem(e)
                                 }
                                 busy = false
                             }

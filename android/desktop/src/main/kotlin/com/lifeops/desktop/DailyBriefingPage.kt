@@ -28,6 +28,7 @@ import com.lifeops.briefing.daily.agenda
 import com.lifeops.briefing.daily.historyFromJson
 import com.lifeops.briefing.daily.historyToJson
 import com.lifeops.briefing.daily.makeBriefing
+import com.lifeops.briefing.daily.refreshProblem
 import com.lifeops.briefing.daily.webReader
 import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.scheduling.including
@@ -112,7 +113,7 @@ internal fun DailyBriefingPage(config: DesktopConfig, shared: TaskList, snapshot
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                problem = "Couldn't refresh"
+                problem = refreshProblem(e)
             }
             busy = false
         }
@@ -133,8 +134,7 @@ internal fun DailyBriefingPage(config: DesktopConfig, shared: TaskList, snapshot
                 delivery = false,
             )
         } else {
-            problem?.let { Text(it) }
-            DailyBriefingView(briefing, busy, ::refresh)
+            DailyBriefingView(briefing, busy, ::refresh, problem = problem)
         }
     }
 }

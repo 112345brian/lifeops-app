@@ -180,13 +180,12 @@ private fun DayDialog(
 ) {
     // The picker works in UTC midnights.
     val state = rememberDatePickerState(LocalDate.now().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
-    var time by remember { mutableStateOf("09:00") }
-    val at = runCatching { LocalTime.parse(time.trim()) }.getOrNull()
+    var time by remember { mutableStateOf(LocalTime.of(9, 0)) }
     val day = state.selectedDateMillis?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
-            TextButton(enabled = day != null && (!withTime || at != null), onClick = { onPick(day!!, at ?: LocalTime.MIDNIGHT) }) {
+            TextButton(enabled = day != null, onClick = { onPick(day!!, time) }) {
                 Text("OK")
             }
         },
@@ -197,8 +196,10 @@ private fun DayDialog(
     ) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             DatePicker(state)
-            if (withTime) OutlinedTextField(time, { time = it }, Modifier.padding(horizontal = 24.dp),
-                label = { Text("Time, as 14:30") }, singleLine = true, isError = at == null)
+            if (withTime) Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Time")
+                ClockButton(time) { time = it }
+            }
         }
     }
 }
