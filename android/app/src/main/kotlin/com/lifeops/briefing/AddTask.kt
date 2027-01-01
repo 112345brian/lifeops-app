@@ -42,11 +42,14 @@ class AddTaskAction : ActionCallback {
     }
 }
 
+/** The side of the widget's +: never under a finger's 48dp. */
+internal fun addButtonDp(scale: Float): Int = maxOf(48, (28 * scale).toInt())
+
 /** The widget's +. */
 @Composable
-internal fun AddButton(color: ColorProvider, scale: Float, size: Int = 28) {
+internal fun AddButton(color: ColorProvider, scale: Float) {
     Box(
-        GlanceModifier.size((size * scale).dp).clickable(actionRunCallback<AddTaskAction>()),
+        GlanceModifier.size(addButtonDp(scale).dp).clickable(actionRunCallback<AddTaskAction>()),
         contentAlignment = Alignment.Center,
     ) {
         Text("+", style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (22f * scale).sp, color = color))

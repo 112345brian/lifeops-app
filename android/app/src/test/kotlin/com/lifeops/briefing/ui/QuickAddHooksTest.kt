@@ -20,12 +20,18 @@ class QuickAddHooksTest {
     }
 
     @Test
-    fun `shared text becomes one line`() {
-        assertEquals("A page https://x.test/a", sharedTaskText("https://x.test/a", "A page"))
-        assertEquals("two lines", sharedTaskText("two\n\n lines\u0000", null))
-        assertEquals("Body", sharedTaskText("Body", "Other"))
-        assertEquals("Only subject", sharedTaskText(null, "Only subject"))
-        assertEquals("", sharedTaskText("  \n ", ""))
-        assertEquals(500, sharedTaskText("a".repeat(100_000), null).length)
+    fun `shared text becomes a name and notes`() {
+        assertEquals(SharedTask("A page", "https://x.test/a"), sharedTask("https://x.test/a", "A page"))
+        assertEquals(SharedTask("A page", "https://x.test/a"), sharedTask("A page\nhttps://x.test/a", "A page"))
+        assertEquals(SharedTask("two", "lines"), sharedTask("two\n\n lines\u0000", null))
+        assertEquals(SharedTask("buy milk", ""), sharedTask("buy milk", null))
+        assertEquals(SharedTask("Read this", "Read this https://x.test/a"), sharedTask("Read this https://x.test/a", null))
+        assertEquals(SharedTask("x.test", "https://www.x.test/a"), sharedTask("https://www.x.test/a", null))
+        assertEquals(SharedTask("Other", "Body"), sharedTask("Body", "Other"))
+        assertEquals(SharedTask("Only subject", ""), sharedTask(null, "Only subject"))
+        assertEquals(SharedTask("", ""), sharedTask("  \n ", ""))
+        val long = sharedTask("a".repeat(100_000), null)
+        assertEquals(100, long.name.length)
+        assertEquals(10_000, long.notes.length)
     }
 }

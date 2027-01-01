@@ -189,6 +189,7 @@ private fun LifeOpsApp(open: String?) {
     }) { editingLists = false }
     Scaffold(
         bottomBar = { LifeOpsBottomBar(navController) { viewKey = TaskView.All.key } },
+        snackbarHost = { AddedBar() },
         // Each screen handles the status bar, so Today's sign can reach the top.
         contentWindowInsets = WindowInsets(0),
     ) { padding ->

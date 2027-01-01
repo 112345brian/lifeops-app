@@ -87,10 +87,10 @@ internal class VoiceActions(
         said.isEmpty() -> VoiceReply("Didn't catch that")
         said.lowercase().removeSuffix(".") in listOf("add", "add task", "add a task", "new task") ->
             VoiceReply("Add what?", addForm = true)
-        else -> VoiceReply(
-            "Not a command: $said",
-            choices = listOf(VoiceChoice("Add as task") { handle("add task $said") }),
-        )
+        // Anything else is most likely a task, so the button to add it is the whole reply.
+        else -> said.removeSuffix(".").let { name ->
+            VoiceReply("", choices = listOf(VoiceChoice("Add $name") { handle("add task $name") }))
+        }
     }
 
     private suspend fun add(task: QuickAdd): VoiceReply {

@@ -45,6 +45,15 @@ class VoiceActionsTest {
     private fun history(domain: String) = runBlocking { db.historyEventDao().getTimestampsIsoForDomain(domain) }
 
     @Test
+    fun anythingElseIsOfferedAsATask() {
+        val reply = say("Buy milk.")
+        assertEquals(listOf("Add Buy milk"), reply.choices.map { it.label })
+        assertTrue(tasks().isEmpty())
+        runBlocking { reply.choices.single().run() }
+        assertEquals("Buy milk", tasks().single().title)
+    }
+
+    @Test
     fun aSpokenTaskIsAddedAndCanBeTakenBack() {
         val reply = say("add task essay draft for 2 hours due tomorrow")
         val task = tasks().single()

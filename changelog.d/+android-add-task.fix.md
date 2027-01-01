@@ -1,0 +1,1 @@
+Adding from the widget, tile, shortcut, voice or share now uses the app's own drawer, which asks before discarding. A new task says when it was scheduled, shared pages keep their link in Notes, the task list for attaching can be searched, and the widget's + is larger.

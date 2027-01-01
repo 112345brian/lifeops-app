@@ -1,6 +1,7 @@
 package com.lifeops.briefing.ui
 
 import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -123,10 +124,14 @@ internal fun TaskEditorHost(
                     limit = limits[current.id], onLimit = onOpenLimit, actions = actions(current),
                     extras = { PhoneBreakdown(current.toSync(), repository) })
             } }, follows = follows, tasks = tasks, at = at,
-            deleteLater = if (task == null || onDelete == null) null else ({ onDelete(task) })) { draft ->
+            deleteLater = if (task == null || onDelete == null) null else ({ onDelete(task) }),
+            onEventAdded = {
+                Toast.makeText(context, "Added", Toast.LENGTH_SHORT).show()
+                onClose()
+            }) { draft ->
             // The form stays, with what was typed, until the save has worked.
             command {
-                if (task == null) createTask(context, repository, draft, inList)
+                if (task == null) announceAdded(context, createTask(context, repository, draft, inList).id)
                 else saveEdit(db, repository, task, draft, zone)
                 onClose()
             }
