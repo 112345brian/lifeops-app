@@ -66,7 +66,7 @@ fun dropOutcome(
     tasks: List<SyncTask>, id: String, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan>,
 ): String {
     val left = tasks.filter { it.id != id }
-    val short = syncFits(left, hours, now, zone, busy).values.count { it.short }
+    val short = syncFits(left, hours, now, zone, busy).values.count { it.short && !it.released }
     val freed = tasks.find { it.id == id }?.let { Duration.ofMillis(it.remainingDurationMillis).words() }
     return listOfNotNull(freed?.let { "Frees $it" }, if (short == 0) "Everything fits" else "Still short: $short")
         .joinToString(" · ")
@@ -94,6 +94,15 @@ fun hoursOutcome(
     }
     return "$without: " + if (fit == null || !fit.short) "fits" else "short ${fit.spare.words()}"
 }
+
+/** Tasks missed lately, newest first: each is asked about until it gets a new date, is done or is dropped.
+ * A repeat that moves on by itself is not asked about. */
+fun missedTasks(tasks: List<SyncTask>, now: Instant): List<SyncTask> = tasks
+    .filter { task ->
+        isOverdue(task, now) && task.remainingDurationMillis > 0 && !task.dropIfMissed &&
+            task.deadlineEpochMillis!! >= now.minus(MISSED_FOR).toEpochMilli()
+    }
+    .sortedWith(compareByDescending<SyncTask> { it.deadlineEpochMillis }.thenBy { it.id })
 
 /** Open tasks worth a weekly look: overdue, short of time, or lingering. */
 fun sweepTasks(

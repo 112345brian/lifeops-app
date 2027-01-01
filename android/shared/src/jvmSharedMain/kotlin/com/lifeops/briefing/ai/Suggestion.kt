@@ -13,7 +13,7 @@ const val SUGGESTION_FILE_NAME = "suggestion.json"
 
 /** The open tasks a line can still be about: those short or tight, with their deadlines. */
 fun pressedTasks(tasks: List<SyncTask>, fits: Map<String, Fit>): Map<String, Long?> = tasks
-    .filter { task -> !task.completed && fits[task.id]?.let { it.short || it.tight } == true }
+    .filter { task -> !task.completed && fits[task.id]?.let { (it.short || it.tight) && !it.released } == true }
     .associate { it.id to it.deadlineEpochMillis }
 
 /** The latest thing a model said about the plan; what the Today screen reads. */

@@ -319,11 +319,13 @@ fun LocalTasksScreen(
             contentPadding = PaddingValues(bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item("summary") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                MissedCard(Planned(synced, hours, now, zone, busyTime), onWay = { way = it }) { setDone(it, true) }
                 WeekLine(Planned(synced, hours, now, zone, busyTime), verdicts)
                 if (verdicts.isNotEmpty()) {
-                    val short = verdicts.values.count { it.short }
+                    val counted = verdicts.values.filterNot { it.released }
+                    val short = counted.count { it.short }
                     Text(
-                        if (short == 0) "Everything with a deadline fits." else "Not enough time for $short of ${verdicts.size}.",
+                        if (short == 0) "Everything with a deadline fits." else "Not enough time for $short of ${counted.size}.",
                         style = MaterialTheme.typography.titleMedium,
                         color = if (short == 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
                     )

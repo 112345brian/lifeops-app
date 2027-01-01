@@ -1,11 +1,15 @@
 package com.lifeops.briefing.scheduling
 
+import com.lifeops.briefing.ai.pressedTasks
+import com.lifeops.briefing.calendar.calendarPlan
+import com.lifeops.briefing.calendar.lateTasks
 import com.lifeops.briefing.sync.SyncTask
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -78,6 +82,50 @@ class WaysOutTest {
         )
         val verdicts = syncFits(tasks, hours, now, zone)
         assertEquals(setOf("late", "essay", "old"), sweepTasks(tasks, verdicts, now).map { it.id }.toSet())
+    }
+
+    @Test
+    fun `a task missed over a week ago is overdue but takes no hours`() {
+        val old = task("old", 30, "2026-12-20T00:00:00Z")
+        val verdicts = syncFits(listOf(old, essay), hours, now, zone)
+        assertTrue(verdicts.getValue("old").overdue && verdicts.getValue("old").released)
+        assertEquals(syncFits(listOf(essay), hours, now, zone).getValue("essay"), verdicts.getValue("essay"))
+        assertFalse("old" in pressedTasks(listOf(old, essay), verdicts))
+        assertEquals("Frees 9 h · Everything fits", dropOutcome(listOf(old, essay), "essay", hours, now, zone, emptyList()))
+        // Six days ago is still being asked about, and still counted.
+        val recent = task("old", 30, "2026-12-29T00:00:00Z")
+        val counted = syncFits(listOf(recent, essay), hours, now, zone)
+        assertFalse(counted.getValue("old").released)
+        assertTrue(counted.getValue("essay").short)
+        assertEquals(syncDayLoads(listOf(essay), hours, now, zone), syncDayLoads(listOf(old, essay), hours, now, zone))
+    }
+
+    @Test
+    fun `what something waits for is counted however long ago it was due`() {
+        val first = task("first", 30, "2026-12-20T00:00:00Z")
+        val then = essay.copy(dependenciesJson = "[\"first\"]")
+        val verdicts = syncFits(listOf(first, then), hours, now, zone)
+        assertTrue(verdicts.getValue("first").overdue && verdicts.getValue("first").released)
+        assertTrue(verdicts.getValue("essay").short)
+    }
+
+    @Test
+    fun `the planner gives a long missed task no time but still lists it as late`() {
+        val old = task("old", 3, "2026-12-20T00:00:00Z")
+        val plan = calendarPlan(listOf(old, essay), emptyList(), hours, now, LocalDate.parse("2027-01-10"), zone)
+        assertFalse(plan.blocks.any { it.first == "old" })
+        assertTrue(plan.blocks.any { it.first == "essay" })
+        assertTrue(lateTasks(plan).any { it.id == "old" })
+    }
+
+    @Test
+    fun `lately missed tasks are asked about, newest first`() {
+        val tasks = listOf(
+            task("older", 1, "2026-12-30T00:00:00Z"), task("newer", 1, "2027-01-03T00:00:00Z"),
+            task("long ago", 1, "2026-12-01T00:00:00Z"), task("done", 1, "2027-01-03T00:00:00Z").copy(completed = true),
+            task("moves on", 1, "2027-01-03T00:00:00Z").copy(dropIfMissed = true), essay, task("undated", 1, null),
+        )
+        assertEquals(listOf("newer", "older"), missedTasks(tasks, now).map { it.id })
     }
 
     @Test

@@ -42,11 +42,22 @@ data class Fit(
     val ignored: Boolean = false,
     /** When the plan finishes it; null where it places none of it. */
     val finish: Instant? = null,
+    /** Missed too long ago to be still counted: it takes no hours and is left off the sign. */
+    val released: Boolean = false,
 ) {
     val short: Boolean get() = overdue || spare.isNegative
     /** Fits, but with less than a quarter of the work to spare. */
     val tight: Boolean get() = !short && spare < needed.dividedBy(4)
 }
+
+/** A missed task is asked about, and keeps its hours, for this long. */
+val MISSED_FOR: Duration = Duration.ofDays(7)
+
+private fun released(task: Due, now: Instant) = task.deadline < now.minus(MISSED_FOR)
+
+/** [tasks] with a deadline missed long ago taken away, so that only what waits for one still counts it. */
+private fun counted(tasks: List<Due>, now: Instant) =
+    tasks.map { if (released(it, now)) it.copy(deadline = Instant.MAX) else it }
 
 /**
  * Answers "is there enough time?" without saying when to do anything. Each day
@@ -62,6 +73,9 @@ data class Fit(
  * before them, and is no better off than they are. One with [Instant.MAX] as its
  * deadline has none of its own, and gets a verdict only if a task waiting for it
  * has one.
+ *
+ * A task missed more than [MISSED_FOR] ago is still overdue, but its work takes
+ * no hours from the others unless one of them waits for it.
  */
 fun fits(
     tasks: List<Due>, now: Instant, hours: WorkHours, zone: ZoneId, busy: List<TimeSpan> = emptyList(),
@@ -69,9 +83,11 @@ fun fits(
     val calendar = Capacity(now, hours, zone, busy)
     // Overdue goes by a task's own deadline, not one taken from what waits for it.
     val past = tasks.filter { it.deadline <= now }.mapTo(mutableSetOf()) { it.id }
-    val chain = Chain(tasks)
+    val old = tasks.filter { released(it, now) }.associateBy { it.id }
+    val work = counted(tasks, now)
+    val chain = Chain(work)
     // Buffers take time too; counted once, as if each task were done in one piece.
-    val ordered = tasks.map {
+    val ordered = work.map {
         it.copy(remaining = it.remaining + it.bufferBefore + it.bufferAfter, deadline = chain.deadline(it), earliest = chain.earliest(it))
     }
         .filter { it.deadline != Instant.MAX }
@@ -165,7 +181,13 @@ fun fits(
             .minWithOrNull(compareBy<Due> { it.priority }.thenByDescending { it.deadline }.thenBy { it.id })?.id
         task.id to Fit(spare, needed.getValue(binding.key), overdue, lateDays, move)
     }
-    return chain.worst(ordered, verdicts)
+    // One nothing waits for was left out above; it is still overdue.
+    val dropped = old.filterKeys { it !in verdicts }.mapValues { (_, task) ->
+        val needed = task.remaining + task.bufferBefore + task.bufferAfter
+        Fit(needed.negated(), needed, overdue = true, released = true)
+    }
+    val worst = chain.worst(ordered, verdicts)
+    return worst + dropped + worst.filterKeys { it in old }.mapValues { it.value.copy(released = true) }
 }
 
 /** What one of the coming days is owed, and what it has to give. */
@@ -181,11 +203,12 @@ fun dayLoads(
 ): List<DayLoad> {
     val calendar = Capacity(now, hours, zone, busy)
     calendar.anyHours = tasks.mapNotNull { hours.sets.windowsFor(it.hours, it.list) }.reduceOrNull { all, next -> all + next }
-    val chain = Chain(tasks)
+    val work = counted(tasks, now)
+    val chain = Chain(work)
     val today = now.atZone(zone).toLocalDate()
     fun midnight(date: LocalDate) = date.atStartOfDay(zone).toInstant()
     val end = midnight(today.plusDays(days.toLong()))
-    val owed = tasks.mapNotNull { task ->
+    val owed = work.mapNotNull { task ->
         val deadline = chain.deadline(task).takeIf { it <= end } ?: return@mapNotNull null
         maxOf(today, deadline.minusMillis(1).atZone(zone).toLocalDate()) to
             task.remaining + task.bufferBefore + task.bufferAfter

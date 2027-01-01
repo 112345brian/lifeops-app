@@ -1,5 +1,6 @@
 package com.lifeops.briefing.calendar
 
+import com.lifeops.briefing.scheduling.MISSED_FOR
 import com.lifeops.briefing.availability.waitingOn
 import com.lifeops.briefing.data.nextInstance
 import com.lifeops.briefing.scheduling.TimeSpan
@@ -114,6 +115,8 @@ data class PlannedDays(
     val source: Map<String, SyncTask>,
     /** Left out by auto-ignore; see [ignoredIds]. */
     val ignored: List<SyncTask> = emptyList(),
+    /** Missed over [MISSED_FOR] ago with nothing waiting for them: overdue, but given no time. */
+    val released: List<SyncTask> = emptyList(),
 )
 
 /**
@@ -176,7 +179,14 @@ private fun layOut(
     val later = open.filter { it.recurrenceJson != null && !isInbox(it.listName) }.flatMap { task ->
         previews(task, previewUntil, zone, now).onEach { source[it.id] = task }
     }
-    val planned = open.filter { !isInbox(it.listName) && it.id !in ignored } + later
+    val waitedFor = waitingOn(open).values.flatten().toSet()
+    val since = now.minus(MISSED_FOR).toEpochMilli()
+    val released = open.filter {
+        !isInbox(it.listName) && it.id !in ignored && it.id !in waitedFor && it.pinned.isEmpty() &&
+            it.deadlineEpochMillis?.let { due -> due < since } == true
+    }
+    val releasedIds = released.mapTo(mutableSetOf()) { it.id }
+    val planned = open.filter { !isInbox(it.listName) && it.id !in ignored && it.id !in releasedIds } + later
     // A kept block is planned around like a locked time.
     val held = kept.filter { (id, _) -> planned.any { it.id == id } }
     val heldBy = held.groupBy({ it.first }, { it.second })
@@ -226,7 +236,7 @@ private fun layOut(
         }
         date = date.plusDays(1)
     }
-    return PlannedDays(blocks, left, finished, planned, source, open.filter { it.id in ignored })
+    return PlannedDays(blocks, left, finished, planned, source, open.filter { it.id in ignored }, released)
 }
 
 /** Today's part of [planDays], with the locked times still ahead put back in.
@@ -309,6 +319,6 @@ fun calendarPlan(
             urgency = urgency(task, span.end),
         )
     }
-    val unplaced = open.filter { (left[it.id] ?: Duration.ZERO) > Duration.ZERO }
+    val unplaced = open.filter { (left[it.id] ?: Duration.ZERO) > Duration.ZERO } + days.released
     return CalendarPlan(items.sortedWith(compareBy<CalItem> { it.span.start }.thenBy { it.key }), unplaced, blocks, days.ignored)
 }

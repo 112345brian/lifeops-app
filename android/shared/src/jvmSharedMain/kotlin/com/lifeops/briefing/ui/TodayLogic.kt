@@ -86,7 +86,7 @@ fun rankSign(
         .sortedWith(compareBy<SyncTask> { verdicts[it.id]?.overdue != true }
             .thenBy { it.deadlineEpochMillis ?: Long.MAX_VALUE }.thenByDescending { it.priority }.thenBy { it.id })
     for (task in open) {
-        val fit = verdicts[task.id] ?: continue
+        val fit = verdicts[task.id]?.takeIf { !it.released } ?: continue
         fun reason(severity: String, words: String) =
             AttentionReason("coursework", severity, task.title, words, taskId = task.id)
         val due = task.deadlineEpochMillis?.let { at(it - 1).toLocalDate() }
