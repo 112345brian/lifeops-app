@@ -35,6 +35,41 @@ Every run's per-domain output is captured to `logs/last_run.json` and
 Completions are logged durably to `logs/history.jsonl` — that's the system's
 memory of what actually happened, not FlowSavvy's lossy task state.
 
+### Public hostname and Claude connector
+
+The panel and a Claude connector (MCP) can live at a hostname of your own, such
+as `lifeops.example.com`, with no Tailscale. The connector is the desktop app's
+[MCP server](android/desktop/README.md#mcp-server-claude-code-claude-desktop)
+served over HTTPS at `/mcp`, with the same tools. This computer must be on.
+
+1. From `android/`, build it: `./gradlew :desktop:mcpInstall`. Stop the
+   `LifeOps-web` task first when rebuilding, as it holds the jars.
+2. In Cloudflare Zero Trust, create a self-hosted Access application for the
+   hostname with an Allow policy for your account. Enable Managed OAuth, allow
+   localhost and loopback redirects, and add
+   `https://claude.ai/api/mcp/auth_callback` as an allowed redirect URI.
+3. For the phone app, which cannot sign in, add a second Access application for
+   the hostname's `/api` path with a Bypass policy. Those routes then need
+   `WEB_TOKEN`, so set a long random one.
+4. Set `PUBLIC_HOST`, `ACCESS_ISSUER`, `ACCESS_AUDIENCE` (the first
+   application's AUD tag) and `MCP_JAVA` in `.env`, then restart `LifeOps-web`.
+5. Last, in the Cloudflare tunnel publish the hostname to
+   `http://127.0.0.1:8765`. Do the Access applications first.
+6. On claude.ai, Settings > Connectors, add a custom connector with
+   `https://lifeops.example.com/mcp` and sign in.
+
+Then set the phone app's panel address to `https://lifeops.example.com`, and
+`PANEL_URL` to the same.
+
+### AI features on your Claude plan
+
+With `AI_BACKEND=plan` in `.env`, every AI call runs through the Claude Agent
+SDK on this computer's Claude Code sign-in, with no tools, and no API key is
+billed. In the phone or desktop app choose AI > My Claude plan; it asks the
+panel's `/api/ai` with the panel token, so this computer must be on. This is for
+your own use only: do not share the token. If the sign-in expires, run `claude`
+and `/login`.
+
 ### Job search
 `bripe-job-search` posts a nightly `jobsearch:<json>` message to this app's signal topic
 (set its `LIFEOPS_NTFY_TOPIC` to your `NTFY_SIGNAL_TOPIC`). The panel and briefing show

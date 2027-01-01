@@ -15,8 +15,8 @@ def run_ynab(fs, yn, now):
                            yn.transactions(ttype="unapproved"), yn.month(),
                            cover_order=config.YNAB_COVER_ORDER, no_assign=config.YNAB_NO_ASSIGN)
     # novel payees: the ONLY LLM call, and only if a key is configured
-    if config.ANTHROPIC_API_KEY and out["novel"]:
-        from .. import llm
+    from .. import llm
+    if llm.available() and out["novel"]:
         skip = set(config.YNAB_NO_ASSIGN)
         names = [c["name"] for c in cats if c["name"] not in skip]
         nid = {c["name"]: c["id"] for c in cats}

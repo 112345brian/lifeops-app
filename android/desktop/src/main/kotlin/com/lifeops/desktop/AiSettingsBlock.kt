@@ -25,6 +25,8 @@ import com.lifeops.briefing.ai.DEFAULT_ANTHROPIC_MODEL
 import com.lifeops.briefing.ai.DEFAULT_OPENAI_BASE_URL
 import com.lifeops.briefing.ai.safeAiAddress
 
+private const val LOCAL_PANEL = "http://127.0.0.1:8765"
+
 /** The model Refresh asks. The keys are stored encrypted, like the FlowSavvy token. */
 @Composable
 internal fun AiSettingsBlock(saved: AiSettings, onSave: (AiSettings) -> Unit) {
@@ -41,11 +43,14 @@ internal fun AiSettingsBlock(saved: AiSettings, onSave: (AiSettings) -> Unit) {
 
     Text("AI", style = MaterialTheme.typography.titleMedium)
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        listOf(AiKind.ANTHROPIC to "Anthropic", AiKind.OPENAI to "OpenAI-compatible").forEach { (kind, name) ->
+        listOf(AiKind.PLAN to "My Claude plan", AiKind.ANTHROPIC to "Anthropic", AiKind.OPENAI to "OpenAI-compatible").forEach { (kind, name) ->
             FilterChip(selected = ai.kind == kind, onClick = { ai = ai.copy(kind = kind) }, label = { Text(name) })
         }
     }
-    if (ai.kind == AiKind.ANTHROPIC) {
+    if (ai.kind == AiKind.PLAN) {
+        field("Panel address", ai.planUrl, LOCAL_PANEL) { ai = ai.copy(planUrl = it) }
+        field("Panel token (WEB_TOKEN)", ai.planToken, secret = true) { ai = ai.copy(planToken = it) }
+    } else if (ai.kind == AiKind.ANTHROPIC) {
         field("API key", ai.anthropicKey, secret = true) { ai = ai.copy(anthropicKey = it) }
         field("Model", ai.anthropicModel, DEFAULT_ANTHROPIC_MODEL) { ai = ai.copy(anthropicModel = it) }
     } else {
@@ -57,12 +62,14 @@ internal fun AiSettingsBlock(saved: AiSettings, onSave: (AiSettings) -> Unit) {
     Spacer(Modifier.height(8.dp))
     Button(enabled = ai != saved, onClick = {
         val address = ai.openAiBaseUrl.trim()
-        if (address.isNotEmpty() && safeAiAddress(address) == null) {
+        val panel = ai.planUrl.trim().ifEmpty { if (ai.kind == AiKind.PLAN) LOCAL_PANEL else "" }
+        if (listOf(address, panel).any { it.isNotEmpty() && safeAiAddress(it) == null }) {
             problem = "Address must start with https://"
         } else {
             onSave(ai.copy(
                 anthropicKey = ai.anthropicKey.trim(), anthropicModel = ai.anthropicModel.trim(),
                 openAiKey = ai.openAiKey.trim(), openAiBaseUrl = address, openAiModel = ai.openAiModel.trim(),
+                planUrl = panel, planToken = ai.planToken.trim(),
             ))
         }
     }) { Text("Save") }

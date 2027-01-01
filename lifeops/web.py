@@ -11,8 +11,9 @@ import os, re, sys, datetime, hmac, logging
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
-from . import config
-from .routers import core, home, gym, schedule, recurring, settings, canvas, history, api
+from starlette.concurrency import run_in_threadpool
+from . import access, config
+from .routers import core, home, gym, schedule, recurring, settings, canvas, history, api, mcp
 
 STATIC_DIR = core.STATIC_DIR
 
@@ -20,7 +21,7 @@ app = FastAPI()
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 for router in (home.router, gym.router, schedule.router, recurring.router,
-               settings.router, canvas.router, history.router, api.router):
+               settings.router, canvas.router, history.router, api.router, mcp.router):
     app.include_router(router)
 
 
@@ -35,8 +36,27 @@ def service_worker():
 
 @app.middleware("http")
 async def _auth(request: Request, call_next):
-    """Optional shared-secret gate for Tailscale/funnel exposure. With WEB_TOKEN
-    set, open the panel once as /?token=<secret>; a cookie keeps you in."""
+    """Who may come in.
+
+    /mcp (the Claude connector) needs a Cloudflare Access sign-in, always.
+    Through the public hostname everything else needs that sign-in or
+    WEB_TOKEN (the phone app has no way to sign in), and nothing is open when
+    neither is set up. Locally and over Tailscale WEB_TOKEN stays optional:
+    open the panel once as /?token=<secret>; a cookie keeps you in."""
+    public = access.is_public(request)
+    is_mcp = request.url.path.rstrip("/") == "/mcp"
+    origin = request.headers.get("origin")
+    # MCP clients are not web pages; elsewhere only our own pages may change things.
+    if origin and (is_mcp or (public and request.method not in ("GET", "HEAD", "OPTIONS")
+                              and origin != f"https://{config.PUBLIC_HOST}")):
+        return JSONResponse({"error": "forbidden origin"}, status_code=403)
+    if public or is_mcp:
+        assertion = request.headers.get("cf-access-jwt-assertion")
+        # Off the event loop: checking may fetch Cloudflare's signing keys.
+        if await run_in_threadpool(access.signed_in, assertion):
+            return await call_next(request)
+        if is_mcp or not config.WEB_TOKEN:
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
     if config.WEB_TOKEN:
         query_token = request.query_params.get("token")
         supplied = query_token or request.cookies.get("lifeops_auth") or ""

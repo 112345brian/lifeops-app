@@ -1,6 +1,8 @@
-# Registers the LifeOps control panel as an always-on service and exposes it
-# PRIVATELY over Tailscale (HTTPS, your tailnet only — never the public internet).
+# Registers the LifeOps control panel (and its Claude connector) as an always-on
+# service on 127.0.0.1:8765. A Cloudflare Tunnel publishes it; see README.
+# With -Tailscale it is also served privately to your tailnet.
 # Run once from the project root.
+param([switch]$Tailscale)
 
 $ErrorActionPreference = "Stop"
 
@@ -40,6 +42,7 @@ Register-ScheduledTask -TaskName "LifeOps-web" -Action $action -Trigger $logonTr
 Start-ScheduledTask -TaskName "LifeOps-web"
 Write-Host "LifeOps-web service registered + started."
 
+if (-not $Tailscale) { return }
 # Expose to your tailnet over HTTPS (persists across reboots). Falls back to full path.
 $ts = (Get-Command tailscale -ErrorAction SilentlyContinue).Source
 if (-not $ts) { $ts = "C:\Program Files\Tailscale\tailscale.exe" }

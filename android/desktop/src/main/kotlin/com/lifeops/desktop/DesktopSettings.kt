@@ -70,6 +70,8 @@ class DesktopSettings(
                 openAiKey = p.secret(KEY_OPENAI),
                 openAiBaseUrl = p.getProperty(KEY_OPENAI_URL).orEmpty(),
                 openAiModel = p.getProperty(KEY_OPENAI_MODEL).orEmpty(),
+                planUrl = p.getProperty(KEY_PLAN_URL).orEmpty(),
+                planToken = p.secret(KEY_PLAN_TOKEN),
             ),
         )
     }
@@ -94,6 +96,8 @@ class DesktopSettings(
         p.setSecret(KEY_OPENAI, config.ai.openAiKey)
         p.setProperty(KEY_OPENAI_URL, config.ai.openAiBaseUrl)
         p.setProperty(KEY_OPENAI_MODEL, config.ai.openAiModel)
+        p.setProperty(KEY_PLAN_URL, config.ai.planUrl)
+        p.setSecret(KEY_PLAN_TOKEN, config.ai.planToken)
         file.parentFile?.mkdirs()
         file.outputStream().use { p.store(it, "LifeOps desktop") }
     }
@@ -114,6 +118,8 @@ class DesktopSettings(
         const val KEY_OPENAI = "ai.openai.key.dpapi"
         const val KEY_OPENAI_URL = "ai.openai.url"
         const val KEY_OPENAI_MODEL = "ai.openai.model"
+        const val KEY_PLAN_URL = "ai.plan.url"
+        const val KEY_PLAN_TOKEN = "ai.plan.token.dpapi"
         const val KEY_HOURS_BY_DAY = "hours.byDay"
         const val KEY_SNAPSHOT = "snapshot.path"
         const val KEY_HOURS = "hours.per.day"

@@ -110,6 +110,34 @@ class AiRefreshTest {
     }
 
     @Test
+    fun `the plan is asked through the panel with its token as a cookie`() {
+        var cookie: String? = null
+        val base = serve { exchange ->
+            cookie = exchange.requestHeaders.getFirst("Cookie")
+            exchange.answer(200, """{"text":"Do it."}""")
+        }
+        val ai = AiSettings(AiKind.PLAN, anthropicKey = "test-other", planUrl = "$base/", planToken = "test-token")
+        assertEquals("Do it.", ai.provider().complete("p", 50))
+        val request = seen.single()
+        assertEquals("/api/ai", request.path)
+        assertEquals("lifeops_auth=test-token", cookie)
+        assertNull(request.apiKey)
+        assertEquals("p", request.body.getString("prompt"))
+    }
+
+    @Test
+    fun `the plan needs an address and a token, and never sends them in the clear`() {
+        assertFalse(AiSettings(AiKind.PLAN, planToken = "t").ready)
+        assertFalse(AiSettings(AiKind.PLAN, planUrl = "https://x.test").ready)
+        assertTrue(AiSettings(AiKind.PLAN, planUrl = "https://x.test", planToken = "t").ready)
+        listOf(
+            AiSettings(AiKind.PLAN, planUrl = "http://192.168.1.2:8765", planToken = "t"),
+            AiSettings(AiKind.PLAN, planUrl = "https://x.test", planToken = "a;b"),
+            AiSettings(AiKind.PLAN, planUrl = "https://x.test"),
+        ).forEach { ai -> assertTrue(runCatching { ai.provider() }.exceptionOrNull() is AiError) }
+    }
+
+    @Test
     fun `errors are short and never carry the key or the reply`() {
         var code = 401
         var body = "bad key test-key"

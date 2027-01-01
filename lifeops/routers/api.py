@@ -4,7 +4,8 @@ push-token/location registration."""
 import datetime
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
-from .. import board, fcm, gather, history, location, weather
+from starlette.concurrency import run_in_threadpool
+from .. import board, claude_plan, config, fcm, gather, history, location, weather
 from ..flowsavvy import FlowSavvy
 from . import core
 
@@ -214,3 +215,23 @@ async def _board_body(request, allowed):
     if not isinstance(body, dict) or set(body) - allowed:
         raise HTTPException(400, "expected a JSON object with " + ", ".join(sorted(allowed)))
     return body
+
+
+@router.post("/api/ai")
+async def api_ai(request: Request):
+    """One prompt from the phone or desktop app, answered on the user's Claude plan."""
+    # A web page cannot send this type across sites without being allowed to.
+    if request.headers.get("content-type", "").split(";")[0].strip() != "application/json":
+        raise HTTPException(415, "send JSON")
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(400, "malformed JSON body")
+    prompt = body.get("prompt") if isinstance(body, dict) else None
+    if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > claude_plan.MAX_PROMPT:
+        raise HTTPException(400, f"prompt required (text, up to {claude_plan.MAX_PROMPT} characters)")
+    try:
+        text, _usage = await run_in_threadpool(claude_plan.complete, prompt, config.JUDGE_MODEL)
+    except claude_plan.PlanError as error:
+        raise HTTPException(502, str(error))
+    return JSONResponse({"text": text})

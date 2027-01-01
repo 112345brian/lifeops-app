@@ -71,6 +71,9 @@ object WidgetConfigStore {
             openAiKey = get(WidgetKeys.KEY_OPENAI_API_KEY),
             openAiBaseUrl = get(WidgetKeys.KEY_OPENAI_BASE_URL),
             openAiModel = get(WidgetKeys.KEY_OPENAI_MODEL),
+            // The panel's own address and token; not saved a second time.
+            planUrl = getBaseUrl(context).orEmpty(),
+            planToken = getToken(context).orEmpty(),
         )
     }
 

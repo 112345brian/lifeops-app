@@ -48,6 +48,9 @@ YNAB_COVER_ORDER = [s.strip() for s in os.environ.get(
 
 # Anthropic (judgment calls only)
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
+# "plan" runs every AI call on this user's Claude plan through the Agent SDK
+# (claude_plan.py); "api" bills ANTHROPIC_API_KEY.
+AI_BACKEND = os.environ.get("AI_BACKEND", "api").strip().lower()
 # A dated snapshot, not a rolling alias -- Anthropic eventually deprecates
 # snapshots, so this needs a manual bump every so often (no code-level
 # alert when that happens; check the Anthropic model deprecation page
@@ -110,6 +113,14 @@ WEB_TOKEN  = os.environ.get("WEB_TOKEN", "")
 # straight into the relevant panel section. Blank = notifications just
 # don't include a tap-through link.
 PANEL_URL  = os.environ.get("PANEL_URL", "")
+
+# Publishing the panel and the Claude connector through a Cloudflare Tunnel
+# (see README "Public hostname and Claude connector").
+PUBLIC_HOST     = os.environ.get("PUBLIC_HOST", "").strip().lower()
+ACCESS_ISSUER   = os.environ.get("ACCESS_ISSUER", "").strip().rstrip("/")
+ACCESS_AUDIENCE = os.environ.get("ACCESS_AUDIENCE", "").strip()
+MCP_JAVA = os.environ.get("MCP_JAVA", "") or "java"
+MCP_LIB  = os.environ.get("MCP_LIB", "") or str(ROOT / "android" / "desktop" / "build" / "mcp" / "lib")
 
 # Where runner.py's daily backup step copies private/logs/state.db snapshots
 # (see runner._backup_state_db) -- out-of-git, since a binary SQLite file

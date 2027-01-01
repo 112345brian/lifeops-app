@@ -29,6 +29,7 @@ internal fun aiSummary(context: Context): String {
     val ai = WidgetConfigStore.getAiSettings(context)
     return when {
         !ai.ready -> "Not connected"
+        ai.kind == AiKind.PLAN -> "My Claude plan"
         ai.kind == AiKind.ANTHROPIC -> "Anthropic"
         else -> "OpenAI-compatible"
     }
@@ -41,11 +42,16 @@ internal fun AiPage(context: Context) {
     var ai by remember { mutableStateOf(stored) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(AiKind.ANTHROPIC to "Anthropic", AiKind.OPENAI to "OpenAI-compatible").forEach { (kind, name) ->
+            listOf(AiKind.PLAN to "My Claude plan", AiKind.ANTHROPIC to "Anthropic", AiKind.OPENAI to "OpenAI-compatible").forEach { (kind, name) ->
                 FilterChip(selected = ai.kind == kind, onClick = { ai = ai.copy(kind = kind) }, label = { Text(name) })
             }
         }
-        if (ai.kind == AiKind.ANTHROPIC) {
+        if (ai.kind == AiKind.PLAN) {
+            Text(
+                if (ai.planUrl.isBlank() || ai.planToken.isBlank()) "Set the panel address and token first."
+                else "Asked through your panel, while that computer is on.",
+            )
+        } else if (ai.kind == AiKind.ANTHROPIC) {
             Field("API key", ai.anthropicKey, { ai = ai.copy(anthropicKey = it) }, secret = true)
             Field("Model", ai.anthropicModel, { ai = ai.copy(anthropicModel = it) }, help = DEFAULT_ANTHROPIC_MODEL)
         } else {

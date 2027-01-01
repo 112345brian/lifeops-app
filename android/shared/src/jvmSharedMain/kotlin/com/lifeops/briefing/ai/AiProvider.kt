@@ -10,7 +10,8 @@ import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URI
 
-enum class AiKind { ANTHROPIC, OPENAI }
+/** [PLAN] is the user's Claude plan, asked through their own LifeOps panel. */
+enum class AiKind { PLAN, ANTHROPIC, OPENAI }
 
 const val DEFAULT_ANTHROPIC_MODEL = "claude-haiku-4-5-20251001"
 const val DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
@@ -28,11 +29,18 @@ data class AiSettings(
     val openAiKey: String = "",
     val openAiBaseUrl: String = "",
     val openAiModel: String = "",
+    /** The panel's address and token, for [AiKind.PLAN]. */
+    val planUrl: String = "",
+    val planToken: String = "",
 ) {
-    val key: String get() = (if (kind == AiKind.ANTHROPIC) anthropicKey else openAiKey).trim()
+    val key: String get() = when (kind) {
+        AiKind.PLAN -> planToken
+        AiKind.ANTHROPIC -> anthropicKey
+        AiKind.OPENAI -> openAiKey
+    }.trim()
 
-    /** A key was given for the chosen provider. */
-    val ready: Boolean get() = key.isNotBlank()
+    /** What the chosen provider needs was given. */
+    val ready: Boolean get() = key.isNotBlank() && (kind != AiKind.PLAN || planUrl.isNotBlank())
 
     /** Never the keys. */
     override fun toString() = "AiSettings($kind, ready=$ready)"
@@ -60,15 +68,24 @@ fun safeAiAddress(address: String): String? {
 fun AiSettings.provider(
     anthropicUrl: String = ANTHROPIC_URL,
     connectTimeoutMs: Int = 10_000,
-    readTimeoutMs: Int = 45_000,
+    readTimeoutMs: Int = if (kind == AiKind.PLAN) 90_000 else 45_000,
 ): AiProvider {
     val key = key
-    if (key.isEmpty()) throw AiError("No API key")
+    if (key.isEmpty()) throw AiError(if (kind == AiKind.PLAN) "No panel token" else "No API key")
     // A header value the platform rejects would be quoted in its exception.
     if (key.any { it.code !in 0x21..0x7e }) throw AiError("Bad API key")
     fun send(url: String, headers: Map<String, String>, body: String) =
         postJson(url, headers, body, connectTimeoutMs, readTimeoutMs)
     return when (kind) {
+        AiKind.PLAN -> {
+            val base = safeAiAddress(planUrl) ?: throw AiError("Panel address must be https")
+            // The token goes in the panel's cookie, which stays out of its logs.
+            if (';' in key) throw AiError("Bad panel token")
+            AiProvider { prompt, _ ->
+                val body = JSONObject().put("prompt", prompt).toString()
+                answer(send("$base/api/ai", mapOf("Cookie" to "lifeops_auth=$key"), body).optString("text"))
+            }
+        }
         AiKind.ANTHROPIC -> {
             val model = anthropicModel.trim().ifEmpty { DEFAULT_ANTHROPIC_MODEL }
             AiProvider { prompt, maxTokens ->
