@@ -799,8 +799,10 @@ private fun FormCard(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 private fun FieldRow(label: String, value: @Composable RowScope.() -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f))
-        value()
+        // The label is measured first, so wide values wrap beside it instead of squeezing it.
+        Text(label, Modifier.padding(end = 12.dp))
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically,
+            content = value)
     }
 }
 
