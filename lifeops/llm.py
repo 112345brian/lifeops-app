@@ -5,12 +5,32 @@ free-roaming. Used for the genuinely subjective slivers (e.g. categorizing a
 novel payee). Everything deterministic lives in the engines, not here.
 """
 import json, time
+from types import SimpleNamespace
 from anthropic import Anthropic
-from . import config, state_store
+from . import claude_plan, config, state_store
+
+class _PlanMessages:
+    """The one part of the Anthropic client used here, answered by the plan.
+    The plan sets no reply length, so max_tokens is not passed on."""
+
+    def create(self, model, max_tokens, messages):
+        text, usage = claude_plan.complete(messages[0]["content"], model)
+        return SimpleNamespace(
+            content=[SimpleNamespace(text=text)],
+            usage=SimpleNamespace(input_tokens=usage.get("input_tokens", 0),
+                                  output_tokens=usage.get("output_tokens", 0)))
+
+
+def available():
+    """True when a call has something to pay for it."""
+    return config.AI_BACKEND == "plan" or bool(config.ANTHROPIC_API_KEY)
+
 
 _client = None
 def _c():
     global _client
+    if config.AI_BACKEND == "plan":
+        return SimpleNamespace(messages=_PlanMessages())
     if _client is None:
         _client = Anthropic(
             api_key=config.ANTHROPIC_API_KEY,

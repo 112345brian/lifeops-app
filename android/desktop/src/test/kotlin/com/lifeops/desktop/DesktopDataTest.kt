@@ -91,10 +91,11 @@ class DesktopDataTest {
     @Test
     fun `model keys are stored encrypted and round trip`() {
         val file = File(folder.root, "desktop.properties")
-        val ai = AiSettings(AiKind.OPENAI, "anthropic-secret", "m1", "openai-secret", "http://localhost:11434/v1", "m2")
+        val ai = AiSettings(AiKind.OPENAI, "anthropic-secret", "m1", "openai-secret", "http://localhost:11434/v1", "m2",
+            "https://panel.test", "plan-secret")
         DesktopSettings(file, reverse).save(DesktopConfig(ai = ai))
         val stored = file.readText()
-        assertTrue("anthropic-secret" !in stored && "openai-secret" !in stored)
+        assertTrue("anthropic-secret" !in stored && "openai-secret" !in stored && "plan-secret" !in stored)
         assertEquals(ai, DesktopSettings(file, reverse).load().ai)
         DesktopSettings(file, reverse).save(DesktopConfig())
         assertEquals(AiSettings(), DesktopSettings(file, reverse).load().ai)

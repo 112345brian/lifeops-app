@@ -1,5 +1,6 @@
 requests>=2.31
 anthropic>=0.40
+claude-agent-sdk>=0.2
 fastapi>=0.110
 PyJWT[crypto]>=2.8
 uvicorn>=0.29

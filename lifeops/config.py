@@ -48,6 +48,9 @@ YNAB_COVER_ORDER = [s.strip() for s in os.environ.get(
 
 # Anthropic (judgment calls only)
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
+# "plan" runs every AI call on this user's Claude plan through the Agent SDK
+# (claude_plan.py); "api" bills ANTHROPIC_API_KEY.
+AI_BACKEND = os.environ.get("AI_BACKEND", "api").strip().lower()
 # A dated snapshot, not a rolling alias -- Anthropic eventually deprecates
 # snapshots, so this needs a manual bump every so often (no code-level
 # alert when that happens; check the Anthropic model deprecation page
