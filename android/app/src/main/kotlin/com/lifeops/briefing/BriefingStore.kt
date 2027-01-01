@@ -135,6 +135,7 @@ internal object BriefingStore {
     suspend fun redraw(context: Context) {
         try {
             BriefingWidget().updateAll(context)
+            com.lifeops.briefing.board.BoardRefresh.redraw(context)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

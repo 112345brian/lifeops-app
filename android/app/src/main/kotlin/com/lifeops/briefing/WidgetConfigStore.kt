@@ -122,11 +122,19 @@ object WidgetConfigStore {
             ?.apply()
     }
 
+    /** A key the user typed for a service, such as a travel-time source. */
+    fun getSecret(context: Context, name: String): String? =
+        prefs(context)?.getString(name, null)?.takeIf { it.isNotBlank() }
+
+    fun saveSecret(context: Context, name: String, value: String) {
+        prefs(context)?.edit()?.putString(name, value)?.apply()
+    }
+
     /** The user's own key for the Guardian, for the daily briefing. */
-    fun getGuardianKey(context: Context): String = prefs(context)?.getString("guardian_key", null).orEmpty()
+    fun getGuardianKey(context: Context): String = getSecret(context, "guardian_key").orEmpty()
 
     fun saveGuardianKey(context: Context, key: String) {
-        prefs(context)?.edit()?.putString("guardian_key", key)?.apply()
+        saveSecret(context, "guardian_key", key)
     }
 
     /** The computer's pairing secret for sync; see PhoneCloud. */

@@ -28,6 +28,7 @@ class BackupRulesTest {
             "sharedpref/breakdowns.xml",
             "sharedpref/computer_money.xml",
             "sharedpref/lifeops_sticky_nudges.xml",
+            "sharedpref/lifeops_board_private.xml",
             "sharedpref/${WidgetKeys.LOCATION_PREFS_NAME}.xml",
             "sharedpref/${WidgetKeys.WEATHER_PREFS_NAME}.xml",
             "file/datastore",

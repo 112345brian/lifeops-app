@@ -207,5 +207,6 @@ object RoutineLog {
             "gym" -> refreshGymStateForAllWidgets(context, db, LocalDateTime.now())
             "partner", "friends" -> refreshSocialStateForAllWidgets(context, db, LocalDateTime.now())
         }
+        com.lifeops.briefing.board.BoardRefresh.redraw(context)
     }
 }

@@ -112,8 +112,9 @@ class JavaScriptRuntime(
             } catch (e: Exception) {
                 // An old Lua script fails to parse; say why in words that help.
                 if (!isJavaScript(script)) throw IllegalArgumentException(NOT_JAVASCRIPT)
-                // QuickJS calls running out of time a "stack overflow".
-                if ((System.nanoTime() - start) / 1_000_000 >= timeoutMillis) throw IllegalStateException(TOOK_TOO_LONG)
+                // QuickJS calls running out of time a "stack overflow". Its clock can be a
+                // tick ahead of this one (about 16 ms on Windows), so allow a little.
+                if ((System.nanoTime() - start) / 1_000_000 >= timeoutMillis * 9 / 10) throw IllegalStateException(TOOK_TOO_LONG)
                 throw e
             }
         } finally {

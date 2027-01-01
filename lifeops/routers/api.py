@@ -4,7 +4,7 @@ push-token/location registration."""
 import datetime
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
-from .. import fcm, gather, history, location, weather
+from .. import board, fcm, gather, history, location, weather
 from ..flowsavvy import FlowSavvy
 from . import core
 
@@ -176,3 +176,41 @@ async def api_location(request: Request):
     if not location.set_location(body.get("lat"), body.get("lon")):
         raise HTTPException(400, "lat/lon required (numeric, valid coordinates)")
     return JSONResponse({"ok": True})
+
+@router.get("/api/board")
+def api_board():
+    """The server's cards for the phone's scheduled widgets; see board.py."""
+    return JSONResponse(board.snapshot())
+
+@router.post("/api/board/cards")
+async def api_board_set_card(request: Request):
+    """Body: {"key", "title"?, "headline"?, "lines"?, "ttl_seconds"?}."""
+    body = await _board_body(request, {"key", "title", "headline", "lines", "ttl_seconds"})
+    try:
+        pushed = board.set_card(**{"key": "", **body})
+    except ValueError as error:
+        raise HTTPException(400, str(error))
+    return JSONResponse({"ok": True, "pushed": pushed})
+
+@router.delete("/api/board/cards/{key}")
+def api_board_remove_card(key: str):
+    return JSONResponse({"ok": True, "pushed": board.remove_card(key)})
+
+@router.post("/api/board/notify")
+async def api_board_notify(request: Request):
+    """Body: {"title", "text"?, "key"?}."""
+    body = await _board_body(request, {"title", "text", "key"})
+    try:
+        pushed = board.notify(**{"title": "", **body})
+    except ValueError as error:
+        raise HTTPException(400, str(error))
+    return JSONResponse({"ok": True, "pushed": pushed})
+
+async def _board_body(request, allowed):
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(400, "malformed JSON body")
+    if not isinstance(body, dict) or set(body) - allowed:
+        raise HTTPException(400, "expected a JSON object with " + ", ".join(sorted(allowed)))
+    return body

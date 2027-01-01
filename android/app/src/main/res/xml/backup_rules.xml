@@ -14,6 +14,7 @@
     <exclude domain="sharedpref" path="lifeops_sticky_nudges.xml" />
     <exclude domain="sharedpref" path="lifeops_location_gate.xml" />
     <exclude domain="sharedpref" path="lifeops_phone_weather.xml" />
+    <exclude domain="sharedpref" path="lifeops_board_private.xml" />
     <exclude domain="file" path="datastore" />
     <exclude domain="database" path="lifeops.db-shm" />
 </full-backup-content>

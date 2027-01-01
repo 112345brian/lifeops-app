@@ -217,6 +217,10 @@ object PhoneCalendar {
     private fun days(context: Context, from: LocalDate, days: Long, zone: ZoneId) =
         events(context, from.atStartOfDay(zone).toInstant(), from.plusDays(days).atStartOfDay(zone).toInstant(), zone)
 
+    /** Events from the start of [from] for [count] days, as the scheduled widget reads them. */
+    fun ahead(context: Context, from: LocalDate, count: Long, zone: ZoneId = ZoneId.systemDefault()) =
+        days(context, from, count, zone)
+
     /** Busy time from now until [until], merged; for "is there enough time". */
     fun busy(context: Context, now: Instant, until: Instant) =
         if (until <= now) emptyList() else busySpans(events(context, now,

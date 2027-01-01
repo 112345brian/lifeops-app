@@ -1,6 +1,7 @@
 package com.lifeops.briefing
 
 import android.util.Log
+import com.lifeops.briefing.board.BoardPushWorker
 import androidx.work.BackoffPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
@@ -41,6 +42,10 @@ class BriefingFcmService : FirebaseMessagingService() {
             return
         }
         val payload = message.data["payload"] ?: return
+        if (message.data["type"] == BoardPushWorker.TYPE) {
+            BoardPushWorker.enqueue(applicationContext, payload)
+            return
+        }
         // "version" travels alongside the payload so the persist worker can
         // echo it back as an ack once persisted -- see runner.py's
         // _push_with_ack. Missing "version" (an old in-flight push sent

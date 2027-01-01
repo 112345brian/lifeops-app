@@ -143,3 +143,8 @@ def send_next_tasks(tasks, events, gym_ring, version):
     either, just far more often reachable than the tailnet). See _send's
     docstring for the return value."""
     return _send("next_tasks", {"tasks": tasks, "events": events, "gym_ring": gym_ring}, version)
+
+def send_board(payload):
+    """Pushes the scheduled widgets' server cards, and maybe a notification; see board.py.
+    Not acked: the phone also reads GET /api/board, which covers a lost message."""
+    return _send("board", payload, str(payload["at"]))

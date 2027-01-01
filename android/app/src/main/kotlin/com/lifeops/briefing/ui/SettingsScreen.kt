@@ -191,7 +191,12 @@ private fun GeneralPage(
         NavRow("FlowSavvy", flowSavvy) { open(SettingsPage.FLOWSAVVY) }
         NavRow("AI", aiSummary(context)) { open(SettingsPage.AI) }
     }
-    Group { NavRow("Daily briefing", "") { open(SettingsPage.BRIEFING) } }
+    Group {
+        NavRow("Daily briefing", "") { open(SettingsPage.BRIEFING) }
+        NavRow("Scheduled widgets", "") {
+            context.startActivity(android.content.Intent(context, com.lifeops.briefing.board.BoardEditorActivity::class.java))
+        }
+    }
     AlertsGroup(context)
     Group("Advanced") {
         NavRow("Script docs", "") { open(SettingsPage.SCRIPTS) }

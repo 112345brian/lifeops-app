@@ -52,7 +52,11 @@ class TaskPanelTest {
         override fun undoBreakdown() { calls += "unbreak" }
     }
 
-    private fun idle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+    private fun idle() {
+        // An earlier test can leave Compose's own notifier on a looper that no longer runs.
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+    }
 
     private fun root(view: View): RootForTest? = view as? RootForTest
         ?: (view as? ViewGroup)?.let { group -> (0 until group.childCount).firstNotNullOfOrNull { root(group.getChildAt(it)) } }

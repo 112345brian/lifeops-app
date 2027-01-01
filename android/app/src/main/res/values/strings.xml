@@ -45,4 +45,6 @@
     <string name="widget_preview_events_label">EVENTS</string>
     <string name="widget_preview_events_status">THU</string>
     <string name="widget_preview_events_weekday">Thursday</string>
+    <string name="widget_name_board">LifeOps Scheduled</string>
+    <string name="widget_description_board">Shows what you choose, when you choose: weather, commute, calendar, tasks, habits, news.</string>
 </resources>

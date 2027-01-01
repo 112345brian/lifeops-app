@@ -269,6 +269,41 @@
                 android:resource="@xml/strip_tall_widget_info" />
         </receiver>
 
+        <!-- The scheduled widget, whose content changes by time, day and condition. -->
+        <receiver
+            android:name=".board.BoardWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_name_board">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/board_widget_info" />
+        </receiver>
+        <!-- Its scene-change alarm, and what drops alarms or moves the clock. -->
+        <receiver
+            android:name=".board.BoardAlarmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+        </receiver>
+        <!-- Its editor. Exported because the launcher opens it to configure a new widget;
+             it reads nothing from the intent but the widget's id. -->
+        <activity
+            android:name=".board.BoardEditorActivity"
+            android:exported="true"
+            android:label="@string/widget_name_board"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <!-- Receives the daily briefing via Firebase Cloud Messaging:
              reliable even when the app is stopped, unlike a manifest
              broadcast receiver for a third-party implicit broadcast. -->
