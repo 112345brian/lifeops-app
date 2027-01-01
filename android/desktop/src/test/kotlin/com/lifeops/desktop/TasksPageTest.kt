@@ -63,8 +63,8 @@ class TasksPageTest {
         override fun undoBreakdown(id: String) = Unit
     }
 
-    private val CHAPTER = 366f
-    private val LAUNDRY = 474f
+    private val CHAPTER = 291f
+    private val LAUNDRY = 400f
 
     private class Screen(width: Int, height: Int, content: @Composable () -> Unit) : AutoCloseable {
         private var time = 0L

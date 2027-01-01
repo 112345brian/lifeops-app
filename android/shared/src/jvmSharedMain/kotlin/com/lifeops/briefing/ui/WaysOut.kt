@@ -1,6 +1,23 @@
 package com.lifeops.briefing.ui
 
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -71,10 +88,10 @@ sealed interface Way {
     val id: String
     data class Later(override val id: String) : Way
     data class More(override val id: String, val limit: Limit) : Way
-    data class Drop(override val id: String) : Way
+    data class Delete(override val id: String) : Way
 }
 
-/** The four ways out under a short task. An overdue one has no hours to add to. */
+/** The four ways out of a short task, as the task's own screen shows them. An overdue one has no hours to add to. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WaysOutButtons(id: String, limit: Limit?, onWay: (Way) -> Unit, onBreakDown: () -> Unit) {
@@ -82,15 +99,81 @@ fun WaysOutButtons(id: String, limit: Limit?, onWay: (Way) -> Unit, onBreakDown:
         TextButton(onClick = { onWay(Way.Later(id)) }) { Text("Later date") }
         limit?.let { TextButton(onClick = { onWay(Way.More(id, it)) }) { Text("More hours") } }
         TextButton(onClick = onBreakDown) { Text("Break down") }
-        TextButton(onClick = { onWay(Way.Drop(id)) }) { Text("Drop") }
+        TextButton(onClick = { onWay(Way.Delete(id)) }) { Text("Delete") }
     }
 }
+
+/** A row's one control for the ways out of trouble; [choices] are what it opens. */
+@Composable
+fun FixButton(title: String, choices: List<Pair<String, () -> Unit>>, note: String? = null) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }, Modifier.semantics { contentDescription = "Fix: $title" }) { Text("Fix") }
+        DropdownMenu(open, { open = false }) {
+            // The row cuts a long status short; here it is whole.
+            note?.let {
+                Text(it, Modifier.widthIn(max = 260.dp).padding(horizontal = 12.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            choices.forEach { (label, act) -> DropdownMenuItem(text = { Text(label) }, onClick = { open = false; act() }) }
+        }
+    }
+}
+
+/** What a task row's [FixButton] offers, or null where there is nothing to fix. */
+@Composable
+fun rowFix(
+    task: SyncTask, fit: Fit?, limit: Limit?, status: String?,
+    onWay: (Way) -> Unit, onBreakDown: () -> Unit, onOpenLimit: (Limit) -> Unit,
+): (@Composable () -> Unit)? {
+    if (task.completed) return null
+    val choices: List<Pair<String, () -> Unit>> = if (fit?.short == true) listOfNotNull(
+        "Later date" to { onWay(Way.Later(task.id)) },
+        limit?.let { "More hours" to { onWay(Way.More(task.id, it)) } },
+        "Break down" to onBreakDown,
+        "Delete" to { onWay(Way.Delete(task.id)) },
+    ) else listOfNotNull(limit?.let { it.words to { onOpenLimit(it) } })
+    if (choices.isEmpty()) return null
+    return { FixButton(task.title, choices, status) }
+}
+
+/**
+ * Deleting with a way back: the task is [hidden] while Undo is offered on [host],
+ * and deleted when the offer ends, however it ends (leaving the screen too).
+ */
+class DeleteOffer(val host: SnackbarHostState, private val scope: CoroutineScope, private val delete: suspend (String) -> Unit) {
+    var hidden by mutableStateOf(emptySet<String>())
+        private set
+
+    fun offer(id: String, message: String) {
+        if (id in hidden) return
+        hidden = hidden + id
+        // Started at once, so that leaving straight away still reaches the delete.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var undone = false
+            try {
+                host.currentSnackbarData?.dismiss()
+                undone = host.showSnackbar(message, "Undo", duration = SnackbarDuration.Long) ==
+                    SnackbarResult.ActionPerformed
+            } finally {
+                try {
+                    if (!undone) withContext(NonCancellable) { delete(id) }
+                } finally {
+                    hidden = hidden - id
+                }
+            }
+        }
+    }
+}
+
+fun deletedWords(task: SyncTask): String =
+    "Deleted: ${task.title}" + if (task.recurrenceJson != null) ". Stops repeating" else ""
 
 /** The one dialog behind [way]. Nothing is saved until its button is pressed. */
 @Composable
 fun WayDialog(
     way: Way, planned: Planned, onClose: () -> Unit,
-    onDeadline: (id: String, deadline: Long) -> Unit, onDrop: (id: String) -> Unit, onOpenLimit: (Limit) -> Unit,
+    onDeadline: (id: String, deadline: Long) -> Unit, onOpenLimit: (Limit) -> Unit,
 ) {
     val task = planned.tasks.find { it.id == way.id } ?: return
     when (way) {
@@ -107,23 +190,8 @@ fun WayDialog(
                 dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
             )
         }
-        is Way.Drop -> {
-            val result by computed(way, planned.tasks, planned.hours, initial = "…") {
-                dropOutcome(planned.tasks, task.id, planned.hours, planned.now, planned.zone, planned.busy)
-            }
-            AlertDialog(
-                onDismissRequest = onClose,
-                title = { Text("Drop \"${task.title}\"?") },
-                text = {
-                    Column {
-                        Text(result)
-                        if (task.recurrenceJson != null) Text("Stops repeating")
-                    }
-                },
-                confirmButton = { TextButton(onClick = { onDrop(task.id); onClose() }) { Text("Drop") } },
-                dismissButton = { TextButton(onClick = onClose) { Text("Keep") } },
-            )
-        }
+        // Deleting is offered back instead of asked about; see DeleteOffer.
+        is Way.Delete -> Unit
     }
 }
 
@@ -175,58 +243,83 @@ private fun LaterDialog(task: SyncTask, planned: Planned, onClose: () -> Unit, o
     }
 }
 
-/** Whether the coming week fits, in hours: one line, and a row a day when tapped. */
+/**
+ * Everything the list warns about, in one place and two lines: the missed task
+ * asked about (the newest first; unanswered, it goes after a week), and whether
+ * there is time for the rest. A tap shows the coming week, a row a day.
+ */
 @Composable
-fun WeekLine(planned: Planned, verdicts: Map<String, Fit>) {
+fun RiskBanner(
+    planned: Planned, verdicts: Map<String, Fit>, note: String?,
+    onWay: (Way) -> Unit, onDone: (id: String) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     val minute = planned.now.epochSecond / 60
     val days by computed(planned.tasks, planned.hours, planned.busy, minute, initial = emptyList()) {
         syncDayLoads(planned.tasks, planned.hours, planned.now, planned.zone, planned.busy)
     }
-    if (days.isEmpty() || planned.tasks.none { !it.completed }) return
-    val over = overBy(days)
-    val end = days.last().date.plusDays(1).atStartOfDay(planned.zone).toInstant().toEpochMilli()
+    val missed = missedTasks(planned.tasks, planned.now)
+    val task = missed.firstOrNull()
+    val week = days.takeIf { planned.tasks.any { !it.completed } }.orEmpty()
+    val counted = verdicts.values.filterNot { it.released }
+    val short = counted.count { it.short }
+    val fits = when {
+        verdicts.isEmpty() -> null
+        short == 0 -> "Everything with a deadline fits."
+        else -> "Not enough time for $short of ${counted.size}."
+    }
+    if (task == null && fits == null && week.isEmpty()) return
+    val over = overBy(week)
+    val end = week.lastOrNull()?.date?.plusDays(1)?.atStartOfDay(planned.zone)?.toInstant()?.toEpochMilli() ?: 0
     // Hours of its own can make one short where the week as a whole has room.
-    val short = over.any { it } ||
+    val weekShort = over.any { it } ||
         planned.tasks.any { verdicts[it.id]?.let { fit -> fit.short && !fit.overdue } == true && (it.deadlineEpochMillis ?: Long.MAX_VALUE) <= end }
+    val bad = task != null || short > 0 || weekShort
     val error = MaterialTheme.colorScheme.error
     val plain = MaterialTheme.colorScheme.onSurface
-    Column(Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 4.dp)) {
-        Text(weekLine(days), style = MaterialTheme.typography.titleMedium, color = if (short) error else plain)
-        if (open) days.zip(over).forEach { (day, tooMuch) ->
-            Text(
-                "${day.date.format(DateTimeFormatter.ofPattern("EEE d"))} · ${day.due.words()} due · ${day.free.words()} free",
-                style = MaterialTheme.typography.bodyMedium, color = if (tooMuch) error else plain,
-            )
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    val line = week.takeIf { it.isNotEmpty() }?.let(::weekLine)
+    val head = task?.let { "Missed: ${it.title}" + if (missed.size > 1) " (+${missed.size - 1})" else "" } ?: fits ?: line.orEmpty()
+    val under = listOfNotNull(fits.takeIf { task != null }, line.takeIf { it != head }, note)
+    Surface(
+        Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(6.dp),
+    ) {
+        Column(Modifier.clickable(onClickLabel = "Show the week") { open = !open }) {
+            Row(Modifier.heightIn(min = 48.dp).padding(start = if (task == null) 12.dp else 0.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                task?.let { RoundCheck(false, MaterialTheme.colorScheme.outline, "Done: ${it.title}") { onDone(it.id) } }
+                Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                    Text(head, style = MaterialTheme.typography.titleSmall, color = if (bad) error else plain,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (under.isNotEmpty()) Text(under.joinToString(" \u00b7 "), style = MaterialTheme.typography.bodySmall,
+                        color = quiet, maxLines = if (open) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
+                }
+                task?.let {
+                    FixButton(it.title, listOf(
+                        "New date" to { onWay(Way.Later(it.id)) },
+                        "Delete" to { onWay(Way.Delete(it.id)) },
+                    ))
+                }
+            }
+            if (open) week.zip(over).forEach { (day, tooMuch) ->
+                Text(
+                    "${day.date.format(DateTimeFormatter.ofPattern("EEE d"))} \u00b7 ${day.due.words()} due \u00b7 ${day.free.words()} free",
+                    Modifier.padding(horizontal = 12.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = if (tooMuch) error else plain,
+                )
+            }
         }
     }
 }
 
-/** Asks about one missed task at a time, the newest first. Unanswered, it goes after a week. */
+/** The weekly look at what is overdue, short or lingering: a new date, delete it, or keep it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MissedCard(planned: Planned, onWay: (Way) -> Unit, onDone: (id: String) -> Unit) {
-    val missed = missedTasks(planned.tasks, planned.now)
-    val task = missed.firstOrNull() ?: return
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RoundCheck(false, MaterialTheme.colorScheme.outline, "Done: ${task.title}") { onDone(task.id) }
-            Text(
-                "Missed: ${task.title}" + if (missed.size > 1) " (+${missed.size - 1})" else "",
-                style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error,
-            )
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = { onWay(Way.Later(task.id)) }) { Text("New date") }
-            TextButton(onClick = { onWay(Way.Drop(task.id)) }) { Text("Drop") }
-        }
-    }
-}
-
-/** The weekly look at what is overdue, short or lingering: a new date, drop it, or keep it. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun SweepScreen(planned: Planned, verdicts: Map<String, Fit>, onWay: (Way) -> Unit, onClose: () -> Unit) {
+fun SweepScreen(
+    planned: Planned, verdicts: Map<String, Fit>, onWay: (Way) -> Unit, onClose: () -> Unit,
+    /** Where Undo is offered: this window covers the screen's own. */
+    host: SnackbarHostState,
+) {
     var kept by remember { mutableStateOf(emptySet<String>()) }
     val left = sweepTasks(planned.tasks, verdicts, planned.now, planned.hours.sets.prefer).filter { it.id !in kept }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -237,7 +330,7 @@ fun SweepScreen(planned: Planned, verdicts: Map<String, Fit>, onWay: (Way) -> Un
                     TextButton(onClick = onClose) { Text("Done") }
                 }
                 if (left.isEmpty()) Text("Nothing left")
-                LazyColumn {
+                LazyColumn(Modifier.weight(1f)) {
                     items(left, key = { it.id }) { task ->
                         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                             Text(task.title, style = MaterialTheme.typography.bodyLarge)
@@ -252,13 +345,14 @@ fun SweepScreen(planned: Planned, verdicts: Map<String, Fit>, onWay: (Way) -> Un
                                 else MaterialTheme.colorScheme.error)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 TextButton(onClick = { onWay(Way.Later(task.id)) }) { Text("New date") }
-                                TextButton(onClick = { onWay(Way.Drop(task.id)) }) { Text("Drop") }
+                                TextButton(onClick = { onWay(Way.Delete(task.id)) }) { Text("Delete") }
                                 TextButton(onClick = { kept = kept + task.id }) { Text("Keep") }
                             }
                             HorizontalDivider()
                         }
                     }
                 }
+                SnackbarHost(host)
             }
         }
     }

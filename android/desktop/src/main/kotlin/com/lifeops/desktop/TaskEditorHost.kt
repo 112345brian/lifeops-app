@@ -66,6 +66,8 @@ internal fun TaskEditorHost(
     onAddNext: (String) -> Unit,
     onOpenLimit: (Limit) -> Unit,
     onClose: () -> Unit,
+    /** Deleting from the ways out; the Tasks page offers Undo. */
+    onDelete: (Way) -> Unit = { commands?.delete(it.id) },
 ) {
     val zone = ZoneId.systemDefault()
     var session by remember { mutableStateOf<Pair<SyncTask, Boolean>?>(null) }
@@ -81,7 +83,7 @@ internal fun TaskEditorHost(
                 onAddNext = { onAddNext(task.id) },
                 waysOut = {
                     verdicts[task.id]?.takeIf { !task.completed && it.short }?.let {
-                        WaysOutButtons(task.id, limits[task.id], onWay = { way = it }, onBreakDown = {})
+                        WaysOutButtons(task.id, limits[task.id], onWay = { if (it is Way.Delete) { onClose(); onDelete(it) } else way = it }, onBreakDown = {})
                     }
                 },
             )
@@ -108,7 +110,6 @@ internal fun TaskEditorHost(
     way?.let { shownWay ->
         WayDialog(shownWay, Planned(tasks, hours, now, zone, busy), onClose = { way = null },
             onDeadline = { id, deadline -> commands?.change(id) { it.copy(deadlineEpochMillis = deadline) } },
-            onDrop = { commands?.delete(it) },
             onOpenLimit = onOpenLimit)
     }
     session?.let { (task, running) ->

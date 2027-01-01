@@ -1,7 +1,12 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.calendar.StandingPlan
+import com.lifeops.briefing.scheduling.TimeSpan
+import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.data.AttentionReason
 import com.lifeops.briefing.data.BriefingState
+import com.lifeops.briefing.data.NextTask
+import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.data.TodayEvent
 import com.lifeops.briefing.scheduling.Fit
 import com.lifeops.briefing.scheduling.howShort
@@ -26,6 +31,33 @@ fun allCaughtUp(
 
 /** Under a task's title on Today: when it is due and how much is left; [short] is shown red. */
 data class TaskNote(val text: String, val short: Boolean)
+
+/**
+ * Of [next]'s tasks, by id, those that are not for today: not [planned] into today,
+ * not due today or before, and not one FlowSavvy has at a time up to today. Today
+ * folds them under "Later"; the list itself (see todayTasks) keeps them all.
+ */
+fun laterTasks(
+    next: NextTasksState, tasks: List<SyncTask>, planned: Set<String>, now: Instant,
+    zone: ZoneId = ZoneId.systemDefault(),
+): Set<String> {
+    val today = now.atZone(zone).toLocalDate()
+    val byId = tasks.associateBy { it.id }
+    fun forToday(task: NextTask): Boolean {
+        if (task.id in planned) return true
+        // A deadline at midnight belongs to the day it ends.
+        val due = byId[task.id]?.deadlineEpochMillis?.let { Instant.ofEpochMilli(it - 1).atZone(zone).toLocalDate() }
+        if (due != null && due <= today) return true
+        val start = task.start?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
+        return start != null && start <= today
+    }
+    return next.tasks.filterNot(::forToday).mapTo(HashSet()) { it.id }
+}
+
+/** The tasks the day's schedule has work for, by id; none where the hours cannot be planned. */
+fun plannedToday(tasks: List<SyncTask>, busy: List<TimeSpan>, hours: WorkHours, now: Instant, zone: ZoneId): Set<String> =
+    runCatching { StandingPlan.shared.today(tasks, busy, hours, now, zone).mapTo(HashSet()) { it.first } }
+        .getOrDefault(HashSet())
 
 private val EVENT_TIME = DateTimeFormatter.ofPattern("H:mm")
 

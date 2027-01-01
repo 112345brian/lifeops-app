@@ -1,6 +1,12 @@
 package com.lifeops.desktop
 
-import com.lifeops.briefing.ui.LimitLine
+import com.lifeops.briefing.ui.DeleteOffer
+import com.lifeops.briefing.ui.RiskBanner
+import com.lifeops.briefing.ui.rowFix
+import com.lifeops.briefing.ui.deletedWords
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.rememberCoroutineScope
 import com.lifeops.briefing.ui.TaskCostRow
 import com.lifeops.briefing.ui.Crossing
 import com.lifeops.briefing.ui.crossing
@@ -10,12 +16,10 @@ import com.lifeops.briefing.ui.computed
 import com.lifeops.briefing.scheduling.syncFits
 import com.lifeops.briefing.scheduling.syncLimits
 import com.lifeops.briefing.ui.Planned
-import com.lifeops.briefing.ui.MissedCard
 import com.lifeops.briefing.ui.SweepScreen
 import com.lifeops.briefing.ui.Way
 import com.lifeops.briefing.ui.WayDialog
 import com.lifeops.briefing.ui.WaysOutButtons
-import com.lifeops.briefing.ui.WeekLine
 import com.lifeops.briefing.scheduling.sweepTasks
 import com.lifeops.briefing.scheduling.Limit
 import androidx.compose.foundation.layout.Arrangement
@@ -141,7 +145,7 @@ interface TaskCommands {
 
 @Composable
 fun TasksPage(
-    tasks: List<SyncTask>,
+    all: List<SyncTask>,
     commands: TaskCommands?,
     hours: WorkHours,
     now: Instant,
@@ -174,10 +178,16 @@ fun TasksPage(
     // A drag waiting for the answer about the due date.
     var crossing by remember { mutableStateOf<Crossing?>(null) }
     var putBack by remember { mutableStateOf(0) }
-    val latest by rememberUpdatedState(tasks)
+    val latest by rememberUpdatedState(all)
     var way by remember { mutableStateOf<Way?>(null) }
     var sweeping by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val current by rememberUpdatedState(commands)
+    val deletion = remember { DeleteOffer(snackbar, scope) { current?.delete(it) } }
     val zone = ZoneId.systemDefault()
+    // A task being deleted is gone from the page while Undo is offered.
+    val tasks = all.filter { it.id !in deletion.hidden }
     // Work not yet available or waiting is listed apart, but a deadline it cannot meet is still counted.
     val waiting = waitingOn(tasks)
     val verdicts by computed(tasks, hours, busy, now, initial = emptyMap()) { syncFits(tasks, hours, now, zone, busy) }
@@ -190,6 +200,11 @@ fun TasksPage(
         picked = if (id in picked) picked - id else picked + id
     }
     val past = tasks.map { it.toPastTask() }
+    /** Deleting is offered back; every other way out shows what it would do first. */
+    fun choose(chosen: Way) {
+        if (chosen !is Way.Delete) way = chosen
+        else tasks.find { it.id == chosen.id }?.let { deletion.offer(it.id, deletedWords(it)) }
+    }
 
     @Composable
     fun row(task: SyncTask, later: Boolean = false, handle: Modifier = Modifier) = key(task.id) {
@@ -200,6 +215,7 @@ fun TasksPage(
         val drop = breakdowns?.let { attachmentDrop(task.id, it) } ?: Modifier
         // Work that cannot be started yet cannot be finished either.
         val finish: (() -> Unit)? = if (task.completed || later) null else ({ commands?.setCompleted(task.id, true) })
+        val status = fit?.takeIf { !task.completed && (it.short || it.tight) }?.let { fitLabel(it, task.id, tasks) }
         SwipeRow(if (selecting) drop else handle.then(drop), onDone = finish.takeUnless { selecting }) {
             TaskLine(
                 title = task.title,
@@ -209,12 +225,13 @@ fun TasksPage(
                 duration = durationWords(task.remainingDurationMillis).takeIf { !task.completed },
                 rest = listOfNotNull(
                     task.listName.takeIf { view !is TaskView.Named },
-                    opens?.let { "Opens " + shortStamp(Instant.ofEpochMilli(it), zone) },
-                    waiting[task.id]?.takeIf { later }?.let { ids -> waitingWords(ids) { id -> tasks.find { it.id == id }?.title } },
+                    opens?.let { "Later: opens " + shortStamp(Instant.ofEpochMilli(it), zone) },
+                    waiting[task.id]?.takeIf { later }
+                        ?.let { ids -> "Blocked: " + waitingWords(ids) { id -> tasks.find { it.id == id }?.title }.replaceFirstChar(Char::lowercase) },
                     "Timing".takeIf { task.id in timers },
                     "Lingering".takeIf { lingering(task, now) },
                 ).joinToString(" · "),
-                warning = fit?.takeIf { !task.completed && (it.short || it.tight) }?.let { fitLabel(it, task.id, tasks) },
+                warning = status,
                 enabled = !later,
                 onToggle = { commands?.setCompleted(task.id, !task.completed) },
                 onOpen = { editing = task.id },
@@ -222,11 +239,7 @@ fun TasksPage(
                 selecting = selecting,
                 selected = task.id in picked,
                 onSelect = { pick(task.id) },
-                extra = {
-                    if (!task.completed && fit?.short == true) {
-                        WaysOutButtons(task.id, limits[task.id], onWay = { way = it }, onBreakDown = { editing = task.id })
-                    } else limits[task.id]?.takeIf { !task.completed }?.let { LimitLine(it, onOpenLimit) }
-                },
+                fix = rowFix(task, fit, limits[task.id], status, ::choose, { editing = task.id }, onOpenLimit),
             )
         }
     }
@@ -269,9 +282,8 @@ fun TasksPage(
         if (selecting) SelectionBar(chosen.size, lists, commands != null,
             onSelectAll = { picked = onPage.mapTo(HashSet()) { it.id } }, onBulk = { bulk(it) },
             onClose = { selecting = false; picked = emptySet() })
-        LazyColumn(Modifier.fillMaxSize(), listState,
-            // Room for the add button.
-            contentPadding = PaddingValues(bottom = 88.dp),
+        // The list ends above the add button, so the button never covers a row.
+        LazyColumn(Modifier.fillMaxSize().padding(bottom = 72.dp), listState,
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item("summary") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -279,17 +291,7 @@ fun TasksPage(
                     if (sweepTasks(tasks, verdicts, now).isNotEmpty()) TextButton(onClick = { sweeping = true }) { Text("Sweep") }
                     if (!selecting && tasks.any(::here)) TextButton(onClick = { selecting = true }) { Text("Select") }
                 }
-                MissedCard(Planned(tasks, hours, now, zone, busy), onWay = { way = it }) { commands?.setCompleted(it, true) }
-                WeekLine(Planned(tasks, hours, now, zone, busy), verdicts)
-                if (verdicts.isNotEmpty()) {
-                    val counted = verdicts.values.filterNot { it.released }
-                    val short = counted.count { it.short }
-                    Text(
-                        if (short == 0) "Everything with a deadline fits." else "Not enough time for $short of ${counted.size}.",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (short == 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
-                    )
-                }
+                RiskBanner(Planned(tasks, hours, now, zone, busy), verdicts, null, onWay = ::choose) { commands?.setCompleted(it, true) }
                 if (tasks.none(::here)) Text(if (tasks.isEmpty()) "No tasks yet." else "Nothing here.")
                 if (propose != null) ProposeOrder(listed, ask = propose, decide = { offered, accepted ->
                     if (accepted) offered.changes.forEach { (id, edit) -> commands?.change(id, edit) }
@@ -316,15 +318,15 @@ fun TasksPage(
             containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
             Icon(Icons.Default.Add, contentDescription = "Add a task")
         }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomStart).padding(end = 72.dp))
     }
 
     val planned = Planned(tasks, hours, now, zone, busy)
-    if (sweeping) SweepScreen(planned, verdicts, onWay = { way = it }, onClose = { sweeping = false })
+    if (sweeping) SweepScreen(planned, verdicts, onWay = ::choose, onClose = { sweeping = false }, host = snackbar)
     // After the sweep, so that it opens over it.
     way?.let { shownWay ->
         WayDialog(shownWay, planned, onClose = { way = null },
             onDeadline = { id, deadline -> commands?.change(id) { it.copy(deadlineEpochMillis = deadline) } },
-            onDrop = { commands?.delete(it) },
             onOpenLimit = { sweeping = false; onOpenLimit(it) })
     }
 
@@ -334,6 +336,7 @@ fun TasksPage(
             edited, tasks, commands, hours, now, busy, timers, verdicts, limits, breakdowns, scheduled, events,
             follows = tasks.find { it.id == after }, inList = view.newList,
             onAddNext = { after = it; editing = null; adding = true },
+            onDelete = ::choose,
             onOpenLimit = onOpenLimit,
             onClose = { adding = false; editing = null; after = null },
         )

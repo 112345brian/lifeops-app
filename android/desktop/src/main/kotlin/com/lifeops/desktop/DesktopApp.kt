@@ -95,6 +95,8 @@ import com.lifeops.briefing.data.SnapshotRoutine
 import androidx.compose.runtime.LaunchedEffect
 import com.lifeops.briefing.scheduling.HourSets
 import com.lifeops.briefing.ui.TodaySummary
+import com.lifeops.briefing.ui.laterTasks
+import com.lifeops.briefing.ui.plannedToday
 import com.lifeops.briefing.ui.MissingSource
 import com.lifeops.briefing.ui.RowActions
 import com.lifeops.briefing.ui.reasonTaskId
@@ -384,6 +386,10 @@ private fun TodayPage(
     val verdicts by computed(shared, hours, state.snapshot, at, initial = null) {
         syncFits(shared, hours, at, zone, state.snapshot?.busyTime().orEmpty())
     }
+    // What the day's schedule has work for; the rest is folded under "Later".
+    val planned by computed(shared, hours, state.snapshot, at, initial = emptySet()) {
+        plannedToday(shared, state.snapshot?.busyTime().orEmpty(), hours, at, zone)
+    }
     val remoteTasks = flowSavvy || state.tasks.tasks.isNotEmpty()
     val ranked = rankSign(summary.reasons, shared, verdicts.orEmpty(), next.events, remoteTasks, at, zone)
     val theirs = state.tasks.tasks.map { it.id to it.title }
@@ -398,6 +404,7 @@ private fun TodayPage(
                 comingUp(it.calendar, now.atZone(zone).toInstant(), zone)
             }.orEmpty()),
             nextTasks = shown,
+            later = laterTasks(shown, shared, planned, at, zone),
             notice = "Waiting for the phone's first sync.".takeIf { state.snapshot == null },
             loading = verdicts == null,
             oldOverdue = ranked.oldOverdue,

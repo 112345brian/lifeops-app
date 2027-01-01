@@ -292,6 +292,10 @@ fun TodayScreen(
     }
     val synced = owned.map { it.toSync() }
     val pressed = pressedTasks(synced, verdicts.orEmpty())
+    // What the day's schedule has work for; the rest is folded under "Later".
+    val planned by computed(owned, hours, busyTime, now.epochSecond / 60, initial = emptySet()) {
+        busyTime?.let { busy -> plannedToday(synced, busy, hours, now, zone) } ?: emptySet()
+    }
     val update = suggestion?.takeIf { verdicts != null && it.current(pressed, now.toEpochMilli(), zone) }?.text
     // A ticked FlowSavvy task has not been sent yet, so it is not asked for here either.
     val remote = data.nextTasks.tasks.map { it.id to it.title }
@@ -369,6 +373,7 @@ fun TodayScreen(
                     // refresh recomputes the rest.
                     briefing = data.briefing.quietFor(routines).copy(reasons = asked),
                     nextTasks = shownTasks,
+                    later = laterTasks(shownTasks, synced, planned, now, zone),
                     loading = loading || verdicts == null,
                     oldOverdue = ranked.oldOverdue,
                     notes = taskNotes(synced, verdicts.orEmpty(), LocalDate.now(), zone),
