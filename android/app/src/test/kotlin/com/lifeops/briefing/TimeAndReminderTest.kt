@@ -133,7 +133,7 @@ class TimeAndReminderTest {
         assertEquals(millis(4, 17), nextInstance(daily, millis(1, 18), zone)!!.deadlineEpochMillis)
         val weekly = daily.copy(deadlineEpochMillis = millis(1, 17),
             recurrenceJson = Recurrence(1, Recurrence.Unit.WEEK, afterDone = true).toJson())
-        val next = nextInstance(weekly, millis(5, 9), zone)!!
+        val next = nextInstance(weekly.copy(completed = true), millis(5, 9), zone)!!
         assertEquals(millis(12, 17), next.deadlineEpochMillis)
         assertEquals(millis(6, 0), next.earliestStartEpochMillis)
         assertEquals(millis(8, 17), nextInstance(weekly.copy(
@@ -145,7 +145,7 @@ class TimeAndReminderTest {
 
     @Test fun deadlineReminderOnceAgainWhenWorseAndAfterSnooze() {
         fun task(minutes: Long) = OwnedTaskEntity("a", "Essay", minutes * 60_000, earliestStartEpochMillis = 0,
-            deadlineEpochMillis = millis(2))
+            deadlineEpochMillis = millis(2, 22))
         val hours = WorkHours(java.time.Duration.ofHours(3))
         fun check(minutes: Long, now: java.time.Instant = at(1)) =
             DeadlineReminders.check(context, listOf(task(minutes)), now, hours, zone)

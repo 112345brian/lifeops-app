@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.calendar.StandingPlan
 import com.lifeops.briefing.calendar.CalendarPlan
 import com.lifeops.briefing.calendar.DAY_FROM
 import com.lifeops.briefing.calendar.DAY_UNTIL
@@ -99,7 +100,7 @@ fun CalendarBoard(
     val plan by computed(
         tasks, events, hours, days.last(), recalculated, today, from, until,
         initial = CalendarPlan(emptyList(), emptyList()),
-    ) { calendarPlan(tasks, events, hours, clock(), days.last(), zone, from, until) }
+    ) { StandingPlan.shared.calendar(tasks, events, hours, clock(), days.last(), zone, from, until) }
     val items = remember(plan, settings.filter) { visible(plan.items, settings.filter) }
     val open by computed(days, hours, initial = null) {
         if (hours.sets.byId(hours.sets.defaultId) == null) null else days.associateWith { day ->
@@ -161,7 +162,7 @@ fun CalendarBoard(
             onPrevious = { page(false, false) }, onNext = { page(true, false) }, onToday = { anchor = today },
             onSettings = onSettings,
             onAdd = { creating = newAt() },
-            onRecalculate = { recalculated++ },
+            onRecalculate = { StandingPlan.shared.recalculate(); recalculated++ },
         )
         if (plan.unplaced.isNotEmpty()) {
             TextButton(onClick = { showUnplaced = true }) {

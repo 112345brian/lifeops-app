@@ -2,7 +2,7 @@ package com.lifeops.briefing.ui
 
 import com.lifeops.briefing.calendar.DAY_FROM
 import com.lifeops.briefing.calendar.DAY_UNTIL
-import com.lifeops.briefing.calendar.todayPlan
+import com.lifeops.briefing.calendar.StandingPlan
 import com.lifeops.briefing.data.ownedLimits
 import com.lifeops.briefing.scheduling.Limit
 import androidx.compose.runtime.saveable.Saver
@@ -159,7 +159,7 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
     // Set hours say when; the from and until here are for when there are none.
     val hasHours = hours.sets.byId(hours.sets.defaultId) != null
     val daySchedule by computed(tasks, hours, busyTime, minute, from, until, showSchedule, initial = null) {
-        if (!showSchedule || (!hasHours && from >= until)) null else todayPlan(
+        if (!showSchedule || (!hasHours && from >= until)) null else StandingPlan.shared.today(
             tasks.map { it.toSync() }, busyTime, hours, now, zone,
             if (hasHours) DAY_FROM else from, if (hasHours) DAY_UNTIL else until,
         )

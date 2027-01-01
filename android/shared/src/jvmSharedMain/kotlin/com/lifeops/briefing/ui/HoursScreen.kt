@@ -3,6 +3,9 @@ package com.lifeops.briefing.ui
 import com.lifeops.briefing.scheduling.estimateChange
 import com.lifeops.briefing.scheduling.Prefer
 import com.lifeops.briefing.scheduling.preferChange
+import com.lifeops.briefing.scheduling.lockChange
+import com.lifeops.briefing.scheduling.bufferChange
+import com.lifeops.briefing.scheduling.MAX_BUFFER_DAYS
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
 import com.lifeops.briefing.scheduling.timesText
@@ -240,6 +243,27 @@ private fun SetList(
                     FilterChip(selected = sets.prefer == choice,
                         onClick = { onChange(preferChange(choice)) }, label = { Text(choice.label) })
                 }
+            }
+        }
+
+        Heading("Lock started time blocks")
+        Panel {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(false to "Off", true to "On").forEach { (on, label) ->
+                    FilterChip(selected = sets.lockStarted == on,
+                        onClick = { onChange(lockChange(on)) }, label = { Text(label) })
+                }
+            }
+        }
+
+        Heading("Buffer days")
+        Panel {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("${sets.bufferDays}", Modifier.weight(1f))
+                TextButton(enabled = sets.bufferDays > 0,
+                    onClick = { onChange(bufferChange(sets.bufferDays - 1)) }) { Text("−") }
+                TextButton(enabled = sets.bufferDays < MAX_BUFFER_DAYS,
+                    onClick = { onChange(bufferChange(sets.bufferDays + 1)) }) { Text("+") }
             }
         }
 

@@ -173,9 +173,9 @@ class CalendarPlanTest {
     }
 
     @Test
-    fun `lingering work gets no time`() {
+    fun `lingering work is still planned`() {
         val old = SyncTask("old", "old", 3_600_000, earliestStartEpochMillis = now.minus(Duration.ofDays(40)).toEpochMilli())
-        assertEquals(emptyList<Pair<String, TimeSpan>>(), todayPlan(listOf(old), emptyList(), hours, now, zone))
+        assertEquals(listOf("old" to span("08:00", "09:00")), todayPlan(listOf(old), emptyList(), hours, now, zone))
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.lifeops.briefing.calendar
 
 import com.lifeops.briefing.availability.waitingOn
+import com.lifeops.briefing.data.isIgnored
 import com.lifeops.briefing.data.nextInstance
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
@@ -9,8 +10,7 @@ import com.lifeops.briefing.scheduling.CalendarEvent
 import com.lifeops.briefing.scheduling.dayPlan
 import com.lifeops.briefing.scheduling.planningDay
 import com.lifeops.briefing.scheduling.toDue
-import com.lifeops.briefing.scheduling.isLingering
-import com.lifeops.briefing.scheduling.syncFits
+import com.lifeops.briefing.scheduling.isInbox
 import com.lifeops.briefing.scheduling.inTaskOrder
 import com.lifeops.briefing.sync.SyncTask
 import java.time.Duration
@@ -38,8 +38,12 @@ data class CalCalendar(val id: Long, val name: String, val writable: Boolean, va
 /** Green, orange and red, as FlowSavvy marks how close a task is to its due time. */
 enum class Urgency { ON_TIME, SOON, LATE }
 
-/** Inside this long before its due time a task is [Urgency.SOON]. */
-val SOON: Duration = Duration.ofHours(24)
+/** Late once past the due time; soon within [bufferDays] days before it. */
+fun urgencyOf(finish: Instant, deadline: Instant, bufferDays: Int): Urgency = when {
+    finish > deadline -> Urgency.LATE
+    finish > deadline - Duration.ofDays(bufferDays.toLong()) -> Urgency.SOON
+    else -> Urgency.ON_TIME
+}
 
 /** Something drawn on the calendar: an [event], or a block of a [task]. */
 data class CalItem(
@@ -61,6 +65,8 @@ data class CalendarPlan(
     val items: List<CalItem>,
     /** Open tasks with work that found no time before the horizon. */
     val unplaced: List<SyncTask>,
+    /** What the planner placed, under each later occurrence's own id. */
+    val blocks: List<Pair<String, TimeSpan>> = emptyList(),
 )
 
 /** How far ahead the planner is ever run. */
@@ -70,12 +76,14 @@ private const val MAX_PREVIEWS = 60
 val DAY_FROM: LocalTime = LocalTime.of(8, 0)
 val DAY_UNTIL: LocalTime = LocalTime.of(22, 0)
 
-/** Later occurrences of repeating [task] that become available before [until]. */
-internal fun previews(task: SyncTask, until: Instant, zone: ZoneId): List<SyncTask> {
+/** Later occurrences of repeating [task] that become available before [until].
+ * Ones already missed at [now] are passed over, and a repeat counted from when
+ * it is done has none. */
+internal fun previews(task: SyncTask, until: Instant, zone: ZoneId, now: Instant): List<SyncTask> {
     val found = mutableListOf<SyncTask>()
     var current = task
     while (found.size < MAX_PREVIEWS) {
-        val asOf = current.deadlineEpochMillis ?: current.earliestStartEpochMillis
+        val asOf = maxOf(current.deadlineEpochMillis ?: current.earliestStartEpochMillis, now.toEpochMilli())
         val next = nextInstance(current, asOf, zone) ?: break
         val at = next.earliestStartEpochMillis
         if (at >= until.toEpochMilli() || (at <= current.earliestStartEpochMillis && next.deadlineEpochMillis == current.deadlineEpochMillis)) break
@@ -100,36 +108,47 @@ data class PlannedDays(
 )
 
 /**
- * The one planner behind the calendar, today's schedule and the watcher: the
- * rest of each open task of [tasks] where [dayPlan] puts it, one day after
- * another from today to [through], around [busy] and the locked times, in the
- * order the app lists tasks. Lingering work gets no time unless dated work
- * waits for it. A task without hours of its own keeps to [from]..[until].
- * Later occurrences of repeats that start before [previewUntil] are planned too.
- * Nothing is planned into the past.
+ * The one planner behind the calendar, today's schedule, the verdicts and the
+ * watcher: the rest of each open task of [tasks] where [dayPlan] puts it, one
+ * day after another from today to [through], around [busy] and the locked times,
+ * in the order the app lists tasks. Inbox tasks get no time, and neither does a
+ * missed repeat that is ignored. A task without hours of its own keeps to
+ * [from]..[until]. Later occurrences of repeats that start before [previewUntil]
+ * are planned too. The [kept] blocks stay as they are and count as done work.
+ * Nothing else is planned into the past.
  */
 fun planDays(
     tasks: List<SyncTask>, busy: List<TimeSpan>, hours: WorkHours, now: Instant, through: LocalDate, zone: ZoneId,
     previewUntil: Instant = through.plusDays(1).atStartOfDay(zone).toInstant(),
     from: LocalTime = DAY_FROM, until: LocalTime = DAY_UNTIL,
+    kept: List<Pair<String, TimeSpan>> = emptyList(),
 ): PlannedDays {
     val today = now.atZone(zone).toLocalDate()
     val open = tasks.filterNot { it.completed }
+    val ignored = open.filter { it.isIgnored(now.toEpochMilli()) }.mapTo(mutableSetOf()) { it.id }
     val source = mutableMapOf<String, SyncTask>()
-    val later = open.filter { it.recurrenceJson != null }.flatMap { task ->
-        previews(task, previewUntil, zone).onEach { source[it.id] = task }
+    val later = open.filter { it.recurrenceJson != null && !isInbox(it.listName) }.flatMap { task ->
+        previews(task, previewUntil, zone, now).onEach { source[it.id] = task }
     }
-    val planned = open + later
-    val waiting = waitingOn(planned)
-    fun due(task: SyncTask, deadline: Instant) = task.toDue(deadline, waiting[task.id].orEmpty())
-    val verdicts = syncFits(open, hours, now, zone, busy)
-    val order = inTaskOrder(planned, hours.sets.prefer)
-        .filter { !isLingering(it.deadlineEpochMillis, it.earliestStartEpochMillis, false, now.toEpochMilli()) || it.id in verdicts }
+    val planned = open.filter { !isInbox(it.listName) && it.id !in ignored } + later
+    // A kept block is planned around like a locked time.
+    val held = kept.filter { (id, _) -> planned.any { it.id == id } }
+    val heldBy = held.groupBy({ it.first }, { it.second })
+    fun holding(task: SyncTask) = heldBy[task.id]
+        ?.let { task.copy(pinnedBlocksJson = encodePins(task.pinned + it)) } ?: task
+    val working = planned.map(::holding)
+    // Every locked time is busy, whether or not its task is planned.
+    val locking = open.map(::holding) + later.map(::holding)
+    val waiting = waitingOn(working)
+    fun due(task: SyncTask, deadline: Instant) = task.toDue(deadline, waiting[task.id].orEmpty() - ignored)
+    val order = inTaskOrder(working, hours.sets.prefer)
+    // Set hours say when; the device's own day is for when there are none.
+    val ownDay = hours.sets.byId(hours.sets.defaultId) == null
 
-    val byId = planned.associateBy { it.id }
+    val byId = working.associateBy { it.id }
     val left = order.associate { it.id to it.unpinned() }.toMutableMap()
-    val finished = mutableMapOf<String, Instant>()
-    val blocks = mutableListOf<Pair<String, TimeSpan>>()
+    val finished = held.groupBy({ it.first }, { it.second.end }).mapValuesTo(mutableMapOf()) { it.value.max() }
+    val blocks = held.toMutableList()
     var date = today
     while (date <= through && left.values.any { it > Duration.ZERO }) {
         val todo = order.filter { left.getValue(it.id) > Duration.ZERO }
@@ -148,9 +167,11 @@ fun planDays(
             )
         }
         // Locked time is taken out once, here; aroundPins would subtract it again from what is left.
-        val around = aroundPins(wanted, open, busy, hours.on(date), date, zone)
-        val kept = around.due.map { it.copy(remaining = minOf(it.remaining, left.getValue(it.id))) }
-        val (due, window) = planningDay(kept, hours.sets, date, zone, from, until)
+        val around = aroundPins(wanted, locking, busy, hours.on(date), date, zone)
+        val rest = around.due.map { it.copy(remaining = minOf(it.remaining, left.getValue(it.id))) }
+        val (due, window) = planningDay(
+            rest, hours.sets, date, zone, if (ownDay) from else DAY_FROM, if (ownDay) until else DAY_UNTIL,
+        )
         for ((id, span) in dayPlan(due, window, now, around.busy, zone, hours.sets, limit = around.limit)) {
             blocks += id to span
             left[id] = maxOf(Duration.ZERO, left.getValue(id) - span.duration)
@@ -161,14 +182,24 @@ fun planDays(
     return PlannedDays(blocks, left, finished, planned, source)
 }
 
-/** Today's part of [planDays], with the locked times still ahead put back in. */
+/** Today's part of [planDays], with the locked times still ahead put back in.
+ * Laid out from [asOf]; what has ended by [now] is left off. A later occurrence
+ * of a repeat is named by the task that exists. */
 fun todayPlan(
     tasks: List<SyncTask>, busy: List<TimeSpan>, hours: WorkHours, now: Instant, zone: ZoneId,
     from: LocalTime = DAY_FROM, until: LocalTime = DAY_UNTIL,
+    asOf: Instant = now, kept: List<Pair<String, TimeSpan>> = emptyList(),
+    onPlanned: (List<Pair<String, TimeSpan>>) -> Unit = {},
 ): List<Pair<String, TimeSpan>> {
     val today = now.atZone(zone).toLocalDate()
-    val plan = planDays(tasks, busy, hours, now, today, zone, from = from, until = until)
-    return withPins(plan.blocks, tasks, today, now, zone)
+    val plan = planDays(tasks, busy, hours, asOf, today, zone, from = from, until = until, kept = kept)
+    onPlanned(plan.blocks)
+    val mine = plan.blocks
+        .filter { it.second.start.atZone(zone).toLocalDate() == today && it.second.end > now }
+        .map { (id, span) -> (plan.source[id]?.id ?: id) to span }
+        .sortedBy { it.second.start }
+    val later = plan.planned.mapNotNull { task -> plan.source[task.id]?.let { task.copy(id = it.id) } }
+    return withPins(mine, tasks + later, today, now, zone)
 }
 
 /**
@@ -184,6 +215,7 @@ fun calendarPlan(
     zone: ZoneId = ZoneId.systemDefault(),
     from: LocalTime = DAY_FROM,
     until: LocalTime = DAY_UNTIL,
+    kept: List<Pair<String, TimeSpan>> = emptyList(),
 ): CalendarPlan {
     val today = now.atZone(zone).toLocalDate()
     val open = tasks.filterNot { it.completed }
@@ -193,7 +225,8 @@ fun calendarPlan(
         .coerceAtMost(today.plusDays(MAX_DAYS))
     val eventBusy = busySpans(events.map { CalendarEvent(it.title, it.span, it.allDay, it.busy) })
     val days = planDays(
-        tasks, eventBusy, hours, now, end, zone, through.plusDays(1).atStartOfDay(zone).toInstant(), from, until,
+        tasks, eventBusy, hours, now, end, zone, maxOf(through, today).plusDays(1).atStartOfDay(zone).toInstant(),
+        from, until, kept,
     )
     val left = days.left
     val finished = days.finished
@@ -207,18 +240,18 @@ fun calendarPlan(
         val last = maxOf(end, finished[task.id] ?: end)
         return when {
             // Or some of it found no time before it was due.
-            last > deadline || (left[task.id] ?: Duration.ZERO) > Duration.ZERO && deadline < horizon -> Urgency.LATE
-            last > deadline - SOON -> Urgency.SOON
-            else -> Urgency.ON_TIME
+            (left[task.id] ?: Duration.ZERO) > Duration.ZERO && deadline < horizon -> Urgency.LATE
+            else -> urgencyOf(last, deadline, hours.sets.bufferDays)
         }
     }
 
     val items = mutableListOf<CalItem>()
     events.forEach { items += CalItem("e:${it.id}:${it.span.start.toEpochMilli()}", it.title, it.span, it.allDay, event = it) }
-    tasks.forEach { task ->
+    (tasks + days.planned.filter { it.id in source }).forEach { task ->
         task.pinned.forEachIndexed { i, span ->
             items += CalItem(
-                "p:${task.id}:$i", task.title, span, task = task, pinned = true, done = task.completed,
+                "p:${task.id}:$i", task.title, span, task = source[task.id] ?: task, pinned = true,
+                done = task.completed, preview = task.id in source,
                 urgency = if (task.completed) Urgency.ON_TIME else urgency(task, span.end),
             )
         }
@@ -233,5 +266,5 @@ fun calendarPlan(
         )
     }
     val unplaced = open.filter { (left[it.id] ?: Duration.ZERO) > Duration.ZERO }
-    return CalendarPlan(items.sortedWith(compareBy<CalItem> { it.span.start }.thenBy { it.key }), unplaced)
+    return CalendarPlan(items.sortedWith(compareBy<CalItem> { it.span.start }.thenBy { it.key }), unplaced, blocks)
 }

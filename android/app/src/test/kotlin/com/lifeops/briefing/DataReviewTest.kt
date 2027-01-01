@@ -112,6 +112,17 @@ class DataReviewTest {
         assertTrue(nextInstanceId(made.id) in there)
     }
 
+    @Test fun `a missed habit is not rolled on as if it were done`() = runBlocking {
+        val now = System.currentTimeMillis()
+        val repository = OwnedTaskRepository(db)
+        val habit = repository.create("Stretch", 600_000, 0, now + 60_000,
+            recurrence = Recurrence(2, Recurrence.Unit.DAY, afterDone = true),
+            options = TaskOptions(dropIfMissed = true))
+        assertEquals(0, repository.rollMissed(now + 120_000))
+        assertEquals(habit.deadlineEpochMillis, task(habit.id)!!.deadlineEpochMillis)
+        assertNull(task(nextInstanceId(habit.id)))
+    }
+
     @Test fun `a rolled repeat nobody touched stays gone`() = runBlocking {
         val now = System.currentTimeMillis()
         val repository = OwnedTaskRepository(db)

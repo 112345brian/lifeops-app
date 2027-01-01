@@ -1,6 +1,9 @@
 package com.lifeops.briefing.data
 
 import com.lifeops.briefing.availability.WeeklyWindows
+import com.lifeops.briefing.calendar.encodePins
+import com.lifeops.briefing.calendar.pins
+import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.details
 import com.lifeops.briefing.freshItems
 import com.lifeops.briefing.sync.SyncTask
@@ -10,6 +13,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import org.json.JSONArray
 import org.json.JSONException
@@ -26,7 +30,10 @@ import org.json.JSONObject
  * Custom rules (see [recurrenceFromRrule]) add "monthDays" (negative counts from
  * the month's end), "pos" (which of the matching days: 2 is the second, -1 the
  * last), "months", "wkst", and the series' end: "until" a date or "count"
- * instances left including this one. "except" lists dates with no instance. */
+ * instances left including this one. "except" lists dates with no instance.
+ *
+ * A missed one of a fixed schedule is ignored (see [isIgnored]) unless "keep"
+ * is set. One counted "from":"done" is a habit: owed until it is done. */
 data class Recurrence(
     val every: Int,
     val unit: Unit,
@@ -42,6 +49,8 @@ data class Recurrence(
     val until: LocalDate? = null,
     val count: Int? = null,
     val except: Set<LocalDate> = emptySet(),
+    /** Auto-ignore turned off: a missed one stays to be done. */
+    val keepMissed: Boolean = false,
 ) {
     enum class Unit { DAY, WEEK, MONTH, YEAR }
 
@@ -59,6 +68,7 @@ data class Recurrence(
             until?.let { put("until", it.toString()) }
             count?.let { put("count", it) }
             if (except.isNotEmpty()) put("except", JSONArray(except.sorted().map(LocalDate::toString)))
+            if (keepMissed) put("keep", true)
         }.toString()
 
     fun step(date: LocalDate): LocalDate = when (unit) {
@@ -148,6 +158,7 @@ data class Recurrence(
                     except = o.optJSONArray("except")?.let { list ->
                         (0 until list.length()).map { LocalDate.parse(list.getString(it)) }.toSet()
                     }.orEmpty(),
+                    keepMissed = o.optBoolean("keep"),
                 )
             } catch (e: JSONException) {
                 null
@@ -187,10 +198,26 @@ fun reanchored(recurrenceJson: String?, from: Long?, to: Long?, zone: ZoneId = Z
     return rule.copy(dayOfMonth = day(to).dayOfMonth).toJson()
 }
 
+/** A missed occurrence of a fixed-schedule repeat: no time is set aside for it,
+ * and the next ones carry on. Never a habit (see [Recurrence.afterDone]). */
+fun SyncTask.isIgnored(now: Long): Boolean {
+    val due = deadlineEpochMillis ?: return false
+    if (completed || due >= now) return false
+    val rule = Recurrence.parse(recurrenceJson) ?: return false
+    return !rule.afterDone && !rule.keepMissed
+}
+
 /** The instance that follows [task] once it is finished at [now], or null if it does
- * not repeat or its series has ended. Missed periods are skipped, not piled up. */
+ * not repeat or its series has ended. Missed periods are skipped, not piled up.
+ * One counted from when it is done follows only a finished [task]: a miss is not
+ * a completion, and starts no countdown.
+ *
+ * A task whose locked times cover all of its work is a fixed one (auto-schedule
+ * off), and the next is fixed at the same clock time. A lock on only part of the
+ * work is a one-off move, which the next one does not take over. */
 fun nextInstance(task: SyncTask, now: Long, zone: ZoneId = ZoneId.systemDefault()): SyncTask? {
     val rule = Recurrence.parse(task.recurrenceJson) ?: return null
+    if (rule.afterDone && !task.completed) return null
     fun local(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone)
     /** How many instances of a counted series this move passes. */
     var used = 0
@@ -222,7 +249,23 @@ fun nextInstance(task: SyncTask, now: Long, zone: ZoneId = ZoneId.systemDefault(
     // Not to be started before the period it belongs to, or as long before the
     // due time as the user chose.
     val lead = rule.leadMinutes
-    val undated = if (deadline == null) following(local(now).toLocalDate()) ?: return null else null
+    val locked = pins(task.pinnedBlocksJson)
+    val fixed = locked.takeIf { spans ->
+        spans.sumOf { it.duration.toMillis() } >= maxOf(1, task.estimatedDurationMillis)
+    }
+    val undated = when {
+        deadline != null -> null
+        fixed == null || rule.afterDone -> following(local(now).toLocalDate()) ?: return null
+        // A fixed one keeps to its own series of days.
+        else -> {
+            var date = local(fixed.first().start.toEpochMilli()).toLocalDate()
+            val time = local(fixed.first().start.toEpochMilli()).toLocalTime()
+            do {
+                date = following(date) ?: return null
+            } while (date.atTime(time).atZone(zone).toInstant().toEpochMilli() <= now)
+            date
+        }
+    }
     val start = if (lead != null && deadline != null) {
         local(deadline).toLocalDateTime().minusMinutes(lead).atZone(zone).toInstant().toEpochMilli()
     } else if (lead != null) {
@@ -235,12 +278,22 @@ fun nextInstance(task: SyncTask, now: Long, zone: ZoneId = ZoneId.systemDefault(
         val after = last.toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
         minOf(after, deadline)
     }
+    val moved = fixed?.let { spans ->
+        // As many days on as the due date, or the day itself where there is none.
+        val from = local(task.deadlineEpochMillis ?: spans.first().start.toEpochMilli()).toLocalDate()
+        val to = deadline?.let { local(it).toLocalDate() } ?: undated!!
+        val days = ChronoUnit.DAYS.between(from, to)
+        spans.map {
+            val at = local(it.start.toEpochMilli()).plusDays(days).toInstant()
+            TimeSpan(at, at + it.duration)
+        }
+    }
     return task.copy(
         recurrenceJson = rule.count?.let { rule.copy(count = it - used).toJson() } ?: task.recurrenceJson,
         id = nextInstanceId(task.id), completed = false, completedDurationMillis = 0, spentJson = "{}", partsJson = "{}",
         itemsJson = freshItems(task.itemsJson), claudeMillis = 0, claudeWhy = null, sheet = null,
         earliestStartEpochMillis = start, deadlineEpochMillis = deadline,
-        pinnedBlocksJson = "[]", sourceProvider = null, sourceId = null, placedAfter = null,
+        pinnedBlocksJson = moved?.let { encodePins(it) } ?: "[]", sourceProvider = null, sourceId = null, placedAfter = null,
         sourceJson = JSONObject().put("repeatDeadline", deadline ?: -1L).toString(),
     )
 }
