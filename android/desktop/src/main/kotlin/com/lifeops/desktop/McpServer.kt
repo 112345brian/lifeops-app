@@ -688,7 +688,7 @@ class McpServer(
             )
         return JSONArray(
             listOf(
-                tool("set_steps", "Break a task such as an essay into subtasks. Each step becomes a task of its own that the task waits for, adding to any it has; a repeating task keeps them as a list", listOf("id", "steps"), id,
+                tool("set_steps", "Break a task such as an essay into subtasks. Each step becomes a task of its own that the task waits for, adding to any it has", listOf("id", "steps"), id,
                     "steps" to list("The subtasks", listOf("name"),
                         "name" to field("string", "A reusable type such as outline or draft"),
                         "minutes" to field("integer", "Your judgement; leave out to use the app's suggestion"),

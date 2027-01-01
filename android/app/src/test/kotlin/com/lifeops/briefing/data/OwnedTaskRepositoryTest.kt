@@ -50,19 +50,6 @@ class OwnedTaskRepositoryTest {
         assertEquals(150 * 60_000L, parent.estimatedDurationMillis)
     }
 
-    @Test fun aBreakdownCanBeUndoneAfterSomeStepsAreDone() = runBlocking {
-        val a = repository.create("Essay", 180 * 60_000L, 0, recurrence = Recurrence(1, Recurrence.Unit.WEEK))
-        repository.change(a.id) { asSteps(it, listOf(NewStep("Outline", 30), NewStep("Draft", 90)), byClaude = true) }
-        val outline = items(db.ownedTaskDao().getById(a.id)!!.toSync()).first().id
-        repository.change(a.id) { it.withItem(outline, "done" to true) }
-        val back = repository.unbreak(a.id)
-        assertNull(back.shape)
-        assertEquals("Essay", back.title)
-        assertEquals(180 * 60_000L, back.estimatedDurationMillis)
-        assertEquals(150 * 60_000L, back.remainingDurationMillis)
-        assertTrue(items(back.toSync()).isEmpty())
-    }
-
     @Test fun aCopyStartsOverAndTheOriginalStays() = runBlocking {
         val a = repository.create("Essay", 180 * 60_000L, 0, options = TaskOptions(tags = listOf("Course")))
         repository.recordProgress(a.id, 60_000)

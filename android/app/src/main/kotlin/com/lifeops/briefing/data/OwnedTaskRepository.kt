@@ -1,5 +1,6 @@
 package com.lifeops.briefing.data
 
+import com.lifeops.briefing.tasks.freshSubtasks
 import com.lifeops.briefing.tasks.splitSteps
 import com.lifeops.briefing.withTotal
 import com.lifeops.briefing.defaultEstimateMillis
@@ -237,9 +238,14 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
         for (task in database.ownedTaskDao().getAll()) {
             val deadline = task.deadlineEpochMillis ?: continue
             if (!task.dropIfMissed || task.completed || deadline >= now || task.id in running) continue
-            val next = nextInstance(task, now) ?: continue
+            val made = nextInstance(task, now) ?: continue
+            val renewed = freshSubtasks(
+                database.ownedTaskDao().getAll().map { it.toSync() }, task.toSync(), made.toSync())
+            val next = renewed.next.toEntity()
             database.ownedTaskDao().deleteById(task.id)
-            database.ownedTaskDao().insertIfAbsent(listOf(next))
+            // The missed one's subtasks go with it.
+            renewed.old.forEach { database.ownedTaskDao().deleteById(it) }
+            database.ownedTaskDao().insertIfAbsent(listOf(next) + renewed.made.map { it.toEntity() })
             // What waited for the missed one now waits for the one that replaced it.
             for (waiter in database.ownedTaskDao().getAll()) {
                 val before = dependencyIds(waiter.dependenciesJson)

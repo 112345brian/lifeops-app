@@ -1,5 +1,7 @@
 package com.lifeops.briefing.tasks
 
+import com.lifeops.briefing.data.nextInstanceId
+import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.sync.materialize
 import com.lifeops.briefing.sync.changes
 import com.lifeops.briefing.NewStep
@@ -49,9 +51,24 @@ class SubtasksTest {
         assertTrue(nested.single { it.title == "Intro" }.id in dependencyIds(draft.dependenciesJson))
     }
 
-    @Test fun `counts and repeating lists stay as they are`() {
-        val kept = listOf(asUnits(essay, 3), listed.copy(recurrenceJson = """{"frequency":"weekly"}"""))
+    @Test fun `counts stay as they are`() {
+        val kept = listOf(asUnits(essay, 3))
         assertEquals(kept, splitSteps(kept))
+    }
+
+    @Test fun `each repeat gets new subtasks, which take no buffers`() {
+        val weekly = listed.copy(dependenciesJson = "[]", bufferBeforeMinutes = 5, bufferAfterMinutes = 5,
+            recurrenceJson = Recurrence(1, Recurrence.Unit.WEEK).toJson())
+        val split = splitSteps(listOf(weekly))
+        assertTrue(split.drop(1).all { it.bufferBeforeMinutes == 0 && it.bufferAfterMinutes == 0 })
+        val ticked = split.map { if (it.id == weekly.id) it else it.copy(completed = true) }
+        val done = completedWithRepeat(ticked, weekly.id, true, 1_000)
+        val next = done.single { it.id == nextInstanceId(weekly.id) }
+        val fresh = done.filter { it.id in dependencyIds(next.dependenciesJson) }
+        assertEquals(listOf("Outline", "Draft"), fresh.map { it.title })
+        assertTrue(fresh.none { it.completed || it.id in split.map(SyncTask::id) })
+        // Reopening takes the untouched repeat back, subtasks and all.
+        assertEquals(split.map { it.id }, completedWithRepeat(done, weekly.id, false, 2_000).map { it.id })
     }
 
     @Test fun `a device that splits later leaves a ticked subtask ticked`() {
@@ -83,5 +100,17 @@ class SubtasksTest {
         val again = asSteps(once[0], listOf(NewStep("outline"), NewStep("Proofread", 20)), byClaude = true)
         val twice = splitSteps(listOf(again) + once.drop(1))
         assertEquals(listOf("Essay", "Outline", "Draft", "Proofread"), twice.map { it.title })
+    }
+
+    @Test fun `ticking, reopening and ticking a repeat again keeps its subtasks`() {
+        val weekly = listed.copy(dependenciesJson = "[]", recurrenceJson = Recurrence(1, Recurrence.Unit.WEEK).toJson())
+        var tasks = splitSteps(listOf(weekly)).map { if (it.id == weekly.id) it else it.copy(completed = true) }
+        var log = changes(emptyList(), emptyList(), tasks, "a", 10).toSet()
+        for ((at, done) in listOf(20L to true, 30L to false, 40L to true)) {
+            val after = completedWithRepeat(tasks, weekly.id, done, at)
+            log = log + changes(log, tasks, after, "a", at)
+            tasks = materialize(log)
+        }
+        assertEquals(6, tasks.size)
     }
 }

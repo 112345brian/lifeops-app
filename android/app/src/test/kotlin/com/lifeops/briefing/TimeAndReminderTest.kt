@@ -61,16 +61,6 @@ class TimeAndReminderTest {
         assertTrue(posted.isEmpty())
     }
 
-    @Test fun fixingASessionBringsAStepEstimateUpToDate() = runBlocking {
-        // A repeating task keeps its list.
-        val task = repository.create("Essay", 3_600_000, 0, recurrence = Recurrence(1, Recurrence.Unit.WEEK))
-        repository.change(task.id) { asSteps(it, listOf(NewStep("draft", 120)), false) }
-        repository.addSession(task.id, "timer:1", 60 * 60_000L)
-        val fixed = repository.fixSession(task.id, "timer:1", 10 * 60_000L)
-        assertEquals(120 * 60_000L, fixed.estimatedDurationMillis)
-        assertEquals(110 * 60_000L, fixed.remainingDurationMillis)
-    }
-
     @Test fun pomodoroBreaksNeverCountAsTaskTime() = runBlocking {
         val task = repository.create("A", 3_600_000, 0)
         val alarms = shadowOf(context.getSystemService(android.app.AlarmManager::class.java))

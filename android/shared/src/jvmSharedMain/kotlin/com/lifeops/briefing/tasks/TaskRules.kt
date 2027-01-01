@@ -39,10 +39,15 @@ fun completedWithRepeat(
     val changed = task.completedAs(completed, now, all)
     val after = all.map { if (it.id == id) changed else it }
     val next = after.find { it.id == nextInstanceId(id) }
-    return when {
-        completed && !task.completed && next == null -> after + listOfNotNull(nextInstance(changed, now, zone))
-        !completed && task.completed && next != null && isUntouchedSuccessor(changed, next) ->
-            after.filter { it.id != next.id }
-        else -> after
+    if (completed && !task.completed && next == null) {
+        val made = nextInstance(changed, now, zone) ?: return after
+        val renewed = freshSubtasks(after, changed, made)
+        return after + renewed.next + renewed.made
     }
+    if (!completed && task.completed && next != null && isUntouchedSuccessor(changed, next)) {
+        // Work on one of its subtasks counts as touching it.
+        val subtasks = untouchedSubtasks(after, next) ?: return after
+        return after.filter { it.id != next.id && it.id !in subtasks }
+    }
+    return after
 }

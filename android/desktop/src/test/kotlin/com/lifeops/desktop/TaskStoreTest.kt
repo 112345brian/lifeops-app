@@ -314,35 +314,6 @@ class TaskStoreTest {
     }
 
     @Test
-    fun `a breakdown is undone on this computer and the next one`() {
-        val desk = store("desk")
-        val task = desk.add("Essay", 180)
-        // A repeating task keeps its list.
-        desk.update(task.id) { it.copy(recurrenceJson = Recurrence(1, Recurrence.Unit.WEEK).toJson()) }
-        desk.update(task.id) { asSteps(it, listOf(NewStep("Outline", 30), NewStep("Draft", 90)), byClaude = true) }
-        val outline = items(desk.list().tasks.single()).first().id
-        desk.finishItem(task.id, outline, 25)
-        val back = desk.unbreak(task.id)
-        assertNull(back.shape)
-        assertEquals("Essay", back.title)
-        assertEquals(180 * 60_000L, back.estimatedDurationMillis)
-        assertEquals(155 * 60_000L, back.remainingDurationMillis)
-        assertEquals(back, desk.list().tasks.single())
-    }
-
-    @Test
-    fun `an older breakdown finds its estimate in the log`() {
-        val desk = store("desk")
-        val task = desk.add("Essay", 180)
-        // A repeating task keeps its list.
-        desk.update(task.id) { it.copy(recurrenceJson = Recurrence(1, Recurrence.Unit.WEEK).toJson()) }
-        desk.update(task.id) { asSteps(it, listOf(NewStep("Outline", 30)), byClaude = true) }
-        // Made before the breakdown noted the estimate: the note is another number.
-        desk.update(task.id) { it.withItem("_was", "user" to 0L) }
-        assertEquals(180 * 60_000L, desk.unbreak(task.id).estimatedDurationMillis)
-    }
-
-    @Test
     fun `a tick goes to the right place`() {
         val desk = store("desk")
         val task = desk.add("Mine", 30)

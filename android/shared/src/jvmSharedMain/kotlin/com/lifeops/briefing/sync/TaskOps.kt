@@ -2,6 +2,7 @@ package com.lifeops.briefing.sync
 
 import com.lifeops.briefing.tasks.wasSplit
 import com.lifeops.briefing.tasks.isSubtask
+import com.lifeops.briefing.tasks.isRepeatSubtask
 import com.lifeops.briefing.MAX_LOG_MILLIS
 import com.lifeops.briefing.logEntries
 import com.lifeops.briefing.logJson
@@ -438,7 +439,8 @@ fun changes(
                 }
             }
             // A repeat undone and then finished again.
-            task.id in deleted && task.id !in said && isRepeat(task) -> task.fields() + (REVIVE to true)
+            task.id in deleted && task.id !in said && (isRepeat(task) || isRepeatSubtask(task.id)) ->
+                task.fields() + (REVIVE to true)
             task.id in deleted -> return@mapNotNull null
             task.id in said -> {
                 // What the log says stands, but time logged here is added, never dropped.
