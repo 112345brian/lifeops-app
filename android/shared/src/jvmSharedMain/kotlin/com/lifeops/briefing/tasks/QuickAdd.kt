@@ -11,10 +11,13 @@ import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
 /** Every [every] days, weeks or months; [unit] is "day", "week" or "month". */
-data class QuickRepeat(val every: Int, val unit: String) {
+data class QuickRepeat(val every: Int, val unit: String, val afterDone: Boolean = false) {
     /** The form the recurrence column stores. A monthly series keeps the day of its first [deadline]. */
     fun toJson(deadline: LocalDateTime?): String = JSONObject().put("every", every).put("unit", unit)
-        .apply { if (unit == "month" && deadline != null) put("day", deadline.dayOfMonth) }.toString()
+        .apply {
+            if (unit == "month" && deadline != null) put("day", deadline.dayOfMonth)
+            if (afterDone) put("from", "done")
+        }.toString()
 }
 
 /** What one typed line says. A null field was not in the line. [priority] is -1 to 2. */
@@ -33,7 +36,10 @@ data class QuickAdd(
         minutes?.let(::durationLabel),
         deadline?.let { "Due ${DUE.format(it)}" },
         priority?.let { listOf("Low", "Normal", "High", "ASAP").getOrNull(it + 1) },
-        repeat?.let { if (it.every == 1) "Every ${it.unit}" else "Every ${it.every} ${it.unit}s" },
+        repeat?.let {
+            (if (it.every == 1) "Every ${it.unit}" else "Every ${it.every} ${it.unit}s") +
+                (if (it.afterDone) " after done" else "")
+        },
     ).joinToString(" · ")
 }
 
@@ -162,6 +168,12 @@ private class Found(private val now: LocalDateTime) {
         if (words.size == 1) {
             val unit = mapOf("daily" to "day", "weekly" to "week", "monthly" to "month")[words[0]] ?: return false
             repeat = QuickRepeat(1, unit)
+            return true
+        }
+        // "every 2 days after done" counts from when it was finished.
+        if (words.size in 4..5 && words.takeLast(2) == listOf("after", "done")) {
+            if (!repeat(words.dropLast(2))) return false
+            repeat = repeat?.copy(afterDone = true)
             return true
         }
         if (words[0] != "every" || words.size > 3) return false

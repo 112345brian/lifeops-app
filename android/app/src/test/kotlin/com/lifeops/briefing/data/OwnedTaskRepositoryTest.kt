@@ -52,6 +52,26 @@ class OwnedTaskRepositoryTest {
         assertTrue(items(back.toSync()).isEmpty())
     }
 
+    @Test fun aCopyStartsOverAndTheOriginalStays() = runBlocking {
+        val a = repository.create("Essay", 180 * 60_000L, 0, options = TaskOptions(listName = "Course"))
+        repository.recordProgress(a.id, 60_000)
+        val copy = repository.duplicate(a.id)
+        assertNotEquals(a.id, copy.id)
+        assertEquals("Course", copy.listName)
+        assertEquals(0L, copy.spentDurationMillis)
+        assertEquals(60_000L, db.ownedTaskDao().getById(a.id)!!.spentDurationMillis)
+    }
+
+    @Test fun lockedTimesAreKeptUnlessTheFormSaysOtherwise() = runBlocking {
+        val locked = "[{\"start\":1000,\"end\":61000}]"
+        val a = repository.create("Essay", 60_000, 0, options = TaskOptions(pins = locked))
+        assertEquals(locked, a.pinnedBlocksJson)
+        val same = repository.edit(a.id, "Essay", 60_000, null, 0, null, options = TaskOptions())
+        assertEquals(locked, same.pinnedBlocksJson)
+        val off = repository.edit(a.id, "Essay", 60_000, null, 0, null, options = TaskOptions(pins = "[]"))
+        assertEquals("[]", off.pinnedBlocksJson)
+    }
+
     @Test fun progressKeepsOverrunsAndNeverCompletes() = runBlocking {
         val a = repository.create("Report", 60_000, 0)
         assertEquals(40_000L, repository.recordProgress(a.id, 20_000).remainingDurationMillis)

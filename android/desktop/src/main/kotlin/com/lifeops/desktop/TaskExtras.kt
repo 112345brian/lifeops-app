@@ -1,6 +1,8 @@
 package com.lifeops.desktop
 
 import com.lifeops.briefing.ui.REPEAT_PRESETS
+import com.lifeops.briefing.ui.HabitChoices
+import com.lifeops.briefing.ui.NextStart
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -29,6 +31,10 @@ data class TaskExtras(
     val details: TaskDetails? = null,
     /** What an edit form held when it opened; null writes every field given. */
     val opened: TaskFormResult? = null,
+    /** Locked times, as SyncTask.pinnedBlocksJson; null leaves them. */
+    val pins: String? = null,
+    /** Chosen from the form's menu or checkbox; [TaskStore.edit] carries it out. */
+    val action: FormAction? = null,
 ) {
     /** What differs from [was]; details are taken one by one onto those of [current]. */
     internal fun changedFrom(was: TaskExtras, current: SyncTask?): TaskExtras {
@@ -46,9 +52,12 @@ data class TaskExtras(
         return TaskExtras(
             hours.takeIf { it != was.hours }, wholeBlock, minimumBlockMillis,
             dropIfMissed.takeIf { it != was.dropIfMissed }, repeat.takeIf { it != was.repeat }, merged,
+            pins = pins.takeIf { it != was.pins }, action = action,
         )
     }
 }
+
+enum class FormAction { DUPLICATE, DELETE, COMPLETE, REOPEN }
 
 /** [picked] for a task due at [deadline], keeping how early the [old] rule opened each one.
  * A monthly rule keeps its day while the due date does not move: the 31st stays the
@@ -80,7 +89,10 @@ private fun <T> ChipChoice(options: List<Pair<T, String>>, selected: T, onPick: 
 /** The same repeat choices as the phone's form. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun RepeatFields(repeat: Recurrence?, hasDeadline: Boolean, onPick: (Recurrence?) -> Unit) {
+internal fun RepeatFields(
+    repeat: Recurrence?, hasDeadline: Boolean, start: NextStart, offerNotBefore: Boolean,
+    onStart: (NextStart) -> Unit, onPick: (Recurrence?) -> Unit,
+) {
     FieldRow("Repeat") {
         val current = repeat?.let { r -> r.unit to r.weekdays }
         Pick(REPEAT_PRESETS.firstOrNull { it.first == current }?.second ?: "Custom", REPEAT_PRESETS) { picked ->
@@ -89,6 +101,7 @@ internal fun RepeatFields(repeat: Recurrence?, hasDeadline: Boolean, onPick: (Re
         }
     }
     val rule = repeat ?: return
+    HabitChoices(rule, start, hasDeadline, offerNotBefore, onAfterDone = { onPick(rule.copy(afterDone = it)) }, onStart = onStart)
     if (!rule.weekdays) {
         ChipChoice(listOf(1, 2, 3, 4, 6).map { it to if (it == 1) "Every" else "Every $it" }, rule.every) {
             onPick(rule.copy(every = it))
@@ -101,9 +114,5 @@ internal fun RepeatFields(repeat: Recurrence?, hasDeadline: Boolean, onPick: (Re
                     onClick = { onPick(rule.copy(days = if (day in rule.days) rule.days - day else rule.days + day)) })
             }
         }
-    }
-    // Without a deadline there is no schedule to keep.
-    if (hasDeadline) {
-        ChipChoice(listOf(false to "On schedule", true to "After done"), rule.afterDone) { onPick(rule.copy(afterDone = it)) }
     }
 }

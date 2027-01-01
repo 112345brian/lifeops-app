@@ -17,6 +17,7 @@ import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.withChanges
 import com.lifeops.briefing.toEntity
 import com.lifeops.briefing.toSync
+import com.lifeops.briefing.tasks.duplicated
 import com.lifeops.briefing.logEntries
 import com.lifeops.briefing.logJson
 import com.lifeops.briefing.partMarks
@@ -42,6 +43,15 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
         database.ownedTaskDao().insert(task)
         applyLearned()
         return database.ownedTaskDao().getById(task.id) ?: task
+    }
+
+    /** A copy of [id] as new work; attachments stay with the original. */
+    suspend fun duplicate(id: String): OwnedTaskEntity = database.withTransaction {
+        val task = requireNotNull(database.ownedTaskDao().getById(id)) { "Unknown task: $id" }
+        val copy = duplicated(task.toSync(), "local:${UUID.randomUUID()}").toEntity()
+        database.ownedTaskDao().insert(copy)
+        applyLearned()
+        requireNotNull(database.ownedTaskDao().getById(copy.id))
     }
 
     suspend fun exists(id: String): Boolean = database.ownedTaskDao().getById(id) != null
@@ -175,6 +185,7 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
             wholeBlock = options.wholeBlock,
             dropIfMissed = options.dropIfMissed,
             minimumBlockMillis = options.minimumBlockMillis,
+            pinnedBlocksJson = options.pins ?: pinnedBlocksJson,
         ).let { task -> options.details?.cleaned()?.let {
             task.copy(
                 notes = it.notes, location = it.location, colour = it.colour,
@@ -261,4 +272,6 @@ data class TaskOptions(
     val minimumBlockMillis: Long = 15 * 60_000L,
     /** Null leaves them. */
     val details: TaskDetails? = null,
+    /** Locked times, as SyncTask.pinnedBlocksJson; null leaves them. */
+    val pins: String? = null,
 )
