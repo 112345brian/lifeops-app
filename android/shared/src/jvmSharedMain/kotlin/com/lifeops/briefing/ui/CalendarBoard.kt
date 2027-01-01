@@ -6,7 +6,6 @@ import com.lifeops.briefing.calendar.lateTasks
 import com.lifeops.briefing.calendar.ignoredByDay
 import androidx.compose.foundation.verticalScroll
 import com.lifeops.briefing.eventCostItem
-import com.lifeops.briefing.taskCostItem
 import com.lifeops.briefing.calendar.CalendarPlan
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.semantics.semantics
@@ -420,17 +419,6 @@ private fun Details(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 val start = item.span.start.atZone(zone)
                 Text(DAY.format(start) + if (item.allDay) "" else " · " + timeRange(item.span, zone))
-                // A later occurrence of a task has no cost of its own.
-                if (task == null) BudgetedLine(eventCostItem(start.toLocalDate(), item.title))
-                else if (!item.preview) BudgetedLine(taskCostItem(task.id))
-                task?.deadlineEpochMillis?.let {
-                    Text("Due " + DAY.format(Instant.ofEpochMilli(it).atZone(zone)),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                task?.listName?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                if (event?.repeats == true || task?.recurrenceJson != null) Text("Repeats")
-                event?.location?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                if (event != null && !event.allDay) EventTravel(event, host.events)
                 if (task != null) {
                     if (!item.preview) TaskCostRow(task)
                 } else {
@@ -439,6 +427,14 @@ private fun Details(
                     CostRow(eventCostItem(day, item.title), item.title, day, minute,
                         minute?.let { it + item.span.duration.toMinutes().toInt() })
                 }
+                task?.deadlineEpochMillis?.let {
+                    Text("Due " + DAY.format(Instant.ofEpochMilli(it).atZone(zone)),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                task?.listName?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (event?.repeats == true || task?.recurrenceJson != null) Text("Repeats")
+                event?.location?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (event != null && !event.allDay) EventTravel(event, host.events)
                 if (task != null && !item.done && !item.preview) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Auto-schedule", Modifier.weight(1f))

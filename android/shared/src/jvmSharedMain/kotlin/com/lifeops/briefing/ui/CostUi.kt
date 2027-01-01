@@ -1,6 +1,24 @@
 package com.lifeops.briefing.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -82,53 +100,60 @@ class CostHost(
 /** Null where there is nowhere to keep costs, and then none are shown. */
 val LocalCosts = compositionLocalOf<CostHost?> { null }
 
+/** The test tag of a budget field. */
+const val BUDGET_FIELD = "budget"
+
+private const val SAVE_PAUSE = 1_000L
+
 fun dollars(amount: Int) = if (amount < 0) "-$${-amount}" else "$$amount"
 
-/** "Budgeted $80 · Fun": what is set aside for this one, not for its whole category. */
-fun budgetedText(fit: CostFit): String = listOfNotNull(
-    "Budgeted ${dollars(fit.cost.dollars)}",
-    fit.cost.category.ifBlank { null },
-    if (fit.cost.paid) "paid" else "short".takeIf { fit.short },
-).joinToString(" · ")
-
-/** The amount budgeted for one event or task, to be read without looking for it; nothing when none is. */
+/** A wallet: marks the budget field, and opens the rest of what is kept about the cost. */
 @Composable
-fun BudgetedLine(item: String, modifier: Modifier = Modifier) {
-    val fit = LocalCosts.current?.fits?.firstOrNull { it.cost.item == item } ?: return
-    Text(
-        budgetedText(fit), modifier, style = MaterialTheme.typography.titleMedium,
-        color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-    )
-}
-
-/** "Category budget $100 · Available $35", the last red when short. */
-@Composable
-private fun Figures(fit: CostFit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        fit.budgeted?.let { Text("Category budget ${dollars(it)}", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        fit.available?.let {
-            Text("Available ${dollars(it)}", color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-        }
+private fun Wallet(color: Color) {
+    Canvas(Modifier.size(22.dp)) {
+        val line = Stroke(1.8.dp.toPx())
+        val corner = CornerRadius(3.dp.toPx())
+        drawRoundRect(color, Offset(size.width * .08f, size.height * .2f), Size(size.width * .84f, size.height * .64f), corner, line)
+        drawRoundRect(color, Offset(size.width * .6f, size.height * .4f), Size(size.width * .32f, size.height * .24f), corner, line)
     }
 }
 
-/** The cost of one event or task: its amount, the category that pays, and whether that is enough. */
+/**
+ * The budget of one event or task: a field that saves itself, and behind its
+ * icon the category that pays, what is left there and what was spent.
+ */
 @Composable
 fun CostRow(item: String, title: String, day: LocalDate, minute: Int? = null, endMinute: Int? = null) {
+    // Its own state per item, so that leaving one saves to that one.
+    key(item) { CostFields(item, title, day, minute, endMinute) }
+}
+
+@Composable
+private fun CostFields(item: String, title: String, day: LocalDate, minute: Int?, endMinute: Int?) {
     val host = LocalCosts.current ?: return
     val saved = host.values[costKey(item)]?.takeIf { it.isNotEmpty() }?.let { PlannedCost.decode(item, it) }
-    var open by remember(item) { mutableStateOf(false) }
-    var amount by remember(item, saved) { mutableStateOf(saved?.dollars?.toString().orEmpty()) }
-    var category by remember(item, saved) { mutableStateOf(saved?.category.orEmpty()) }
-    var paid by remember(item, saved) { mutableStateOf(saved?.paid == true) }
-    var budget by remember(item, category) { mutableStateOf("") }
+    var open by remember { mutableStateOf(false) }
+    var base by remember { mutableStateOf(saved) }
+    var amount by remember { mutableStateOf(saved?.dollars?.toString().orEmpty()) }
+    var category by remember { mutableStateOf(saved?.category.orEmpty()) }
+    var paid by remember { mutableStateOf(saved?.paid == true) }
+    var suggested by remember { mutableStateOf(saved?.suggested) }
+    var budget by remember(category) { mutableStateOf("") }
+    // A value arriving from elsewhere replaces only what was not edited here.
+    if (saved != base) {
+        if (amount == base?.dollars?.toString().orEmpty()) amount = saved?.dollars?.toString().orEmpty()
+        if (category == base?.category.orEmpty()) category = saved?.category.orEmpty()
+        if (paid == (base?.paid == true)) paid = saved?.paid == true
+        suggested = saved?.suggested
+        base = saved
+    }
     var choosing by remember { mutableStateOf(false) }
-    var typing by remember(item) { mutableStateOf(false) }
-    var estimate by remember(item) { mutableStateOf<CostGuess?>(null) }
-    var suggested by remember(item, saved) { mutableStateOf(saved?.suggested) }
-    var status by remember(item) { mutableStateOf("") }
+    var typing by remember { mutableStateOf(false) }
+    var estimate by remember { mutableStateOf<CostGuess?>(null) }
+    var status by remember { mutableStateOf("") }
     var history by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
 
     val hand = handBudgets(host.values)
     val names = (host.money.map { it.name } + hand.keys).distinctBy { it.lowercase() }
@@ -144,11 +169,26 @@ fun CostRow(item: String, title: String, day: LocalDate, minute: Int? = null, en
         if (draft != null) put(costChange(draft).first, costChange(draft).second)
         if (typedBudget != null && !fromYnab) budgetChange(category, typedBudget).let { put(it.first, it.second) }
     }
+    val edited = amount != base?.dollars?.toString().orEmpty() || category.trim() != base?.category.orEmpty() ||
+        paid != (base?.paid == true) || typedBudget != null
+
+    // What leaving would save; an emptied field removes the cost. A value, not a
+    // function reference: those compare equal, and the first one would be kept.
+    val pending: Map<String, String>? = when {
+        !edited -> null
+        draft != null -> changes
+        amount.isEmpty() && saved != null -> mapOf(costKey(item) to "")
+        else -> null
+    }
+    val latest by rememberUpdatedState(pending)
+    val change by rememberUpdatedState(host.change)
+    // After a pause, and on leaving. An emptied field waits for the leaving, as it may be retyped.
+    LaunchedEffect(pending) { delay(SAVE_PAUSE); if (draft != null) pending?.let(change) }
+    DisposableEffect(Unit) { onDispose { latest?.let(change) } }
     val past = remember(host.values, item, title) { historyEstimate(host.values, item, title) }
 
     /** The user's own history first; the model only where there is none. */
     fun propose() {
-        open = true
         status = ""
         val ask = host.ask
         if (past != null) estimate = past
@@ -163,39 +203,32 @@ fun CostRow(item: String, title: String, day: LocalDate, minute: Int? = null, en
         }
     }
 
-    @Composable
-    fun Sparkle() {
-        if (past == null && host.ask == null) return
-        TextButton(onClick = ::propose) { Text("✨ Estimate") }
-    }
-
-    if (saved == null && !open) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { open = true }) { Text("Add cost") }
-            Sparkle()
-        }
-        return
-    }
     // What it will look like once saved.
     val fit = draft?.takeIf { it.category.isNotEmpty() }?.let {
         costFits(host.values + changes, host.tasks, host.money, host.today).firstOrNull { it.cost.item == item }
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { open = !open }, Modifier.semantics { contentDescription = "Budget" }) {
+                Wallet(if (fit?.short == true) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+            }
             OutlinedTextField(
-                amount, { amount = it.filter(Char::isDigit).take(7) }, label = { Text("Cost $") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f),
+                amount, { amount = it.filter(Char::isDigit).take(7) }, singleLine = true, prefix = { Text("$") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { pending?.let(host.change); focus.clearFocus() }),
+                modifier = Modifier.width(160.dp).testTag(BUDGET_FIELD),
             )
-            Box(Modifier.weight(1f)) {
-                if (typing || names.isEmpty()) {
-                    OutlinedTextField(category, { category = it.take(60) }, label = { Text("Category") }, singleLine = true)
-                } else {
-                    TextButton(onClick = { choosing = true }) { Text(category.ifEmpty { "Category" }) }
-                    DropdownMenu(choosing, onDismissRequest = { choosing = false }) {
-                        names.forEach { DropdownMenuItem(text = { Text(it) }, onClick = { category = it; choosing = false }) }
-                        DropdownMenuItem(text = { Text("New") }, onClick = { category = ""; typing = true; choosing = false })
-                    }
+        }
+        if (!open) return@Column
+        Box {
+            if (typing || names.isEmpty()) {
+                OutlinedTextField(category, { category = it.take(60) }, label = { Text("Category") }, singleLine = true)
+            } else {
+                TextButton(onClick = { choosing = true }) { Text(category.ifEmpty { "Category" }) }
+                DropdownMenu(choosing, onDismissRequest = { choosing = false }) {
+                    names.forEach { DropdownMenuItem(text = { Text(it) }, onClick = { category = it; choosing = false }) }
+                    DropdownMenuItem(text = { Text("New") }, onClick = { category = ""; typing = true; choosing = false })
                 }
             }
         }
@@ -213,10 +246,6 @@ fun CostRow(item: String, title: String, day: LocalDate, minute: Int? = null, en
             }
         }
         if (status.isNotEmpty()) Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (past == null && host.ask != null) {
-            Text("✨ sends name, date, categories", style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
         saved?.let { SpentLine(it) }
         if (category.isNotBlank() && !fromYnab) {
             val current = hand.entries.firstOrNull { it.key.equals(category.trim(), ignoreCase = true) }?.value
@@ -226,17 +255,12 @@ fun CostRow(item: String, title: String, day: LocalDate, minute: Int? = null, en
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
         }
-        fit?.let { Figures(it) }
+        fit?.available?.let {
+            Text("${dollars(it)} left", color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             FilterChip(paid, onClick = { paid = !paid }, label = { Text("Paid") })
-            TextButton(
-                enabled = draft != null && category.isNotBlank() && (saved != draft || typedBudget != null),
-                onClick = { host.change(changes) },
-            ) { Text("Save cost") }
-            if (saved != null) TextButton(onClick = { host.change(mapOf(costKey(item) to "")); open = false }) { Text("Remove") }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Sparkle()
+            if (past != null || host.ask != null) TextButton(onClick = ::propose) { Text("✨ Estimate") }
             if (costHistory(host.values, host.today).isNotEmpty()) {
                 TextButton(onClick = { history = true }) { Text("History") }
             }
