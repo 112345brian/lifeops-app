@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.availability.dependencyIds
+import androidx.compose.runtime.mutableIntStateOf
 import com.lifeops.briefing.ui.Way
 import com.lifeops.briefing.ui.Planned
 import com.lifeops.briefing.ui.allTagNames
@@ -73,6 +75,15 @@ internal fun TaskEditorHost(
     var session by remember { mutableStateOf<Pair<SyncTask, Boolean>?>(null) }
     var way by remember { mutableStateOf<Way?>(null) }
     val past = tasks.map { it.toPastTask() }
+    // Set by the round button: after the save, start another instead of closing.
+    var again by remember { mutableStateOf(false) }
+    var round by remember { mutableIntStateOf(0) }
+    fun finish() {
+        if (!again) return onClose()
+        again = false
+        // After a saved task comes one that waits for it; after a new one, a blank form.
+        if (edited != null) onAddNext(edited.id) else round++
+    }
     FloatingPanel(onDismiss = onClose) {
         // Files dropped anywhere on a task's screen are attached to it.
         val drop = edited?.let { task -> breakdowns?.let { attachmentDrop(task.id, it) } } ?: Modifier
@@ -80,7 +91,6 @@ internal fun TaskEditorHost(
             TaskPanel(
                 task, tasks, commands, now, verdicts[task.id], timers[task.id], breakdowns,
                 onSession = { running -> session = task to running },
-                onAddNext = { onAddNext(task.id) },
                 waysOut = {
                     verdicts[task.id]?.takeIf { !task.completed && it.short }?.let {
                         WaysOutButtons(task.id, limits[task.id], onWay = { if (it is Way.Delete) { onClose(); if (onDelete == null) commands?.delete(it.id) else onDelete(it) } else way = it }, onBreakDown = {})
@@ -91,13 +101,24 @@ internal fun TaskEditorHost(
         Box(drop) {
             val spark = edited?.takeIf { !it.completed }?.let { task -> breakdowns?.let { host -> { host.actions(task.id).askTotal() } } }
             // Keyed, so a form opened from a task does not keep that task's fields.
-            key(edited?.id, follows?.id, at) {
+            key(edited?.id, follows?.id, at, round) {
+                // Timing is offered for a task that can be worked on now.
+                val timing = edited?.takeIf { task ->
+                    !task.completed && task.earliestStartEpochMillis <= now.toEpochMilli() &&
+                        dependencyIds(task.dependenciesJson).none { id -> tasks.any { it.id == id && !it.completed } }
+                }?.let { task ->
+                    listOfNotNull(
+                        ("Start timer" to { commands?.startTimer(task.id); Unit }).takeIf { timers[task.id] == null },
+                        ("Fix time" to { session = task to false }).takeIf { timers[task.id] == null && lastSession(task.spentJson) != null },
+                        "Log 15 min" to { commands?.logTime(task.id, 15); Unit },
+                    )
+                }.orEmpty()
                 TaskForm(edited, past, hours.sets, allTagNames(tasks), onClose = onClose, panel = panel, spark = spark,
-                    scheduled = scheduled, canBreakDown = breakdowns != null, follows = follows,
-                    tasks = tasks, events = events, at = at,
+                    scheduled = scheduled, canBreakDown = breakdowns != null, follows = follows.takeIf { round == 0 },
+                    tasks = tasks, events = events, at = at.takeIf { round == 0 },
+                    another = { again = it }, menu = timing, onEventAdded = ::finish,
                     deleteLater = if (edited == null || onDelete == null) null else ({ onClose(); onDelete(Way.Delete(edited.id)) }),
                 ) { saved ->
-                    onClose()
                     if (edited == null) {
                         commands?.add(saved.title, saved.minutes, saved.due, saved.priority, saved.kind, saved.recurrenceJson,
                             saved.availableFrom.orEmpty(), saved.tags.ifEmpty { listOfNotNull(inTag) }, saved.extras)
@@ -105,6 +126,8 @@ internal fun TaskEditorHost(
                         commands?.edit(edited.id, saved.title, saved.minutes, saved.due, saved.priority, saved.kind,
                             saved.availableFrom, saved.tags, saved.extras)
                     }
+                    // A menu action is not the form's Save, so nothing follows it.
+                    if (saved.extras.action != null) onClose() else finish()
                 }
             }
         }

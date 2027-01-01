@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.material3.Icon
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.FlowRow
@@ -83,10 +84,11 @@ fun BreakdownPanel(
     var entry by remember { mutableStateOf("") }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row {
-            TextButton(onClick = actions::breakDown) { Text("Break down") }
-            TextButton(onClick = { open = !open }) {
-                Text(if (attachments.isEmpty()) "Attach" else "Attached (${attachments.size})")
+            IconButton(onClick = actions::breakDown) { Icon(FormIcons.Split, contentDescription = "Break down") }
+            IconButton(onClick = { open = !open }) {
+                Icon(FormIcons.Attach, contentDescription = "Attachments")
             }
+            if (attachments.isNotEmpty()) Text("${attachments.size}", Modifier.align(Alignment.CenterVertically))
         }
         if (open) {
             attachments.forEach { row ->

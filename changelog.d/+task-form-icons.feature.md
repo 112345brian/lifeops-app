@@ -1,0 +1,1 @@
+The task form keeps tags, notes, repeat, waits for, location and other options behind icons, has a "save and add another" button, lets a due time be set straight away, and leaves timing in the menu. New tasks keep 5 minutes free before and after unless the default buffer is changed. Budgets belong to events only.

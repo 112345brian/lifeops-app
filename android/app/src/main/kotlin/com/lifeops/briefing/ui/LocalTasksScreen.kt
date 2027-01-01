@@ -564,12 +564,12 @@ internal fun DateButton(value: LocalDate?, empty: String, plain: Boolean = false
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TimeButton(value: LocalTime, plain: Boolean = false, onPick: (LocalTime) -> Unit) {
+internal fun TimeButton(value: LocalTime?, plain: Boolean = false, onPick: (LocalTime) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    val label = @Composable { Text(value.format(DateTimeFormatter.ofPattern("h:mm a"))) }
+    val label = @Composable { Text(value?.format(DateTimeFormatter.ofPattern("h:mm a")) ?: "Time") }
     if (plain) TextButton(onClick = { open = true }) { label() } else OutlinedButton(onClick = { open = true }) { label() }
     if (open) {
-        val state = rememberTimePickerState(value.hour, value.minute)
+        val state = rememberTimePickerState((value?.hour ?: 17), (value?.minute ?: 0))
         AlertDialog(
             onDismissRequest = { open = false },
             confirmButton = {

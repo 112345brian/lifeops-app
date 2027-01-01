@@ -330,15 +330,6 @@ private fun CostHistory(onClose: () -> Unit) {
     )
 }
 
-/** A task's own date, as its cost follows it. */
-@Composable
-fun TaskCostRow(task: SyncTask) {
-    val host = LocalCosts.current ?: return
-    val zone = ZoneId.systemDefault()
-    val at = task.pinned.firstOrNull()?.start ?: task.deadlineEpochMillis?.let(Instant::ofEpochMilli)
-    CostRow(taskCostItem(task.id), task.title, at?.atZone(zone)?.toLocalDate() ?: host.today)
-}
-
 /** A day's planned spending under its date in the calendar, red when short. */
 @Composable
 fun DayCostMark(day: LocalDate, modifier: Modifier = Modifier) {

@@ -12,7 +12,6 @@ import com.lifeops.briefing.ui.LocalTags
 import com.lifeops.briefing.ui.allTagNames
 import com.lifeops.briefing.ui.colourOf
 import com.lifeops.briefing.ui.LimitLine
-import com.lifeops.briefing.ui.TaskCostRow
 import com.lifeops.briefing.ui.Crossing
 import com.lifeops.briefing.ui.crossing
 import com.lifeops.briefing.ui.taskSections
@@ -398,7 +397,6 @@ internal fun TaskPanel(
     /** Opens "Part done" when true, else "Fix time". */
     onSession: (Boolean) -> Unit,
     /** Adds a task that waits for this one. */
-    onAddNext: () -> Unit = {},
     /** Ways to fix a task that does not fit, under its verdict. */
     waysOut: @Composable () -> Unit = {},
 ) {
@@ -434,20 +432,12 @@ internal fun TaskPanel(
                     commands?.edit(task.id, task.title, null, task.deadlineEpochMillis?.let { dueText(it) }.orEmpty(),
                         task.priority, task.kind.orEmpty(), "", task.tags)
                 }) { Text("Available now") }
-            } else {
-                if (started != null) {
-                    OutlinedButton(onClick = { commands?.stopTimer(task.id, null, null) }) { Text("Stop") }
-                    OutlinedButton(onClick = { onSession(true) }) { Text("Part done") }
-                } else if (!done) {
-                    OutlinedButton(onClick = { commands?.startTimer(task.id) }) { Text("Start") }
-                }
-                if (started == null && lastSession(task.spentJson) != null) {
-                    TextButton(onClick = { onSession(false) }) { Text("Fix time") }
-                }
-                if (!done) TextButton(onClick = { commands?.logTime(task.id, 15) }) { Text("Log 15 min") }
+            } else if (started != null) {
+                // Timing starts from the menu; while it runs, this is where it ends.
+                OutlinedButton(onClick = { commands?.stopTimer(task.id, null, null) }) { Text("Stop") }
+                OutlinedButton(onClick = { onSession(true) }) { Text("Part done") }
             }
         }
-        TaskCostRow(task)
         TaskBreakdown(task, learning.plan(task),
             change = { commands?.change(task.id, it) },
             finish = { commands?.finishItem(task.id, it) },
@@ -456,6 +446,5 @@ internal fun TaskPanel(
         if (!done) {
             breakdowns?.let { DesktopBreakdown(task, it) }
         }
-        if (!done) TextButton(onClick = onAddNext) { Text("Add next") }
     }
 }

@@ -72,6 +72,28 @@ class TaskEditorStateTest {
         idle()
     }
 
+    /** Presses a section's icon. */
+    private fun FormHost.open(part: String) {
+        nodes(this).first { node -> node.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(part) == true }
+            .config[SemanticsActions.OnClick].action!!.invoke()
+        idle()
+    }
+
+    @Test
+    fun `the round button asks for another, the bar does not`() {
+        val asked = mutableListOf<Boolean>()
+        var saved = 0
+        FormHost.content = { TaskEditor(null, busy = false, onBadInput = {}, onClose = {}, another = { asked += it }) { saved++ } }
+        val host = Robolectric.buildActivity(FormHost::class.java).setup().get()
+        idle()
+        host.field().config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("Essay"))
+        idle()
+        host.open("Save and add another")
+        host.press("Add")
+        assertEquals(listOf(true, false), asked)
+        assertEquals(2, saved)
+    }
+
     @Test
     fun `what is typed survives a rotation`() {
         FormHost.content = { TaskEditor(null, busy = false, onBadInput = {}, onClose = {}) {} }
@@ -120,13 +142,14 @@ class TaskEditorStateTest {
         val host = Robolectric.buildActivity(FormHost::class.java).setup().get()
         idle()
         assertEquals(true, host.field().config.getOrNull(SemanticsProperties.Focused))
-        for (shown in listOf("Task name", "I need", "during", "Due by", "Priority", "Waits for", "Add")) {
+        for (shown in listOf("Task name", "I need", "during", "Due by", "Priority", "Add")) {
             assertTrue(shown, host.has(shown))
         }
-        val folded = listOf("Repeat", "Splittable", "Buffer before", "Location")
+        val folded = listOf("Repeat", "Splittable", "Buffer before", "Location", "Waits for", "Notes", "Colour", "Kind")
         for (label in folded) assertTrue(label, !host.has(label))
-        host.press("More options")
-        for (label in folded) assertTrue(label, host.has(label))
+        for (part in listOf("Notes", "Repeat", "Waits for", "Location", "More options")) host.open(part)
+        for (label in folded - listOf("Colour", "Kind")) assertTrue(label, host.has(label))
+        assertTrue(!host.has("Colour") && !host.has("Kind"))
     }
 
     @Test

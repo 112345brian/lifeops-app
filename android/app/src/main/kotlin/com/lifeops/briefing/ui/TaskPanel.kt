@@ -41,8 +41,6 @@ internal interface TaskPanelActions {
     fun log15()
     /** The next Pomodoro block, after a break. */
     fun nextBlock()
-    /** Adds a task that waits for this one. */
-    fun addNext()
     fun change(edit: (SyncTask) -> SyncTask)
     fun finishItem(item: String)
     fun undoBreakdown()
@@ -108,25 +106,22 @@ internal fun TaskPanel(
                 Text(waitingWords(ids) { id -> tasks.find { it.id == id }?.title }, style = MaterialTheme.typography.bodySmall)
             }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!later) {
-                if (started != null) {
-                    OutlinedButton(enabled = !busy, onClick = actions::stop) { Text("Stop") }
-                    OutlinedButton(enabled = !busy, onClick = actions::partDone) { Text("Part done") }
-                } else if (!done) {
-                    OutlinedButton(enabled = !busy, onClick = actions::start) { Text("Start") }
-                }
-                if (started == null && lastSession(task.spentJson) != null) {
-                    TextButton(enabled = !busy, onClick = actions::fixTime) { Text("Fix time") }
-                }
-                if (!done) TextButton(enabled = !busy, onClick = actions::log15) { Text("Log 15 min") }
-            }
+        // Timing starts from the menu; while it runs, this is where it ends.
+        if (!later && started != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(enabled = !busy, onClick = actions::stop) { Text("Stop") }
+            OutlinedButton(enabled = !busy, onClick = actions::partDone) { Text("Part done") }
         }
-        TaskCostRow(shared)
         TaskBreakdown(shared, learning.plan(shared), change = actions::change, finish = actions::finishItem,
             unbreak = actions::undoBreakdown)
         // Files and notes can be added before the task can be started.
         if (!done) extras()
-        if (!done) TextButton(onClick = actions::addNext) { Text("Add next") }
     }
 }
+
+/** The timing entries of a saved task's menu. */
+internal fun timingMenu(task: OwnedTaskEntity, later: Boolean, started: Long?, actions: TaskPanelActions): List<Pair<String, () -> Unit>> =
+    if (later || task.completed) emptyList() else listOfNotNull(
+        ("Start timer" to actions::start).takeIf { started == null },
+        ("Fix time" to actions::fixTime).takeIf { started == null && lastSession(task.spentJson) != null },
+        "Log 15 min" to actions::log15,
+    )

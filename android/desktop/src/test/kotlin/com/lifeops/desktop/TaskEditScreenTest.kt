@@ -99,12 +99,25 @@ class TaskEditScreenTest {
     }
 
     @Test
-    fun `an open task can be worked on`() = runComposeUiTest {
-        setContent { PlanInline { Panel(task) } }
-        for (label in listOf("Start", "Log 15 min")) press(label)
-        onNodeWithText("Add next").assertExists()
-        onNodeWithText("Steps").assertExists()
+    fun `timing an open task starts from its menu`() = runComposeUiTest {
+        setContent { PlanInline {
+            LifeOpsTheme { Surface { TasksPage(listOf(task, other), commands, WorkHours(Duration.ofHours(3)), now) } }
+        } }
+        press("Laundry")
+        for (label in listOf("Start timer", "Log 15 min")) {
+            onNodeWithContentDescription("More actions").performClick()
+            waitForIdle()
+            onNodeWithText(label).performClick()
+            waitForIdle()
+        }
         assertEquals(listOf("start local:1", "log local:1 15"), calls)
+    }
+
+    @Test
+    fun `the panel shows no timing buttons until a timer runs`() = runComposeUiTest {
+        setContent { PlanInline { Panel(task.copy(spentJson = """{"log:1:a":60000}""")) } }
+        for (label in listOf("Start", "Log 15 min", "Fix time", "Add next", "Stop")) onNodeWithText(label).assertDoesNotExist()
+        onNodeWithContentDescription("Subtasks").assertExists()
     }
 
     @Test
@@ -115,14 +128,6 @@ class TaskEditScreenTest {
         press("Part done")
         assertEquals(listOf("stop local:1"), calls)
         assertEquals(listOf(true), sessions)
-    }
-
-    @Test
-    fun `the last session's time can be fixed`() = runComposeUiTest {
-        val sessions = mutableListOf<Boolean>()
-        setContent { PlanInline { Panel(task.copy(spentJson = """{"log:1:a":60000}"""), sessions = sessions) } }
-        press("Fix time")
-        assertEquals(listOf(false), sessions)
     }
 
     @Test

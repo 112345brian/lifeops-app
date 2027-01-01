@@ -100,16 +100,3 @@ fun EveryStepper(every: Int, unit: String, onChange: (Int) -> Unit) {
         Text(if (every == 1) unit else "${unit}s")
     }
 }
-
-/** Shows or hides the rest of the form, saying what is set in there while hidden. */
-@Composable
-fun MoreButton(more: Boolean, repeat: String?, start: String?, waits: List<String>, read: Boolean, onClick: () -> Unit) {
-    val hidden = if (more) emptyList() else listOfNotNull(
-        repeat, start?.let { "From $it" }, waits.takeIf { it.isNotEmpty() }?.let { "Waits for " + it.joinToString(", ") },
-    )
-    ReadTint(read && !more) {
-        TextButton(onClick = onClick) {
-            Text((listOf(if (more) "Fewer options" else "More options") + hidden).joinToString(" \u00B7 "))
-        }
-    }
-}

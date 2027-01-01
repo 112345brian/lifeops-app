@@ -53,7 +53,6 @@ class TaskPanelTest {
         override fun fixTime() { calls += "fix" }
         override fun log15() { calls += "log" }
         override fun nextBlock() { calls += "next" }
-        override fun addNext() { calls += "add next" }
         override fun change(edit: (SyncTask) -> SyncTask) { calls += "change" }
         override fun finishItem(item: String) { calls += "item $item" }
         override fun undoBreakdown() { calls += "unbreak" }
@@ -113,15 +112,15 @@ class TaskPanelTest {
     }
 
     @Test
-    fun `an open task can be worked on`() {
-        val screen = show(task)
-        for (label in listOf("Start", "Log 15 min")) screen.press(label)
+    fun `an open task is timed from its menu, not from buttons on the panel`() {
+        val menu = timingMenu(task, later = false, started = null, actions = actions)
+        assertEquals(listOf("Start timer", "Log 15 min"), menu.map { it.first })
+        menu.forEach { it.second() }
         assertEquals(listOf("start", "log"), calls)
-        // The header checkbox and the menu finish and delete; the panel does not repeat them.
-        assertFalse(screen.has("Done"))
-        assertFalse(screen.has("Delete"))
-        for (label in listOf("Add next", "Steps", "Attachments")) assertTrue(label, screen.has(label))
-        assertFalse(screen.has("Edit"))
+        assertTrue(timingMenu(task, later = true, started = null, actions = actions).isEmpty())
+        val screen = show(task)
+        for (label in listOf("Start", "Log 15 min", "Add next", "Done", "Delete", "Edit")) assertFalse(label, screen.has(label))
+        assertTrue(screen.has("Attachments"))
     }
 
     @Test
@@ -178,7 +177,7 @@ class TaskPanelTest {
             task.copy(spentJson = """{"log:1:a":60000}"""),
             block = Pomodoro.Block(task.id, working = false, endsAt = millis + 60_000),
         )
-        screen.press("Fix time")
+        timingMenu(task.copy(spentJson = """{"log:1:a":60000}"""), false, null, actions).first { it.first == "Fix time" }.second()
         screen.press("Start now")
         assertEquals(listOf("fix", "next"), calls)
     }

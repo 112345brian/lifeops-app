@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.scheduling.bufferChange
 import com.lifeops.briefing.attach.TOTAL
 import com.lifeops.briefing.ai.SUGGESTION_FILE_NAME
 import com.lifeops.briefing.data.NextTask
@@ -131,6 +132,7 @@ class WatcherTest {
 
     @Test
     fun `an answer to a request is about the task asked about, or the plan`() {
+        store.changeHours(bufferChange(0))
         twoTasks()
         poll()
         val id = store.list().tasks.first().id

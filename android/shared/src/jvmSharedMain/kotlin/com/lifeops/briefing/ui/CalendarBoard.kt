@@ -419,9 +419,7 @@ private fun Details(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 val start = item.span.start.atZone(zone)
                 Text(DAY.format(start) + if (item.allDay) "" else " · " + timeRange(item.span, zone))
-                if (task != null) {
-                    if (!item.preview) TaskCostRow(task)
-                } else {
+                if (task == null) {
                     val day = start.toLocalDate()
                     val minute = if (item.allDay) null else start.hour * 60 + start.minute
                     CostRow(eventCostItem(day, item.title), item.title, day, minute,

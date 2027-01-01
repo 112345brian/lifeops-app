@@ -50,11 +50,16 @@ class TaskFormDependenciesTest {
         waitForIdle()
     }
 
+    private fun ComposeUiTest.open(part: String) {
+        onNodeWithContentDescription(part).performScrollTo().performClick()
+        waitForIdle()
+    }
+
     @Test
     fun `a new task can be made to wait, found by searching`() = runComposeUiTest {
         form(null, listOf(first, third))
         onNode(hasSetTextAction() and hasText("Task name")).performTextInput("Sand the gate")
-        press("More options")
+        open("Waits for")
         onNodeWithContentDescription("Add a task to wait for").performScrollTo().performClick()
         waitForIdle()
         onNode(hasSetTextAction() and hasText("Search tasks")).performTextInput("paint")
@@ -77,7 +82,7 @@ class TaskFormDependenciesTest {
     @Test
     fun `a choice that would loop is not offered`() = runComposeUiTest {
         form(first, listOf(first, second))
-        press("More options")
+        open("Waits for")
         onNodeWithText("Waits for").assertExists()
         onAllNodesWithContentDescription("Add a task to wait for").assertCountEquals(0)
     }
@@ -85,7 +90,7 @@ class TaskFormDependenciesTest {
     @Test
     fun `with nothing to wait for nothing is offered`() = runComposeUiTest {
         form(null, emptyList())
-        press("More options")
+        open("Waits for")
         onNodeWithText("Waits for").assertExists()
         onAllNodesWithContentDescription("Add a task to wait for").assertCountEquals(0)
     }

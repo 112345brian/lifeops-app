@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.scheduling.bufferChange
 import com.lifeops.briefing.tasks.todayTasks
 import com.lifeops.briefing.scheduling.including
 import com.lifeops.briefing.scheduling.weekChange
@@ -44,7 +45,7 @@ class TaskStoreTest {
     private fun store(name: String) = TaskStore(File(root, name), { clock++ }, ZoneId.of("UTC"))
 
     private val server = McpServer(
-        store("mcp"), { WorkHours(Duration.ofHours(2)) }, { Instant.parse("2027-01-04T09:00:00Z") }, ZoneId.of("UTC"),
+        store("mcp").also { it.changeHours(bufferChange(0), at = 1) }, { WorkHours(Duration.ofHours(2)) }, { Instant.parse("2027-01-04T09:00:00Z") }, ZoneId.of("UTC"),
         phone = { phone },
     )
     private var phone: PhoneSnapshot? = null
@@ -107,12 +108,20 @@ class TaskStoreTest {
     }
 
     @Test
+    fun `a new task keeps five minutes free each side until set otherwise`() {
+        val store = store("buffers")
+        assertEquals(5 to 5, store.add("Read", 30).let { it.bufferBeforeMinutes to it.bufferAfterMinutes })
+        store.changeHours(bufferChange(0))
+        assertEquals(0 to 0, store.add("Write", 30).let { it.bufferBeforeMinutes to it.bufferAfterMinutes })
+    }
+
+    @Test
     fun `the watcher's plan stays in the set hours around an event`() {
         val zone = ZoneId.of("UTC")
         val now = Instant.parse("2027-01-04T05:00:00Z")
         clock = now.toEpochMilli()
         val desk = store("plan")
-        desk.changeHours(nameChange("main", "Hours") + weekChange("main", "mon 06:00-08:00; mon 09:00-12:00") + defaultChange("main"))
+        desk.changeHours(nameChange("main", "Hours") + weekChange("main", "mon 06:00-08:00; mon 09:00-12:00") + defaultChange("main") + bufferChange(0))
         desk.add("Report", 180)
         val event = CalendarEvent("Class", TimeSpan(Instant.parse("2027-01-04T07:00:00Z"),
             Instant.parse("2027-01-04T10:00:00Z")), allDay = false, busy = true)

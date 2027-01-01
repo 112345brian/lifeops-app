@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -91,7 +93,7 @@ fun TaskBreakdown(
                     })
                 }
             }
-            TextButton(onClick = { setting = true }) { Text("Steps") }
+            IconButton(onClick = { setting = true }) { Icon(FormIcons.Subtasks, contentDescription = "Subtasks") }
             if (task.shape == null && plan.estimate.source != Source.APP) {
                 TextButton(onClick = { change(::useSuggestion) }) { Text("Use suggestion") }
             }
@@ -127,11 +129,11 @@ private fun BreakdownDialog(task: SyncTask, plan: Plan, close: () -> Unit, chang
     val number = count.trim().toIntOrNull()?.takeIf { it in 1..com.lifeops.briefing.MAX_ITEMS }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Steps") },
+        title = { Text("Subtasks") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOfNotNull((null to "Plain").takeIf { task.shape == null }, STEPS to "Steps", UNITS to "Items").forEach { (value, label) ->
+                    listOfNotNull((null to "None").takeIf { task.shape == null }, STEPS to "List", UNITS to "Count").forEach { (value, label) ->
                         FilterChip(selected = shape == value, onClick = { shape = value }, label = { Text(label) })
                     }
                 }

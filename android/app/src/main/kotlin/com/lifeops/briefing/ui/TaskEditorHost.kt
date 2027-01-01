@@ -1,5 +1,9 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.data.isAvailable
+import com.lifeops.briefing.data.ownedWaiting
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
@@ -96,7 +100,6 @@ internal fun TaskEditorHost(
         override fun fixTime() { fixing = current }
         override fun log15() = command { repository.recordProgress(current.id, Duration.ofMinutes(15).toMillis()) }
         override fun nextBlock() = command { Pomodoro.next(context, repository) }
-        override fun addNext() = onAddNext(current.id)
         override fun change(edit: (SyncTask) -> SyncTask) = command { repository.change(current.id, edit) }
         override fun undoBreakdown() = command {
             repository.unbreak(current.id, TaskSync.estimateBeforeBreakdown(context, current.id))
@@ -112,8 +115,23 @@ internal fun TaskEditorHost(
         }
     }
 
+    // Set by the round button: after the save, start another instead of closing.
+    var again by remember { mutableStateOf(false) }
+    var round by remember { mutableIntStateOf(0) }
+    fun saved() {
+        if (!again) return onClose()
+        again = false
+        // After a saved task comes one that waits for it; after a new one, a blank form.
+        if (task != null) onAddNext(task.id) else round++
+    }
+
     TaskDrawer(onClose) {
-        TaskEditor(task, busy, past = past, onBadInput = {}, onClose = onClose,
+        key(round) {
+        TaskEditor(task, busy, past = past, onBadInput = {}, onClose = onClose, another = { again = it },
+            menu = live?.let { current ->
+                val later = !current.isAvailable(now.toEpochMilli(), ownedWaiting(tasks))
+                timingMenu(current, later, timers[current.id], actions(current))
+            }.orEmpty(),
             spark = live?.takeIf { !it.completed && PhoneCloud.isOn(context) }?.let { current ->
                 { scope.launch { PhoneAsks.send(context, current.id, breakdown = true, estimate = true) }; Unit }
             },
@@ -123,18 +141,19 @@ internal fun TaskEditorHost(
                 TaskPanel(current, tasks, now, verdicts[current.id], timers[current.id], block, busy,
                     limit = limits[current.id], onLimit = onOpenLimit, actions = actions(current),
                     extras = { PhoneBreakdown(current.toSync(), repository) })
-            } }, follows = follows, tasks = tasks, at = at,
+            } }, follows = follows.takeIf { round == 0 }, tasks = tasks, at = at.takeIf { round == 0 },
             deleteLater = if (task == null || onDelete == null) null else ({ onDelete(task) }),
             onEventAdded = {
                 Toast.makeText(context, "Added", Toast.LENGTH_SHORT).show()
-                onClose()
+                saved()
             }) { draft ->
             // The form stays, with what was typed, until the save has worked.
             command {
                 if (task == null) announceAdded(context, createTask(context, repository, draft, inTag).id)
                 else saveEdit(db, repository, task, draft, zone)
-                onClose()
+                saved()
             }
+        }
         }
     }
     portion?.let { shown ->

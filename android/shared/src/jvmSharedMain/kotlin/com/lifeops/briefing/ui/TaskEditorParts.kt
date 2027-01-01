@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -152,7 +154,6 @@ fun EventFields(
                 }
             }
         }
-        EventTagChips(draft, onChange)
         SwitchRow("All day", draft.allDay) { onChange(draft.copy(allDay = it)) }
         // A new start keeps the length.
         fun move(to: LocalDateTime) = onChange(draft.copy(start = to, end = to.plus(Duration.between(draft.start, draft.end))))
@@ -188,7 +189,7 @@ fun EventFields(
 }
 
 @Composable
-private fun EventTagChips(draft: EventDraft, onChange: (EventDraft) -> Unit) {
+internal fun EventTagChips(draft: EventDraft, onChange: (EventDraft) -> Unit) {
     val known = LocalTags.current
     TagChips(draft.tags, known.map { it.name }) { name, on ->
         val tags = if (on) (draft.tags + name).distinct() else draft.tags - name
@@ -210,12 +211,14 @@ fun PanelMenu(
     autoIgnore: Boolean?, onAutoIgnore: (Boolean) -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit,
     /** Null where no calendar can take an event. */
     onConvert: (() -> Unit)? = null,
+    extra: List<Pair<String, () -> Unit>> = emptyList(),
 ) {
     var open by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(false) }
     Box {
         TextButton(onClick = { open = true }, Modifier.semantics { contentDescription = "More actions" }) { Text("\u22EE") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            extra.forEach { (label, act) -> DropdownMenuItem(text = { Text(label) }, onClick = { open = false; act() }) }
             DropdownMenuItem(text = { Text("Duplicate") }, onClick = { open = false; onDuplicate() })
             if (autoIgnore != null) DropdownMenuItem(
                 text = { Text(if (autoIgnore) "Turn auto-ignore off" else "Turn auto-ignore on") },
@@ -345,4 +348,30 @@ fun FloatingPanel(onDismiss: () -> Unit, content: @Composable () -> Unit) {
 fun EventDraft.tagged(chosen: List<String>, known: List<TagInfo>): EventDraft {
     val all = (tags + chosen).distinct()
     return copy(tags = all).lasting(tagMinutes(all, known))
+}
+
+/** What else a new event can take, each behind its icon. */
+@Composable
+fun EventExtras(
+    key: String?, draft: EventDraft, onDraft: (EventDraft) -> Unit, location: String, onLocation: (String) -> Unit,
+    budget: String, onBudget: (String) -> Unit,
+) {
+    val sections = listOfNotNull(
+        FormSection("tags", "Tags", FormIcons.Tag, draft.tags.isNotEmpty()),
+        FormSection("place", "Location", FormIcons.Place, location.isNotEmpty()),
+        FormSection("money", "Budget", FormIcons.Money, budget.isNotEmpty()).takeIf { LocalCosts.current != null },
+    )
+    val open = rememberOpenSections(key, sections)
+    SectionBar(sections, open)
+    val shown = sections.filter(open::shows).map { it.key }
+    if ("tags" in shown) FormCard { EventTagChips(draft, onDraft) }
+    if ("place" in shown) FormCard {
+        OutlinedTextField(location, onLocation, label = { Text("Location") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth())
+    }
+    if ("money" in shown) FormCard {
+        OutlinedTextField(budget, { onBudget(it.filter(Char::isDigit).take(7)) }, singleLine = true,
+            prefix = { Text("$") }, label = { Text("Budget") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+    }
 }
