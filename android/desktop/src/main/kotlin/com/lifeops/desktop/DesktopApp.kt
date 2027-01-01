@@ -1,5 +1,12 @@
 package com.lifeops.desktop
 
+import androidx.compose.runtime.CompositionLocalProvider
+import com.lifeops.briefing.lists.ListAction
+import com.lifeops.briefing.lists.cleanListName
+import com.lifeops.briefing.lists.listEdit
+import com.lifeops.briefing.lists.taskLists
+import com.lifeops.briefing.ui.ListsDialog
+import com.lifeops.briefing.ui.LocalTaskLists
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.ui.TodayCosts
 import com.lifeops.briefing.ui.TonightBudget
@@ -63,8 +70,6 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.key
 import com.lifeops.briefing.ui.SearchDialog
 import com.lifeops.briefing.ui.TaskView
-import com.lifeops.briefing.ui.listColour
-import com.lifeops.briefing.ui.listNames
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.NextTasksState
@@ -146,6 +151,8 @@ fun DesktopApp(
     onNewKey: () -> Unit = {},
     /** A change to the named scheduling hours or days off. */
     onHours: (Map<String, String>) -> Unit = {},
+    /** A list made, changed or deleted; see [ListAction]. */
+    onList: (ListAction) -> Unit = {},
     /** The watcher's latest suggestion, the sign's first page on Today. Nothing acts on it. */
     suggestion: String? = null,
     /** Routine windows changed here, by routine; shown until the phone's data is newer. */
@@ -181,12 +188,27 @@ fun DesktopApp(
     var found by remember { mutableStateOf(0) }
     var view by remember { mutableStateOf<TaskView>(TaskView.All) }
     var collapsed by remember { mutableStateOf(false) }
+    val lists = taskLists(shared.stored, shared.tasks.map { it.listName })
+    var editingLists by remember { mutableStateOf(false) }
+    LaunchedEffect(lists) {
+        if (listEdit(ListAction.Record, shared.stored, shared.tasks).settings.isNotEmpty()) onList(ListAction.Record)
+    }
     // The set being edited in Settings, and the limit a "short" verdict sent there.
     var openHours by remember { mutableStateOf<String?>(null) }
     var showLimit by remember { mutableStateOf<Limit?>(null) }
+    CompositionLocalProvider(LocalTaskLists provides lists) {
+    if (editingLists) ListsDialog(lists, shared.tasks, shared.hourSets, { action ->
+        // The page on show follows its list.
+        val shown = (view as? TaskView.Named)?.name
+        if (action is ListAction.Change && action.name == shown) {
+            view = TaskView.Named(cleanListName(action.newName) ?: action.name)
+        }
+        if (action is ListAction.Delete && action.name == shown) view = TaskView.All
+        onList(action)
+    }) { editingLists = false }
     Surface(modifier = Modifier.fillMaxSize()) {
         Row {
-            Sidebar(page, view, shared.tasks, collapsed, onCollapse = { collapsed = !collapsed },
+            Sidebar(page, view, collapsed, onEditLists = { editingLists = true }, onCollapse = { collapsed = !collapsed },
                 onSearch = { searching.value = true },
                 onPage = { opened = null; openHours = null; showLimit = null; onPage(it) },
                 onView = { opened = null; view = it; onPage(Page.TASKS) })
@@ -251,6 +273,7 @@ fun DesktopApp(
         found++
         onPage(Page.TASKS)
     }
+    }
 }
 
 /** The one task search, opened by the sidebar, Ctrl+K or "/". */
@@ -282,7 +305,7 @@ private val SIDEBAR = 240.dp
 /** Task views and lists among the other pages. Collapsed, only the button that opens it. */
 @Composable
 private fun Sidebar(
-    page: Page, view: TaskView, tasks: List<SyncTask>, collapsed: Boolean, onCollapse: () -> Unit,
+    page: Page, view: TaskView, collapsed: Boolean, onEditLists: () -> Unit, onCollapse: () -> Unit,
     onSearch: () -> Unit, onPage: (Page) -> Unit, onView: (TaskView) -> Unit,
 ) {
     val board = Modifier.fillMaxHeight().background(Signboard.Charcoal)
@@ -314,10 +337,11 @@ private fun Sidebar(
         show(TaskView.All)
         show(TaskView.Completed)
         to(Page.CALENDAR)
-        val lists = listNames(tasks)
+        val lists = LocalTaskLists.current
         if (lists.isNotEmpty()) Text("Lists", Modifier.padding(start = 18.dp, top = 16.dp, bottom = 4.dp),
             color = Signboard.BoardMuted, style = MaterialTheme.typography.labelMedium)
-        lists.forEach { show(TaskView.Named(it), listColour(it)) }
+        lists.forEach { show(TaskView.Named(it.name), it.argb) }
+        SidebarRow("Edit lists", false, onClick = onEditLists)
         HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Signboard.BoardLine)
         to(Page.ROUTINES)
         to(Page.SETTINGS)

@@ -114,7 +114,7 @@ internal fun TaskEditorHost(
             spark = live?.takeIf { !it.completed && PhoneCloud.isOn(context) }?.let { current ->
                 { scope.launch { PhoneAsks.send(context, current.id, breakdown = true, estimate = true) }; Unit }
             },
-            lists = tasks.mapNotNull { it.listName }.distinct().sorted(),
+            lists = allListNames(tasks.map { it.toSync() }),
             canBreakDown = PhoneCloud.isOn(context),
             panel = live?.let { current -> @Composable {
                 TaskPanel(current, tasks, now, verdicts[current.id], timers[current.id], block, busy,

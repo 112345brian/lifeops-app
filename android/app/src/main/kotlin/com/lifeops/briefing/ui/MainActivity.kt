@@ -1,5 +1,9 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.lists.ListAction
+import com.lifeops.briefing.lists.cleanListName
+import androidx.compose.runtime.CompositionLocalProvider
+import com.lifeops.briefing.ui.LocalTaskLists
 import com.lifeops.briefing.scheduling.Limit
 import com.lifeops.briefing.LifeOpsComputeWorker
 import kotlinx.coroutines.withContext
@@ -194,12 +198,24 @@ private fun LifeOpsApp(open: String?) {
     val openDrawer: () -> Unit = { scope.launch { drawer.open() } }
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
 
+    val lists = rememberPhoneLists()
+    var editingLists by rememberSaveable { mutableStateOf(false) }
+    CompositionLocalProvider(LocalTaskLists provides lists.lists) {
+    if (editingLists) lists.Dialog({ action ->
+        // The page on show follows its list.
+        val shown = (view as? TaskView.Named)?.name
+        if (action is ListAction.Change && action.name == shown) {
+            viewKey = TaskView.Named(cleanListName(action.newName) ?: action.name).key
+        }
+        if (action is ListAction.Delete && action.name == shown) viewKey = TaskView.All.key
+    }) { editingLists = false }
     ModalNavigationDrawer(
         drawerState = drawer,
         // Only to close it: on the screens themselves a sideways swipe means other things.
         gesturesEnabled = drawer.isOpen,
         drawerContent = {
-            LifeOpsDrawer(navController, view, onView = { viewKey = it.key }) { scope.launch { drawer.close() } }
+            LifeOpsDrawer(navController, view, onView = { viewKey = it.key },
+                onEditLists = { editingLists = true }) { scope.launch { drawer.close() } }
         },
     ) {
     Scaffold(
@@ -299,11 +315,10 @@ private fun NavHostController.openTop(destination: TopLevelDestination) = naviga
 
 /** Every destination, with the task views and one row for each list. */
 @Composable
-private fun LifeOpsDrawer(navController: NavHostController, view: TaskView, onView: (TaskView) -> Unit, close: () -> Unit) {
-    val context = LocalContext.current
-    val stored by remember(context) { LifeOpsDatabase.getInstance(context).ownedTaskDao().observeAll() }
-        .collectAsState(initial = emptyList())
-    val lists = stored.mapNotNull { it.listName?.takeIf(String::isNotBlank) }.distinct().sorted()
+private fun LifeOpsDrawer(
+    navController: NavHostController, view: TaskView, onView: (TaskView) -> Unit, onEditLists: () -> Unit, close: () -> Unit,
+) {
+    val lists = LocalTaskLists.current
     val route = navController.currentBackStackEntryAsState().value?.destination?.route
 
     ModalDrawerSheet {
@@ -328,7 +343,9 @@ private fun LifeOpsDrawer(navController: NavHostController, view: TaskView, onVi
             show(TaskView.All)
             show(TaskView.Completed)
             to(TopLevelDestination.CALENDAR)
-            lists.forEach { show(TaskView.Named(it), listColour(it)) }
+            lists.forEach { show(TaskView.Named(it.name), it.argb) }
+            NavigationDrawerItem(label = { Text("Edit lists") }, selected = false,
+                onClick = { close(); onEditLists() })
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             to(TopLevelDestination.ROUTINES)
             to(TopLevelDestination.HISTORY)

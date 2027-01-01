@@ -1,5 +1,10 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.lists.ListAction
+import com.lifeops.briefing.lists.ListFate
+import com.lifeops.briefing.lists.cleanListName
+import com.lifeops.briefing.lists.taskLists
+import com.lifeops.briefing.scheduling.ANY_TIME
 import com.lifeops.briefing.ui.savedIgnore
 import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.scheduling.syncFits
@@ -218,6 +223,11 @@ class McpServer(
             hoursJson().putOpt("sync_problem", problem).toString()
         }
         "set_hours" -> setHours(args)
+        "list_lists" -> {
+            val problem = sync()
+            listsJson().putOpt("sync_problem", problem).toString()
+        }
+        "set_list" -> setList(args)
         "feed_upsert" -> feed { it.upsert(args.source(), args.objects("items")) }
         "feed_remove" -> feed { it.remove(args.source(), args.text("kind"), args.ids("ids")) }
         "feed_list" -> {
@@ -470,6 +480,54 @@ class McpServer(
         return hoursJson().putOpt("sync_problem", problem).toString()
     }
 
+    private fun listsJson(): JSONObject {
+        val tasks = store.list().tasks
+        val sets = store.hourSets()
+        return JSONObject().put("lists", JSONArray(taskLists(store.storedHours(), tasks.map { it.listName }).map { list ->
+            val chosen = sets.lists[list.name].orEmpty()
+            JSONObject().put("name", list.name).put("colour", list.colour)
+                .put("open_tasks", tasks.count { it.listName == list.name && !it.completed })
+                .put("hours", when {
+                    chosen == "any" -> "Any time"
+                    else -> sets.picked(chosen).joinToString(", ") { it.name }.ifEmpty { "Default" }
+                })
+        }))
+    }
+
+    private fun setList(args: JSONObject): String {
+        sync()
+        val name = requireNotNull(cleanListName(args.text("name"))) { "name is required" }
+        val sets = store.hourSets()
+        val hours = args.text("hours")?.let { typed ->
+            when {
+                typed.isBlank() -> ""
+                typed.equals("any", true) || typed.equals("Any time", true) -> ANY_TIME
+                else -> typed.split(",").joinToString(",") { part ->
+                    "@" + requireNotNull(sets.named(part)) { "No scheduling hours called ${part.trim()}" }.id
+                }
+            }
+        }
+        val tasks = store.list().tasks
+        val existing = taskLists(store.storedHours(), tasks.map { it.listName })
+            .let { all -> all.firstOrNull { it.name == name } ?: all.singleOrNull { it.name.equals(name, true) } }
+        val action = if (args.flag("delete") == true) {
+            val list = requireNotNull(existing) { "No list called $name" }
+            val to = args.text("move_tasks_to")?.let(::cleanListName)
+            if (args.flag("delete_tasks") == true) {
+                require(to == null) { "Give move_tasks_to or delete_tasks, not both" }
+                ListAction.Delete(list.name, ListFate.DeleteOpen)
+            } else ListAction.Delete(list.name, ListFate.Move(to))
+        } else if (existing == null) {
+            require(args.text("rename") == null) { "No list called $name" }
+            ListAction.Create(name, args.text("colour"), hours.orEmpty())
+        } else {
+            ListAction.Change(existing.name, args.text("rename"), args.text("colour"), hours)
+        }
+        store.applyList(action)
+        val problem = sync()
+        return listsJson().putOpt("sync_problem", problem).toString()
+    }
+
     private fun listEvents(days: Int): String {
         require(days in 1..14) { "Days must be between 1 and 14" }
         val problem = sync()
@@ -673,6 +731,15 @@ class McpServer(
                     "default" to field("boolean", "Use for tasks and lists with no hours of their own"),
                     "for_list" to field("string", "List that uses this set"),
                     "delete" to field("boolean", "Remove the set")),
+                tool("list_lists", "The task lists: colour, default scheduling hours and open tasks", emptyList()),
+                tool("set_list", "Create a list, or change, rename or delete one", listOf("name"),
+                    "name" to field("string", "The list; made if there is none"),
+                    "rename" to field("string", "New name"),
+                    "colour" to field("string", "#RRGGBB"),
+                    "hours" to field("string", "Named scheduling hours for its tasks, several with commas; any; or empty for the default"),
+                    "delete" to field("boolean", "Remove the list; its tasks are kept unless delete_tasks"),
+                    "move_tasks_to" to field("string", "With delete: the list that takes its tasks; default none"),
+                    "delete_tasks" to field("boolean", "With delete: also delete its open tasks. Ask the user first")),
                 tool("list_events", "Events from the phone's calendar, read only", emptyList(),
                     "days" to field("integer", "From today, 1 to 14; default 7")),
                 tool("feed_upsert", "For an outside program that keeps its own tasks and calendar events here: " +
@@ -707,7 +774,7 @@ class McpServer(
     private companion object {
         val TOOL_NAMES = setOf("list_tasks", "add_task", "complete_task", "edit_task", "deadline_fit", "list_events",
             "start_task", "stop_task", "task_stats",
-            "set_steps", "set_items", "rate_items", "finish_item", "set_estimate", "list_hours", "set_hours",
+            "set_steps", "set_items", "rate_items", "finish_item", "set_estimate", "list_hours", "set_hours", "list_lists", "set_list",
             "feed_upsert", "feed_list", "feed_remove")
     }
 }

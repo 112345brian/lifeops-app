@@ -2,7 +2,7 @@ package com.lifeops.desktop
 
 import com.lifeops.briefing.ui.Way
 import com.lifeops.briefing.ui.Planned
-import com.lifeops.briefing.ui.listNames
+import com.lifeops.briefing.ui.allListNames
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -92,7 +92,7 @@ internal fun TaskEditorHost(
             val spark = edited?.takeIf { !it.completed }?.let { task -> breakdowns?.let { host -> { host.actions(task.id).askTotal() } } }
             // Keyed, so a form opened from a task does not keep that task's fields.
             key(edited?.id, follows?.id, at) {
-                TaskForm(edited, past, hours.sets, listNames(tasks), onClose = onClose, panel = panel, spark = spark,
+                TaskForm(edited, past, hours.sets, allListNames(tasks), onClose = onClose, panel = panel, spark = spark,
                     scheduled = scheduled, canBreakDown = breakdowns != null, follows = follows,
                     tasks = tasks, events = events, at = at) { saved ->
                     onClose()

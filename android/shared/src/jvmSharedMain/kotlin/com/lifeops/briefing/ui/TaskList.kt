@@ -3,9 +3,7 @@ package com.lifeops.briefing.ui
 import com.lifeops.briefing.calendar.Urgency
 import com.lifeops.briefing.calendar.rowUrgency
 import com.lifeops.briefing.scheduling.Fit
-import com.lifeops.briefing.TASK_COLOURS
 import com.lifeops.briefing.availability.dependencyIds
-import com.lifeops.briefing.colourArgb
 import com.lifeops.briefing.data.dueAt
 import com.lifeops.briefing.data.withLead
 import com.lifeops.briefing.scheduling.listGroup
@@ -49,9 +47,6 @@ sealed class TaskView(val key: String, val title: String) {
 
 fun listNames(tasks: List<SyncTask>): List<String> =
     tasks.mapNotNull { it.listName?.takeIf(String::isNotBlank) }.distinct().sorted()
-
-/** A list's dot. Lists have no stored colour, so the name picks one that stays. */
-fun listColour(name: String): Long = colourArgb(TASK_COLOURS[name.hashCode().mod(TASK_COLOURS.size)].second)!!
 
 /** The due date a dragged task would take; null [due] removes it. */
 data class DueChange(val due: Long?)

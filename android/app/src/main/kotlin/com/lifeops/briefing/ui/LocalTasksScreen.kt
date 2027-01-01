@@ -1,5 +1,8 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.ui.LocalTaskLists
+import com.lifeops.briefing.ui.allListNames
+import com.lifeops.briefing.ui.colourOf
 import com.lifeops.briefing.dayFrom
 import com.lifeops.briefing.dayUntil
 import com.lifeops.briefing.calendar.StandingPlan
@@ -97,6 +100,7 @@ fun LocalTasksScreen(
     onMenu: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val taskLists = LocalTaskLists.current
     val db = remember(context) { LifeOpsDatabase.getInstance(context) }
     val repository = remember(db) { OwnedTaskRepository(db) }
     val stored by db.ownedTaskDao().observeAll().collectAsState(initial = emptyList())
@@ -317,7 +321,7 @@ fun LocalTasksScreen(
                     enabled = !busy && !later,
                     onToggle = { setDone(task.id, !task.completed) },
                     onOpen = { editing = task },
-                    colour = colourArgb(task.colour),
+                    colour = colourArgb(task.colour) ?: taskLists.colourOf(task.listName),
                     selecting = selecting,
                     selected = task.id in picked,
                     onSelect = { pick(task.id) },
@@ -326,7 +330,7 @@ fun LocalTasksScreen(
             }
         }
         Column(Modifier.fillMaxSize().padding(padding)) {
-        if (selecting) SelectionBar(picked.count { id -> tasks.any { it.id == id } }, listNames(synced), !busy,
+        if (selecting) SelectionBar(picked.count { id -> tasks.any { it.id == id } }, allListNames(synced), !busy,
             onSelectAll = { picked = onPage.mapTo(HashSet()) { it.id } }, onBulk = { bulk(it) },
             onClose = { selecting = false; picked = emptySet() })
         // The list ends above the add button, so the button never covers a row.
