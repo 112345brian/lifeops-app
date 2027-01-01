@@ -52,7 +52,7 @@ class TaskFormDependenciesTest {
     @Test
     fun `a new task can be made to wait, found by searching`() = runComposeUiTest {
         form(null, listOf(first, third))
-        onNode(hasSetTextAction() and hasText("essay 2h friday")).performTextInput("Sand the gate")
+        onNode(hasSetTextAction() and hasText("Task name")).performTextInput("Sand the gate")
         press("More options")
         press("Add a task to wait for")
         onNode(hasSetTextAction() and hasText("Search tasks")).performTextInput("paint")
@@ -119,7 +119,7 @@ class TaskFormDependenciesTest {
             made = id to event
             true
         })
-        onNode(hasSetTextAction() and hasText("essay 2h friday")).performTextInput("Dentist")
+        onNode(hasSetTextAction() and hasText("Task name")).performTextInput("Dentist")
         press("Event")
         onAllNodesWithText("Auto-schedule").assertCountEquals(0)
         onNodeWithText("Add").performClick()
@@ -131,7 +131,7 @@ class TaskFormDependenciesTest {
     fun `a task opened from the calendar is fixed at the time picked`() = runComposeUiTest {
         val at = TimeSpan(Instant.parse("2027-01-04T10:00:00Z"), Instant.parse("2027-01-04T11:30:00Z"))
         setContent { MaterialTheme { TaskForm(null, emptyList(), HourSets(), emptyList(), {}, at = at) { saved = it } } }
-        onNode(hasSetTextAction() and hasText("essay 2h friday")).performTextInput("Call")
+        onNode(hasSetTextAction() and hasText("Task name")).performTextInput("Call")
         onNodeWithText("Add").performClick()
         assertEquals(encodePins(listOf(at)), saved!!.extras.pins)
         assertEquals(90L, saved!!.minutes)

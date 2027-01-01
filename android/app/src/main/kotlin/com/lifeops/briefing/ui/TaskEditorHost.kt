@@ -52,6 +52,8 @@ internal fun TaskEditorHost(
     onAddNext: (String) -> Unit,
     onOpenLimit: (Limit) -> Unit,
     onClose: () -> Unit,
+    /** Deleting from the form, once it has closed, for a screen that offers Undo; null deletes at once. */
+    onDelete: ((OwnedTaskEntity) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val db = remember(context) { LifeOpsDatabase.getInstance(context) }
@@ -120,7 +122,8 @@ internal fun TaskEditorHost(
                 TaskPanel(current, tasks, now, verdicts[current.id], timers[current.id], block, busy,
                     limit = limits[current.id], onLimit = onOpenLimit, actions = actions(current),
                     extras = { PhoneBreakdown(current.toSync(), repository) })
-            } }, follows = follows, tasks = tasks, at = at) { draft ->
+            } }, follows = follows, tasks = tasks, at = at,
+            deleteLater = if (task == null || onDelete == null) null else ({ onDelete(task) })) { draft ->
             // The form stays, with what was typed, until the save has worked.
             command {
                 if (task == null) createTask(context, repository, draft, inList)

@@ -29,8 +29,11 @@ fun allCaughtUp(
 ): Boolean = !loading && notice == null && missing.isEmpty() && briefing.reasons.isEmpty() &&
     routines.none { it.due && !it.actions.done }
 
-/** Under a task's title on Today: when it is due and how much is left; [short] is shown red. */
-data class TaskNote(val text: String, val short: Boolean)
+/**
+ * Under a task's title on Today: when it is due and how much is left; [short] is shown
+ * red, and [flag] says by how much in a mark that no other row has.
+ */
+data class TaskNote(val text: String, val short: Boolean, val flag: String? = null)
 
 /**
  * Of [next]'s tasks, by id, those that are not for today: not [planned] into today,
@@ -71,7 +74,9 @@ fun taskNotes(
     }
     val left = Duration.ofMillis(task.remainingDurationMillis).takeIf { it >= Duration.ofMinutes(1) }?.words()
     val text = listOfNotNull(due, left).joinToString(" \u00b7 ")
-    if (text.isEmpty()) null else task.id to TaskNote(text, verdicts[task.id]?.short == true)
+    val short = verdicts[task.id]?.takeIf { it.short }
+    val flag = short?.let { if (it.overdue) "Overdue" else it.howShort() }
+    if (text.isEmpty()) null else task.id to TaskNote(text, short != null, flag)
 }.toMap()
 
 private val DUE_TODAY_COUNT = Regex("""\d+ tasks due today""")

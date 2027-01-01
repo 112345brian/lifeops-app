@@ -152,16 +152,18 @@ class TaskViewsTest {
     }
 
     @Test
-    fun `deleting several asks first`() = runComposeUiTest {
+    fun `deleting several can be undone`() = runComposeUiTest {
         setContent { Page(TaskView.All) }
         press("Select")
         press("Select all")
-        press("Delete")
-        press("Keep")
+        onNodeWithText("Delete").performClick()
+        onNodeWithText("Deleted 3 tasks").assertExists()
+        press("Undo")
         assertEquals(emptyList<String>(), calls)
-        press("Delete")
-        onNodeWithText("Delete 3 tasks?").assertExists()
-        onAllNodesWithText("Delete")[1].performClick()
+        press("Select")
+        press("Select all")
+        onNodeWithText("Delete").performClick()
+        mainClock.advanceTimeBy(30_000)
         waitForIdle()
         assertEquals(listOf("delete local:1", "delete local:2", "delete local:3"), calls.sorted())
     }

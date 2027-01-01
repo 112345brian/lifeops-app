@@ -25,6 +25,10 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.Icons
+import com.lifeops.briefing.ui.EventSink
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.width
@@ -188,7 +192,6 @@ fun DesktopApp(
     // Counts searches answered, so that one shows its task even on the page already open.
     var found by remember { mutableStateOf(0) }
     var view by remember { mutableStateOf<TaskView>(TaskView.All) }
-    var collapsed by remember { mutableStateOf(false) }
     val lists = taskLists(shared.stored, shared.tasks.map { it.listName })
     var editingLists by remember { mutableStateOf(false) }
     LaunchedEffect(lists) {
@@ -208,14 +211,19 @@ fun DesktopApp(
         onList(action)
     }) { editingLists = false }
     Surface(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints {
+        // A narrow window starts with the sidebar put away; crossing the width asks again.
+        val narrow = maxWidth < NARROW
+        var picked by remember(narrow) { mutableStateOf<Boolean?>(null) }
+        val collapsed = picked ?: narrow
         Row {
-            Sidebar(page, view, collapsed, onEditLists = { editingLists = true }, onCollapse = { collapsed = !collapsed },
+            Sidebar(page, view, collapsed, onEditLists = { editingLists = true }, onCollapse = { picked = !collapsed },
                 onSearch = { searching.value = true },
                 onPage = { opened = null; openHours = null; showLimit = null; onPage(it) },
                 onView = { opened = null; view = it; onPage(Page.TASKS) })
             Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
-                // The calendar takes the whole window, as a week needs the width.
-                Column(modifier = if (page == Page.CALENDAR) Modifier else Modifier.widthIn(max = 1100.dp)) {
+                // The calendar and Today take the whole window: a week and two columns need the width.
+                Column(modifier = if (page == Page.CALENDAR || page == Page.TODAY) Modifier else Modifier.widthIn(max = 1100.dp)) {
                     SyncLine(state, syncProblem, onRefresh, refreshState.takeIf { config.ai.ready }, nowEpochMillis)
                     shared.problem?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -234,7 +242,8 @@ fun DesktopApp(
                     when (page) {
                         Page.TODAY -> TodayPage(state.copy(snapshot = phone), shared.tasks, config.workHours.including(shared.hourSets), completingTaskId,
                             ticks, commands, onComplete, now, suggestion,
-                            onOpenTask = { opened = it; onPage(Page.TASKS) }, flowSavvy = config.canReachFlowSavvy)
+                            onOpenTask = { opened = it; onPage(Page.TASKS) }, flowSavvy = config.canReachFlowSavvy,
+                            breakdowns = breakdowns, events = eventSink(state.snapshot, onEventRequest))
                         Page.TASKS -> key(found) { TasksPage(shared.tasks, undoable, config.workHours.including(shared.hourSets),
                             Instant.ofEpochMilli(nowEpochMillis),
                             state.snapshot?.busyTime().orEmpty(), shared.timers, breakdowns = breakdowns, shortcuts = shortcuts,
@@ -266,6 +275,7 @@ fun DesktopApp(
                     }
                 }
             }
+        }
         }
     }
     TaskSearch(shared.tasks, searching, shortcuts, onPage = { opened = null; openHours = null; showLimit = null; onPage(it) },
@@ -304,8 +314,9 @@ internal fun TaskSearch(
 }
 
 private val SIDEBAR = 240.dp
+private val NARROW = 900.dp
 
-/** Task views and lists among the other pages. Collapsed, only the button that opens it. */
+/** Task views and lists among the other pages. Collapsed, only what opens it and Settings. */
 @Composable
 private fun Sidebar(
     page: Page, view: TaskView, collapsed: Boolean, onEditLists: () -> Unit, onCollapse: () -> Unit,
@@ -317,10 +328,14 @@ private fun Sidebar(
             IconButton(onClick = onCollapse) {
                 Icon(Icons.Default.Menu, contentDescription = "Show sidebar", tint = Signboard.BoardInk)
             }
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = { onPage(Page.SETTINGS) }) {
+                Icon(Page.SETTINGS.icon, contentDescription = Page.SETTINGS.label, tint = Signboard.BoardInk)
+            }
         }
         return
     }
-    Column(board.width(SIDEBAR).padding(top = 12.dp).verticalScroll(rememberScrollState())) {
+    Column(board.width(SIDEBAR).padding(top = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("LifeOps", Modifier.weight(1f).padding(horizontal = 18.dp), color = Signboard.Yellow,
                 style = MaterialTheme.typography.titleLarge)
@@ -328,12 +343,14 @@ private fun Sidebar(
                 Icon(Icons.Default.Menu, contentDescription = "Hide sidebar", tint = Signboard.BoardInk)
             }
         }
-        SidebarRow("Search  Ctrl+K", false, onClick = onSearch)
         @Composable
         fun to(destination: Page) = SidebarRow(destination.label, page == destination) { onPage(destination) }
         @Composable
         fun show(of: TaskView, dot: Long? = null) =
             SidebarRow(of.title, page == Page.TASKS && view == of, dot) { onView(of) }
+        // The rows scroll; Settings stays put under them, however short the window.
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        SidebarRow("Search  Ctrl+K", false, onClick = onSearch)
         to(Page.TODAY)
         to(Page.BRIEFING)
         show(TaskView.Inbox)
@@ -347,6 +364,8 @@ private fun Sidebar(
         SidebarRow("Edit lists", false, onClick = onEditLists)
         HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Signboard.BoardLine)
         to(Page.ROUTINES)
+        }
+        HorizontalDivider(color = Signboard.BoardLine)
         to(Page.SETTINGS)
     }
 }
@@ -408,7 +427,10 @@ private fun TodayPage(
     commands: TaskCommands?, onComplete: ((String) -> Unit)?, now: LocalDateTime, update: String?,
     onOpenTask: (String) -> Unit,
     flowSavvy: Boolean,
+    breakdowns: DesktopBreakdownHost?,
+    events: EventSink?,
 ) {
+    var adding by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
     // With shared tasks on the board every row has a live tick, so say why one did nothing.
     val remote = onComplete ?: if (shared.isEmpty()) null else { _: String -> note = "Connect FlowSavvy to tick that off." }
@@ -449,6 +471,7 @@ private fun TodayPage(
     val theirs = state.tasks.tasks.map { it.id to it.title }
     val briefing = summary.copy(reasons = ranked.items
         .filterNot { reason -> reason.title?.let { reasonTaskId(it, theirs) } in ticks.sending })
+    Box(Modifier.fillMaxSize()) {
     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         UndoLine(ticks)
@@ -478,7 +501,20 @@ private fun TodayPage(
             ),
         )
         TodayCosts(Modifier.padding(vertical = 4.dp))
+        // The last row scrolls clear of the add button.
+        if (commands != null) Spacer(Modifier.height(72.dp))
     }
+    if (commands != null) FloatingActionButton(
+        onClick = { adding = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
+        containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
+    ) { Icon(Icons.Default.Add, contentDescription = "Add a task") }
+    }
+    // A new item has no panel, so nothing asks for another task or a limit.
+    if (adding) TaskEditorHost(
+        null, shared, commands, hours, at, state.snapshot?.busyTime().orEmpty(), emptyMap(), verdicts.orEmpty(),
+        emptyMap(), breakdowns, scheduled = { emptyList() }, events = events,
+        onAddNext = {}, onOpenLimit = {}, onClose = { adding = false },
+    )
 }
 
 @Composable

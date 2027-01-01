@@ -4,6 +4,7 @@ import com.lifeops.briefing.ui.DeleteOffer
 import com.lifeops.briefing.ui.RiskBanner
 import com.lifeops.briefing.ui.rowFix
 import com.lifeops.briefing.ui.deletedWords
+import com.lifeops.briefing.ui.rangePicked
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -187,7 +188,12 @@ fun TasksPage(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val current by rememberUpdatedState(commands)
-    val deletion = remember { DeleteOffer(snackbar, scope) { current?.delete(it) } }
+    val deletion = remember {
+        DeleteOffer(snackbar, scope, deleteAll = { current?.deleteAll(it) }) { current?.delete(it) }
+    }
+    // The rows as they are on screen, which a Shift click picks a run of.
+    val order = remember { mutableListOf<String>() }
+    var anchor by remember(view) { mutableStateOf<String?>(null) }
     val zone = ZoneId.systemDefault()
     // A task being deleted is gone from the page while Undo is offered.
     val tasks = all.filter { it.id !in deletion.hidden }
@@ -202,6 +208,12 @@ fun TasksPage(
     fun pick(id: String) {
         selecting = true
         picked = if (id in picked) picked - id else picked + id
+        anchor = id
+    }
+    fun pickTo(id: String) {
+        selecting = true
+        picked = rangePicked(order, picked, anchor?.takeIf { it in picked }, id)
+        if (anchor !in picked) anchor = id
     }
     val past = tasks.map { it.toPastTask() }
     /** Deleting is offered back; every other way out shows what it would do first. */
@@ -243,6 +255,7 @@ fun TasksPage(
                 selecting = selecting,
                 selected = task.id in picked,
                 onSelect = { pick(task.id) },
+                onRange = { pickTo(task.id) },
                 fix = rowFix(task, fit, limits[task.id], status, ::choose, { editing = task.id }, onOpenLimit),
             )
         }
@@ -268,7 +281,8 @@ fun TasksPage(
         val ids = latest.map { it.id }.filter { it in picked }
         when (action) {
             Bulk.Complete -> commands?.completeAll(inFinishOrder(latest.filter { it.id in ids && !it.completed }.map { it.id }, latest))
-            Bulk.Delete -> commands?.deleteAll(ids)
+            // Offered back, as deleting one row is.
+            Bulk.Delete -> deletion.offerAll(ids, deletedWords(latest.filter { it.id in ids }))
             else -> action.edit(zone, System.currentTimeMillis())?.let { edit -> commands?.changeAll(ids.associateWith { edit }) }
         }
         selecting = false
@@ -281,6 +295,9 @@ fun TasksPage(
             if (editing == null) adding = true
         }
     }
+    order.clear()
+    (listed.filter(::here) + upcomingHere.takeIf { showUpcoming }.orEmpty() +
+        finished.takeIf { showDone || allDone }.orEmpty()).forEach { order += it.id }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
         if (selecting) SelectionBar(chosen.size, lists, commands != null,

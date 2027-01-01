@@ -141,13 +141,23 @@ fun rowFix(
  * Deleting with a way back: the task is [hidden] while Undo is offered on [host],
  * and deleted when the offer ends, however it ends (leaving the screen too).
  */
-class DeleteOffer(val host: SnackbarHostState, private val scope: CoroutineScope, private val delete: suspend (String) -> Unit) {
+class DeleteOffer(
+    val host: SnackbarHostState,
+    private val scope: CoroutineScope,
+    /** Several in one go, where that saves once. */
+    private val deleteAll: (suspend (List<String>) -> Unit)? = null,
+    private val delete: suspend (String) -> Unit,
+) {
     var hidden by mutableStateOf(emptySet<String>())
         private set
 
-    fun offer(id: String, message: String) {
-        if (id in hidden) return
-        hidden = hidden + id
+    fun offer(id: String, message: String) = offerAll(listOf(id), message)
+
+    /** One offer, and one Undo, for all of [ids]. */
+    fun offerAll(ids: List<String>, message: String) {
+        val gone = ids.filter { it !in hidden }
+        if (gone.isEmpty()) return
+        hidden = hidden + gone
         // Started at once, so that leaving straight away still reaches the delete.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var undone = false
@@ -157,9 +167,11 @@ class DeleteOffer(val host: SnackbarHostState, private val scope: CoroutineScope
                     SnackbarResult.ActionPerformed
             } finally {
                 try {
-                    if (!undone) withContext(NonCancellable) { delete(id) }
+                    if (!undone) withContext(NonCancellable) {
+                        if (gone.size > 1 && deleteAll != null) deleteAll.invoke(gone) else gone.forEach { delete(it) }
+                    }
                 } finally {
-                    hidden = hidden - id
+                    hidden = hidden - gone.toSet()
                 }
             }
         }
@@ -168,6 +180,9 @@ class DeleteOffer(val host: SnackbarHostState, private val scope: CoroutineScope
 
 fun deletedWords(task: SyncTask): String =
     "Deleted: ${task.title}" + if (task.recurrenceJson != null) ". Stops repeating" else ""
+
+fun deletedWords(tasks: List<SyncTask>): String =
+    tasks.singleOrNull()?.let(::deletedWords) ?: "Deleted ${tasks.size} tasks"
 
 /** The one dialog behind [way]. Nothing is saved until its button is pressed. */
 @Composable

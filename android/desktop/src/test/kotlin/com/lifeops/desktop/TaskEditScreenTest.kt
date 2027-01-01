@@ -91,9 +91,11 @@ class TaskEditScreenTest {
         delete()
         onNodeWithText("Delete this task?").assertExists()
         onNodeWithText("Delete").performClick()
+        onNodeWithText("Deleted: Laundry").assertExists()
+        onNodeWithText("Save").assertDoesNotExist()
+        mainClock.advanceTimeBy(30_000)
         waitForIdle()
         assertEquals(listOf("delete local:1"), calls)
-        onNodeWithText("Save").assertDoesNotExist()
     }
 
     @Test

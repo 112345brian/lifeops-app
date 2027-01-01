@@ -15,12 +15,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
@@ -31,23 +25,10 @@ import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.rememberDrawerState
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -193,10 +174,7 @@ private fun LifeOpsApp(open: String?) {
 
     var viewKey by rememberSaveable { mutableStateOf(TaskView.All.key) }
     val view = TaskView.of(viewKey)
-    val drawer = rememberDrawerState(DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
-    val openDrawer: () -> Unit = { scope.launch { drawer.open() } }
-    BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
+    val onView = { chosen: TaskView -> viewKey = chosen.key }
 
     val lists = rememberPhoneLists()
     var editingLists by rememberSaveable { mutableStateOf(false) }
@@ -209,15 +187,6 @@ private fun LifeOpsApp(open: String?) {
         }
         if (action is ListAction.Delete && action.name == shown) viewKey = TaskView.All.key
     }) { editingLists = false }
-    ModalNavigationDrawer(
-        drawerState = drawer,
-        // Only to close it: on the screens themselves a sideways swipe means other things.
-        gesturesEnabled = drawer.isOpen,
-        drawerContent = {
-            LifeOpsDrawer(navController, view, onView = { viewKey = it.key },
-                onEditLists = { editingLists = true }) { scope.launch { drawer.close() } }
-        },
-    ) {
     Scaffold(
         bottomBar = { LifeOpsBottomBar(navController) { viewKey = TaskView.All.key } },
         // Each screen handles the status bar, so Today's sign can reach the top.
@@ -237,7 +206,8 @@ private fun LifeOpsApp(open: String?) {
                         onOpenSettings = { navController.navigate(TopLevelDestination.SYSTEM.route) },
                         onOpenSystem = { navController.navigate("diagnostics") },
                     )
-                    MicButton(Modifier.align(Alignment.BottomEnd).padding(16.dp))
+                    // Above the screen's own add button, as on Tasks.
+                    MicButton(Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 84.dp))
                 }
             }
             composable("hours/{at}", arguments = listOf(navArgument("at") { type = NavType.StringType })) { entry ->
@@ -248,11 +218,13 @@ private fun LifeOpsApp(open: String?) {
                     hoursAt = entry.arguments?.getString("at"))
             }
             composable("task/{taskId}", arguments = listOf(navArgument("taskId") { type = NavType.StringType })) { entry ->
-                LocalTasksScreen(open = entry.arguments?.getString("taskId"), onOpenLimit = openLimit, onMenu = openDrawer)
+                LocalTasksScreen(open = entry.arguments?.getString("taskId"), onOpenLimit = openLimit, view = view, onView = onView,
+                    onEditLists = { editingLists = true })
             }
             composable(TopLevelDestination.TASKS.route) {
                 Box(Modifier.fillMaxSize()) {
-                    LocalTasksScreen(onOpenLimit = openLimit, view = view, onMenu = openDrawer)
+                    LocalTasksScreen(onOpenLimit = openLimit, view = view, onView = onView,
+                        onEditLists = { editingLists = true })
                     // Centred above the screen's own add button.
                     MicButton(Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 84.dp))
                 }
@@ -307,51 +279,10 @@ private fun MicButton(modifier: Modifier) {
     }
 }
 
-/** A tab or drawer row always opens at its top level, never where it was left. */
+/** A tab always opens at its top level, never where it was left. */
 private fun NavHostController.openTop(destination: TopLevelDestination) = navigate(destination.route) {
     popUpTo(graph.findStartDestination().id)
     launchSingleTop = true
-}
-
-/** Every destination, with the task views and one row for each list. */
-@Composable
-private fun LifeOpsDrawer(
-    navController: NavHostController, view: TaskView, onView: (TaskView) -> Unit, onEditLists: () -> Unit, close: () -> Unit,
-) {
-    val lists = LocalTaskLists.current
-    val route = navController.currentBackStackEntryAsState().value?.destination?.route
-
-    ModalDrawerSheet {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 12.dp)) {
-            @Composable
-            fun to(destination: TopLevelDestination) =
-                NavigationDrawerItem(label = { Text(destination.label) }, selected = route == destination.route,
-                    icon = { Icon(iconFor(destination), contentDescription = null) },
-                    onClick = { close(); navController.openTop(destination) })
-            @Composable
-            fun show(of: TaskView, dot: Long? = null) =
-                NavigationDrawerItem(label = { Text(of.title) },
-                    selected = route == TopLevelDestination.TASKS.route && view == of,
-                    icon = {
-                        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                            dot?.let { Box(Modifier.size(12.dp).background(ComposeColor(it), CircleShape)) }
-                        }
-                    },
-                    onClick = { close(); onView(of); navController.openTop(TopLevelDestination.TASKS) })
-            to(TopLevelDestination.TODAY)
-            show(TaskView.Inbox)
-            show(TaskView.All)
-            show(TaskView.Completed)
-            to(TopLevelDestination.CALENDAR)
-            lists.forEach { show(TaskView.Named(it.name), it.argb) }
-            NavigationDrawerItem(label = { Text("Edit lists") }, selected = false,
-                onClick = { close(); onEditLists() })
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            to(TopLevelDestination.ROUTINES)
-            to(TopLevelDestination.HISTORY)
-            to(TopLevelDestination.SYSTEM)
-        }
-    }
 }
 
 @Composable
@@ -374,13 +305,3 @@ private fun LifeOpsBottomBar(navController: NavHostController, onTab: () -> Unit
         }
     }
 }
-private fun iconFor(destination: TopLevelDestination): ImageVector = when (destination) {
-    TopLevelDestination.TASKS -> Icons.AutoMirrored.Filled.List
-    TopLevelDestination.CALENDAR -> Icons.Default.DateRange
-    TopLevelDestination.TODAY -> Icons.Default.DateRange
-    TopLevelDestination.ROUTINES -> Icons.Default.Refresh
-    TopLevelDestination.HISTORY -> Icons.AutoMirrored.Filled.List
-    TopLevelDestination.SYSTEM -> Icons.Default.Settings
-}
-
-

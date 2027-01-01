@@ -41,6 +41,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
@@ -86,7 +88,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import com.lifeops.briefing.taste.tasteNote
 import com.lifeops.briefing.colourArgb
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
 import com.lifeops.briefing.ai.provider
 import com.lifeops.briefing.ai.proposeOrder
@@ -99,8 +100,9 @@ fun LocalTasksScreen(
     open: String? = null,
     onOpenLimit: (Limit) -> Unit = {},
     view: TaskView = TaskView.All,
-    /** Opens the navigation drawer. */
-    onMenu: (() -> Unit)? = null,
+    /** Shows another view: the lists and filters are chosen here. */
+    onView: (TaskView) -> Unit = {},
+    onEditLists: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val taskLists = LocalTaskLists.current
@@ -132,6 +134,9 @@ fun LocalTasksScreen(
     var sweeping by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     var message by remember { mutableStateOf<String?>(null) }
+    // The rows as they are on screen, which a Shift click picks a run of.
+    val order = remember { mutableListOf<String>() }
+    var anchor by remember(view) { mutableStateOf<String?>(null) }
     val deletion = remember {
         DeleteOffer(snackbar, scope) { id ->
             try {
@@ -187,6 +192,13 @@ fun LocalTasksScreen(
         if (busy) return
         val all = tasks.map { it.toSync() }
         val ids = tasks.map { it.id }.filter { it in picked }
+        // Offered back, as deleting one row is.
+        if (action == Bulk.Delete) {
+            deletion.offerAll(ids, deletedWords(all.filter { it.id in ids }))
+            selecting = false
+            picked = emptySet()
+            return
+        }
         command {
             val failures = mutableListOf<String>()
             suspend fun each(which: List<String>, change: suspend (String) -> Unit) = which.forEach { id ->
@@ -198,7 +210,6 @@ fun LocalTasksScreen(
                 Bulk.Complete -> each(inFinishOrder(all.filter { it.id in ids && !it.completed }.map { it.id }, all)) {
                     TaskCompletion.set(context, db, it, true)
                 }
-                Bulk.Delete -> each(ids) { TaskDeletion.delete(context, db, it) }
                 else -> action.edit(zone, System.currentTimeMillis())?.let { edit ->
                     each(ids) { repository.change(it, edit) }
                 }
@@ -216,6 +227,13 @@ fun LocalTasksScreen(
     fun pick(id: String) {
         selecting = true
         picked = if (id in picked) picked - id else picked + id
+        anchor = id
+    }
+
+    fun pickTo(id: String) {
+        selecting = true
+        picked = rangePicked(order, picked, anchor?.takeIf { it in picked }, id)
+        if (anchor !in picked) anchor = id
     }
 
     /** Ticking offers to take it back. */
@@ -260,9 +278,7 @@ fun LocalTasksScreen(
         modifier = Modifier.imePadding(),
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(title = { Text(view.title) }, navigationIcon = {
-                onMenu?.let { IconButton(onClick = it) { Icon(Icons.Default.Menu, contentDescription = "Navigation") } }
-            }, actions = {
+            TopAppBar(title = { Text(view.title) }, actions = {
                 IconButton(onClick = { searching = true }) { Icon(Icons.Default.Search, contentDescription = "Search") }
                 if (!selecting && tasks.any(::here)) TextButton(onClick = { selecting = true }) { Text("Select") }
                 if (!selecting && sweepTasks(tasks.map { it.toSync() }, verdicts, now).isNotEmpty()) {
@@ -328,11 +344,16 @@ fun LocalTasksScreen(
                     selecting = selecting,
                     selected = task.id in picked,
                     onSelect = { pick(task.id) },
+                    onRange = { pickTo(task.id) },
                     fix = rowFix(task.toSync(), fit, limits[task.id], status, ::choose, { editing = task }, onOpenLimit),
                 )
             }
         }
+        order.clear()
+        (listed.filter(::here) + upcomingHere.takeIf { showUpcoming }.orEmpty() +
+            finished.takeIf { showDone || allDone }.orEmpty()).forEach { order += it.id }
         Column(Modifier.fillMaxSize().padding(padding)) {
+        ViewChips(view, allListNames(synced), onView, onEditLists)
         if (selecting) SelectionBar(picked.count { id -> tasks.any { it.id == id } }, allListNames(synced), !busy,
             onSelectAll = { picked = onPage.mapTo(HashSet()) { it.id } }, onBulk = { bulk(it) },
             onClose = { selecting = false; picked = emptySet() })
@@ -438,6 +459,7 @@ fun LocalTasksScreen(
     }
     if (adding || editing != null) {
         TaskEditorHost(editing, tasks, now, verdicts, limits,
+            onDelete = { deletion.offer(it.id, deletedWords(it.toSync())) },
             follows = tasks.find { it.id == after }, inList = view.newList,
             onAddNext = { after = it; editing = null; adding = true },
             onOpenLimit = { adding = false; editing = null; onOpenLimit(it) },
@@ -482,6 +504,26 @@ fun LocalTasksScreen(
             text = { Text(text, color = MaterialTheme.colorScheme.error) },
             confirmButton = { TextButton(onClick = { message = null }) { Text("OK") } },
         )
+    }
+}
+
+/** The task views and one chip for each list. */
+@Composable
+private fun ViewChips(view: TaskView, lists: List<String>, onView: (TaskView) -> Unit, onEditLists: () -> Unit) {
+    val colours = LocalTaskLists.current
+    // The list being shown stays, even once it is empty.
+    val named = (lists + listOfNotNull((view as? TaskView.Named)?.name)).distinct()
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        (listOf(TaskView.All, TaskView.Inbox) + named.map { TaskView.Named(it) } + TaskView.Completed).forEach { shown ->
+            FilterChip(selected = view == shown, onClick = { onView(shown) }, label = { Text(shown.title) },
+                leadingIcon = (shown as? TaskView.Named)?.let { list ->
+                    { Box(Modifier.size(10.dp).background(androidx.compose.ui.graphics.Color(colours.colourOf(list.name) ?: listColour(list.name)), CircleShape)) }
+                })
+        }
+        FilterChip(selected = false, onClick = onEditLists, label = { Text("Edit lists") })
     }
 }
 

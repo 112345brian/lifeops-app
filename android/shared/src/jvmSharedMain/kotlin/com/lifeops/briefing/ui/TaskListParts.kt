@@ -61,6 +61,8 @@ fun TaskLine(
     title: String, done: Boolean, due: String?, tone: DueTone, duration: String?, rest: String,
     warning: String?, enabled: Boolean, onToggle: () -> Unit, onOpen: () -> Unit,
     colour: Long? = null, selecting: Boolean = false, selected: Boolean = false, onSelect: () -> Unit = {},
+    /** A Shift click, which picks every row since the last one picked; null picks just this one. */
+    onRange: (() -> Unit)? = null,
     /** The row's one control at its end; see [FixButton]. */
     fix: (@Composable () -> Unit)? = null,
 ) {
@@ -69,10 +71,16 @@ fun TaskLine(
         .background(if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface)
         .clickable {
             val keys = window.keyboardModifiers
-            if (selecting || keys.isCtrlPressed || keys.isShiftPressed) onSelect() else onOpen()
+            when {
+                keys.isShiftPressed && onRange != null -> onRange()
+                selecting || keys.isCtrlPressed || keys.isShiftPressed -> onSelect()
+                else -> onOpen()
+            }
         }
         .padding(vertical = 6.dp)) {
-        if (selecting) PickBox(selected, "Select $title", onSelect)
+        if (selecting) PickBox(selected, "Select $title") {
+            if (window.keyboardModifiers.isShiftPressed && onRange != null) onRange() else onSelect()
+        }
         else RoundCheck(done, colour?.let { Color(it) } ?: MaterialTheme.colorScheme.outline, "Done: $title", enabled, onClick = onToggle)
         Column(Modifier.weight(1f).padding(top = 10.dp, start = 4.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
@@ -107,7 +115,7 @@ fun PickBox(picked: Boolean, label: String, onToggle: () -> Unit) {
     ) { Checkbox(picked, onCheckedChange = null) }
 }
 
-private enum class Menu { NONE, MOVE, PRIORITY, DUE, START, DELETE }
+private enum class Menu { NONE, MOVE, PRIORITY, DUE, START }
 
 /** What can be done with the picked tasks. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -148,7 +156,7 @@ fun SelectionBar(
         }
         TextButton(enabled = any, onClick = { menu = Menu.DUE }) { Text("Due date") }
         TextButton(enabled = any, onClick = { menu = Menu.START }) { Text("Can be started") }
-        TextButton(enabled = any, onClick = { menu = Menu.DELETE }) { Text("Delete") }
+        TextButton(enabled = any, onClick = { pick(Bulk.Delete) }) { Text("Delete") }
         TextButton(onClick = onClose) { Text("Cancel selection") }
     }
     if (menu == Menu.DUE) {
@@ -160,15 +168,6 @@ fun SelectionBar(
         DayDialog("Now", onNone = { pick(Bulk.StartAt(null)) }, onDismiss = { menu = Menu.NONE }, withTime = true) { day, time ->
             pick(Bulk.StartAt(day.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()))
         }
-    }
-    if (menu == Menu.DELETE) {
-        AlertDialog(
-            onDismissRequest = { menu = Menu.NONE },
-            title = { Text(if (count == 1) "Delete 1 task?" else "Delete $count tasks?") },
-            text = { Text("They and their logged progress will be removed. This cannot be undone.") },
-            confirmButton = { TextButton(onClick = { pick(Bulk.Delete) }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { menu = Menu.NONE }) { Text("Keep") } },
-        )
     }
 }
 
