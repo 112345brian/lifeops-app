@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.sync.relisted
 import com.lifeops.briefing.tags.NO_PRIORITY
 import com.lifeops.briefing.tags.TagAction
 import com.lifeops.briefing.tags.allTags
@@ -213,7 +214,7 @@ class McpServer(
                 priority = args.whole("priority")?.toInt(),
                 kind = args.text("kind"),
                 availableFrom = args.text("available_from"),
-                tags = args.tags(),
+                tags = args.tags(store.list().tasks.find { it.id == args.id() }?.tags.orEmpty()),
                 hours = args.text("hours"),
                 waitsFor = args.ids("waits_for"),
             ).let { edited -> options?.let { store.update(edited.id, it) } ?: edited }.let { edited -> args.text("sheet")?.let { sheet -> store.update(edited.id) { it.copy(sheet = sheet.take(2000).ifBlank { null }) } } ?: edited } },
@@ -609,13 +610,14 @@ class McpServer(
         return (0 until array.length()).map { requireNotNull(array.opt(it) as? String) { "$name must be task ids" } }
     }
 
-    /** "tags", or the one "list" an older caller names; null leaves them as they are. */
-    private fun JSONObject.tags(): List<String>? {
+    /** "tags", or the one "list" an older caller names, which takes the place of the
+     * first of [held]; null leaves them as they are. */
+    private fun JSONObject.tags(held: List<String> = emptyList()): List<String>? {
         if (has("tags") && !isNull("tags")) {
             val array = requireNotNull(optJSONArray("tags")) { "tags must be a list" }
             return cleanTags((0 until array.length()).map { requireNotNull(array.opt(it) as? String) { "tags must be names" } })
         }
-        return text("list")?.let { cleanTags(listOf(it)) }
+        return text("list")?.let { cleanTags(relisted(held, held.firstOrNull(), it)) }
     }
 
     private fun JSONObject.id(): String = text("id") ?: throw IllegalArgumentException("A task id is needed")

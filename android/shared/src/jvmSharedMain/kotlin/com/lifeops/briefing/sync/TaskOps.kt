@@ -321,7 +321,7 @@ fun materialize(ops: Collection<TaskOp>): List<SyncTask> =
 
 /** [tags] once a device with lists moved the task from the list [was] to [now]:
  * the new one takes the old one's place, and the other tags stay. */
-private fun relisted(tags: List<String>, was: String?, now: String?): List<String> {
+fun relisted(tags: List<String>, was: String?, now: String?): List<String> {
     val name = now?.takeIf { it.isNotBlank() }
     val at = tags.indexOf(was)
     val rest = if (at < 0) tags else tags.filterIndexed { i, _ -> i != at }

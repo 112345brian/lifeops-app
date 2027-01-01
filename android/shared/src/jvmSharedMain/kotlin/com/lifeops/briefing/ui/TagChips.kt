@@ -68,7 +68,12 @@ data class TagPick(val added: String = "", val removed: String = "") {
 /** A chip for each tag, on or off, and one that takes a new name. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TagChips(chosen: List<String>, known: List<String>, onToggle: (tag: String, on: Boolean) -> Unit) {
+fun TagChips(
+    chosen: List<String>, known: List<String>,
+    /** A name typed and not yet confirmed, which the form saves too. */
+    onTyping: (String) -> Unit = {},
+    onToggle: (tag: String, on: Boolean) -> Unit,
+) {
     var typing by rememberSaveable { mutableStateOf(false) }
     var typed by rememberSaveable { mutableStateOf("") }
     val tags = LocalTags.current
@@ -76,6 +81,7 @@ fun TagChips(chosen: List<String>, known: List<String>, onToggle: (tag: String, 
         cleanTag(typed)?.let { name -> onToggle(matchTags(listOf(name), known + chosen).single(), true) }
         typed = ""
         typing = false
+        onTyping("")
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         (known + chosen).distinct().forEach { tag ->
@@ -86,7 +92,7 @@ fun TagChips(chosen: List<String>, known: List<String>, onToggle: (tag: String, 
                 })
         }
         if (typing) {
-            OutlinedTextField(typed, { typed = it }, Modifier.width(160.dp).align(Alignment.CenterVertically),
+            OutlinedTextField(typed, { typed = it; onTyping(it) }, Modifier.width(160.dp).align(Alignment.CenterVertically),
                 singleLine = true, placeholder = { Text("Tag") },
                 trailingIcon = { IconButton(onClick = { add() }) { Icon(Icons.Default.Check, contentDescription = "Add tag") } },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),

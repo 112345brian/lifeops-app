@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.tags.matchTags
+import com.lifeops.briefing.tags.cleanTag
 import com.lifeops.briefing.eventCostItem
 import com.lifeops.briefing.costChange
 import com.lifeops.briefing.PlannedCost
@@ -223,6 +225,8 @@ fun TaskEditor(
     }
     val read = found.takeUnless { asTyped }
     val tags = tagPick.applied(heldTags, read?.tags.orEmpty(), tagNames)
+    var typedTag by rememberSaveable(taskId) { mutableStateOf("") }
+    val savedTags = cleanTag(typedTag)?.let { matchTags(tags + it, tagNames) } ?: tags
     // What the tags would give a new task, shown until something is picked.
     val tagLength = if (task == null) tagMinutes(tags, knownTags) else null
     val guess = if (typedKind == null) suggestKind(read?.title ?: title, past) else null
@@ -318,7 +322,7 @@ fun TaskEditor(
             is Opens.At -> choice.time
         }
         val options = TaskOptions(
-            availableFrom = starts?.atZone(zone)?.toInstant()?.toEpochMilli(), tags = tags, hours = hours,
+            availableFrom = starts?.atZone(zone)?.toInstant()?.toEpochMilli(), tags = savedTags, hours = hours,
             wholeBlock = block == 0L, dropIfMissed = draft.dropIfMissed, pins = lockTo,
             minimumBlockMillis = minimumBlockMillis(block, task),
             details = buffered,
@@ -529,7 +533,7 @@ fun TaskEditor(
         val readStart = from == null && !fromCleared && read?.startAt != null
         val readRepeat = !repeatPicked && read?.repeat != null
         val sections = listOf(
-            FormSection("tags", "Tags", FormIcons.Tag, tags.isNotEmpty()),
+            FormSection("tags", "Tags", FormIcons.Tag, savedTags.isNotEmpty()),
             FormSection("notes", "Notes", FormIcons.Notes, !details.notes.isNullOrEmpty()),
             FormSection("repeat", "Repeat", FormIcons.Repeat, repeat != null),
             FormSection("waits", "Waits for", FormIcons.Waits, waits.isNotEmpty()),
@@ -540,7 +544,7 @@ fun TaskEditor(
         val open = rememberOpenSections(taskId, sections)
         SectionBar(sections, open)
         val shown = sections.filter(open::shows).map { it.key }
-        if ("tags" in shown) FormCard { TagChips(tags, tagNames) { tag, on -> tagPick = tagPick.toggled(tag, on) } }
+        if ("tags" in shown) FormCard { TagChips(tags, tagNames, onTyping = { typedTag = it }) { tag, on -> tagPick = tagPick.toggled(tag, on) } }
         if ("notes" in shown) FormCard {
             OutlinedTextField(details.notes.orEmpty(), { details = details.copy(notes = it) },
                 label = { Text("Notes") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth())
@@ -623,7 +627,7 @@ fun TaskEditor(
         }
         problem?.takeIf { onClose != null }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         SaveBar(if (task == null) "Add" else "Save", !busy && title.isNotBlank(),
-            Modifier.padding(bottom = if (onClose == null) 0.dp else 8.dp), another?.let { { save(again = true) } }) { save() }
+            Modifier.padding(bottom = if (onClose == null) 0.dp else 8.dp), another?.takeIf { !asEvent || task == null }?.let { { save(again = true) } }) { save() }
     }
     if (pickingDuration) DurationDialog(minutes.toLongOrNull() ?: 30, { pickingDuration = false }) {
         pickedMinutes = "$it"
