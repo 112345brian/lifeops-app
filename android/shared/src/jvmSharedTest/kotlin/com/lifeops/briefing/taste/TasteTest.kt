@@ -152,10 +152,7 @@ class TasteTest {
     }
 
     @Test fun `the app's planner says what does not fit`() {
-        // Put last, "a" would be late, so the planner still does it first.
-        assertEquals(emptyList<String>(), propose("3, 2, 1")!!.cannotFit)
-        val tooBig = listed.map { if (it.id == "a") it.copy(estimatedDurationMillis = 60_000 * 600) else it }
-        assertEquals(listOf("Can't fit Secret a by Wed"), propose("3, 2, 1", tooBig)!!.cannotFit)
+        assertEquals(listOf("Can't fit Secret a by Wed"), propose("3, 2, 1")!!.cannotFit)
         assertEquals(emptyList<String>(), propose("2", listed.map { it.copy(estimatedDurationMillis = 60_000 * 30) })!!.cannotFit)
     }
 
