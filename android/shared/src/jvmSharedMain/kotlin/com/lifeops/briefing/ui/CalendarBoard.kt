@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -43,6 +44,8 @@ class EventWrites(
     /** Moves or resizes one occurrence; a repeating event's others are left alone. */
     val move: (CalEvent, TimeSpan) -> Unit,
     val add: (calendarId: Long, title: String, span: TimeSpan) -> Unit,
+    /** Removes one occurrence; a repeating event's others are left alone. */
+    val delete: ((CalEvent) -> Unit)? = null,
 )
 
 /** What the platform does for the calendar; anything null is not offered. */
@@ -54,6 +57,7 @@ class CalendarHost(
     val openTask: (id: String) -> Unit,
     val openEvent: ((CalEvent) -> Unit)? = null,
     val events: EventWrites? = null,
+    val deleteTask: ((id: String) -> Unit)? = null,
 )
 
 /** What the calendar remembers between openings. */
@@ -96,11 +100,17 @@ fun CalendarBoard(
     LaunchedEffect(days) { onShown(days.first(), days.last()) }
 
     // Planned again only when something changes, never just because time passed.
-    val plan by computed(
+    val settled by computed(
         tasks, events, hours, days.last(), recalculated, today, from, until,
-        initial = CalendarPlan(emptyList(), emptyList()),
-    ) { calendarPlan(tasks, events, hours, clock(), days.last(), zone, from, until) }
+        initial = SettledPlan(CalendarPlan(emptyList(), emptyList()), emptyList()),
+    ) {
+        val at = clock()
+        planIgnoring(tasks, hours.sets.prefer) { calendarPlan(it, events, hours, at, days.last(), zone, from, until) }
+    }
+    val plan = settled.plan
     val items = remember(plan, settings.filter) { visible(plan.items, settings.filter) }
+    val late = remember(plan) { lateTasks(plan) }
+    val ignored = remember(settled, now) { ignoredByDay(settled.ignored, now, zone) }
     val open by computed(days, hours, initial = null) {
         if (hours.sets.byId(hours.sets.defaultId) == null) null else days.associateWith { day ->
             if (day in hours.daysOff || day in hours.sets.daysOff) emptyList() else hours.sets.windowsFor(null, null)
@@ -118,7 +128,10 @@ fun CalendarBoard(
     var creating by remember { mutableStateOf<TimeSpan?>(null) }
     var dropping by remember { mutableStateOf<Pair<CalItem, TimeSpan>?>(null) }
     var picking by remember { mutableStateOf(false) }
-    var showUnplaced by remember { mutableStateOf(false) }
+    var showLate by remember { mutableStateOf(false) }
+    var showIgnored by remember { mutableStateOf<LocalDate?>(null) }
+    var pointed by remember { mutableStateOf<CalItem?>(null) }
+    var deleting by remember { mutableStateOf<CalItem?>(null) }
 
     fun page(forward: Boolean, far: Boolean) { anchor = moveAnchor(view, anchor, forward, far) }
     fun newAt() = TimeSpan(
@@ -130,12 +143,18 @@ fun CalendarBoard(
         if (!item.done) host.changeTask(task.id) { keptWhereDone(it, item.span) }
         host.setDone(task.id, !item.done)
     }
+    fun canDelete(item: CalItem) =
+        if (item.task != null) !item.preview && host.deleteTask != null
+        else item.event?.editable == true && host.events?.delete != null
     val actions = GridActions(
         open = { opened = it },
         tick = ::tick,
         drop = { item, to -> if (to != item.span) dropping = item to to },
         create = { creating = it },
         page = ::page,
+        point = { item, over -> if (over) pointed = item else if (pointed?.key == item.key) pointed = null },
+        canDelete = ::canDelete,
+        delete = { deleting = it },
         zoom = { factor -> hourHeight = (hourHeight * factor).coerceIn(MIN_HOUR, MAX_HOUR) },
         canDrag = { item ->
             if (item.task != null) !item.done && !item.preview
@@ -152,96 +171,110 @@ fun CalendarBoard(
             Key.DirectionRight -> { page(true, event.isShiftPressed); true }
             Key.C -> { creating = newAt(); true }
             Key.T -> { anchor = today; true }
+            // The block under the pointer, as it is now on the calendar.
+            Key.Delete -> items.find { it.key == pointed?.key }?.takeIf(::canDelete)?.let { deleting = it; true } ?: false
             else -> false
         }
     }.focusable()) {
         Header(
-            days.first(), settings, calendars, tasks, touch,
+            days.first(), today, settings, calendars, tasks, touch,
+            late = late.size,
+            onLate = { showLate = true },
             onMonth = { picking = true },
             onPrevious = { page(false, false) }, onNext = { page(true, false) }, onToday = { anchor = today },
             onSettings = onSettings,
             onAdd = { creating = newAt() },
             onRecalculate = { recalculated++ },
         )
-        if (plan.unplaced.isNotEmpty()) {
-            TextButton(onClick = { showUnplaced = true }) {
-                Text("${plan.unplaced.size} unscheduled", color = MaterialTheme.colorScheme.error)
-            }
-        }
         DayHeaders(days, today) { anchor = it; onSettings(settings.copy(view = CalView.DAY)) }
-        AllDayRow(days, items, zone) { opened = it }
+        AllDayRow(days, items, zone, ignored.mapValues { it.value.size }, onIgnored = { showIgnored = it }) { opened = it }
         HorizontalDivider()
-        HourGrid(days, items, now, zone, open, hourHeight, scroll, touch, actions, Modifier.weight(1f))
+        Box(Modifier.weight(1f)) {
+            HourGrid(days, items, now, zone, open, hourHeight, scroll, touch, actions, Modifier.fillMaxSize())
+            if (touch) FloatingActionButton(
+                onClick = { creating = newAt() }, shape = CircleShape,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            ) { Text("+", style = MaterialTheme.typography.headlineMedium) }
+        }
     }
 
     opened?.let { item ->
-        Details(item, host, zone, onTick = { tick(item); opened = null }, onClose = { opened = null })
+        Details(
+            item, host, zone, onTick = { tick(item); opened = null }, onClose = { opened = null },
+            onDelete = if (canDelete(item)) ({ opened = null; deleting = item }) else null,
+        )
     }
     creating?.let { span -> NewItem(span, host, zone, onClose = { creating = null }) }
-    dropping?.let { (item, to) -> DropDialog(item, to, host, clock(), zone, onClose = { dropping = null }) }
-    if (picking) MonthPicker(anchor, onPick = { anchor = it; picking = false }, onClose = { picking = false })
-    if (showUnplaced) {
-        AlertDialog(
-            onDismissRequest = { showUnplaced = false },
-            title = { Text("Unscheduled") },
-            text = {
-                Column {
-                    plan.unplaced.forEach { task ->
-                        TextButton(onClick = { showUnplaced = false; host.openTask(task.id) }) { Text(task.title) }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showUnplaced = false }) { Text("Close") } },
+    dropping?.let { (item, to) ->
+        DropDialog(
+            item, to, host, clock(), zone, onClose = { dropping = null },
+            missed = { changed -> missesDeadline(tasks, changed) { calendarPlan(it, events, hours, clock(), days.last(), zone, from, until) } },
         )
+    }
+    deleting?.let { item -> DeleteDialog(item, host, onClose = { deleting = null }) }
+    if (picking) MonthPicker(anchor, onPick = { anchor = it; picking = false }, onClose = { picking = false })
+    if (showLate) {
+        LateDialog(late, zone, today, host, onClose = { showLate = false })
+    }
+    showIgnored?.let { day ->
+        IgnoredDialog(ignored[day].orEmpty(), zone, host, onClose = { showIgnored = null })
     }
 }
 
 @Composable
 private fun Header(
-    first: LocalDate, settings: CalendarSettings, calendars: List<CalCalendar>, tasks: List<SyncTask>, touch: Boolean,
+    first: LocalDate, today: LocalDate, settings: CalendarSettings, calendars: List<CalCalendar>, tasks: List<SyncTask>,
+    touch: Boolean, late: Int, onLate: () -> Unit,
     onMonth: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onToday: () -> Unit,
     onSettings: (CalendarSettings) -> Unit, onAdd: () -> Unit, onRecalculate: () -> Unit,
 ) {
     var views by remember { mutableStateOf(false) }
     var filters by remember { mutableStateOf(false) }
+
+    @Composable
+    fun filterRows() {
+        val filter = settings.filter
+        @Composable
+        fun row(name: String, shown: Boolean, change: (Boolean) -> CalFilter) = DropdownMenuItem(
+            text = { Text(name) },
+            leadingIcon = { Checkbox(shown, onCheckedChange = null) },
+            onClick = { onSettings(settings.copy(filter = change(!shown))) },
+        )
+        row("Completed", filter.showDone) { filter.copy(showDone = it) }
+        val lists = (tasks.map { it.listName ?: "" }.distinct()).sorted()
+        if (lists.size > 1) lists.forEach { list ->
+            row(list.ifEmpty { "No list" }, list !in filter.lists) {
+                filter.copy(lists = if (it) filter.lists - list else filter.lists + list)
+            }
+        }
+        calendars.forEach { calendar ->
+            row(calendar.name, calendar.id !in filter.calendars) {
+                filter.copy(calendars = if (it) filter.calendars - calendar.id else filter.calendars + calendar.id)
+            }
+        }
+    }
+
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         // This year goes without saying on a narrow screen.
-        val month = if (touch && first.year == LocalDate.now().year) SHORT_MONTH else MONTH
-        HeaderAction(onMonth) { Text(month.format(first), style = MaterialTheme.typography.titleMedium, maxLines = 1) }
-        if (!touch) HeaderAction(onPrevious) { Text("‹") }
-        HeaderAction(onToday) { HeaderText("Today") }
-        if (!touch) HeaderAction(onNext) { Text("›") }
+        val month = if (touch && first.year == today.year) SHORT_MONTH else MONTH
+        HeaderAction(onMonth, narrow = touch) { Text(month.format(first), style = MaterialTheme.typography.titleMedium, maxLines = 1) }
+        HeaderAction(onPrevious, narrow = touch) { Text("‹") }
+        HeaderAction(onToday, narrow = touch) { HeaderText("Today") }
+        HeaderAction(onNext, narrow = touch) { Text("›") }
+        if (late > 0) LateTriangle(late, onLate)
         Spacer(Modifier.weight(1f))
-        HeaderAction(onAdd) { Text("+", style = MaterialTheme.typography.titleLarge) }
+        // A touch screen has a round button at the bottom instead.
+        if (!touch) HeaderAction(onAdd) { Text("+", style = MaterialTheme.typography.titleLarge) }
         Box {
-            HeaderAction({ views = true }) { HeaderText(settings.view.label) }
+            HeaderAction({ views = true }, narrow = touch) { HeaderText(settings.view.label) }
             DropdownMenu(views, onDismissRequest = { views = false }) {
                 CalView.entries.forEach {
                     DropdownMenuItem(text = { Text(it.label) }, onClick = { views = false; onSettings(settings.copy(view = it)) })
                 }
-            }
-        }
-        Box {
-            HeaderAction({ filters = true }) { HeaderText("Show") }
-            DropdownMenu(filters, onDismissRequest = { filters = false }) {
-                val filter = settings.filter
-                @Composable
-                fun row(name: String, shown: Boolean, change: (Boolean) -> CalFilter) = DropdownMenuItem(
-                    text = { Text(name) },
-                    leadingIcon = { Checkbox(shown, onCheckedChange = null) },
-                    onClick = { onSettings(settings.copy(filter = change(!shown))) },
-                )
-                row("Completed", filter.showDone) { filter.copy(showDone = it) }
-                val lists = (tasks.map { it.listName ?: "" }.distinct()).sorted()
-                if (lists.size > 1) lists.forEach { list ->
-                    row(list.ifEmpty { "No list" }, list !in filter.lists) {
-                        filter.copy(lists = if (it) filter.lists - list else filter.lists + list)
-                    }
-                }
-                calendars.forEach { calendar ->
-                    row(calendar.name, calendar.id !in filter.calendars) {
-                        filter.copy(calendars = if (it) filter.calendars - calendar.id else filter.calendars + calendar.id)
-                    }
+                // A narrow screen has no room for a second menu.
+                if (touch) {
+                    HorizontalDivider()
+                    filterRows()
                 }
             }
         }
@@ -250,6 +283,10 @@ private fun Header(
                 Text("↻", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge)
             }
         } else {
+            Box {
+                HeaderAction({ filters = true }) { HeaderText("Show") }
+                DropdownMenu(filters, onDismissRequest = { filters = false }) { filterRows() }
+            }
             Button(onClick = onRecalculate, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Recalculate") }
         }
     }
@@ -257,10 +294,12 @@ private fun Header(
 
 /** A header word that is only as wide as it needs to be; a text button's minimum width pushed the last one off. */
 @Composable
-private fun HeaderAction(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+private fun HeaderAction(
+    onClick: () -> Unit, modifier: Modifier = Modifier, narrow: Boolean = false, content: @Composable () -> Unit,
+) {
     Box(
-        modifier.defaultMinSize(minWidth = 36.dp, minHeight = 44.dp).clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 6.dp),
+        modifier.defaultMinSize(minWidth = if (narrow) 30.dp else 36.dp, minHeight = 44.dp)
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = if (narrow) 4.dp else 6.dp),
         contentAlignment = Alignment.Center,
     ) { content() }
 }
@@ -270,7 +309,9 @@ private fun HeaderText(text: String) =
     Text(text, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, maxLines = 1)
 
 @Composable
-private fun Details(item: CalItem, host: CalendarHost, zone: ZoneId, onTick: () -> Unit, onClose: () -> Unit) {
+private fun Details(
+    item: CalItem, host: CalendarHost, zone: ZoneId, onTick: () -> Unit, onClose: () -> Unit, onDelete: (() -> Unit)?,
+) {
     val task = item.task
     val event = item.event
     AlertDialog(
@@ -299,6 +340,7 @@ private fun Details(item: CalItem, host: CalendarHost, zone: ZoneId, onTick: () 
         },
         confirmButton = {
             Row {
+                onDelete?.let { TextButton(onClick = it) { Text("Delete", color = MaterialTheme.colorScheme.error) } }
                 if (task != null) {
                     if (!item.preview) TextButton(onClick = onTick) { Text(if (item.done) "Not done" else "Done") }
                     // A later occurrence is edited through the one that exists now.
@@ -315,6 +357,8 @@ private fun Details(item: CalItem, host: CalendarHost, zone: ZoneId, onTick: () 
 @Composable
 private fun DropDialog(
     item: CalItem, to: TimeSpan, host: CalendarHost, now: Instant, zone: ZoneId, onClose: () -> Unit,
+    /** Whether the task after a change would be late or find no time. */
+    missed: (SyncTask) -> Boolean,
 ) {
     val event = item.event
     val when_ = DAY.format(to.start.atZone(zone)) + " · " + timeRange(to, zone)
@@ -341,6 +385,9 @@ private fun DropDialog(
     }
     val task = item.task ?: return
     val options = remember(item, to) { dropOptions(item, to, now, zone) }
+    val cannot = remember(item, to) {
+        options.any { it.choice == Choice.BY_DATE } && missed(dropped(task, item, to, Choice.BY_DATE, zone))
+    }
     fun apply(choice: Choice) { host.changeTask(task.id) { dropped(it, item, to, choice, zone) }; onClose() }
     // A locked block simply moves.
     if (options.singleOrNull()?.choice == Choice.MOVE) {
@@ -357,7 +404,12 @@ private fun DropDialog(
         text = {
             Column {
                 Text(when_)
-                options.forEach { TextButton(onClick = { apply(it.choice) }) { Text(it.label) } }
+                options.forEach {
+                    TextButton(onClick = { apply(it.choice) }) { Text(it.label) }
+                    if (it.choice == Choice.BY_DATE && cannot) {
+                        Text("It cannot be finished by then.", color = MaterialTheme.colorScheme.error)
+                    }
+                }
             }
         },
         confirmButton = {},
@@ -416,9 +468,34 @@ private fun NewItem(span: TimeSpan, host: CalendarHost, zone: ZoneId, onClose: (
     )
 }
 
+/** Nothing is deleted before this is confirmed. */
+@Composable
+private fun DeleteDialog(item: CalItem, host: CalendarHost, onClose: () -> Unit) {
+    val task = item.task
+    val event = item.event
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(if (task != null) "Delete task?" else "Delete event?") },
+        text = {
+            Column {
+                Text(item.title)
+                if (task?.recurrenceJson != null) Text("All coming occurrences are deleted with it.")
+                if (event?.repeats == true) Text("This event only")
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (task != null) host.deleteTask?.invoke(task.id) else event?.let { host.events?.delete?.invoke(it) }
+                onClose()
+            }) { Text(if (task != null) "Delete task" else "Delete event", color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MonthPicker(shown: LocalDate, onPick: (LocalDate) -> Unit, onClose: () -> Unit) {
+internal fun MonthPicker(shown: LocalDate, onPick: (LocalDate) -> Unit, onClose: () -> Unit) {
     val state = rememberDatePickerState(initialSelectedDateMillis = shown.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
     DatePickerDialog(
         onDismissRequest = onClose,

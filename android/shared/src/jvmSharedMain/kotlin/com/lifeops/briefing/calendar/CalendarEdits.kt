@@ -14,7 +14,7 @@ import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
 enum class CalView(val label: String, val days: Int) {
-    DAY("Day", 1), THREE_DAYS("3 days", 3), SEVEN_DAYS("7 days", 7), WEEK("Week", 7),
+    DAY("Day", 1), THREE_DAYS("3 days", 3), FOUR_DAYS("4 days", 4), SEVEN_DAYS("7 days", 7), WEEK("Week", 7),
 }
 
 /** The days shown with [anchor] in view; a week starts on [weekStart], the others on [anchor]. */

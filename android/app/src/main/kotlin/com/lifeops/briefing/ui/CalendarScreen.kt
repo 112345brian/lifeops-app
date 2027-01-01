@@ -17,6 +17,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.lifeops.briefing.TaskCompletion
+import com.lifeops.briefing.Pomodoro
+import com.lifeops.briefing.TaskTimers
 import com.lifeops.briefing.calendar.CalEvent
 import com.lifeops.briefing.calendar.CalFilter
 import com.lifeops.briefing.calendar.CalView
@@ -139,7 +141,16 @@ fun CalendarScreen(onOpenTask: (String) -> Unit) {
             calendars,
             move = { event: CalEvent, to: TimeSpan -> deviceWrite { PhoneCalendar.move(context, event, to) } },
             add = { calendarId, title, span -> deviceWrite { PhoneCalendar.add(context, calendarId, title, span) } },
+            delete = { event: CalEvent -> deviceWrite { PhoneCalendar.delete(context, event) } },
         ).takeIf { on },
+        deleteTask = { id ->
+            command {
+                // As the Tasks screen does, so that no timer runs on for a task that is gone.
+                TaskTimers.discard(context, id)
+                Pomodoro.stopped(context, id)
+                repository.delete(id)
+            }
+        },
     )
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {

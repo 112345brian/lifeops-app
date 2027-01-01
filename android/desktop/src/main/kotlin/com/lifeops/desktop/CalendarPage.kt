@@ -55,6 +55,7 @@ fun CalendarPage(
         setDone = { id, done -> commands?.setCompleted(id, done) },
         addTask = { title, minutes, locked -> commands?.addAt(title, minutes, locked) },
         openTask = onOpenTask,
+        deleteTask = commands?.let { it::delete },
     )
     CalendarBoard(
         tasks, events, hours, emptyList(), host, settings,

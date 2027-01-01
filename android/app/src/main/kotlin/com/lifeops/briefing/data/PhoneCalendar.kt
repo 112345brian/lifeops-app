@@ -35,7 +35,7 @@ data class DeviceCalendar(val id: Long, val name: String, val account: String)
 
 /**
  * The one reader of the phone's calendars. Events are empty unless the user
- * turned the calendar on and the permission is still granted. [move] and [add]
+ * turned the calendar on and the permission is still granted. [move], [add] and [delete]
  * change the user's real calendar: they are only called after the user
  * confirms in the UI.
  */
@@ -173,6 +173,23 @@ object PhoneCalendar {
             context.contentResolver.insert(ContentUris.withAppendedId(Events.CONTENT_EXCEPTION_URI, row), values) != null
         } else {
             context.contentResolver.update(ContentUris.withAppendedId(Events.CONTENT_URI, row), values, null, null) > 0
+        }
+    }
+
+    /**
+     * Removes [event]. A repeating event gets a cancelled exception for this
+     * occurrence; the series stays. False if the calendar refused.
+     */
+    fun delete(context: Context, event: CalEvent): Boolean = write("delete an event") {
+        val (row, begin) = parts(event)
+        if (event.repeats) {
+            val values = ContentValues().apply {
+                put(Events.ORIGINAL_INSTANCE_TIME, begin)
+                put(Events.STATUS, Events.STATUS_CANCELED)
+            }
+            context.contentResolver.insert(ContentUris.withAppendedId(Events.CONTENT_EXCEPTION_URI, row), values) != null
+        } else {
+            context.contentResolver.delete(ContentUris.withAppendedId(Events.CONTENT_URI, row), null, null) > 0
         }
     }
 
