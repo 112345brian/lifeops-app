@@ -8,6 +8,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.runtime.key
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -46,6 +51,11 @@ private fun Section(title: String) {
     Spacer(Modifier.height(8.dp))
 }
 
+/** The pages of the Settings list; the phone's, less what this computer has nothing of. */
+private enum class Pane(val title: String) {
+    GENERAL("General"), EVENTS("Events and tasks"), HOURS("Scheduling hours")
+}
+
 /** The phone's Settings, for what this computer holds. */
 @Composable
 internal fun SettingsPage(
@@ -63,32 +73,51 @@ internal fun SettingsPage(
         }
         return
     }
-    Column(Modifier.verticalScroll(rememberScrollState()).widthIn(max = 1000.dp)) {
-        // Fields stay narrow; hours take the width, list left and set right.
-        Column(Modifier.widthIn(max = 560.dp)) {
-        Section("Connections")
-        if (syncKey.isNotEmpty()) PhoneRow(syncKey, onNewKey)
-        FlowSavvyRows(config, onSave)
-        Spacer(Modifier.height(16.dp))
-        AiSettingsBlock(config.ai) { onSave(config.copy(ai = it)) }
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = { docs = true }) { Text("Script docs") }
-        TasteSettings(shared.stored, onHours)
+    var pane by remember { mutableStateOf(if (show != null || openHours != null) Pane.HOURS else Pane.GENERAL) }
+    Row {
+        Column(Modifier.width(180.dp).padding(end = 16.dp)) {
+            Pane.entries.forEach {
+                val chosen = it == pane
+                Text(
+                    it.title,
+                    Modifier.fillMaxWidth().selectable(selected = chosen, role = Role.Tab) { pane = it }
+                        .padding(vertical = 10.dp),
+                    fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
+                    color = if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
-
-        Section("Hours")
-        HoursScreen(
-            hours = config.workHours.including(shared.hourSets),
-            lists = shared.tasks.mapNotNull { it.listName }.distinct().sorted(),
-            tasks = shared.tasks.filter { !it.completed }.map { it.title to it.hoursSpec },
-            routines = routines,
-            today = LocalDate.now(),
-            open = openHours,
-            onOpen = onOpenHours,
-            onChange = onHours,
-            pickScript = { ScriptButton(it) },
-            show = show,
-        )
+        // A scroll position per page, so that each opens at its top.
+        key(pane) {
+            // Fields stay narrow; hours take the width, list left and set right.
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())
+                .widthIn(max = if (pane == Pane.HOURS) 1000.dp else 560.dp)) {
+                when (pane) {
+                    Pane.GENERAL -> {
+                        Section("Connections")
+                        if (syncKey.isNotEmpty()) PhoneRow(syncKey, onNewKey)
+                        FlowSavvyRows(config, onSave)
+                        Spacer(Modifier.height(16.dp))
+                        AiSettingsBlock(config.ai) { onSave(config.copy(ai = it)) }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(onClick = { docs = true }) { Text("Script docs") }
+                    }
+                    Pane.EVENTS -> TasteSettings(shared.stored, onHours)
+                    Pane.HOURS -> HoursScreen(
+                        hours = config.workHours.including(shared.hourSets),
+                        lists = shared.tasks.mapNotNull { it.listName }.distinct().sorted(),
+                        tasks = shared.tasks.filter { !it.completed }.map { it.title to it.hoursSpec },
+                        routines = routines,
+                        today = LocalDate.now(),
+                        open = openHours,
+                        onOpen = onOpenHours,
+                        onChange = onHours,
+                        pickScript = { ScriptButton(it) },
+                        show = show,
+                    )
+                }
+            }
+        }
     }
 }
 
