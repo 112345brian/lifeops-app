@@ -27,6 +27,9 @@ object DpapiCipher : SecretCipher {
         String(Crypt32Util.cryptUnprotectData(Base64.getDecoder().decode(stored)))
 }
 
+/** Light, dark, or as Windows is set. */
+enum class ThemeChoice { Auto, Light, Dark }
+
 data class DesktopConfig(
     val flowSavvyUrl: String = "",
     val flowSavvyToken: String = "",
@@ -36,6 +39,7 @@ data class DesktopConfig(
     val hoursByDay: String = "",
     /** The model Refresh asks. */
     val ai: AiSettings = AiSettings(),
+    val theme: ThemeChoice = ThemeChoice.Auto,
 ) {
     val workHours: WorkHours get() = workHours(Duration.ofHours(hoursPerDay.toLong()), hoursByDay)
     val canReachFlowSavvy: Boolean get() = flowSavvyUrl.isNotBlank() && flowSavvyToken.isNotBlank()
@@ -63,6 +67,7 @@ class DesktopSettings(
             flowSavvyToken = p.secret(KEY_TOKEN),
             hoursPerDay = p.getProperty(KEY_HOURS)?.toIntOrNull()?.coerceIn(1, 24) ?: 3,
             hoursByDay = p.getProperty(KEY_HOURS_BY_DAY).orEmpty(),
+            theme = ThemeChoice.entries.find { it.name == p.getProperty(KEY_THEME) } ?: ThemeChoice.Auto,
             ai = AiSettings(
                 kind = AiKind.entries.find { it.name == p.getProperty(KEY_AI_KIND) } ?: AiKind.ANTHROPIC,
                 anthropicKey = p.secret(KEY_ANTHROPIC),
@@ -90,6 +95,7 @@ class DesktopSettings(
         p.setProperty(KEY_HOURS, config.hoursPerDay.toString())
         p.setProperty(KEY_HOURS_BY_DAY, config.hoursByDay)
         p.setSecret(KEY_TOKEN, config.flowSavvyToken)
+        p.setProperty(KEY_THEME, config.theme.name)
         p.setProperty(KEY_AI_KIND, config.ai.kind.name)
         p.setSecret(KEY_ANTHROPIC, config.ai.anthropicKey)
         p.setProperty(KEY_ANTHROPIC_MODEL, config.ai.anthropicModel)
@@ -120,6 +126,7 @@ class DesktopSettings(
         const val KEY_OPENAI_MODEL = "ai.openai.model"
         const val KEY_PLAN_URL = "ai.plan.url"
         const val KEY_PLAN_TOKEN = "ai.plan.token.dpapi"
+        const val KEY_THEME = "appearance.theme"
         const val KEY_HOURS_BY_DAY = "hours.byDay"
         const val KEY_SNAPSHOT = "snapshot.path"
         const val KEY_HOURS = "hours.per.day"

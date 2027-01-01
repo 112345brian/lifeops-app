@@ -140,6 +140,8 @@ fun DesktopApp(
     commands: TaskCommands? = null,
     /** How sync with the phone is going, and the key to paste there. */
     syncStatus: String = "Not synced yet",
+    /** What stopped the last sync; shown on every page until it works. */
+    syncProblem: String? = null,
     syncKey: String = "",
     onNewKey: () -> Unit = {},
     /** A change to the named scheduling hours or days off. */
@@ -191,7 +193,7 @@ fun DesktopApp(
             Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
                 // The calendar takes the whole window, as a week needs the width.
                 Column(modifier = if (page == Page.CALENDAR) Modifier else Modifier.widthIn(max = 1100.dp)) {
-                    SyncLine(state, syncStatus, onRefresh, refreshState.takeIf { config.ai.ready }, nowEpochMillis)
+                    SyncLine(state, syncProblem, onRefresh, refreshState.takeIf { config.ai.ready }, nowEpochMillis)
                     shared.problem?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
@@ -236,6 +238,7 @@ fun DesktopApp(
                         Page.BRIEFING -> DailyBriefingPage(config, shared, phone)
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours,
                             routines = state.snapshot?.routines.orEmpty().map { it.title to it.window },
+                            snapshot = state.snapshot, syncStatus = syncStatus,
                             openHours = openHours, onOpenHours = { openHours = it }, show = showLimit)
                     }
                 }
@@ -331,20 +334,36 @@ private fun SidebarRow(label: String, selected: Boolean, dot: Long? = null, onCl
     }
 }
 
-/** [refresh] is null without a model key: the data reloads by itself, and there is no button. */
+/** Phone data older than this is worth saying. */
+private const val STALE_PHONE_MS = 24 * 60 * 60 * 1000L
+
+/**
+ * Says only what there is something to do about. [refresh] is null without a
+ * model key: the data reloads by itself, and there is no button.
+ */
 @Composable
-private fun SyncLine(state: DesktopState, syncStatus: String, onRefresh: () -> Unit, refresh: RefreshState?, nowEpochMillis: Long) {
-    val phone = state.snapshot?.let { "Phone data ${ageText(it.exportedAtEpochMillis, nowEpochMillis)}" }
-        ?: "No phone data yet"
-    val tasks = if (state.live) "tasks live from FlowSavvy" else "tasks from the phone"
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = "$syncStatus · $phone · $tasks",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
-        refresh?.let { RefreshControl(it, onRefresh) }
+private fun SyncLine(state: DesktopState, syncProblem: String?, onRefresh: () -> Unit, refresh: RefreshState?, nowEpochMillis: Long) {
+    val snapshot = state.snapshot
+    val stale = when {
+        // With tasks live there may be no phone at all.
+        snapshot == null -> "No phone data yet. Add the key from Settings, Connections to your phone."
+            .takeUnless { state.live }
+        nowEpochMillis - snapshot.exportedAtEpochMillis > STALE_PHONE_MS ->
+            "Phone data ${ageText(snapshot.exportedAtEpochMillis, nowEpochMillis)}. Open LifeOps on your phone."
+        else -> null
+    }
+    if (syncProblem != null || stale != null || refresh != null) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                syncProblem?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+                stale?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            refresh?.let { RefreshControl(it, onRefresh) }
+        }
     }
     listOfNotNull(state.snapshotProblem, state.tasksProblem).forEach {
         Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)

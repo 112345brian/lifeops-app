@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import com.lifeops.briefing.ui.LocalCosts
 import com.lifeops.briefing.calendar.locked as lockedTo
@@ -239,7 +240,12 @@ fun main() = application {
             }
         }
 
-        LifeOpsTheme {
+        val dark = when (config.theme) {
+            ThemeChoice.Auto -> isSystemInDarkTheme()
+            ThemeChoice.Light -> false
+            ThemeChoice.Dark -> true
+        }
+        LifeOpsTheme(darkTheme = dark) {
             // Read again each minute, so a line leaves at midnight or a deadline with nothing else changing.
             val minute = System.currentTimeMillis() / 60_000
             val pressed by computed(shared.tasks, shared.hourSets, config.hoursPerDay, config.hoursByDay, state.snapshot, minute, initial = null) {
@@ -291,8 +297,8 @@ fun main() = application {
                         },
                     )
                 },
-                syncStatus = syncProblem
-                    ?: cloud.lastSynced?.let { ageText(it, System.currentTimeMillis()).replace("updated", "Synced") }
+                syncProblem = syncProblem,
+                syncStatus = cloud.lastSynced?.let { ageText(it, System.currentTimeMillis()).replace("updated", "Synced") }
                     ?: "Not synced yet",
                 syncKey = syncKey,
                 onNewKey = {

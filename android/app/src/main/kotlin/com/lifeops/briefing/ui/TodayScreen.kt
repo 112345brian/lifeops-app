@@ -57,7 +57,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.lifeops.briefing.PanelActivity
 import java.time.LocalDateTime
 import com.lifeops.briefing.WidgetConfigStore
 import com.lifeops.briefing.TaskCompletion
@@ -401,17 +400,6 @@ fun TodayScreen(
                     missing = missing,
                 )
                 TodayCosts(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                TextButton(
-                    onClick = {
-                        val baseUrl = WidgetConfigStore.getBaseUrl(context)
-                        if (baseUrl == null) {
-                            scope.launch { snackbarHostState.showSnackbar("Set the web panel address in Settings") }
-                        } else {
-                            context.startActivity(PanelActivity.authenticatedIntent(context, baseUrl))
-                        }
-                    },
-                    modifier = Modifier.padding(start = 4.dp, bottom = 12.dp),
-                ) { Text("Open web panel") }
             }
         }
     }
