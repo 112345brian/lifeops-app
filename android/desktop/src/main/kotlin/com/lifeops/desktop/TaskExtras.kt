@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.EveryStepper
+import com.lifeops.briefing.ui.ReadTint
 import com.lifeops.briefing.ui.REPEAT_PRESETS
 import com.lifeops.briefing.ui.HabitChoices
 import com.lifeops.briefing.ui.NextStart
@@ -82,37 +84,25 @@ internal fun repeatFor(picked: String, old: String?, oldDeadline: Long?, deadlin
     ).toJson()
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun <T> ChipChoice(options: List<Pair<T, String>>, selected: T, onPick: (T) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { (value, text) ->
-            FilterChip(selected = selected == value, onClick = { onPick(value) }, label = { Text(text) })
-        }
-    }
-}
-
 /** The same repeat choices as the phone's form. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RepeatFields(
     repeat: Recurrence?, hasDeadline: Boolean, start: NextStart, offerNotBefore: Boolean,
-    onStart: (NextStart) -> Unit, onPick: (Recurrence?) -> Unit,
+    onStart: (NextStart) -> Unit, read: Boolean = false, onPick: (Recurrence?) -> Unit,
 ) {
     FieldRow("Repeat") {
         val current = repeat?.let { r -> r.unit to r.weekdays }
-        Pick(REPEAT_PRESETS.firstOrNull { it.first == current }?.second ?: "Custom", REPEAT_PRESETS) { picked ->
-            // Picking what is already there keeps its interval, days and end.
-            if (picked != current) onPick(picked?.let { (unit, weekdays) -> Recurrence(1, unit, afterDone = repeat?.afterDone == true, weekdays = weekdays) })
+        ReadTint(read) {
+            Pick(REPEAT_PRESETS.firstOrNull { it.first == current }?.second ?: "Custom", REPEAT_PRESETS) { picked ->
+                // Picking what is already there keeps its interval, days and end.
+                if (picked != current) onPick(picked?.let { (unit, weekdays) -> Recurrence(1, unit, afterDone = repeat?.afterDone == true, weekdays = weekdays) })
+            }
         }
     }
     val rule = repeat ?: return
     HabitChoices(rule, start, hasDeadline, offerNotBefore, onAfterDone = { onPick(rule.copy(afterDone = it)) }, onStart = onStart)
-    if (!rule.weekdays) {
-        ChipChoice(listOf(1, 2, 3, 4, 6).map { it to if (it == 1) "Every" else "Every $it" }, rule.every) {
-            onPick(rule.copy(every = it))
-        }
-    }
+    if (!rule.weekdays) EveryStepper(rule.every, rule.unit.name.lowercase()) { onPick(rule.copy(every = it)) }
     if (rule.unit == Recurrence.Unit.WEEK) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DayOfWeek.values().forEach { day ->

@@ -1,0 +1,1 @@
+Adding a task is tidier: the calendar's Add button leaves it auto-scheduled, Notes stay in view, values read from the typed line are tinted instead of repeated, repeat has one interval stepper, and on the computer a failed save stays on screen with a retry.

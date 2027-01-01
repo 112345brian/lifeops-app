@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,7 +78,7 @@ fun RoutineCard(
     val colors = MaterialTheme.colorScheme
     val (strip, ink) = when (summary.flag) {
         RoutineFlag.LATE -> Signboard.Yellow to Signboard.Charcoal
-        RoutineFlag.DUE -> colors.secondaryContainer to colors.onSecondaryContainer
+        RoutineFlag.DUE -> Signboard.Blue to Color.White
         else -> colors.outlineVariant to colors.onSurface
     }
     val shape = RoundedCornerShape(6.dp)

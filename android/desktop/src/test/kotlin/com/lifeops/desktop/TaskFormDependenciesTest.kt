@@ -7,6 +7,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -54,7 +55,8 @@ class TaskFormDependenciesTest {
         form(null, listOf(first, third))
         onNode(hasSetTextAction() and hasText("Task name")).performTextInput("Sand the gate")
         press("More options")
-        press("Add a task to wait for")
+        onNodeWithContentDescription("Add a task to wait for").performScrollTo().performClick()
+        waitForIdle()
         onNode(hasSetTextAction() and hasText("Search tasks")).performTextInput("paint")
         onAllNodesWithText("Varnish gate").assertCountEquals(0)
         press("Buy paint")
@@ -73,18 +75,19 @@ class TaskFormDependenciesTest {
     }
 
     @Test
-    fun `a choice that would loop is not offered, and the field says why`() = runComposeUiTest {
+    fun `a choice that would loop is not offered`() = runComposeUiTest {
         form(first, listOf(first, second))
         press("More options")
-        onAllNodesWithText("Add a task to wait for").assertCountEquals(0)
-        onNodeWithText("would make a loop", substring = true).assertExists()
+        onAllNodesWithContentDescription("Add a task to wait for").assertCountEquals(0)
+        onNodeWithText("None").assertExists()
     }
 
     @Test
-    fun `with nothing to wait for the field says so`() = runComposeUiTest {
+    fun `with nothing to wait for nothing is offered`() = runComposeUiTest {
         form(null, emptyList())
         press("More options")
-        onNodeWithText("no other open task", substring = true).assertExists()
+        onNodeWithText("Waits for").assertExists()
+        onAllNodesWithContentDescription("Add a task to wait for").assertCountEquals(0)
     }
 
     @Test

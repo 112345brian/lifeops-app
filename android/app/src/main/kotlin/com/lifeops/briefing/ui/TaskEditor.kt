@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.foundation.horizontalScroll
 import com.lifeops.briefing.availability.dependencyIds
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -71,7 +72,6 @@ import java.time.Month
 import kotlin.math.abs
 import java.time.format.TextStyle
 import java.util.Locale
-import com.lifeops.briefing.tasks.QuickAdd
 import com.lifeops.briefing.tasks.parseQuickAdd
 import java.time.Instant
 import java.time.LocalDateTime
@@ -364,19 +364,20 @@ fun TaskEditor(
 
     Column(if (onClose == null) Modifier else Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth().padding(top = if (onClose == null) 0.dp else 8.dp),
+        // An existing task's state; a new one keeps its close button beside the name.
+        if (task != null) Row(Modifier.fillMaxWidth().padding(top = if (onClose == null) 0.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            if (onClose != null) IconButton(onClick = { guard?.request() ?: onClose() }) { Icon(Icons.Default.Close, contentDescription = "Close") }
+            if (onClose != null) CloseButton { guard?.request() ?: onClose() }
             Box(Modifier.weight(1f)) {
-            if (task != null) StatusPill(when {
-                task.completed -> "Completed"
-                !auto -> "Fixed time"
-                else -> planned.firstOrNull()?.let {
-                    "Scheduled " + DateTimeFormatter.ofPattern("EEE h:mm a").format(it.start.atZone(zone))
-                } ?: "Not scheduled"
-            })
+                StatusPill(when {
+                    task.completed -> "Completed"
+                    !auto -> "Fixed time"
+                    else -> planned.firstOrNull()?.let {
+                        "Scheduled " + DateTimeFormatter.ofPattern("EEE h:mm a").format(it.start.atZone(zone))
+                    } ?: "Not scheduled"
+                })
             }
-            if (task != null) PanelMenu(
+            PanelMenu(
                 onConvert = {
                     planned.firstOrNull()?.let {
                         val start = LocalDateTime.ofInstant(it.start, zone)
@@ -397,9 +398,9 @@ fun TaskEditor(
                 },
             )
         }
-        Column(if (onClose == null) Modifier else Modifier.weight(1f).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(top = if (task == null && onClose != null) 8.dp else 0.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+        if (task == null && onClose != null) CloseButton { guard?.request() ?: onClose() }
         if (task != null) RoundCheck(task.completed, MaterialTheme.colorScheme.onSurface, "Done", enabled = !busy) {
             // What was typed is saved first; if it cannot be, nothing happens and the form stays.
             val draft = built()
@@ -408,24 +409,15 @@ fun TaskEditor(
         TextField(title, { title = it }, label = { Text(if (asEvent) "Event name" else "Task name") },
             placeholder = { Text("e.g. essay 2h friday") },
             textStyle = MaterialTheme.typography.headlineSmall, singleLine = true,
+            trailingIcon = asTypedToggle(found != null && !asEvent, asTyped) { asTyped = !asTyped },
             colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
                 unfocusedContainerColor = Color.Transparent),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { save() }),
             modifier = Modifier.weight(1f).focusRequester(titleFocus))
         }
-        problem?.takeIf { onClose != null }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (found != null && !asEvent) {
-            if (read != null) {
-                Text(read.title, style = MaterialTheme.typography.titleSmall)
-                val saved = QuickAdd(read.title, minutes.toLongOrNull(), deadline, priority.takeIf { it > 0 },
-                    startAt = opens)
-                val every = repeatLabel(repeat?.toJson())
-                Text(listOfNotNull(saved.summary(), every).filter { it.isNotEmpty() }.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall)
-            }
-            FilterChip(selected = asTyped, onClick = { asTyped = !asTyped }, label = { Text("As typed") })
-        }
+        Column(if (onClose == null) Modifier else Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (writable.isNotEmpty() && (task == null || asEvent)) KindSwitch(asEvent) { asEvent = it }
         if (asEvent) {
             FormCard {
@@ -474,8 +466,10 @@ fun TaskEditor(
         FormCard {
             if (auto) {
             FieldRow("I need") {
-                TextButton(onClick = { pickingDuration = true }) {
-                    Text(minutes.toLongOrNull()?.takeIf { it > 0 }?.let { durationWords(it * 60_000) } ?: "Set")
+                ReadTint(pickedMinutes == null && read?.minutes != null) {
+                    TextButton(onClick = { pickingDuration = true }) {
+                        Text(minutes.toLongOrNull()?.takeIf { it > 0 }?.let { durationWords(it * 60_000) } ?: "Set")
+                    }
                 }
                 spark?.let { AskTotal(it) }
             }
@@ -483,15 +477,19 @@ fun TaskEditor(
             FieldRow("during") { HourWheel(sets, hours, { pickedHours = it }) }
             }
             FieldRow("Priority") {
-                Pick(PRIORITIES.firstOrNull { it.first == priority }?.second ?: "Normal", PRIORITIES) { pickedPriority = it }
+                ReadTint(pickedPriority == null && read?.priority != null) {
+                    Pick(PRIORITIES.firstOrNull { it.first == priority }?.second ?: "Normal", PRIORITIES) { pickedPriority = it }
+                }
             }
             FieldRow("Due by") {
                 val due = deadline
-                DateButton(due?.toLocalDate(), "No deadline", plain = true) {
-                    pickedDeadline = it.atTime(due?.toLocalTime() ?: LocalTime.of(17, 0))
-                    dueCleared = false
+                ReadTint(pickedDeadline == null && read?.deadline != null) {
+                    DateButton(due?.toLocalDate(), "No deadline", plain = true) {
+                        pickedDeadline = it.atTime(due?.toLocalTime() ?: LocalTime.of(17, 0))
+                        dueCleared = false
+                    }
+                    if (due != null) TimeButton(due.toLocalTime(), plain = true) { pickedDeadline = due.toLocalDate().atTime(it) }
                 }
-                if (due != null) TimeButton(due.toLocalTime(), plain = true) { pickedDeadline = due.toLocalDate().atTime(it) }
                 if (pickedDeadline != null) IconButton(onClick = { pickedDeadline = null; dueCleared = true }) {
                     Icon(Icons.Default.Close, contentDescription = "Clear deadline")
                 }
@@ -507,26 +505,31 @@ fun TaskEditor(
             }
         }
 
-        TextButton(onClick = { more = !more }) {
-            val held = waits.mapNotNull { id -> taskTitles[id] }
-            Text((if (more) "Fewer options" else "More options") +
-                (repeatLabel(repeat?.toJson())?.takeIf { !more }?.let { " \u00B7 $it" } ?: "") +
-                (if (more || held.isEmpty()) "" else " \u00B7 Waits for " + held.joinToString(", ")))
+        FormCard {
+            OutlinedTextField(details.notes.orEmpty(), { details = details.copy(notes = it) },
+                label = { Text("Notes") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth())
         }
+        val readStart = from == null && !fromCleared && read?.startAt != null
+        val readRepeat = !repeatPicked && read?.repeat != null
+        MoreButton(more, repeatLabel(repeat?.toJson()),
+            opens?.takeIf { readStart }?.let { DateTimeFormatter.ofPattern("EEE MMM d").format(it) },
+            waits.mapNotNull { taskTitles[it] }, readStart || readRepeat) { more = !more }
         if (more) {
         FormCard {
             FieldRow("Can be started") {
                 val shown = if (habitStart) deadline?.toLocalDate()?.atStartOfDay() else opens
-                DateButton(shown?.toLocalDate(), "Now", plain = true) {
-                    from = it.atTime(shown?.toLocalTime() ?: LocalTime.MIDNIGHT)
-                    startPicked = NextStart.OTHER
-                    fromCleared = false
-                }
-                if (shown != null) {
-                    TimeButton(shown.toLocalTime(), plain = true) {
+                ReadTint(readStart && !habitStart) {
+                    DateButton(shown?.toLocalDate(), "Now", plain = true) {
+                        from = it.atTime(shown?.toLocalTime() ?: LocalTime.MIDNIGHT)
+                        startPicked = NextStart.OTHER
+                        fromCleared = false
+                    }
+                    if (shown != null) TimeButton(shown.toLocalTime(), plain = true) {
                         from = shown.toLocalDate().atTime(it)
                         startPicked = NextStart.OTHER
                     }
+                }
+                if (shown != null) {
                     IconButton(onClick = { from = null; fromCleared = true; startPicked = NextStart.OTHER }) {
                         Icon(Icons.Default.Close, contentDescription = "Start now")
                     }
@@ -534,7 +537,7 @@ fun TaskEditor(
             }
         }
 
-        RepeatSection(taskId, repeat, deadline, startPicked ?: storedStart, ignored,
+        RepeatSection(repeat, readRepeat, deadline, startPicked ?: storedStart, ignored,
             onPick = { repeatPicked = true; pickedRepeat = it },
             onStart = {
                 // Said on the rule too, so that the repeat is the one being saved.
@@ -582,14 +585,13 @@ fun TaskEditor(
 
         FormCard {
             OutlinedTextField(kind, { typedKind = it }, label = { Text("Kind") }, singleLine = true,
-                supportingText = guess?.let { { Text(it.why) } }, modifier = Modifier.fillMaxWidth())
+                leadingIcon = { Icon(Icons.Default.Star, contentDescription = null) }, modifier = Modifier.fillMaxWidth())
             partsLabel(kind, past)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
 
         FormCard {
             OutlinedTextField(details.location.orEmpty(), { details = details.copy(location = it) },
                 label = { Text("Location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        }
         }
         FormCard {
             FieldRow("Colour") {
@@ -600,13 +602,11 @@ fun TaskEditor(
                 }
             }
         }
-        FormCard {
-            OutlinedTextField(details.notes.orEmpty(), { details = details.copy(notes = it) },
-                label = { Text("Notes") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth())
         }
         }
         panel?.invoke()
         }
+        problem?.takeIf { onClose != null }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Button(enabled = !busy && title.isNotBlank(), onClick = ::save,
             modifier = Modifier.fillMaxWidth().padding(bottom = if (onClose == null) 0.dp else 8.dp)) {
             Text(if (task == null) "Add" else "Save")
@@ -620,18 +620,20 @@ fun TaskEditor(
 
 @Composable
 private fun RepeatSection(
-    taskId: String?, repeat: Recurrence?, deadline: LocalDateTime?, start: NextStart, ignored: Boolean,
+    repeat: Recurrence?, read: Boolean, deadline: LocalDateTime?, start: NextStart, ignored: Boolean,
     onPick: (Recurrence?) -> Unit, onStart: (NextStart) -> Unit, onIgnore: (Boolean) -> Unit,
 ) {
         FormCard {
             FieldRow("Repeat") {
-                Pick(REPEAT_PRESETS.firstOrNull { it.first == repeat?.let { r -> r.unit to r.weekdays } }?.second ?: "Custom", REPEAT_PRESETS) { picked ->
-                    val after = repeat?.afterDone == true
-                    onPick(picked?.let { (unit, weekdays) ->
-                        // Picking what it already is keeps its days, end and count.
-                        repeat?.takeIf { it.unit == unit && it.weekdays == weekdays }
-                            ?: Recurrence(1, unit, afterDone = after, weekdays = weekdays)
-                    })
+                ReadTint(read) {
+                    Pick(REPEAT_PRESETS.firstOrNull { it.first == repeat?.let { r -> r.unit to r.weekdays } }?.second ?: "Custom", REPEAT_PRESETS) { picked ->
+                        val after = repeat?.afterDone == true
+                        onPick(picked?.let { (unit, weekdays) ->
+                            // Picking what it already is keeps its days, end and count.
+                            repeat?.takeIf { it.unit == unit && it.weekdays == weekdays }
+                                ?: Recurrence(1, unit, afterDone = after, weekdays = weekdays)
+                        })
+                    }
                 }
             }
         repeat?.let { rule ->
@@ -641,17 +643,7 @@ private fun RepeatSection(
             SwitchRow("Auto-ignore", ignored, onIgnore)
         }
         repeat?.takeIf { !it.weekdays }?.let { rule ->
-            Choices(listOf(1, 2, 3, 4, 6).map { it to if (it == 1) "Every" else "Every $it" }, rule.every) {
-                onPick(rule.copy(every = it))
-            }
-            var typed by remember(taskId, rule.every) { mutableStateOf("${rule.every}") }
-            OutlinedTextField(typed, { text ->
-                typed = text
-                text.toIntOrNull()?.takeIf { it in 1..1000 }?.let {
-                    onPick(rule.copy(every = it))
-                }
-            }, label = { Text("Every") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+            EveryStepper(rule.every, rule.unit.name.lowercase()) { onPick(rule.copy(every = it)) }
         }
         repeat?.takeIf { it.unit == Recurrence.Unit.MONTH }?.let { rule -> deadline?.toLocalDate()?.let { date ->
             Choices(monthPatterns(date), Triple(rule.days, rule.positions, rule.monthDays)) { (days, positions, monthDays) ->
@@ -796,13 +788,14 @@ private fun FormCard(content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FieldRow(label: String, value: @Composable RowScope.() -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         // The label is measured first, so wide values wrap beside it instead of squeezing it.
         Text(label, Modifier.padding(end = 12.dp))
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically,
-            content = value)
+        // A value too wide for one line, with a large font, goes on to the next.
+        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.End) { value() }
     }
 }
 

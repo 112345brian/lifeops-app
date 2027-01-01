@@ -94,6 +94,8 @@ fun CalendarScreen(onOpenLimit: (Limit) -> Unit = {}) {
     var editing by rememberSaveable(stateSaver = TaskSaver) { mutableStateOf<OwnedTaskEntity?>(null) }
     var newAt by rememberSaveable(stateSaver = SpanSaver) { mutableStateOf<TimeSpan?>(null) }
     var after by rememberSaveable { mutableStateOf<String?>(null) }
+    // A new item with no time picked.
+    var adding by rememberSaveable { mutableStateOf(false) }
 
     var on by remember { mutableStateOf(PhoneCalendar.isOn(context) && PhoneCalendar.hasPermission(context)) }
     var changed by remember { mutableStateOf(0) }
@@ -158,7 +160,7 @@ fun CalendarScreen(onOpenLimit: (Limit) -> Unit = {}) {
                 }
             }
         },
-        newItem = { editing = null; after = null; newAt = it },
+        newItem = { editing = null; after = null; newAt = it; adding = it == null },
         openTask = { id -> editing = rows.find { it.id == id } },
         openEvent = { event ->
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, PhoneCalendar.viewUri(event))) }
@@ -193,8 +195,8 @@ fun CalendarScreen(onOpenLimit: (Limit) -> Unit = {}) {
     }
     SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
-    if (editing != null || newAt != null || after != null) {
-        val close = { editing = null; newAt = null; after = null }
+    if (editing != null || newAt != null || after != null || adding) {
+        val close = { editing = null; newAt = null; after = null; adding = false }
         val now = Instant.now()
         val lastDeadline = rows.filter { !it.completed }.mapNotNull { it.deadlineEpochMillis }.maxOrNull()
         val busyTime by produceState(emptyList<TimeSpan>(), lastDeadline) {
@@ -211,7 +213,7 @@ fun CalendarScreen(onOpenLimit: (Limit) -> Unit = {}) {
             ownedLimits(rows, hours, now, zone, busyTime, verdicts)
         }
         TaskEditorHost(editing, rows, now, verdicts, limits, follows = rows.find { it.id == after }, at = newAt,
-            onAddNext = { after = it; editing = null; newAt = null },
+            onAddNext = { after = it; editing = null; newAt = null; adding = false },
             onOpenLimit = { close(); onOpenLimit(it) }, onClose = close,
             onDelete = { deletion.offer(it.id, deletedWords(it.toSync())) })
     }

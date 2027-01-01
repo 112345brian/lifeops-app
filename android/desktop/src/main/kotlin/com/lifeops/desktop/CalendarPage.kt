@@ -82,6 +82,8 @@ fun CalendarPage(
     var editing by remember { mutableStateOf<String?>(null) }
     var newAt by remember { mutableStateOf<TimeSpan?>(null) }
     var after by remember { mutableStateOf<String?>(null) }
+    // A new item with no time picked.
+    var adding by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(loadSettings()) }
     val events = remember(snapshot) { snapshotEvents(snapshot) }
     // Deleting is offered back; the task is off the calendar meanwhile.
@@ -96,7 +98,7 @@ fun CalendarPage(
     val host = CalendarHost(
         changeTask = { id, edit -> commands?.change(id, edit) },
         setDone = { id, done -> commands?.setCompleted(id, done) },
-        newItem = { editing = null; after = null; newAt = it },
+        newItem = { editing = null; after = null; newAt = it; adding = it == null },
         openTask = { editing = it },
         deleteTask = if (commands == null) null else ({ offerDelete(it) }),
         // The phone does the writing; only once it has named calendars it may add to.
@@ -119,18 +121,18 @@ fun CalendarPage(
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomStart).padding(end = 72.dp))
     }
     val edited = editing?.let { id -> tasks.find { it.id == id } }
-    if (edited != null || newAt != null || after != null) {
+    if (edited != null || newAt != null || after != null || adding) {
         val zone = ZoneId.systemDefault()
         val busy = snapshot?.busyTime().orEmpty()
         val verdicts by computed(tasks, hours, busy, now, initial = emptyMap()) { syncFits(tasks, hours, now, zone, busy) }
         val limits by computed(tasks, hours, busy, verdicts, initial = emptyMap()) {
             syncLimits(tasks, hours, now, zone, busy, verdicts)
         }
-        val close = { editing = null; newAt = null; after = null }
+        val close = { editing = null; newAt = null; after = null; adding = false }
         TaskEditorHost(
             edited, tasks, commands, hours, now, busy, timers, verdicts, limits, breakdowns, scheduled,
             eventSink(snapshot, onEventRequest), follows = tasks.find { it.id == after }, at = newAt,
-            onAddNext = { after = it; editing = null; newAt = null },
+            onAddNext = { after = it; editing = null; newAt = null; adding = false },
             onOpenLimit = { close(); onOpenLimit(it) }, onClose = close,
             onDelete = { way -> if (way is Way.Delete) offerDelete(way.id) },
         )

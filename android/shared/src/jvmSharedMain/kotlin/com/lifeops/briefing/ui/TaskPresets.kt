@@ -2,12 +2,15 @@ package com.lifeops.briefing.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,6 +50,7 @@ fun typedMinutes(hours: String, minutes: String): Long? {
     return total.takeIf { it in 1..MAX_MINUTES }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DurationDialog(minutes: Long, onDismiss: () -> Unit, onPick: (Long) -> Unit) {
     var h by remember { mutableStateOf("${minutes / 60}") }
@@ -64,8 +68,10 @@ fun DurationDialog(minutes: Long, onDismiss: () -> Unit, onPick: (Long) -> Unit)
                     OutlinedTextField(m, { m = it }, label = { Text("m") }, singleLine = true,
                         keyboardOptions = number, modifier = Modifier.weight(1f))
                 }
-                DURATION_PRESETS.forEach {
-                    TextButton(onClick = { onPick(it) }, modifier = Modifier.fillMaxWidth()) { Text(durationWords(it * 60_000)) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DURATION_PRESETS.forEach {
+                        FilterChip(selected = it == total, onClick = { onPick(it) }, label = { Text(durationWords(it * 60_000)) })
+                    }
                 }
             }
         },
