@@ -2,8 +2,8 @@ package com.lifeops.briefing.scheduling
 
 import com.lifeops.briefing.availability.waitingOn
 import com.lifeops.briefing.calendar.pinned
+import com.lifeops.briefing.calendar.ignoredIds
 import com.lifeops.briefing.calendar.planDays
-import com.lifeops.briefing.data.isIgnored
 import com.lifeops.briefing.sync.SyncTask
 import java.time.Duration
 import java.time.Instant
@@ -13,16 +13,21 @@ import java.time.temporal.ChronoUnit
 /**
  * Whether each open task with a deadline fits. Lateness is what [planDays] shows:
  * a task that priority order, the day's hours or a wait pushes past its due time
- * says so, and one the plan finishes in time is not called short. An ignored
- * repeat is overdue and takes no time from anything else; Inbox tasks get none.
+ * says so, and one the plan finishes in time is not called short. An auto-ignored
+ * task (see [ignoredIds]) takes no time from anything else; Inbox tasks get none.
  */
 fun syncFits(
     tasks: List<SyncTask>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan> = emptyList(),
 ): Map<String, Fit> {
-    val verdicts = agreeing(fits(owedTasks(tasks, now), now, hours, zone, busy), tasks, hours, now, zone, busy)
-    val missed = tasks.filter { it.isIgnored(now.toEpochMilli()) && !isInbox(it.listName) }
-    return verdicts + missed.associate {
-        it.id to Fit(Duration.ZERO, Duration.ofMillis(it.remainingDurationMillis), overdue = true)
+    val ignored = ignoredIds(tasks, busy, hours, now, zone)
+    val verdicts = agreeing(
+        fits(owedTasks(tasks, ignored), now, hours, zone, busy), tasks, ignored, hours, now, zone, busy,
+    )
+    return verdicts + tasks.filter { it.id in ignored }.associate {
+        val overdue = it.deadlineEpochMillis!! < now.toEpochMilli()
+        // One not yet due needs nothing, so that nothing calls it short or tight.
+        val needed = if (overdue) Duration.ofMillis(it.remainingDurationMillis) else Duration.ZERO
+        it.id to Fit(Duration.ZERO, needed, overdue = overdue, ignored = true)
     }
 }
 
@@ -32,7 +37,7 @@ private const val LOOK_PAST_DAYS = 14L
 
 /** [verdicts] by capacity, corrected to what the plan does. */
 private fun agreeing(
-    verdicts: Map<String, Fit>, tasks: List<SyncTask>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan>,
+    verdicts: Map<String, Fit>, tasks: List<SyncTask>, ignored: Set<String>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan>,
 ): Map<String, Fit> {
     val open = tasks.filter { it.remainingDurationMillis > 0 && !isInbox(it.listName) }
     val byId = open.associateBy { it.id }
@@ -50,7 +55,7 @@ private fun agreeing(
     val last = verdicts.keys.mapNotNull(::owed).maxOrNull()?.atZone(zone)?.toLocalDate() ?: return verdicts
     // Some days on, to say how late the late ones are.
     val through = minOf(maxOf(today, last).plusDays(LOOK_PAST_DAYS), today.plusDays(COMPARED_DAYS))
-    val plan = planDays(tasks, busy, hours, now, through, zone)
+    val plan = planDays(tasks, busy, hours, now, through, zone, ignored = ignored)
     val horizon = through.plusDays(1).atStartOfDay(zone).toInstant()
 
     return verdicts.mapValues { (id, verdict) ->
@@ -59,6 +64,8 @@ private fun agreeing(
         if (verdict.overdue || deadline >= horizon) return@mapValues verdict
         val unplaced = plan.left[id] ?: Duration.ZERO
         val end = listOfNotNull(plan.finished[id], task.pinned.lastOrNull()?.end).maxOrNull()
+        @Suppress("NAME_SHADOWING")
+        val verdict = verdict.copy(finish = end)
         // Behind a task that is late, as much as by itself.
         val behind = followers[id].orEmpty().mapNotNull { verdicts[it] }.any { it.short }
         val late = unplaced > Duration.ZERO || end != null && end > deadline
@@ -83,16 +90,16 @@ private fun agreeing(
 fun syncLimits(
     tasks: List<SyncTask>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan>, verdicts: Map<String, Fit>,
 ): Map<String, Limit> {
-    val owed = owedTasks(tasks, now)
+    val owed = owedTasks(tasks, ignoredIds(tasks, busy, hours, now, zone))
     // A limit is only named where the time itself is short, not where the order is the cause.
     val capacity = fits(owed, now, hours, zone, busy).filter { verdicts[it.key]?.short == true }
     return shortLimits(owed, now, hours, zone, busy, capacity)
 }
 
 /** Every open task that takes time; one without a deadline is owed at no time. */
-private fun owedTasks(tasks: List<SyncTask>, now: Instant): List<Due> {
+private fun owedTasks(tasks: List<SyncTask>, ignored: Set<String>): List<Due> {
     val waiting = waitingOn(tasks)
-    val unplanned = tasks.filter { it.isIgnored(now.toEpochMilli()) || isInbox(it.listName) }.mapTo(mutableSetOf()) { it.id }
+    val unplanned = tasks.filter { it.id in ignored || isInbox(it.listName) }.mapTo(mutableSetOf()) { it.id }
     return tasks.filter { it.remainingDurationMillis > 0 && it.id !in unplanned }.map { task ->
         task.toDue(
             task.deadlineEpochMillis?.let(Instant::ofEpochMilli) ?: Instant.MAX, waiting[task.id].orEmpty() - unplanned,

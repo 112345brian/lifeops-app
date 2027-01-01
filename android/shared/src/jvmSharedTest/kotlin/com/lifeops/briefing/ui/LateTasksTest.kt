@@ -1,8 +1,12 @@
 package com.lifeops.briefing.ui
 
 import com.lifeops.briefing.calendar.calendarPlan
+import com.lifeops.briefing.calendar.CalendarPlan
 import com.lifeops.briefing.calendar.encodePins
-import com.lifeops.briefing.scheduling.Prefer
+import com.lifeops.briefing.calendar.ignoredByDay
+import com.lifeops.briefing.calendar.lateTasks
+import com.lifeops.briefing.calendar.missesDeadline
+import com.lifeops.briefing.calendar.postponed
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.sync.SyncTask
@@ -30,7 +34,9 @@ class LateTasksTest {
 
     private fun plan(tasks: List<SyncTask>) = calendarPlan(tasks, emptyList(), hours, now, monday.plusDays(3), zone)
 
-    private fun settled(tasks: List<SyncTask>) = planIgnoring(tasks, Prefer.PRIORITY, ::plan)
+    private class Settled(val plan: CalendarPlan, val ignored: List<SyncTask>)
+
+    private fun settled(tasks: List<SyncTask>) = plan(tasks).let { Settled(it, it.ignored) }
 
     @Test
     fun `late and unplaced tasks are listed once each, by due date`() {
@@ -80,10 +86,11 @@ class LateTasksTest {
     }
 
     @Test
-    fun `ignored tasks are chipped on their due day until it has passed`() {
+    fun `ignored tasks are chipped on their due day, then on today`() {
         val ahead = task("ahead", 60, at("09:00", 29), drop = true)
         val past = task("past", 60, at("07:00"), drop = true)
-        assertEquals(mapOf(monday.plusDays(1) to listOf(ahead)), ignoredByDay(listOf(ahead, past), now, zone))
+        // A passed one moves to today, so that it can still be opened.
+        assertEquals(mapOf(monday.plusDays(1) to listOf(ahead), monday to listOf(past)), ignoredByDay(listOf(ahead, past), now, zone))
     }
 
     @Test

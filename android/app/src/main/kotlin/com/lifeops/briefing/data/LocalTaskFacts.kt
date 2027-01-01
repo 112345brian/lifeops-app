@@ -2,10 +2,10 @@ package com.lifeops.briefing.data
 
 import com.lifeops.briefing.Assignment
 import com.lifeops.briefing.RawTaskItem
-import com.lifeops.briefing.scheduling.Due
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.toSync
-import com.lifeops.briefing.scheduling.fits
+import com.lifeops.briefing.scheduling.syncFits
+import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.scheduling.howShort
 import com.lifeops.briefing.scheduling.WorkHours
 import java.time.Duration
@@ -39,36 +39,36 @@ fun withOwnedTasks(remote: List<RawTaskItem>, owned: List<OwnedTaskEntity>, zone
     }
 }
 
-/** Open tasks on this phone with no due date: they count when a dated one waits for them. */
-fun undatedDue(owned: List<OwnedTaskEntity>): List<Due> {
-    val waiting = ownedWaiting(owned)
-    return owned.filter { it.remainingDurationMillis > 0 && it.deadlineEpochMillis == null }
-        .map { it.toDue(Instant.MAX, waiting[it.id].orEmpty()) }
-}
-
 /** A task that is short of time: its title, and the title with how late it would be. */
 data class ShortTask(val title: String, val reason: String)
 
-/** Upcoming work that cannot be finished in time with [hours]. Overdue work
- * is reported separately but still uses up hours. */
-fun shortOfTime(assignments: List<Assignment>, now: LocalDateTime, hours: WorkHours, zone: ZoneId = ZoneId.systemDefault(), busy: List<TimeSpan> = emptyList(), undated: List<Due> = emptyList()): List<ShortTask> {
+/**
+ * Upcoming work that cannot be finished in time with [hours], by the same verdicts
+ * as the task list ([syncFits]). [owned] are the phone's tasks, as the list has
+ * them; [assignments] add those kept elsewhere. Overdue work is reported
+ * separately.
+ */
+fun shortOfTime(
+    assignments: List<Assignment>, now: LocalDateTime, hours: WorkHours, zone: ZoneId = ZoneId.systemDefault(),
+    busy: List<TimeSpan> = emptyList(), owned: List<OwnedTaskEntity> = emptyList(),
+): List<ShortTask> {
     val start = now.atZone(zone).toInstant()
-    val due = assignments.withIndex().filter { (it.value.remainingMin ?: 0.0) > 0 && it.value.dueInHours != null }
-    fun after(hoursFromNow: Double) = start.plusSeconds((hoursFromNow * 3600).toLong())
-    fun key(entry: IndexedValue<Assignment>) = entry.value.id ?: "#${entry.index}"
-    val verdicts = fits(
-        due.map {
-            Due(key(it), Duration.ofMinutes(it.value.remainingMin!!.toLong()),
-                after(it.value.dueInHours!!), it.value.startsInHours?.let(::after) ?: start, it.value.priority, it.value.hours,
-                list = it.value.list, bufferBefore = Duration.ofMinutes(it.value.bufferMinutes.toLong()),
-                after = it.value.after)
-        } + undated,
-        start, hours, zone, busy,
-    )
-    return due.mapNotNull { entry ->
-        val fit = verdicts.getValue(key(entry))
-        if (!fit.short || fit.overdue) return@mapNotNull null
-        val title = entry.value.title ?: ""
-        entry.value.dueInHours!! to ShortTask(title, "$title, ${fit.howShort().replaceFirstChar { it.lowercase() }}")
-    }.sortedBy { it.first }.map { it.second }
+    fun after(hoursFromNow: Double) = start.plusSeconds((hoursFromNow * 3600).toLong()).toEpochMilli()
+    val here = owned.mapTo(mutableSetOf()) { it.id }
+    val elsewhere = assignments.withIndex().filter { (_, it) -> it.id !in here && (it.remainingMin ?: 0.0) > 0 }
+        .map { (index, it) ->
+            val minutes = it.remainingMin!!.toLong()
+            SyncTask(
+                it.id ?: "#$index", it.title ?: "", minutes * 60_000,
+                earliestStartEpochMillis = it.startsInHours?.let(::after) ?: start.toEpochMilli(),
+                deadlineEpochMillis = it.dueInHours?.let(::after), priority = it.priority, hoursSpec = it.hours,
+                listName = it.list, bufferBeforeMinutes = it.bufferMinutes,
+            )
+        }
+    val tasks = owned.map { it.toSync() } + elsewhere
+    val verdicts = syncFits(tasks, hours, start, zone, busy)
+    // Only work with a due time of its own is named; what it waits on has none to miss.
+    return tasks.filter { it.deadlineEpochMillis != null && verdicts[it.id]?.let { fit -> fit.short && !fit.overdue } == true }
+        .sortedBy { it.deadlineEpochMillis }
+        .map { ShortTask(it.title, "${it.title}, ${verdicts.getValue(it.id).howShort().replaceFirstChar(Char::lowercase)}") }
 }

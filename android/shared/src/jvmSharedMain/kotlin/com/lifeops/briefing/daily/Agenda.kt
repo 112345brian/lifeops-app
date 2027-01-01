@@ -39,6 +39,7 @@ fun agenda(
     val due = rest.filter { it.deadlineEpochMillis != null && it.deadlineEpochMillis < start(1).toEpochMilli() }
         .sortedBy { it.deadlineEpochMillis }
     val fits = syncFits(open, hours, now, zone, busy)
+    val kept = due.filter { fits[it.id]?.ignored != true }
 
     fun dueLine(task: SyncTask): String {
         val deadline = task.deadlineEpochMillis!!
@@ -76,7 +77,7 @@ fun agenda(
     }
 
     return Agenda(
-        today = (todays + due.map(::dueLine)).capped(),
+        today = (todays + kept.map(::dueLine)).capped(),
         week = (laterEvents + laterDue).sortedBy { it.first }.map { it.second }.capped(),
         habits = habitsDue.capped(),
     )

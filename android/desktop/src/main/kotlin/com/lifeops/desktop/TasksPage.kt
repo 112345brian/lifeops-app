@@ -153,6 +153,8 @@ fun TasksPage(
     /** Asks the model for an order of the tasks as listed; null when none can be asked. */
     propose: ((List<SyncTask>) -> OrderProposal?)? = null,
     view: TaskView = TaskView.All,
+    /** Where the calendar has a task now; read off the UI thread. */
+    scheduled: (String) -> List<TimeSpan> = { emptyList() },
 ) {
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(open) }
@@ -195,7 +197,7 @@ fun TasksPage(
                 title = task.title,
                 done = task.completed,
                 due = due?.let { "Due " + shortStamp(it, zone) },
-                tone = dueTone(task.completed, task.deadlineEpochMillis, now.toEpochMilli(), fit?.short, fit?.tight == true),
+                tone = dueTone(task.completed, task.deadlineEpochMillis, now.toEpochMilli(), fit, hours.sets.bufferDays),
                 duration = durationWords(task.remainingDurationMillis).takeIf { !task.completed },
                 rest = listOfNotNull(
                     task.listName.takeIf { view !is TaskView.Named },
@@ -320,7 +322,7 @@ fun TasksPage(
             } }
             Box(drop) {
                 val spark = edited?.takeIf { !it.completed }?.let { task -> breakdowns?.let { host -> { host.actions(task.id).askTotal() } } }
-                TaskForm(edited, past, hours.sets, lists, onClose = close, panel = panel, spark = spark) { saved ->
+                TaskForm(edited, past, hours.sets, lists, onClose = close, panel = panel, spark = spark, scheduled = scheduled) { saved ->
                     close()
                     if (edited == null) {
                         commands?.add(saved.title, saved.minutes, saved.due, saved.priority, saved.kind, saved.recurrenceJson,

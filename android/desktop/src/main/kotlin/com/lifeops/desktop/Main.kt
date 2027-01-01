@@ -237,6 +237,7 @@ fun main() = application {
                 state = state,
                 page = page,
                 onPage = { page = it },
+                scheduled = store::scheduled,
                 config = config,
                 onSaveConfig = {
                     settings.save(it)

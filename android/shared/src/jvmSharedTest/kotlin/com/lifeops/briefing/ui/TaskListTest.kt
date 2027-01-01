@@ -1,5 +1,8 @@
 package com.lifeops.briefing.ui
 
+import java.time.Instant
+import java.time.Duration
+import com.lifeops.briefing.scheduling.Fit
 import com.lifeops.briefing.sync.SyncTask
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -106,11 +109,18 @@ class TaskListTest {
     @Test
     fun `the due line is coloured by whether it can be met`() {
         val now = at("2027-01-05T00:00")
-        assertEquals(DueTone.LATE, dueTone(done = false, due = mon, now = now, short = null, tight = false))
-        assertEquals(DueTone.LATE, dueTone(false, wed, now, short = true, tight = false))
-        assertEquals(DueTone.TIGHT, dueTone(false, wed, now, short = false, tight = true))
-        assertEquals(DueTone.FITS, dueTone(false, wed, now, short = false, tight = false))
-        assertEquals(DueTone.NONE, dueTone(false, wed, now, short = null, tight = false))
-        assertEquals(DueTone.NONE, dueTone(true, mon, now, short = null, tight = false))
+        val day = Duration.ofDays(1).toMillis()
+        val due = now + 3 * day
+        fun fit(spare: Long, finish: Long? = null) = Fit(
+            Duration.ofHours(spare), Duration.ofHours(1), false, finish = finish?.let(Instant::ofEpochMilli),
+        )
+        fun tone(fit: Fit?, at: Long? = due, done: Boolean = false) = dueTone(done, at, now, fit, 1)
+        assertEquals(DueTone.LATE, tone(null, at = now - 1))
+        assertEquals(DueTone.LATE, tone(fit(-1)))
+        // Orange within the buffer days of the due time, as on the calendar, however tight the hours are.
+        assertEquals(DueTone.TIGHT, tone(fit(5, finish = due - day / 2)))
+        assertEquals(DueTone.FITS, tone(fit(0, finish = due - 2 * day)))
+        assertEquals(DueTone.NONE, tone(null))
+        assertEquals(DueTone.NONE, tone(null, at = now - 1, done = true))
     }
 }

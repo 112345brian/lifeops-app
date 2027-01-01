@@ -163,8 +163,6 @@ fun CalendarScreen(onOpenTask: (String) -> Unit) {
             onSettings = { settings = it; save(context, it) },
             onShown = { from, to -> shown = from to to },
             touch = true,
-            // The same day the Tasks screen's schedule plans.
-            from = dayFrom(context), until = dayUntil(context),
         )
     }
 }

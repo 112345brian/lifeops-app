@@ -3,8 +3,6 @@ package com.lifeops.briefing.ai
 import com.lifeops.briefing.calendar.planDays
 import com.lifeops.briefing.calendar.todayPlan
 import com.lifeops.briefing.scheduling.CalendarEvent
-import com.lifeops.briefing.calendar.DAY_FROM
-import com.lifeops.briefing.calendar.DAY_UNTIL
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.scheduling.PRIORITY_LOW
@@ -132,7 +130,7 @@ fun proposeOrder(
     }
     return OrderProposal(
         orderStamp(listed), order, changes, cannotFit,
-        todayPlan(all, busy, hours, now, zone, DAY_FROM, DAY_UNTIL), moves,
+        todayPlan(all, busy, hours, now, zone), moves,
     )
 }
 

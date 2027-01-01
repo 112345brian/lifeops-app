@@ -57,12 +57,9 @@ internal val MIN_HOUR = 32.dp
 internal val MAX_HOUR = 144.dp
 
 /** Green, orange and red of FlowSavvy's smart colouring. */
-private val ON_TIME_COLOUR = Color(0xFF3FAE6A)
-private val SOON_COLOUR = Color(0xFFF08C2E)
-private val LATE_COLOUR = Color(0xFFE5484D)
 private val EVENT_COLOUR = Color(0xFF4C8DFF)
 private val DONE_COLOUR = Color(0xFF8B8F96)
-private val NOW_COLOUR = LATE_COLOUR
+private val NOW_COLOUR = Urgency.LATE.fill
 
 internal fun hexColour(text: String?): Color? =
     text?.removePrefix("#")?.takeIf { it.length == 6 }?.toLongOrNull(16)?.let { Color(0xFF000000 or it) }
@@ -71,11 +68,7 @@ internal fun itemColour(item: CalItem): Color {
     val task = item.task
     return when {
         item.done -> DONE_COLOUR
-        task != null -> hexColour(task.colour) ?: when (item.urgency) {
-            Urgency.ON_TIME -> ON_TIME_COLOUR
-            Urgency.SOON -> SOON_COLOUR
-            Urgency.LATE -> LATE_COLOUR
-        }
+        task != null -> hexColour(task.colour) ?: item.urgency.fill
         else -> item.event?.colour?.let { Color(it) } ?: EVENT_COLOUR
     }
 }

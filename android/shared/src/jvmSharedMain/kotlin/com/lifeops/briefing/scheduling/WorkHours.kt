@@ -1,8 +1,11 @@
 package com.lifeops.briefing.scheduling
 
+import com.lifeops.briefing.calendar.DAY_FROM
+import com.lifeops.briefing.calendar.DAY_UNTIL
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalDate
+import java.time.LocalTime
 
 /**
  * How much time each day has for tasks: [perDay], unless the weekday is set in
@@ -14,6 +17,10 @@ data class WorkHours(
     val daysOff: Set<LocalDate> = emptySet(),
     /** Named scheduling hours, synced apart from the above; not in [encode]. */
     val sets: HourSets = HourSets(),
+    /** The part of the day a task is planned in where no scheduling hours are
+     * set. Kept on the device, and not in [encode]. */
+    val dayFrom: LocalTime = DAY_FROM,
+    val dayUntil: LocalTime = DAY_UNTIL,
 ) {
     fun on(date: LocalDate): Duration = if (date in daysOff) Duration.ZERO else weekly[date.dayOfWeek] ?: perDay
 

@@ -38,6 +38,10 @@ data class Fit(
     val lateDays: Long? = null,
     /** When short: the lowest-priority task competing for the same time, possibly this one. */
     val move: String? = null,
+    /** Left out of the plan by auto-ignore. */
+    val ignored: Boolean = false,
+    /** When the plan finishes it; null where it places none of it. */
+    val finish: Instant? = null,
 ) {
     val short: Boolean get() = overdue || spare.isNegative
     /** Fits, but with less than a quarter of the work to spare. */
@@ -345,6 +349,7 @@ fun Fit.pressure(): String? = when {
 
 /** The verdict in words, the same on phone and desktop. [id] is the task it is shown on. */
 fun Fit.label(id: String, title: (String) -> String?): String = when {
+    ignored -> "Ignored"
     overdue -> "Overdue"
     short -> howShort() + (move?.let { other -> if (other == id) ". Move this" else title(other)?.let { ". Move $it" } } ?: "")
     tight -> "Tight, ${spare.words()} to spare"

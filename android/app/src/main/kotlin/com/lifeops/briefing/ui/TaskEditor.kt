@@ -188,7 +188,7 @@ fun TaskEditor(
                     emptyList()
                 }
                 val all = LifeOpsDatabase.getInstance(context).ownedTaskDao().getAll().map { it.toSync() }
-                scheduledSpans(task.id, all, events, planning, now, zone, dayFrom(context), dayUntil(context))
+                scheduledSpans(task.id, all, events, planning, now, zone)
             }.getOrDefault(emptyList())
         }
     }

@@ -329,7 +329,7 @@ fun evaluate(
 /** What the last poll worked out, for anything that wants to read it. */
 fun planJson(evaluation: Evaluation, now: Instant, zone: ZoneId): String = JSONObject()
     .put("at", dueText(now.toEpochMilli(), zone))
-    .put("short", JSONArray(evaluation.fits.filterValues { it.short }.map { (id, fit) ->
+    .put("short", JSONArray(evaluation.fits.filterValues { it.short && !it.ignored }.map { (id, fit) ->
         JSONObject().put("id", id).put("verdict", if (fit.overdue) "Overdue" else fit.howShort()).putOpt("move", fit.move)
     }))
     .put("today", JSONArray(evaluation.plan.map { (id, span) ->

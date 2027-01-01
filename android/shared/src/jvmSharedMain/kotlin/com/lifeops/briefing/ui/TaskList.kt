@@ -1,5 +1,8 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.calendar.Urgency
+import com.lifeops.briefing.calendar.rowUrgency
+import com.lifeops.briefing.scheduling.Fit
 import com.lifeops.briefing.TASK_COLOURS
 import com.lifeops.briefing.availability.dependencyIds
 import com.lifeops.briefing.colourArgb
@@ -141,11 +144,11 @@ fun searchTasks(tasks: List<SyncTask>, query: String): List<SyncTask> {
 
 enum class DueTone { LATE, TIGHT, FITS, NONE }
 
-/** [short] is null when no time was planned for the task. */
-fun dueTone(done: Boolean, due: Long?, now: Long, short: Boolean?, tight: Boolean): DueTone = when {
-    done -> DueTone.NONE
-    short == true || (due != null && due < now) -> DueTone.LATE
-    short == null -> DueTone.NONE
-    tight -> DueTone.TIGHT
-    else -> DueTone.FITS
-}
+/** [fit] is null when no time was planned for the task; see [rowUrgency]. */
+fun dueTone(done: Boolean, due: Long?, now: Long, fit: Fit?, bufferDays: Int): DueTone =
+    when (rowUrgency(done, due, now, fit, bufferDays)) {
+        Urgency.LATE -> DueTone.LATE
+        Urgency.SOON -> DueTone.TIGHT
+        Urgency.ON_TIME -> DueTone.FITS
+        null -> DueTone.NONE
+    }

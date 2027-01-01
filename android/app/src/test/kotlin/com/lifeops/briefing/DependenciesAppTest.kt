@@ -9,7 +9,6 @@ import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.data.TaskOptions
 import com.lifeops.briefing.data.ownedFits
 import com.lifeops.briefing.data.shortOfTime
-import com.lifeops.briefing.data.undatedDue
 import com.lifeops.briefing.data.withOwnedTasks
 import com.lifeops.briefing.scheduling.WorkHours
 import java.time.Duration
@@ -95,7 +94,7 @@ class DependenciesAppTest {
         assertTrue(verdicts.getValue(second.id).short)
         val at = LocalDateTime.ofInstant(Instant.ofEpochMilli(now), ZoneId.systemDefault())
         val assignments = assignmentsFromTasks(withOwnedTasks(emptyList(), owned), at)
-        val short = shortOfTime(assignments, at, hours, undated = undatedDue(owned))
+        val short = shortOfTime(assignments, at, hours, owned = owned)
         assertEquals(listOf("Write"), short.map { it.title })
     }
 }

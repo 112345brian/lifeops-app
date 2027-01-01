@@ -25,6 +25,9 @@ import com.lifeops.briefing.scheduling.TimeSpan
 import androidx.compose.material3.Checkbox
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.produceState
 import java.time.Duration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -131,7 +134,7 @@ internal fun TaskForm(
     /** Asks Claude for the total; null where nothing can. */
     spark: (() -> Unit)? = null,
     /** Where the calendar has a task now, for turning auto-schedule off. */
-    scheduled: (String) -> List<TimeSpan> = ::scheduledOnThisComputer,
+    scheduled: (String) -> List<TimeSpan> = { emptyList() },
     onSave: (TaskFormResult) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
@@ -195,7 +198,10 @@ internal fun TaskForm(
     val habitStart = repeat?.afterDone == true && (startPicked ?: storedStart) == NextStart.NOT_BEFORE && deadline != null
     val ignored = autoIgnore(ignorePicked, repeat, storedRule, task?.dropIfMissed ?: false)
     val spans = pins(fixedPins ?: task?.pinnedBlocksJson ?: "[]", task?.completed == true)
-    val planned = remember(task?.id) { task?.let { scheduled(it.id) }.orEmpty() }
+    // The planner runs off the UI thread.
+    val planned by produceState(emptyList<TimeSpan>(), task?.id) {
+        value = withContext(Dispatchers.IO) { runCatching { task?.let { scheduled(it.id) } }.getOrNull().orEmpty() }
+    }
 
     fun result(): TaskFormResult {
         // Null leaves the locked times.
@@ -473,9 +479,6 @@ internal fun TaskForm(
 }
 
 private const val NEW = "\u0001new"
-
-private fun scheduledOnThisComputer(id: String): List<TimeSpan> =
-    runCatching { TaskStore().scheduled(id, DesktopSettings().load().workHours) }.getOrDefault(emptyList())
 
 @Composable
 private fun FormCard(content: @Composable ColumnScope.() -> Unit) {

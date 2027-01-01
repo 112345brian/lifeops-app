@@ -1,9 +1,7 @@
 package com.lifeops.briefing.ui
 
 import com.lifeops.briefing.calendar.CalEvent
-import com.lifeops.briefing.calendar.DAY_FROM
-import com.lifeops.briefing.calendar.DAY_UNTIL
-import com.lifeops.briefing.calendar.calendarPlan
+import com.lifeops.briefing.calendar.StandingPlan
 import com.lifeops.briefing.calendar.pinned
 import com.lifeops.briefing.calendar.unpinned
 import com.lifeops.briefing.data.Recurrence
@@ -14,7 +12,6 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
@@ -99,8 +96,8 @@ fun fixedMinutes(spentMillis: Long, spans: List<TimeSpan>): Long =
 /** Where the planner has [taskId] now, still ahead or under way. */
 fun scheduledSpans(
     taskId: String, tasks: List<SyncTask>, events: List<CalEvent>, hours: WorkHours, now: Instant, zone: ZoneId,
-    from: LocalTime = DAY_FROM, until: LocalTime = DAY_UNTIL,
-): List<TimeSpan> = calendarPlan(tasks, events, hours, now, now.atZone(zone).toLocalDate(), zone, from, until)
+    standing: StandingPlan = StandingPlan.shared,
+): List<TimeSpan> = standing.calendar(tasks, events, hours, now, now.atZone(zone).toLocalDate(), zone)
     .items.filter { it.task?.id == taskId && !it.preview && !it.done && it.span.end > now }.map { it.span }
 
 /** For a task the planner has nowhere: from the next quarter hour. */

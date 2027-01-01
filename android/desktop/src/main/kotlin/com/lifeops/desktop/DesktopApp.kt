@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.ai.orderPrompt
 import com.lifeops.briefing.ai.proposeOrder
 import com.lifeops.briefing.ai.provider
@@ -106,6 +107,8 @@ enum class Page(val label: String, val icon: ImageVector) {
 
 @Composable
 fun DesktopApp(
+    /** Where the calendar has a task now, for the editor. */
+    scheduled: (String, WorkHours) -> List<TimeSpan> = { _, _ -> emptyList() },
     state: DesktopState,
     page: Page,
     onPage: (Page) -> Unit,
@@ -173,7 +176,7 @@ fun DesktopApp(
                         Page.TASKS -> key(found) { TasksPage(shared.tasks, commands, config.workHours.including(shared.hourSets),
                             Instant.ofEpochMilli(nowEpochMillis),
                             state.snapshot?.busyTime().orEmpty(), shared.timers, breakdowns = breakdowns, open = opened,
-                            view = view,
+                            view = view, scheduled = { scheduled(it, config.workHours.including(shared.hourSets)) },
                             propose = if (!config.ai.ready) null else ({ listed ->
                                 val at = Instant.now()
                                 val zone = java.time.ZoneId.systemDefault()

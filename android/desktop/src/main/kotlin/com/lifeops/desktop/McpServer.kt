@@ -359,7 +359,7 @@ class McpServer(
         val learning = Learning(list.tasks)
         val rows = inTaskOrder(open, used.sets.prefer).filter { it.id in verdicts }.map { task ->
             val fit = verdicts.getValue(task.id)
-            json(task, list.tasks, learning, list.hourSets).put("verdict", fit.label(task.id, titles::get)).put("short", fit.short)
+            json(task, list.tasks, learning, list.hourSets).put("verdict", fit.label(task.id, titles::get)).put("short", fit.short && !fit.ignored)
                 .putOpt("late_days", fit.lateDays).putOpt("move", fit.move)
         }
         return JSONObject()

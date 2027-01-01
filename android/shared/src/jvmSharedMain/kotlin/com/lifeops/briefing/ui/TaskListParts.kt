@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.lifeops.briefing.calendar.Urgency
 import com.lifeops.briefing.sync.SyncTask
 import java.time.Instant
 import java.time.LocalDate
@@ -35,9 +36,9 @@ import java.time.format.DateTimeFormatter
 private fun toneColour(tone: DueTone): Color {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     return when (tone) {
-        DueTone.LATE -> MaterialTheme.colorScheme.error
-        DueTone.TIGHT -> if (dark) Color(0xFFFFB870) else Color(0xFF9A5200)
-        DueTone.FITS -> if (dark) Color(0xFF7FD59A) else Color(0xFF1E6B45)
+        DueTone.LATE -> Urgency.LATE.text(dark)
+        DueTone.TIGHT -> Urgency.SOON.text(dark)
+        DueTone.FITS -> Urgency.ON_TIME.text(dark)
         DueTone.NONE -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 }

@@ -9,7 +9,6 @@ import com.lifeops.briefing.sync.SyncTask
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
 
 /** How far ahead a changed event moves the plan. */
@@ -17,14 +16,18 @@ private val WATCHED: Duration = Duration.ofDays(13)
 
 /**
  * A plan that stands until something changes: it is laid out as of the last
- * change to the tasks, events or settings, or the last [recalculate], and never
- * only because time passed. With "Lock started time blocks" on, a change also
- * leaves the blocks already started where they were.
+ * change to the tasks, events or settings, the last [recalculate], the start of a
+ * new day, or a task with auto-ignore passing its due time; never only because
+ * time passed. With "Lock started time blocks" on, a change also leaves the
+ * blocks already started where they were.
  *
- * Kept in memory, so a restarted app plans afresh.
+ * The calendar, today's schedule and the editor all read it. Kept in memory, so a
+ * restarted app plans afresh.
  */
 class StandingPlan {
-    private data class Basis(val tasks: Map<String, SyncTask>, val hours: WorkHours, val from: LocalTime, val until: LocalTime)
+    private data class Basis(
+        val tasks: Map<String, SyncTask>, val hours: WorkHours, val date: LocalDate, val overdue: Set<String>,
+    )
 
     private var basis: Basis? = null
     private var asOf: Instant = Instant.MIN
@@ -33,6 +36,9 @@ class StandingPlan {
     private var kept: List<Pair<String, TimeSpan>> = emptyList()
     /** Busy time as each screen last gave it; they read different spans. */
     private val busy = HashMap<String, List<TimeSpan>>()
+    /** All the busy time given since [asOf]: a screen that reads from now on still
+     * plans around what has ended since. */
+    private var seen: List<TimeSpan> = emptyList()
 
     /** The Recalculate button: plan from now, holding nothing. */
     @Synchronized
@@ -41,52 +47,48 @@ class StandingPlan {
         blocks = emptyList()
         kept = emptyList()
         busy.clear()
+        seen = emptyList()
     }
 
     /** [calendarPlan], standing. */
+    @Synchronized
     fun calendar(
         tasks: List<SyncTask>, events: List<CalEvent>, hours: WorkHours, now: Instant, through: LocalDate,
-        zone: ZoneId = ZoneId.systemDefault(), from: LocalTime = DAY_FROM, until: LocalTime = DAY_UNTIL,
-    ): CalendarPlan = calendar(tasks, events, hours, now, through, zone, from, until, CalendarPlan::blocks) { it(tasks) }
-
-    /** [calendarPlan], standing, where [choose] may lay out several subsets of
-     * [tasks], all as of the same moment; [blocksOf] reads what it settled on. */
-    @Synchronized
-    fun <T> calendar(
-        tasks: List<SyncTask>, events: List<CalEvent>, hours: WorkHours, now: Instant, through: LocalDate,
-        zone: ZoneId, from: LocalTime, until: LocalTime,
-        blocksOf: (T) -> List<Pair<String, TimeSpan>>, choose: ((List<SyncTask>) -> CalendarPlan) -> T,
-    ): T {
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): CalendarPlan {
         val taken = busySpans(events.map { com.lifeops.briefing.scheduling.CalendarEvent(it.title, it.span, it.allDay, it.busy) })
-        val at = settle("calendar", tasks, taken, hours, now, from, until)
-        val held = if (at == null) emptyList() else kept
-        val result = choose { calendarPlan(it, events, hours, at ?: now, through, zone, from, until, held) }
-        if (at != null) blocks = blocksOf(result)
-        return result
+        val at = settle("calendar", tasks, taken, hours, now, zone)
+            ?: return calendarPlan(tasks, events, hours, now, through, zone)
+        return calendarPlan(tasks, events, hours, at, through, zone, kept).also { blocks = it.blocks }
     }
 
     /** [todayPlan], standing. */
     @Synchronized
     fun today(
         tasks: List<SyncTask>, busy: List<TimeSpan>, hours: WorkHours, now: Instant, zone: ZoneId,
-        from: LocalTime = DAY_FROM, until: LocalTime = DAY_UNTIL,
     ): List<Pair<String, TimeSpan>> {
-        val at = settle("today", tasks, busy, hours, now, from, until)
-            ?: return todayPlan(tasks, busy, hours, now, zone, from, until)
-        return todayPlan(tasks, busy, hours, now, zone, from, until, at, kept) { blocks = it }
+        val at = settle("today", tasks, busy, hours, now, zone) ?: return todayPlan(tasks, busy, hours, now, zone)
+        val ended = seen.filter { it.end <= now }
+        val today = now.atZone(zone).toLocalDate()
+        return todayPlan(tasks, mergedSpans(ended + busy), hours, now, zone, at, kept) { laid ->
+            // The calendar's later days are not this reader's to replace.
+            blocks = blocks.filter { it.second.start.atZone(zone).toLocalDate() > today } + laid
+        }
     }
 
     /** The moment to plan from; null while a screen has not read everything yet. */
     private fun settle(
-        reader: String, tasks: List<SyncTask>, taken: List<TimeSpan>, hours: WorkHours, now: Instant,
-        from: LocalTime, until: LocalTime,
+        reader: String, tasks: List<SyncTask>, taken: List<TimeSpan>, hours: WorkHours, now: Instant, zone: ZoneId,
     ): Instant? {
         val unread = tasks.isEmpty() || hours.sets == HourSets() && basis?.let { it.hours.sets != HourSets() } == true
         if (unread) return null
         // With default hours set, the device's own day does not count; see planDays.
         val ownDay = hours.sets.byId(hours.sets.defaultId) == null
         val next = Basis(
-            tasks.associateBy { it.id }, hours, if (ownDay) from else DAY_FROM, if (ownDay) until else DAY_UNTIL,
+            tasks.associateBy { it.id },
+            if (ownDay) hours else hours.copy(dayFrom = DAY_FROM, dayUntil = DAY_UNTIL),
+            now.atZone(zone).toLocalDate(),
+            tasks.filter { it.canBeAutoIgnored() && it.deadlineEpochMillis!! < now.toEpochMilli() }.mapTo(mutableSetOf()) { it.id },
         )
         val before = this.busy[reader]
         // No events at all is also what a screen has before it has read them.
@@ -95,8 +97,12 @@ class StandingPlan {
             kept = if (basis != null && hours.sets.lockStarted) blocks.filter { it.second.start <= now } else emptyList()
             basis = next
             asOf = now
+            seen = emptyList()
         }
-        if (taken.isNotEmpty()) this.busy[reader] = taken
+        if (taken.isNotEmpty()) {
+            this.busy[reader] = taken
+            seen = mergedSpans(seen + taken)
+        }
         return asOf
     }
 

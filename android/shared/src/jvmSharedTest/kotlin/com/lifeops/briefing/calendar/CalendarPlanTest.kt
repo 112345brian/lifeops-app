@@ -182,8 +182,9 @@ class CalendarPlanTest {
     fun `the plan favours priority unless deadlines are chosen`() {
         val tasks = listOf(task("today", 60, at("10:00")), task("important", 60, at("10:00", 31)).copy(priority = 1))
         fun order(prefer: Prefer) = planDays(
-            tasks, emptyList(), hours.copy(sets = HourSets(prefer = prefer)), now, monday.plusDays(1), zone,
-            from = LocalTime.of(9, 0), until = LocalTime.of(10, 0),
+            tasks, emptyList(),
+            hours.copy(sets = HourSets(prefer = prefer), dayFrom = LocalTime.of(9, 0), dayUntil = LocalTime.of(10, 0)),
+            now, monday.plusDays(1), zone,
         ).blocks.map { it.first }
         assertEquals(listOf("important", "today"), order(Prefer.PRIORITY))
         assertEquals(listOf("today", "important"), order(Prefer.DEADLINES))

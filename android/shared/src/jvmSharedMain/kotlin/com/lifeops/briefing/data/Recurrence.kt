@@ -195,16 +195,6 @@ fun reanchored(recurrenceJson: String?, from: Long?, to: Long?, zone: ZoneId = Z
     return rule.copy(dayOfMonth = day(to).dayOfMonth).toJson()
 }
 
-/** A missed occurrence of a fixed-schedule repeat with auto-ignore on
- * ([SyncTask.dropIfMissed]): no time is set aside for it, and the next ones
- * carry on. Never a habit (see [Recurrence.afterDone]). */
-fun SyncTask.isIgnored(now: Long): Boolean {
-    val due = deadlineEpochMillis ?: return false
-    if (!dropIfMissed || completed || due >= now) return false
-    val rule = Recurrence.parse(recurrenceJson) ?: return false
-    return !rule.afterDone
-}
-
 /** The instance that follows [task] once it is finished at [now], or null if it does
  * not repeat or its series has ended. Missed periods are skipped, not piled up.
  * One counted from when it is done follows only a finished [task]: a miss is not

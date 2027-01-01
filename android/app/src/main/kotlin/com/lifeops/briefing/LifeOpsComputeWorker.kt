@@ -23,8 +23,8 @@ import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.data.TaskCacheEntity
 import com.lifeops.briefing.data.TodayEvent
+import com.lifeops.briefing.calendar.canBeAutoIgnored
 import com.lifeops.briefing.data.shortOfTime
-import com.lifeops.briefing.data.undatedDue
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.data.toRoutine
 import com.lifeops.briefing.data.withOwnedTasks
@@ -457,12 +457,16 @@ internal suspend fun runComputeTick(
 
     // Tasks kept on the phone count like any other, and replace their FlowSavvy originals.
     val owned = db.ownedTaskDao().getAll()
-    val assignments = assignmentsFromTasks(withOwnedTasks(fetched.incompleteTasks, owned), now)
+    // Auto-ignored and past due: nothing to warn of.
+    val missed = owned.map { it.toSync() }
+        .filter { it.canBeAutoIgnored() && it.deadlineEpochMillis!! < now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() }
+        .mapTo(mutableSetOf()) { it.id }
+    val assignments = assignmentsFromTasks(withOwnedTasks(fetched.incompleteTasks, owned), now).filterNot { it.id in missed }
     // Deadline warnings name work that is not available yet too: hearing later is too late.
     val overdue = overdueItemsFrom(assignments)
     val dueToday = dueTodayTitles(assignments)
     // A title that is short of time is listed once, with how late it would be.
-    val short = shortOfTime(assignments, now, hours, busy = busy, undated = undatedDue(owned))
+    val short = shortOfTime(assignments, now, hours, busy = busy, owned = owned)
     val courseworkAtRisk = (courseworkAtRiskTitles(assignments) - short.map { it.title }.toSet() +
         short.map { it.reason }).distinct()
     val hoursNext7d = courseworkHoursNext7d(assignments)

@@ -16,6 +16,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.lifeops.briefing.calendar.Urgency
+import com.lifeops.briefing.calendar.canBeAutoIgnored
+import com.lifeops.briefing.calendar.postponed
 import com.lifeops.briefing.sync.SyncTask
 import java.time.Instant
 import java.time.LocalDate
@@ -23,7 +26,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val RED = Color(0xFFE5484D)
+private val RED = Urgency.LATE.fill
 private val DUE = DateTimeFormatter.ofPattern("EEE, MMM d, h:mm a", Locale.US)
 
 private fun dueText(task: SyncTask, zone: ZoneId): String =
@@ -67,9 +70,9 @@ internal fun LateDialog(tasks: List<SyncTask>, zone: ZoneId, today: LocalDate, h
     val picked = tasks.filter { it.id in chosen }
 
     fun complete(these: List<SyncTask>) { these.forEach { host.setDone(it.id, true) }; chosen = emptySet() }
+    fun ignorable(task: SyncTask) = task.copy(dropIfMissed = true).canBeAutoIgnored()
     fun ignore(these: List<SyncTask>) {
-        // Only a task with a due date can be ignored.
-        these.filter { it.deadlineEpochMillis != null }.forEach { task ->
+        these.filter(::ignorable).forEach { task ->
             host.changeTask(task.id) { it.copy(dropIfMissed = true) }
         }
         chosen = emptySet()
@@ -110,7 +113,7 @@ internal fun LateDialog(tasks: List<SyncTask>, zone: ZoneId, today: LocalDate, h
                                         DropdownMenuItem(text = { Text(name) }, onClick = { menu = false; run() })
                                     action("Complete") { complete(listOf(task)) }
                                     action("Postpone") { postponing = listOf(task) }
-                                    if (task.deadlineEpochMillis != null) action("Ignore") { ignore(listOf(task)) }
+                                    if (ignorable(task)) action("Ignore") { ignore(listOf(task)) }
                                     if (host.deleteTask != null) action("Delete") { deleting = listOf(task) }
                                 }
                             }
@@ -120,7 +123,7 @@ internal fun LateDialog(tasks: List<SyncTask>, zone: ZoneId, today: LocalDate, h
                 if (picked.isNotEmpty()) FlowRow {
                     TextButton(onClick = { complete(picked) }) { Text("Complete") }
                     TextButton(onClick = { postponing = picked }) { Text("Postpone") }
-                    TextButton(onClick = { ignore(picked) }, enabled = picked.any { it.deadlineEpochMillis != null }) {
+                    TextButton(onClick = { ignore(picked) }, enabled = picked.any(::ignorable)) {
                         Text("Ignore")
                     }
                     if (host.deleteTask != null) TextButton(onClick = { deleting = picked }) { Text("Delete", color = RED) }

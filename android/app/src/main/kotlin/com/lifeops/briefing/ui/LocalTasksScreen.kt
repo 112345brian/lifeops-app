@@ -1,7 +1,7 @@
 package com.lifeops.briefing.ui
 
-import com.lifeops.briefing.calendar.DAY_FROM
-import com.lifeops.briefing.calendar.DAY_UNTIL
+import com.lifeops.briefing.dayFrom
+import com.lifeops.briefing.dayUntil
 import com.lifeops.briefing.calendar.StandingPlan
 import com.lifeops.briefing.data.ownedLimits
 import com.lifeops.briefing.scheduling.Limit
@@ -219,7 +219,6 @@ fun LocalTasksScreen(
     val daySchedule by computed(tasks, hours, busyTime, minute, from, until, showSchedule, initial = null) {
         if (!showSchedule || (!hasHours && from >= until)) null else StandingPlan.shared.today(
             tasks.map { it.toSync() }, busyTime, hours, now, zone,
-            if (hasHours) DAY_FROM else from, if (hasHours) DAY_UNTIL else until,
         )
     }
 
@@ -277,7 +276,7 @@ fun LocalTasksScreen(
                     title = task.title,
                     done = task.completed,
                     due = due?.let { "Due " + shortStamp(it, zone) },
-                    tone = dueTone(task.completed, task.deadlineEpochMillis, now.toEpochMilli(), fit?.short, fit?.tight == true),
+                    tone = dueTone(task.completed, task.deadlineEpochMillis, now.toEpochMilli(), fit, hours.sets.bufferDays),
                     duration = durationWords(task.remainingDurationMillis).takeIf { !task.completed },
                     rest = listOfNotNull(
                         task.listName.takeIf { view !is TaskView.Named },
@@ -642,13 +641,3 @@ internal fun TimeButton(value: LocalTime, plain: Boolean = false, onPick: (Local
         )
     }
 }
-
-/** The part of the day the Tasks screen's schedule and the calendar plan in
- * when no scheduling hours say otherwise. */
-internal fun dayFrom(context: Context): LocalTime = dayTime(context, "dayFrom", DAY_FROM)
-
-internal fun dayUntil(context: Context): LocalTime = dayTime(context, "dayUntil", DAY_UNTIL)
-
-private fun dayTime(context: Context, key: String, default: LocalTime): LocalTime = LocalTime.ofSecondOfDay(
-    context.getSharedPreferences("planning", Context.MODE_PRIVATE).getInt(key, default.toSecondOfDay()).toLong(),
-)

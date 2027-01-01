@@ -1,11 +1,10 @@
 package com.lifeops.briefing.ui
 
 import com.lifeops.briefing.calendar.StandingPlan
-import com.lifeops.briefing.data.isIgnored
+import com.lifeops.briefing.calendar.missesDeadline
+import com.lifeops.briefing.calendar.lateTasks
+import com.lifeops.briefing.calendar.ignoredByDay
 import com.lifeops.briefing.calendar.CalendarPlan
-import com.lifeops.briefing.calendar.DAY_FROM
-import com.lifeops.briefing.calendar.DAY_UNTIL
-import java.time.LocalTime
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -87,9 +86,6 @@ fun CalendarBoard(
     touch: Boolean,
     zone: ZoneId = ZoneId.systemDefault(),
     clock: () -> Instant = Instant::now,
-    /** The part of the day a task without hours of its own is planned in. */
-    from: LocalTime = DAY_FROM,
-    until: LocalTime = DAY_UNTIL,
 ) {
     var now by remember { mutableStateOf(clock()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = clock() } }
@@ -102,23 +98,13 @@ fun CalendarBoard(
     LaunchedEffect(days) { onShown(days.first(), days.last()) }
 
     // Planned again only when something changes, never just because time passed.
-    val settled by computed(
-        tasks, events, hours, days.last(), recalculated, today, from, until,
-        initial = SettledPlan(CalendarPlan(emptyList(), emptyList()), emptyList()),
-    ) {
-        val at = clock()
-        StandingPlan.shared.calendar(
-            tasks, events, hours, at, days.last(), zone, from, until, { it: SettledPlan -> it.plan.blocks },
-        ) { lay ->
-            val settled = planIgnoring(tasks, hours.sets.prefer, lay)
-            // The planner leaves missed repeats out itself; they are marked too.
-            settled.copy(ignored = settled.ignored + tasks.filter { it.isIgnored(at.toEpochMilli()) })
-        }
-    }
-    val plan = settled.plan
+    val plan by computed(
+        tasks, events, hours, days.last(), recalculated, today,
+        initial = CalendarPlan(emptyList(), emptyList()),
+    ) { StandingPlan.shared.calendar(tasks, events, hours, clock(), days.last(), zone) }
     val items = remember(plan, settings.filter) { visible(plan.items, settings.filter) }
     val late = remember(plan) { lateTasks(plan) }
-    val ignored = remember(settled, now) { ignoredByDay(settled.ignored, now, zone) }
+    val ignored = remember(plan, now) { ignoredByDay(plan.ignored, now, zone) }
     val open by computed(days, hours, initial = null) {
         if (hours.sets.byId(hours.sets.defaultId) == null) null else days.associateWith { day ->
             if (day in hours.daysOff || day in hours.sets.daysOff) emptyList() else hours.sets.windowsFor(null, null)
@@ -216,7 +202,7 @@ fun CalendarBoard(
     dropping?.let { (item, to) ->
         DropDialog(
             item, to, host, clock(), zone, onClose = { dropping = null },
-            missed = { changed -> missesDeadline(tasks, changed) { calendarPlan(it, events, hours, clock(), days.last(), zone, from, until) } },
+            missed = { changed -> missesDeadline(tasks, changed) { calendarPlan(it, events, hours, clock(), days.last(), zone) } },
         )
     }
     deleting?.let { item -> DeleteDialog(item, host, onClose = { deleting = null }) }

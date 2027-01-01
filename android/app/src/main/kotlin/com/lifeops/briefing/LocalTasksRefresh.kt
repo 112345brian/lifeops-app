@@ -1,6 +1,9 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.calendar.DAY_FROM
+import com.lifeops.briefing.calendar.DAY_UNTIL
 import com.lifeops.briefing.data.OwnedTaskRepository
+import java.time.LocalTime
 import com.lifeops.briefing.scheduling.ESTIMATE_KEY
 import java.time.Instant
 import com.lifeops.briefing.scheduling.TimeSpan
@@ -64,7 +67,17 @@ fun planningHours(context: Context): WorkHours {
 private fun localHours(context: Context): WorkHours {
     val prefs = context.getSharedPreferences("planning", Context.MODE_PRIVATE)
     return workHours(Duration.ofHours(prefs.getInt("hoursPerDay", 3).toLong()), prefs.getString("workHours", null))
+        .copy(dayFrom = dayFrom(context), dayUntil = dayUntil(context))
 }
+
+/** The part of the day planned in when no scheduling hours say otherwise; set on the Tasks screen. */
+internal fun dayFrom(context: Context): LocalTime = dayTime(context, "dayFrom", DAY_FROM)
+
+internal fun dayUntil(context: Context): LocalTime = dayTime(context, "dayUntil", DAY_UNTIL)
+
+private fun dayTime(context: Context, key: String, default: LocalTime): LocalTime = LocalTime.ofSecondOfDay(
+    context.getSharedPreferences("planning", Context.MODE_PRIVATE).getInt(key, default.toSecondOfDay()).toLong(),
+)
 
 /** [planningHours] for screens: the database is read off the main thread, and the
  * named hours arrive a moment after the first frame. */
