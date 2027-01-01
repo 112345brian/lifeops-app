@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -24,6 +26,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -57,6 +61,8 @@ private val ON_TIME_COLOUR = Color(0xFF3FAE6A)
 private val SOON_COLOUR = Color(0xFFF08C2E)
 private val LATE_COLOUR = Color(0xFFE5484D)
 private val EVENT_COLOUR = Color(0xFF4C8DFF)
+private val DONE_COLOUR = Color(0xFF8B8F96)
+private val NOW_COLOUR = LATE_COLOUR
 
 internal fun hexColour(text: String?): Color? =
     text?.removePrefix("#")?.takeIf { it.length == 6 }?.toLongOrNull(16)?.let { Color(0xFF000000 or it) }
@@ -64,6 +70,7 @@ internal fun hexColour(text: String?): Color? =
 internal fun itemColour(item: CalItem): Color {
     val task = item.task
     return when {
+        item.done -> DONE_COLOUR
         task != null -> hexColour(task.colour) ?: when (item.urgency) {
             Urgency.ON_TIME -> ON_TIME_COLOUR
             Urgency.SOON -> SOON_COLOUR
@@ -98,6 +105,11 @@ internal class GridActions(
     val page: (forward: Boolean, far: Boolean) -> Unit,
     val zoom: (Float) -> Unit,
     val canDrag: (CalItem) -> Boolean,
+    /** The mouse came over a block, or left it. */
+    val point: (CalItem, over: Boolean) -> Unit,
+    val canDelete: (CalItem) -> Boolean,
+    /** Asks to delete; nothing is deleted before that is confirmed. */
+    val delete: (CalItem) -> Unit,
 )
 
 @Composable
@@ -122,8 +134,26 @@ internal fun DayHeaders(days: List<LocalDate>, today: LocalDate, onDay: (LocalDa
 }
 
 @Composable
-internal fun AllDayRow(days: List<LocalDate>, items: List<CalItem>, zone: ZoneId, onOpen: (CalItem) -> Unit) {
+internal fun AllDayRow(
+    days: List<LocalDate>, items: List<CalItem>, zone: ZoneId,
+    /** How many auto-ignored tasks are due on each day. */
+    ignored: Map<LocalDate, Int>, onIgnored: (LocalDate) -> Unit, onOpen: (CalItem) -> Unit,
+) {
     val bars = remember(items, days) { allDayBars(items, days, zone) }
+    if (days.any { it in ignored }) Row(Modifier.fillMaxWidth()) {
+        Spacer(Modifier.width(GUTTER))
+        days.forEach { day ->
+            Box(Modifier.weight(1f).padding(horizontal = 1.dp), contentAlignment = Alignment.Center) {
+                ignored[day]?.let {
+                    Text("$it ignored", style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                            .clickable { onIgnored(day) }.padding(horizontal = 6.dp, vertical = 2.dp))
+                }
+            }
+        }
+    }
     if (bars.isEmpty()) return
     BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 90.dp)) {
         val width = (maxWidth - GUTTER) / days.size
@@ -297,6 +327,8 @@ internal fun HourGrid(
                                 modifier = Modifier.offset(x = GUTTER + width * column + slot * piece.column, y = dp(piece.start))
                                     .width(slot * piece.span).height(dp(piece.end - piece.start)),
                                 onOpen = { act.open(piece.item) },
+                                onPoint = { act.point(piece.item, it) },
+                                onDelete = if (act.canDelete(piece.item)) ({ act.delete(piece.item) }) else null,
                                 onTick = { act.tick(piece.item) },
                                 onMove = { total ->
                                     val across = (total.x / widthPx).roundToInt()
@@ -330,9 +362,9 @@ internal fun HourGrid(
                 val todayColumn = days.indexOf(today)
                 if (todayColumn >= 0) {
                     Box(Modifier.offset(x = GUTTER + width * todayColumn - 4.dp, y = dp(nowMinute) - 4.dp)
-                        .size(8.dp).clip(CircleShape).background(accent))
+                        .size(8.dp).clip(CircleShape).background(NOW_COLOUR))
                     Box(Modifier.offset(x = GUTTER + width * todayColumn, y = dp(nowMinute) - 1.dp)
-                        .width(width).height(2.dp).background(accent))
+                        .width(width).height(2.dp).background(NOW_COLOUR))
                 }
             }
         }
@@ -366,6 +398,8 @@ private fun Block(
     draggable: Boolean,
     modifier: Modifier,
     onOpen: () -> Unit,
+    onPoint: (Boolean) -> Unit,
+    onDelete: (() -> Unit)?,
     onTick: () -> Unit,
     onMove: (Offset) -> Unit,
     onResize: (Float) -> Unit,
@@ -376,6 +410,8 @@ private fun Block(
     val move by rememberUpdatedState(onMove)
     val resize by rememberUpdatedState(onResize)
     val end by rememberUpdatedState(onEnd)
+    val point by rememberUpdatedState(onPoint)
+    var menu by remember { mutableStateOf(false) }
     val alpha = when {
         faded -> 0.1f
         item.done || item.preview -> 0.14f
@@ -384,12 +420,31 @@ private fun Block(
     val height = hourHeight * ((piece.end - piece.start) / 60f)
     Box(modifier.padding(horizontal = 1.dp, vertical = 0.5.dp).clip(RoundedCornerShape(6.dp))
         .background(MaterialTheme.colorScheme.surface).background(colour.copy(alpha = alpha))
-        .drawBehind { drawRect(colour, size = Size(3.dp.toPx(), size.height)) }
+        .drawBehind { drawRect(lerp(colour, Color.Black, 0.25f), size = Size(3.dp.toPx(), size.height)) }
+        .pointerInput(item.key) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    when {
+                        event.type == PointerEventType.Enter -> point(true)
+                        event.type == PointerEventType.Exit -> point(false)
+                        event.type == PointerEventType.Press && event.buttons.isSecondaryPressed -> {
+                            event.changes.forEach { it.consume() }
+                            menu = true
+                        }
+                    }
+                }
+            }
+        }
         .clickable(onClick = onOpen)
         .then(if (!draggable) Modifier else Modifier.pointerInput(item.key, item.span, touch, hourHeight) {
             var total = Offset.Zero
             drag(touch, { total = Offset.Zero }, { total += it; move(total) }, { end(it) })
         })) {
+        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("Details") }, onClick = { menu = false; onOpen() })
+            onDelete?.let { delete -> DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; delete() }) }
+        }
         val short = height < 34.dp
         Column(Modifier.padding(start = 7.dp, end = 3.dp, top = if (short) 0.dp else 3.dp)) {
             Row(verticalAlignment = Alignment.Top) {

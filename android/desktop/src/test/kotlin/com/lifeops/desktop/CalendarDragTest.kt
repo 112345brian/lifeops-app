@@ -64,6 +64,18 @@ class CalendarDragTest {
         waitForIdle()
     }
 
+    /** Drags the block named [name] left by its width, which in day view is a day. */
+    private fun ComposeUiTest.dragBack(name: String) {
+        onNodeWithText(name).performMouseInput {
+            val start = Offset(width / 2f, 10f)
+            moveTo(start)
+            press()
+            repeat(8) { moveBy(Offset(-(width / 8f), 0f)) }
+            release()
+        }
+        waitForIdle()
+    }
+
     @Test
     fun `dragging a device event writes nothing until it is saved`() = runComposeUiTest {
         show(listOf(lunch), emptyList())
@@ -93,5 +105,16 @@ class CalendarDragTest {
         onNodeWithText("Lock here").performClick()
         waitForIdle()
         assertEquals(listOf(TimeSpan(at("10:00"), at("11:00"))), pins(task.pinnedBlocksJson))
+    }
+
+    @Test
+    fun `a drop that cannot be met says so`() = runComposeUiTest {
+        // More work than today still holds, dragged back onto today from tomorrow.
+        show(emptyList(), listOf(task.copy(estimatedDurationMillis = 20 * 60 * 60_000L, splittable = true)))
+        onNodeWithText("›").performClick()
+        waitForIdle()
+        dragBack("Essay")
+        onNodeWithText("Schedule by Mon, Dec 28").assertExists()
+        onNodeWithText("It cannot be finished by then.").assertExists()
     }
 }

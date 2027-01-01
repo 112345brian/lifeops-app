@@ -44,16 +44,25 @@ class StandingPlan {
     }
 
     /** [calendarPlan], standing. */
-    @Synchronized
     fun calendar(
         tasks: List<SyncTask>, events: List<CalEvent>, hours: WorkHours, now: Instant, through: LocalDate,
         zone: ZoneId = ZoneId.systemDefault(), from: LocalTime = DAY_FROM, until: LocalTime = DAY_UNTIL,
-    ): CalendarPlan {
+    ): CalendarPlan = calendar(tasks, events, hours, now, through, zone, from, until, CalendarPlan::blocks) { it(tasks) }
+
+    /** [calendarPlan], standing, where [choose] may lay out several subsets of
+     * [tasks], all as of the same moment; [blocksOf] reads what it settled on. */
+    @Synchronized
+    fun <T> calendar(
+        tasks: List<SyncTask>, events: List<CalEvent>, hours: WorkHours, now: Instant, through: LocalDate,
+        zone: ZoneId, from: LocalTime, until: LocalTime,
+        blocksOf: (T) -> List<Pair<String, TimeSpan>>, choose: ((List<SyncTask>) -> CalendarPlan) -> T,
+    ): T {
         val taken = busySpans(events.map { com.lifeops.briefing.scheduling.CalendarEvent(it.title, it.span, it.allDay, it.busy) })
-        val at = settle("calendar", tasks, taken, hours, now, from, until) ?: return calendarPlan(
-            tasks, events, hours, now, through, zone, from, until,
-        )
-        return calendarPlan(tasks, events, hours, at, through, zone, from, until, kept).also { blocks = it.blocks }
+        val at = settle("calendar", tasks, taken, hours, now, from, until)
+        val held = if (at == null) emptyList() else kept
+        val result = choose { calendarPlan(it, events, hours, at ?: now, through, zone, from, until, held) }
+        if (at != null) blocks = blocksOf(result)
+        return result
     }
 
     /** [todayPlan], standing. */
