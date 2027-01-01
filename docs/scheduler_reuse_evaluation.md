@@ -2,11 +2,20 @@
 
 ## Decision
 
-Of the two, **Horolog is less work to reuse on Android**, as a Kotlin port of its placement engine. AutoPlan double-books overlapping profiles, which yours do.
+**Port neither: LifeOps already has its own scheduler**, in `android/shared/src/jvmSharedMain/kotlin/com/lifeops/briefing/scheduling/` and `calendar/CalendarPlan.kt`, designed in `docs/superpowers/specs/2026-12-26-owned-scheduling-design.md`. The first version of this report missed it and wrongly said LifeOps would have to write these.
 
-**Neither is a drop-in FlowSavvy replacement.** A Horolog port supplies a small, fast greedy placer. LifeOps would still have to write task dependencies, buffers, deadline-aware ordering, splitting that fits the free gaps, and a horizon past 14 days (see "Gaps found in a second pass").
+| Behavior | LifeOps today | Horolog | AutoPlan |
+|---|---|---|---|
+| Task dependencies | Yes | No | No |
+| Buffers | Yes | No | No |
+| Splits a task to fit free gaps | Yes (tested) | No | Not tested |
+| A task due today still lands today when a higher-priority later task wants the slot | **No** (tested) | No | Not tested |
 
-**License, to settle before porting:** a Kotlin translation of Horolog is a derivative work under AGPL-3.0, so distributing LifeOps with it means releasing LifeOps under AGPL-3.0. AutoPlan is GPL-3.0, with a similar obligation. For personal use only this does not bite. For a closed-source product, write the placer from scratch instead of translating. (Not legal advice.)
+The open defect: with one free hour a day, `planDays` gives today's hour to a higher-priority task due later and places the task due today tomorrow. `planDays` follows the order the app lists tasks (`scheduling/TaskOrder.kt`), which puts priority before deadline.
+
+Not checked: whether everything the design doc requires before removing FlowSavvy is done. Both apps still construct a `FlowSavvyClient`.
+
+Of the two outside engines, Horolog would be less work to port. A translation of it stays under AGPL-3.0, and AutoPlan is GPL-3.0. (Not legal advice.)
 
 This is a feasibility evaluation, not an Android implementation or production migration.
 
@@ -88,7 +97,9 @@ The comparisons used synthetic scenario data and did not try to obtain a black-b
 - AutoPlan: 305/305 passed with `TZ=UTC`; 290/305 passed in the local timezone. The 15 failures include date-only deadline and recurrence handling. The UTC green suite does not cover the overlapping-profile regression discovered here.
 - Horolog: 17/17 engine tests passed. A separate custom scenario showed that representing an overdue deadline with elapsed time marked busy works, and that absolute per-intent blocked spans enforce weekday constraints. 14-day search ceiling was verified with all of the first 14 days blocked. A direct 05:10–06:10 flexible window was floored to 05:00, demonstrating the need for precise interval semantics.
 
-## Android reuse approach
+## Android reuse approach (superseded)
+
+Written before the existing LifeOps scheduler was found. Kept for the size figures; the plan below should not be followed.
 
 The seven Horolog files in the domain and placement dependency path have about 665 nonblank lines: `solver/expand.py`, `solver/greedy.py`, `solver/solve.py`, `domain/intent.py`, `domain/plan.py`, `domain/events.py` and `domain/time.py`. The additional scoring module is diagnostic. The solver takes only request data, busy intervals, horizon and an optional previous plan, and does not import networking, database, calendar SDK or an LLM. AutoPlan's `core.js` has about 2,170 nonblank lines and includes Super Productivity task splitting, priorities, recurrence/date helpers and scheduling. Neither is already a Kotlin or Rust library.
 
