@@ -7,6 +7,7 @@ import com.lifeops.briefing.calendar.DAY_FROM
 import com.lifeops.briefing.calendar.DAY_UNTIL
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
+import com.lifeops.briefing.scheduling.PRIORITY_LOW
 import com.lifeops.briefing.scheduling.listGroup
 import com.lifeops.briefing.scheduling.moveChanges
 import com.lifeops.briefing.scheduling.reordered
@@ -38,7 +39,7 @@ fun orderPrompt(listed: List<SyncTask>, events: List<CalendarEvent>, now: Instan
         appendLine()
         listed.take(MAX_ASKED).forEachIndexed { index, task ->
             val due = task.deadlineEpochMillis?.let { date.format(Instant.ofEpochMilli(it)) } ?: "no date"
-            val heading = listOf("normal", "high", "ASAP")[listGroup(task.priority)]
+            val heading = listOf("low", "normal", "high", "ASAP")[listGroup(task.priority) - PRIORITY_LOW]
             appendLine("${index + 1}. ${title(task.title)} | $heading | due $due | " +
                 "${task.remainingDurationMillis / 60_000} min left" +
                 if (task.placedAfter != null) " | placed by hand" else "")

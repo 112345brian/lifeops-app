@@ -193,7 +193,7 @@ fun TasksPage(
     val (open, done) = inTaskOrder(tasks, hours.sets.prefer).filter { task -> available.any { it.id == task.id } }
         .partition { !it.completed }
     fun here(task: SyncTask) = inList == null || task.listName == inList
-    val headings = listOf(2 to "Do ASAP", 1 to "High priority", 0 to "Normal")
+    val headings = listOf(2 to "Do ASAP", 1 to "High priority", 0 to "Normal", -1 to "Low priority")
     // Every open task, headed by priority, whatever list is shown: moves are worked out over all.
     val listed = headings.flatMap { (group, _) -> open.filter { listGroup(it.priority) == group } }
     val rows = headings.flatMap { (group, title) ->

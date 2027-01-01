@@ -125,10 +125,11 @@ fun parseTaskItem(o: JSONObject): RawTaskItem = RawTaskItem(
     priority = flowSavvyPriority(o.optStringOrNull("priority")),
 )
 
-/** FlowSavvy's "low", "normal", "high" and "asap" on this app's 0 to 2. */
+/** FlowSavvy's "low", "normal", "high" and "asap" on this app's -1 to 2. */
 fun flowSavvyPriority(name: String?): Int = when (name) {
     "asap" -> 2
     "high" -> 1
+    "low" -> -1
     else -> 0
 }
 

@@ -428,7 +428,7 @@ private fun millisFor(minutes: Long): Long {
 }
 
 private fun checkedPriority(priority: Int) =
-    priority.also { require(it in 0..2) { "Priority is 0 (normal), 1 (high) or 2 (ASAP)" } }
+    priority.also { require(it in -1..2) { "Priority is -1 (low), 0 (normal), 1 (high) or 2 (ASAP)" } }
 
 fun parseDue(due: String?, zone: ZoneId = ZoneId.systemDefault()): Long? =
     due?.trim().orEmpty().takeIf { it.isNotEmpty() }?.let { parseDueAt(it).atZone(zone).toInstant().toEpochMilli() }

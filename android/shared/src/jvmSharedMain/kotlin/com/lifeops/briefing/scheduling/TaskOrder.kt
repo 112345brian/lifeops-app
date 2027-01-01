@@ -1,6 +1,7 @@
 package com.lifeops.briefing.scheduling
 
-/** Task priority is 0 (normal), 1 (high) or this, which is FlowSavvy's "asap". */
+/** Task priority is -1 (low), 0 (normal), 1 (high) or 2, which is FlowSavvy's "asap". */
+const val PRIORITY_LOW = -1
 const val PRIORITY_ASAP = 2
 
 /** What wins when tasks compete for the same time, as chosen in Settings. */

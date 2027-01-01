@@ -217,7 +217,7 @@ fun TaskEditor(
             learned.why?.takeIf { pickedMinutes == null && (task == null || kind != task.kind.orEmpty()) }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             FieldRow("during") { HourChips(sets, hours, { pickedHours = it }) }
             FieldRow("Priority") {
-                val names = listOf(0 to "Normal", 1 to "High", 2 to "ASAP")
+                val names = listOf(-1 to "Low", 0 to "Normal", 1 to "High", 2 to "ASAP")
                 Pick(names.firstOrNull { it.first == priority }?.second ?: "Normal", names) { pickedPriority = it }
             }
             FieldRow("Due by") {

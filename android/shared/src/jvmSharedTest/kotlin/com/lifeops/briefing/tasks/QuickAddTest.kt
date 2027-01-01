@@ -57,6 +57,8 @@ class QuickAddTest : PlatformTest() {
         assertEquals(2, parse("x !asap").priority)
         assertEquals("ASAP", parse("x !asap").summary())
         assertEquals(2, parse("x !highest").priority)
+        assertEquals(-1, parse("x !low").priority)
+        assertEquals("Low", parse("x !low").summary())
         assertEquals(2, parse("x !URGENT").priority)
         assertEquals(0, parse("x !normal").priority)
         assertEquals(QuickRepeat(1, "day"), parse("x daily").repeat)

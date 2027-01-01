@@ -55,7 +55,7 @@ fun todayTasks(
     val own = open.associateBy { it.id }
     val merged = arranged(
         remote + local, { it.id.orEmpty() }, { false },
-        { own[it.id]?.let { task -> listGroup(task.priority) } ?: -1 }, { own[it.id]?.placedAfter },
+        { own[it.id]?.let { task -> listGroup(task.priority) } ?: Int.MIN_VALUE }, { own[it.id]?.placedAfter },
     )
     return next.copy(tasks = merged)
 }

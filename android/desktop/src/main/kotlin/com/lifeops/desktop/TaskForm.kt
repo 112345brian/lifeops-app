@@ -126,7 +126,7 @@ internal fun TaskForm(
     var typedKind by remember { mutableStateOf(task?.let { it.kind.orEmpty() }) }
     var pickedDeadline by remember { mutableStateOf(task?.deadlineEpochMillis?.let(::local)) }
     var deadlineCleared by remember { mutableStateOf(false) }
-    var pickedPriority by remember { mutableStateOf(task?.priority?.coerceIn(0, 2)) }
+    var pickedPriority by remember { mutableStateOf(task?.priority?.coerceIn(-1, 2)) }
     var pickedRepeat by remember { mutableStateOf(Recurrence.parse(task?.recurrenceJson)) }
     var repeatPicked by remember { mutableStateOf(false) }
     // Shown only while it is still ahead.
@@ -237,8 +237,8 @@ internal fun TaskForm(
                 learned.why?.takeIf { pickedMinutes == null }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 FieldRow("during") { HourChips(sets, hours, { hours = it }) }
                 FieldRow("Priority") {
-                    val names = listOf(0 to "Normal", 1 to "High", 2 to "ASAP")
-                    Pick(names.first { it.first == priority.coerceIn(0, 2) }.second, names) { pickedPriority = it }
+                    val names = listOf(-1 to "Low", 0 to "Normal", 1 to "High", 2 to "ASAP")
+                    Pick(names.first { it.first == priority.coerceIn(-1, 2) }.second, names) { pickedPriority = it }
                 }
                 FieldRow("Due by") {
                     val due = deadline

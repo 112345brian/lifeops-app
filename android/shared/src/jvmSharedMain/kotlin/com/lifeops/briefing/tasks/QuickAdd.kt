@@ -17,7 +17,7 @@ data class QuickRepeat(val every: Int, val unit: String) {
         .apply { if (unit == "month" && deadline != null) put("day", deadline.dayOfMonth) }.toString()
 }
 
-/** What one typed line says. A null field was not in the line. [priority] is 0 to 2. */
+/** What one typed line says. A null field was not in the line. [priority] is -1 to 2. */
 data class QuickAdd(
     val title: String,
     val minutes: Long? = null,
@@ -32,7 +32,7 @@ data class QuickAdd(
     fun summary(): String = listOfNotNull(
         minutes?.let(::durationLabel),
         deadline?.let { "Due ${DUE.format(it)}" },
-        priority?.let { listOf("Normal", "High", "ASAP").getOrNull(it) },
+        priority?.let { listOf("Low", "Normal", "High", "ASAP").getOrNull(it + 1) },
         repeat?.let { if (it.every == 1) "Every ${it.unit}" else "Every ${it.every} ${it.unit}s" },
     ).joinToString(" · ")
 }
@@ -130,6 +130,7 @@ private class Found(private val now: LocalDateTime) {
     private fun priority(words: List<String>): Boolean {
         if (priority != null || words.size != 1) return false
         priority = when (words[0]) {
+            "!low" -> -1
             "!normal" -> 0
             "!high" -> 1
             "!asap", "!highest", "!urgent" -> 2

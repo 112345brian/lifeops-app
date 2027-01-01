@@ -181,7 +181,7 @@ private data class RemoteTask(
 
     /** The fields this task has a value for. */
     fun offers(): List<String> = listOfNotNull(
-        "priority".takeIf { priority > 0 }, "block".takeIf { block > 0 }, "list".takeIf { listName != null },
+        "priority".takeIf { priority != 0 }, "block".takeIf { block > 0 }, "list".takeIf { listName != null },
         "hours".takeIf { hours != null }, "from".takeIf { from != null }, "due".takeIf { due != null },
         "repeat".takeIf { rrule != null }, "drop".takeIf { dropIfMissed },
         "notes".takeIf { notes != null }, "location".takeIf { location != null }, "colour".takeIf { colour != null },

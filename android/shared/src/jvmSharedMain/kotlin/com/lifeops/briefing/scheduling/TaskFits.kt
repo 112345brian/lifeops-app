@@ -41,7 +41,7 @@ fun handOrder(tasks: List<SyncTask>, prefer: Prefer): List<SyncTask> {
 }
 
 /** The heading a task is listed under. */
-fun listGroup(priority: Int): Int = priority.coerceIn(0, PRIORITY_ASAP)
+fun listGroup(priority: Int): Int = priority.coerceIn(PRIORITY_LOW, PRIORITY_ASAP)
 
 /** The changes that move [moved] between [above] and [below] in [listed], the open tasks
  * as listed, top to bottom; [priority] is the heading it was dropped under. */

@@ -189,7 +189,7 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
         fun lingering(task: OwnedTaskEntity) = isLingering(task.deadlineEpochMillis,
             task.earliestStartEpochMillis, task.completed, now.toEpochMilli())
         fun here(task: OwnedTaskEntity) = inList == null || task.listName == inList
-        val headings = listOf(2 to "Do ASAP", 1 to "High priority", 0 to "Normal")
+        val headings = listOf(2 to "Do ASAP", 1 to "High priority", 0 to "Normal", -1 to "Low priority")
         // Every open task, headed by priority, whatever list is shown: moves are worked out over all.
         val listed = headings.flatMap { (group, _) -> open.filter { listGroup(it.priority) == group } }
         val rows = headings.flatMap { (group, title) ->
