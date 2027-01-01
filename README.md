@@ -61,6 +61,15 @@ served over HTTPS at `/mcp`, with the same tools. This computer must be on.
 Then set the phone app's panel address to `https://lifeops.example.com`, and
 `PANEL_URL` to the same.
 
+### AI features on your Claude plan
+
+With `AI_BACKEND=plan` in `.env`, every AI call runs through the Claude Agent
+SDK on this computer's Claude Code sign-in, with no tools, and no API key is
+billed. In the phone or desktop app choose AI > My Claude plan; it asks the
+panel's `/api/ai` with the panel token, so this computer must be on. This is for
+your own use only: do not share the token. If the sign-in expires, run `claude`
+and `/login`.
+
 ### Job search
 `bripe-job-search` posts a nightly `jobsearch:<json>` message to this app's signal topic
 (set its `LIFEOPS_NTFY_TOPIC` to your `NTFY_SIGNAL_TOPIC`). The panel and briefing show
