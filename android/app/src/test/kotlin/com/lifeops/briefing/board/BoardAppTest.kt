@@ -35,7 +35,9 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], instrumentedPackages = ["com.lifeops.briefing.board"])
+// A Robolectric sandbox of its own: Compose's main-thread dispatcher is one per
+// sandbox, and what these screens leave pending on it stalls later screen tests.
 class BoardAppTest {
     private val context: Context = RuntimeEnvironment.getApplication()
     private val home = Place("Home", GeoPoint(40.0, -75.0))
