@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Alignment
 import com.lifeops.briefing.FirstRun
 import com.lifeops.briefing.completeRemoteTask
 import androidx.compose.ui.platform.LocalContext
@@ -323,10 +325,17 @@ fun TodayScreen(
     shownRemote?.let { task ->
         AlertDialog(
             onDismissRequest = { shownRemote = null },
-            title = { Text(task.title) },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RoundCheck(false, MaterialTheme.colorScheme.outline, "Done: ${task.title}") {
+                        shownRemote = null
+                        complete(task.id, task.title)
+                    }
+                    Text(task.title, Modifier.padding(start = 4.dp))
+                }
+            },
             text = { Text(listOfNotNull("FlowSavvy", task.start?.take(16)?.replace('T', ' ')).joinToString(" \u00b7 ")) },
-            confirmButton = { TextButton(onClick = { shownRemote = null; complete(task.id, task.title) }) { Text("Done") } },
-            dismissButton = { TextButton(onClick = { shownRemote = null }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { shownRemote = null }) { Text("Close") } },
         )
     }
 

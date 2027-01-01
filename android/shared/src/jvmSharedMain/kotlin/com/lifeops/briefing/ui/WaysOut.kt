@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -208,13 +209,15 @@ fun MissedCard(planned: Planned, onWay: (Way) -> Unit, onDone: (id: String) -> U
     val missed = missedTasks(planned.tasks, planned.now)
     val task = missed.firstOrNull() ?: return
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Text(
-            "Missed: ${task.title}" + if (missed.size > 1) " (+${missed.size - 1})" else "",
-            style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RoundCheck(false, MaterialTheme.colorScheme.outline, "Done: ${task.title}") { onDone(task.id) }
+            Text(
+                "Missed: ${task.title}" + if (missed.size > 1) " (+${missed.size - 1})" else "",
+                style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error,
+            )
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = { onWay(Way.Later(task.id)) }) { Text("New date") }
-            TextButton(onClick = { onDone(task.id) }) { Text("Done") }
             TextButton(onClick = { onWay(Way.Drop(task.id)) }) { Text("Drop") }
         }
     }

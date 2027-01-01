@@ -91,16 +91,17 @@ internal fun LateDialog(tasks: List<SyncTask>, zone: ZoneId, today: LocalDate, h
                     tasks.forEach { task ->
                         var menu by remember(task.id) { mutableStateOf(false) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(
-                                task.id in chosen,
-                                onCheckedChange = { chosen = if (it) chosen + task.id else chosen - task.id },
-                                modifier = Modifier.semantics { contentDescription = "Select ${task.title}" },
-                            )
+                            RoundCheck(false, MaterialTheme.colorScheme.outline, "Done: ${task.title}") {
+                                complete(listOf(task))
+                            }
                             Column(Modifier.weight(1f).clickable { onClose(); host.openTask(task.id) }) {
                                 Text(task.title)
                                 Text(dueText(task, zone), color = RED, style = MaterialTheme.typography.bodySmall)
                                 Text(length(task.remainingDurationMillis), style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            PickBox(task.id in chosen, "Select ${task.title}") {
+                                chosen = if (task.id in chosen) chosen - task.id else chosen + task.id
                             }
                             Box {
                                 TextButton(

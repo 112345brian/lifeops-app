@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.material3.Checkbox
 import androidx.compose.runtime.rememberCoroutineScope
 import com.lifeops.briefing.localTasksChanged
 import com.lifeops.briefing.data.setHourSettings
@@ -334,7 +335,7 @@ internal fun CategoryPicker(
                 Row(Modifier.fillMaxWidth().toggleable(value = on, role = Role.Checkbox, onValueChange = {
                     onChange(if (on) selected.filterNot { it.equals(name, ignoreCase = true) } else selected + name)
                 }).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TickBox(on, MaterialTheme.colorScheme.onSurface)
+                    Checkbox(on, onCheckedChange = null)
                     Text(name, Modifier.weight(1f).padding(start = 12.dp), fontWeight = FontWeight.Bold)
                     left[name]?.let { Text(formatMoney(it), fontWeight = FontWeight.Bold) }
                 }
@@ -370,7 +371,7 @@ private fun BuiltInRoutines(context: Context) {
             }.padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TickBox(on, MaterialTheme.colorScheme.onSurface)
+            Checkbox(on, onCheckedChange = null)
             Text(routine.title, Modifier.padding(start = 12.dp), fontWeight = FontWeight.Bold)
         }
     }

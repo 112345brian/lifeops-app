@@ -161,7 +161,7 @@ internal fun WidgetPreview(
                         Text(text = "Up next", color = PREVIEW_ON_BG, fontWeight = FontWeight.Bold,
                             fontSize = (11 * scale).sp)
                         previewTasks.tasks.take(MIN_TASKS_SHOWN).forEach {
-                            Text(text = "☐ ${it.title}", color = PREVIEW_ON_BG, fontSize = (11 * scale).sp)
+                            Text(text = "○ ${it.title}", color = PREVIEW_ON_BG, fontSize = (11 * scale).sp)
                         }
                     }
                 }
