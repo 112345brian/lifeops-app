@@ -114,14 +114,14 @@ internal fun TaskEditorHost(
                     )
                 }.orEmpty()
                 TaskForm(edited, past, hours.sets, allTagNames(tasks), onClose = onClose, panel = panel, spark = spark,
-                    scheduled = scheduled, canBreakDown = breakdowns != null, follows = follows.takeIf { round == 0 },
+                    scheduled = scheduled, canBreakDown = breakdowns != null, follows = follows.takeIf { round == 0 }, inTag = inTag,
                     tasks = tasks, events = events, at = at.takeIf { round == 0 },
                     another = { again = it }, menu = timing, onEventAdded = ::finish,
                     deleteLater = if (edited == null || onDelete == null) null else ({ onClose(); onDelete(Way.Delete(edited.id)) }),
                 ) { saved ->
                     if (edited == null) {
                         commands?.add(saved.title, saved.minutes, saved.due, saved.priority, saved.kind, saved.recurrenceJson,
-                            saved.availableFrom.orEmpty(), saved.tags.ifEmpty { listOfNotNull(inTag) }, saved.extras)
+                            saved.availableFrom.orEmpty(), saved.tags, saved.extras)
                     } else {
                         commands?.edit(edited.id, saved.title, saved.minutes, saved.due, saved.priority, saved.kind,
                             saved.availableFrom, saved.tags, saved.extras)

@@ -251,7 +251,7 @@ fun TasksPage(
                 enabled = !later,
                 onToggle = { commands?.setCompleted(task.id, !task.completed) },
                 onOpen = { editing = task.id },
-                colour = colourArgb(task.colour) ?: knownTags.colourOf(task.tags),
+                colour = knownTags.colourOf(task.tags) ?: colourArgb(task.colour),
                 selecting = selecting,
                 selected = task.id in picked,
                 onSelect = { pick(task.id) },

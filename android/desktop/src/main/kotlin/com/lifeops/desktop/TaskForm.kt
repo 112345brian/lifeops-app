@@ -14,7 +14,6 @@ import com.lifeops.briefing.ui.FormIcons
 import com.lifeops.briefing.ui.FormSection
 import com.lifeops.briefing.ui.EventExtras
 import com.lifeops.briefing.ui.FormCard
-import com.lifeops.briefing.tags.TagInfo
 import com.lifeops.briefing.tags.tagMinutes
 import com.lifeops.briefing.tags.tagPriority
 import com.lifeops.briefing.ui.LocalTags
@@ -28,7 +27,6 @@ import com.lifeops.briefing.ui.ReadTint
 import com.lifeops.briefing.ui.asTypedToggle
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.material.icons.filled.Star
 import com.lifeops.briefing.ui.DependencyField
 import com.lifeops.briefing.ui.EventDraft
 import com.lifeops.briefing.ui.EventFields
@@ -42,7 +40,6 @@ import com.lifeops.briefing.ui.NextStart
 import com.lifeops.briefing.ui.Opens
 import com.lifeops.briefing.ui.PRIORITIES
 import com.lifeops.briefing.ui.PanelMenu
-import com.lifeops.briefing.ui.REPEAT_PRESETS
 import com.lifeops.briefing.ui.StatusPill
 import com.lifeops.briefing.ui.SwitchRow
 import com.lifeops.briefing.ui.autoIgnore
@@ -65,7 +62,6 @@ import java.time.Duration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -79,7 +75,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
@@ -89,7 +84,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -114,10 +108,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.PastTask
-import com.lifeops.briefing.TASK_COLOURS
 import com.lifeops.briefing.TaskDetails
 import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.details
@@ -128,7 +120,6 @@ import com.lifeops.briefing.Field
 import com.lifeops.briefing.Filled
 import com.lifeops.briefing.suggestDetails
 import com.lifeops.briefing.ui.SuggestionChips
-import com.lifeops.briefing.partsLabel
 import com.lifeops.briefing.scheduling.HourSets
 import com.lifeops.briefing.scheduling.label
 import com.lifeops.briefing.suggestKind
@@ -179,6 +170,8 @@ internal fun TaskForm(
     /** Whether a new task can be sent to be broken down. */
     canBreakDown: Boolean = false,
     /** For a new task: the one it waits for. It starts with the same tags and hours. */
+    /** The tag of the page a new task is added from. */
+    inTag: String? = null,
     follows: SyncTask? = null,
     /** Every task, to choose what this one waits for. */
     tasks: List<SyncTask> = emptyList(),
@@ -234,7 +227,7 @@ internal fun TaskForm(
     var from by remember { mutableStateOf(task?.earliestStartEpochMillis?.takeIf { shownFrom.isNotEmpty() }?.let(::local)) }
     var fromCleared by remember { mutableStateOf(false) }
     var tagPick by remember { mutableStateOf(TagPick()) }
-    val heldTags = remember { (task ?: follows)?.tags.orEmpty() }
+    val heldTags = remember { (task ?: follows)?.tags.orEmpty().ifEmpty { if (task == null) listOfNotNull(inTag) else emptyList() } }
     val knownTags = LocalTags.current
     // The stored form, so that several sets keep apart.
     var hours by remember { mutableStateOf((task ?: follows)?.hoursSpec.orEmpty()) }
@@ -330,7 +323,7 @@ internal fun TaskForm(
             pins = draft.lockTo,
             repeat = if (repeatPicked) pickedRepeat?.toJson().orEmpty() else null,
             details = buffered,
-            waitsFor = waits,
+            waitsFor = waits.filter { id -> tasks.any { it.id == id } || id == follows?.id },
             breakDown = breakDown && offers.any { it.field == Field.BREAKDOWN },
             priorityPicked = task == null && (pickedPriority ?: read?.priority) == 0,
         )
@@ -597,7 +590,9 @@ internal fun TaskForm(
                     val value = if (before) buffered.bufferBeforeMinutes else buffered.bufferAfterMinutes
                     fun words(m: Int) = if (m == 0) "None" else durationWords(m * 60_000L)
                     FieldRow(label) {
-                        Pick(words(value), listOf(0, 5, 15, 30, 60).map { it to words(it) }) {
+                        val own = if (before) task?.bufferBeforeMinutes else task?.bufferAfterMinutes
+                        val choices = (listOf(0, 5, 15, 30, 60) + listOfNotNull(own, value)).distinct().sorted()
+                        Pick(words(value), choices.map { it to words(it) }) {
                             if (before) pickedBefore = it else pickedAfter = it
                             details = if (before) details.copy(bufferBeforeMinutes = it) else details.copy(bufferAfterMinutes = it)
                         }

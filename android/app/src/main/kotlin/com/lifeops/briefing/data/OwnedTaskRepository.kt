@@ -46,14 +46,19 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
         if (options != null) task = task.with(options, System.currentTimeMillis())
         // A form sends the buffers it showed; everything else gets the default.
         if (options?.details == null) {
-            val buffer = database.hourSets().bufferMinutes
-            task = task.copy(bufferBeforeMinutes = buffer, bufferAfterMinutes = buffer)
+            task = withDefaultBuffer(task)
         }
         // Normal picked outright is not for a tag to replace.
         if (options?.priorityPicked == true) task = task.copy(prioritySource = PRIORITY_PICKED)
         database.ownedTaskDao().insert(task)
         applyLearned()
         return database.ownedTaskDao().getById(task.id) ?: task
+    }
+
+    /** For tasks made without [create]: a routine's or a rule's. */
+    suspend fun withDefaultBuffer(task: OwnedTaskEntity): OwnedTaskEntity {
+        val buffer = database.hourSets().bufferMinutes
+        return task.copy(bufferBeforeMinutes = buffer, bufferAfterMinutes = buffer)
     }
 
     /** A copy of [id] as new work; attachments stay with the original. */

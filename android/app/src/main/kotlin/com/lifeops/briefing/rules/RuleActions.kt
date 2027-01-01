@@ -82,7 +82,8 @@ internal class RuleActions(
                     // Removing the routine removes the task.
                     sourceJson = madeBy(args)?.let { JSONObject().put(MADE_BY, it).toString() },
                 )
-                OwnedTaskRepository(db).insertIfAbsent(listOf(task))
+                val repository = OwnedTaskRepository(db)
+                repository.insertIfAbsent(listOf(repository.withDefaultBuffer(task)))
             }
             "update_task" -> {
                 val done = if (args.has("done")) args.getBoolean("done") else null

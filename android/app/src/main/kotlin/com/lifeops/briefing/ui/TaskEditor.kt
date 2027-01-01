@@ -16,14 +16,12 @@ import android.content.Context
 import androidx.compose.foundation.horizontalScroll
 import com.lifeops.briefing.availability.dependencyIds
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import com.lifeops.briefing.TASK_COLOURS
 import com.lifeops.briefing.durationWords
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -57,7 +55,6 @@ import com.lifeops.briefing.Field
 import com.lifeops.briefing.Filled
 import com.lifeops.briefing.suggestDetails
 import com.lifeops.briefing.ui.SuggestionChips
-import com.lifeops.briefing.partsLabel
 import com.lifeops.briefing.suggestKind
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.Recurrence
@@ -131,6 +128,8 @@ fun TaskEditor(
     /** Whether a new task can be sent to be broken down. */
     canBreakDown: Boolean = false,
     /** For a new task: the one it waits for. It starts with the same tags and hours. */
+    /** The tag of the page a new task is added from. */
+    inTag: String? = null,
     follows: OwnedTaskEntity? = null,
     /** Every task, to choose what this one waits for. */
     tasks: List<OwnedTaskEntity> = emptyList(),
@@ -197,7 +196,7 @@ fun TaskEditor(
     }
     var fromCleared by rememberSaveable(taskId) { mutableStateOf(false) }
     var tagPick by rememberSaveable(taskId, stateSaver = TagPickSaver) { mutableStateOf(TagPick()) }
-    val heldTags = remember(taskId) { startingTags(task, follows) }
+    val heldTags = remember(taskId) { startingTags(task, follows).ifEmpty { if (task == null) listOfNotNull(inTag) else emptyList() } }
     val knownTags = LocalTags.current
     val planning = rememberPlanningHours()
     val sets = planning.sets
@@ -515,7 +514,7 @@ fun TaskEditor(
                         dueCleared = false
                     }
                 }
-                if (pickedDeadline != null) IconButton(onClick = { pickedDeadline = null; dueCleared = true }) {
+                if (due != null) IconButton(onClick = { pickedDeadline = null; dueCleared = true }) {
                     Icon(Icons.Default.Close, contentDescription = "Clear deadline")
                 }
             }

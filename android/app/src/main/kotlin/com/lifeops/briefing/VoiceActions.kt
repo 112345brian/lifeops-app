@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.tags.allTags
 import com.lifeops.briefing.tags.matchTags
 import com.lifeops.briefing.data.tasteSettings
 import com.lifeops.briefing.ai.pressedTasks
@@ -107,9 +108,8 @@ internal class VoiceActions(
             task.priority ?: 0, savedRule(rule, task.deadline, null, zone), kind, task.minutes == null,
             if (task.startAt == null && task.tags.isEmpty()) null else TaskOptions(
                 availableFrom = task.startAt?.atZone(zone)?.toInstant()?.toEpochMilli(),
-                tags = matchTags(task.tags, db.tasteSettings().keys.mapNotNull { key ->
-                    key.removePrefix("listcolour:").takeIf { it != key }
-                }),
+                tags = matchTags(task.tags, allTags(db.tasteSettings(), db.ownedTaskDao().getAll().flatMap { it.toSync().tags })
+                    .map { it.name }),
             ),
         )
         journal(JSONObject().put("type", "add").put("id", created.id).put("label", created.title))

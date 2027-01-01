@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.lifeops.briefing.data.isAvailable
 import com.lifeops.briefing.data.ownedWaiting
 import androidx.compose.runtime.mutableIntStateOf
@@ -117,7 +118,7 @@ internal fun TaskEditorHost(
 
     // Set by the round button: after the save, start another instead of closing.
     var again by remember { mutableStateOf(false) }
-    var round by remember { mutableIntStateOf(0) }
+    var round by rememberSaveable { mutableIntStateOf(0) }
     fun saved() {
         if (!again) return onClose()
         again = false
@@ -141,7 +142,7 @@ internal fun TaskEditorHost(
                 TaskPanel(current, tasks, now, verdicts[current.id], timers[current.id], block, busy,
                     limit = limits[current.id], onLimit = onOpenLimit, actions = actions(current),
                     extras = { PhoneBreakdown(current.toSync(), repository) })
-            } }, follows = follows.takeIf { round == 0 }, tasks = tasks, at = at.takeIf { round == 0 },
+            } }, follows = follows.takeIf { round == 0 }, inTag = inTag, tasks = tasks, at = at.takeIf { round == 0 },
             deleteLater = if (task == null || onDelete == null) null else ({ onDelete(task) }),
             onEventAdded = {
                 Toast.makeText(context, "Added", Toast.LENGTH_SHORT).show()
@@ -149,7 +150,7 @@ internal fun TaskEditorHost(
             }) { draft ->
             // The form stays, with what was typed, until the save has worked.
             command {
-                if (task == null) announceAdded(context, createTask(context, repository, draft, inTag).id)
+                if (task == null) announceAdded(context, createTask(context, repository, draft).id)
                 else saveEdit(db, repository, task, draft, zone)
                 saved()
             }
@@ -186,13 +187,9 @@ internal fun TaskEditorHost(
 }
 
 /** Makes what the editor holds; every screen that adds a task from it comes through here. */
-internal suspend fun createTask(
-    context: Context, repository: OwnedTaskRepository, draft: TaskDraft, inTag: String? = null,
-): OwnedTaskEntity {
-    val given = draft.options
-    val options = if (inTag == null || given.tags.isNotEmpty()) given else given.copy(tags = listOf(inTag))
+internal suspend fun createTask(context: Context, repository: OwnedTaskRepository, draft: TaskDraft): OwnedTaskEntity {
     val made = repository.create(draft.title, draft.minutes * 60_000, System.currentTimeMillis(),
-        draft.deadlineEpochMillis, draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, options)
+        draft.deadlineEpochMillis, draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, draft.options)
     // One deleted while the form was open is left out.
     val waits = draft.waitsFor.orEmpty().filter { repository.exists(it) }
     if (waits.isNotEmpty()) repository.setDependencies(made.id, waits)
