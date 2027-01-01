@@ -17,7 +17,8 @@ import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
-import androidx.glance.layout.size
+import androidx.glance.layout.height
+import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -42,14 +43,14 @@ class AddTaskAction : ActionCallback {
     }
 }
 
-/** The side of the widget's +: never under a finger's 48dp. */
+/** How wide the widget's + is: never under a finger's 48dp. It is no taller than its header, which has no rows to spare. */
 internal fun addButtonDp(scale: Float): Int = maxOf(48, (28 * scale).toInt())
 
 /** The widget's +. */
 @Composable
-internal fun AddButton(color: ColorProvider, scale: Float) {
+internal fun AddButton(color: ColorProvider, scale: Float, size: Int = 28) {
     Box(
-        GlanceModifier.size(addButtonDp(scale).dp).clickable(actionRunCallback<AddTaskAction>()),
+        GlanceModifier.width(addButtonDp(scale).dp).height((size * scale).dp).clickable(actionRunCallback<AddTaskAction>()),
         contentAlignment = Alignment.Center,
     ) {
         Text("+", style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (22f * scale).sp, color = color))

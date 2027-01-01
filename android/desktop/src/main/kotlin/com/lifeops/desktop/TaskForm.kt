@@ -182,14 +182,13 @@ internal fun TaskForm(
     var problem by remember { mutableStateOf<String?>(null) }
     val held = remember { task?.let { dependencyIds(it.dependenciesJson) } ?: listOfNotNull(follows?.id) }
     var waits by remember { mutableStateOf(held) }
-    val taskTitles = remember(tasks, follows) { (tasks + listOfNotNull(follows)).associate { it.id to it.title } }
     var asEvent by remember { mutableStateOf(false) }
     var event by remember {
         mutableStateOf(at?.let { EventDraft.over(it, zone) } ?: EventDraft.at(LocalDateTime.now()))
     }
     val writable = events?.calendars?.filter { it.writable }.orEmpty()
-    // A repeating task, or one that waits, opens with that in view.
-    var more by remember { mutableStateOf(task?.recurrenceJson != null || held.isNotEmpty()) }
+    // A repeating task opens with that in view.
+    var more by remember { mutableStateOf(task?.recurrenceJson != null) }
     var autoPicked by remember { mutableStateOf(at?.let { false }) }
     // Null leaves the task's locked times.
     var fixedPins by remember { mutableStateOf(at?.let { encodePins(listOf(it)) }) }
@@ -498,12 +497,13 @@ internal fun TaskForm(
                 OutlinedTextField(details.notes.orEmpty(), { details = details.copy(notes = it) },
                     label = { Text("Notes") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth())
             }
+            FormCard { DependencyField(task?.id, tasks, waits) { waits = it } }
             val readStart = from == null && !fromCleared && read?.startAt != null
             val fromLine = !repeatPicked && read?.repeat != null
             MoreButton(more,
                 repeat?.let { r -> REPEAT_PRESETS.firstOrNull { it.first == r.unit to r.weekdays }?.second },
                 opens?.takeIf { readStart }?.let { DateTimeFormatter.ofPattern("EEE MMM d").format(it) },
-                waits.mapNotNull { taskTitles[it] }, readStart || fromLine) { more = !more }
+                emptyList(), readStart || fromLine) { more = !more }
             if (more) {
             FormCard {
                 FieldRow("Can be started") {
@@ -574,8 +574,6 @@ internal fun TaskForm(
                         ?.let { "$it of ${durationWords(task.estimatedDurationMillis)} done" } ?: "Nothing logged yet")
                 }
             }
-            FormCard { DependencyField(task?.id, tasks, waits) { waits = it } }
-
             FormCard {
                 OutlinedTextField(kind, { typedKind = it }, label = { Text("Kind") }, singleLine = true,
                     leadingIcon = { Icon(Icons.Default.Star, contentDescription = null) }, modifier = Modifier.fillMaxWidth())

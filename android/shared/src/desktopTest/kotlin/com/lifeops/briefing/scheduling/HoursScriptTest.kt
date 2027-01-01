@@ -31,7 +31,7 @@ class HoursScriptTest {
 
     private fun open(sets: HourSets, date: LocalDate): String {
         val day = date.atStartOfDay().toInstant(ZoneOffset.UTC)
-        return sets.windowsFor(null, null)!!.spans(ZoneOffset.UTC, day, day.plus(Duration.ofDays(1)))
+        return sets.windowsFor(null, emptyList())!!.spans(ZoneOffset.UTC, day, day.plus(Duration.ofDays(1)))
             .joinToString { "${it.start.atZone(ZoneOffset.UTC).toLocalTime()}-${it.end.atZone(ZoneOffset.UTC).toLocalTime()}" }
     }
 

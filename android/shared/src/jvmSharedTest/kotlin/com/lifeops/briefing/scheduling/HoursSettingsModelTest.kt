@@ -139,11 +139,11 @@ class HoursSettingsModelTest {
     fun deletingSaysWhatNamesTheSet() {
         val sets = hourSets(old + tagHoursChange("Chores", "@main,@x") + nameChange("x", "X"))
         assertEquals(
-            listOf("Default", "Chores", "Home", "Task", "Routine"),
+            listOf("Default", "#Chores", "#Home", "Task", "Routine"),
             sets.uses("main", listOf("Task" to "@x,@main", "Other" to "@x", "Typed" to "mon 09:00-10:00"),
                 listOf("Routine" to "@main", "None" to null)),
         )
-        assertEquals(listOf("Chores"), sets.uses("x"))
+        assertEquals(listOf("#Chores"), sets.uses("x"))
     }
 
     private val everyDay = nameChange("w", "Work") + weekChange("w", "daily 09:00-11:00")

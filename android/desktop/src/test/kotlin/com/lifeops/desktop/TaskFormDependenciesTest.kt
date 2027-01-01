@@ -78,8 +78,8 @@ class TaskFormDependenciesTest {
     fun `a choice that would loop is not offered`() = runComposeUiTest {
         form(first, listOf(first, second))
         press("More options")
+        onNodeWithText("Waits for").assertExists()
         onAllNodesWithContentDescription("Add a task to wait for").assertCountEquals(0)
-        onNodeWithText("None").assertExists()
     }
 
     @Test

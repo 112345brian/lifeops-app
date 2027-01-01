@@ -78,7 +78,7 @@ internal fun AttentionHeader(
                     }
                 }
                 Spacer(modifier = GlanceModifier.defaultWeight())
-                AddButton(Sign.HeaderInk, scale)
+                AddButton(Sign.HeaderInk, scale, size = if (compact) 20 else 28)
             }
             if (reasonLines) {
                 for (reason in state.reasons.take(HEADER_REASON_LINES)) {
@@ -113,9 +113,9 @@ internal fun isQuietSign(state: BriefingState, signLines: List<String>): Boolean
 
 /** What [AttentionHeader] takes without its nudge lines. */
 internal fun headerDp(state: BriefingState, bucket: WidgetSizeBucket, scale: Float, fontScale: Float): Int {
-    if (isQuietSign(state, emptyList())) return addButtonDp(scale)
+    if (isQuietSign(state, emptyList())) return (28 * scale).toInt()
     val compact = bucket == WidgetSizeBucket.SMALL
-    val badge = maxOf(lineDp(BASE_BADGE_FONT_SP * scale, fontScale), addButtonDp(scale))
+    val badge = maxOf(lineDp(BASE_BADGE_FONT_SP * scale, fontScale), ((if (compact) 20 else 28) * scale).toInt())
     val reasons = if (bucket != WidgetSizeBucket.LARGE) 0 else
         minOf(state.reasons.size, HEADER_REASON_LINES) * lineDp(13f * scale, fontScale)
     return badge + reasons + if (compact) 4 else 16

@@ -142,7 +142,7 @@ internal fun ComboEventsTile(
     modifier: GlanceModifier = GlanceModifier,
 ) {
     // Only whole rows are drawn; the launcher would cut a partial one through the middle.
-    val header = maxOf(addButtonDp(scale), lineDp(COMBO_EVENTS_HEADER_SP * scale, fontScale))
+    val header = maxOf((22 * scale).toInt(), lineDp(COMBO_EVENTS_HEADER_SP * scale, fontScale))
     val row = 4 + lineDp(COMBO_TILE_VALUE_SP * scale, fontScale)
     val room = ((size.height.value.toInt() - 16 - header) / row).coerceIn(0, COMBO_EVENTS_SHOWN + 1)
     // The last row says how many are left out, when there is a row to spare for it.
@@ -182,7 +182,7 @@ internal fun ComboEventsTile(
                 style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (COMBO_EVENTS_HEADER_SP * scale).sp,
                     color = Sign.PanelInk),
             )
-            AddButton(Sign.PanelInk, scale)
+            AddButton(Sign.PanelInk, scale, size = 22)
         }
         // Always renders the card (background/padding above), even when
         // empty -- a genuinely empty upcoming-events list is a normal,

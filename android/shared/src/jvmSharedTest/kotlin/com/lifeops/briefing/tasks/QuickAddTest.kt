@@ -98,7 +98,7 @@ class QuickAddTest : PlatformTest() {
             "Figure out every year",
             "Version 2.0.1 release notes",
             "Feb 30",
-            "Pay $5,000 (50%) #taxes",
+            "Pay $5,000 (50%) #3",
             "Read \"Come Monday\"",
             "Drive 500000000h",
             "",

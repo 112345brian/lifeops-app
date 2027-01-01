@@ -151,14 +151,13 @@ fun TaskEditor(
     var waitsPicked by rememberSaveable(taskId) { mutableStateOf<String?>(null) }
     val waits = waitsPicked?.split("\n")?.filter { it.isNotEmpty() } ?: held
     val synced = remember(tasks, follows) { (tasks + listOfNotNull(follows)).distinctBy { it.id }.map { it.toSync() } }
-    val taskTitles = remember(synced) { synced.associate { it.id to it.title } }
     var asEvent by rememberSaveable(taskId) { mutableStateOf(false) }
     var event by rememberSaveable(taskId, stateSaver = EventSaver) {
         mutableStateOf(at?.let { EventDraft.over(it, zone) } ?: EventDraft.at(LocalDateTime.now()))
     }
     val writable = events?.calendars?.filter { it.writable }.orEmpty()
-    // A repeating task, or one that waits, opens with that in view.
-    var more by rememberSaveable(taskId) { mutableStateOf(storedJson != null || held.isNotEmpty()) }
+    // A repeating task opens with that in view.
+    var more by rememberSaveable(taskId) { mutableStateOf(storedJson != null) }
     var autoPicked by rememberSaveable(taskId) { mutableStateOf(at?.let { false }) }
     // Null leaves the task's locked times.
     var fixedPins by rememberSaveable(taskId) { mutableStateOf(at?.let { encodePins(listOf(it)) }) }
@@ -518,11 +517,12 @@ fun TaskEditor(
             OutlinedTextField(details.notes.orEmpty(), { details = details.copy(notes = it) },
                 label = { Text("Notes") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth())
         }
+        FormCard { DependencyField(taskId, synced, waits) { waitsPicked = it.joinToString("\n") } }
         val readStart = from == null && !fromCleared && read?.startAt != null
         val readRepeat = !repeatPicked && read?.repeat != null
         MoreButton(more, repeatLabel(repeat?.toJson()),
             opens?.takeIf { readStart }?.let { DateTimeFormatter.ofPattern("EEE MMM d").format(it) },
-            waits.mapNotNull { taskTitles[it] }, readStart || readRepeat) { more = !more }
+            emptyList(), readStart || readRepeat) { more = !more }
         if (more) {
         FormCard {
             FieldRow("Can be started") {
@@ -590,8 +590,6 @@ fun TaskEditor(
                     ?.let { "$it of ${durationWords(task.estimatedDurationMillis)} done" } ?: "Nothing logged yet")
             }
         }
-        FormCard { DependencyField(taskId, synced, waits) { waitsPicked = it.joinToString("\n") } }
-
         FormCard {
             OutlinedTextField(kind, { typedKind = it }, label = { Text("Kind") }, singleLine = true,
                 leadingIcon = { Icon(Icons.Default.Star, contentDescription = null) }, modifier = Modifier.fillMaxWidth())

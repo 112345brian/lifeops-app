@@ -120,10 +120,10 @@ class TaskEditorStateTest {
         val host = Robolectric.buildActivity(FormHost::class.java).setup().get()
         idle()
         assertEquals(true, host.field().config.getOrNull(SemanticsProperties.Focused))
-        for (shown in listOf("Task name", "I need", "during", "Due by", "Priority", "Add")) {
+        for (shown in listOf("Task name", "I need", "during", "Due by", "Priority", "Waits for", "Add")) {
             assertTrue(shown, host.has(shown))
         }
-        val folded = listOf("Repeat", "Splittable", "Buffer before", "Location", "Waits for")
+        val folded = listOf("Repeat", "Splittable", "Buffer before", "Location")
         for (label in folded) assertTrue(label, !host.has(label))
         host.press("More options")
         for (label in folded) assertTrue(label, host.has(label))
