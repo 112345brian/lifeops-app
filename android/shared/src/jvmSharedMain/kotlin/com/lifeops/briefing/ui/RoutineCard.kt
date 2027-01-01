@@ -98,8 +98,17 @@ fun RoutineCard(
                     Text(summary.aside, color = ink, fontWeight = FontWeight.Black, fontSize = 13.sp)
                 }
                 Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp)) {
-                    Text(title, fontSize = 19.sp, fontWeight = FontWeight.Black)
-                    Text(summary.line, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(title, fontSize = 19.sp, fontWeight = FontWeight.Black)
+                            Text(summary.line, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
+                        if (onDone != null) {
+                            val doneToday = summary.flag == RoutineFlag.DONE
+                            // Already done today: a second tap would log it twice.
+                            RoundCheck(doneToday, colors.onSurface, "Done: $title", enabled = !doneToday, onClick = onDone)
+                        }
+                    }
                     if (done != null && !headed) {
                         Text(done, move.padding(vertical = 4.dp), style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.ExtraBold,

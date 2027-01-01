@@ -315,7 +315,15 @@ private fun Details(
     val event = item.event
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text(item.title) },
+        title = {
+            if (task == null) Text(item.title)
+            else Row(verticalAlignment = Alignment.CenterVertically) {
+                // A later occurrence is ticked through the one that exists now.
+                RoundCheck(item.done, MaterialTheme.colorScheme.outline, "Done: ${item.title}",
+                    enabled = !item.preview, onClick = onTick)
+                Text(item.title, Modifier.padding(start = 4.dp))
+            }
+        },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 val start = item.span.start.atZone(zone)
@@ -351,7 +359,6 @@ private fun Details(
             Row {
                 onDelete?.let { TextButton(onClick = it) { Text("Delete", color = MaterialTheme.colorScheme.error) } }
                 if (task != null) {
-                    if (!item.preview) TextButton(onClick = onTick) { Text(if (item.done) "Not done" else "Done") }
                     // A later occurrence is edited through the one that exists now.
                     TextButton(onClick = { onClose(); host.openTask(task.id) }) { Text("Edit") }
                 } else if (event != null && host.openEvent != null) {

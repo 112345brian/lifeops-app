@@ -46,7 +46,7 @@ import kotlin.math.min
  * (under [WidgetKeys.DISPLAY_CONFIG_JSON], set via WidgetConfigActivity's
  * per-instance widget-configure screen) and renders: markdown-ish bold/plain
  * briefing text, a small stat row, a "received" timestamp, and up to a few
- * upcoming tasks with real checkboxes. Tapping the body (outside a checkbox)
+ * upcoming tasks with a circle to tick each one. Tapping the body (outside a checkbox)
  * opens the control panel.
  */
 /** Single GlanceAppWidget shared by every receiver -- the full "LifeOps

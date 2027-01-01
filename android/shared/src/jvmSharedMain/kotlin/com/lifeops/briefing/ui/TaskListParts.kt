@@ -1,5 +1,8 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -63,17 +66,8 @@ fun TaskLine(
             if (selecting || keys.isCtrlPressed || keys.isShiftPressed) onSelect() else onOpen()
         }
         .padding(vertical = 6.dp)) {
-        val mark = if (selecting) Modifier.toggleable(value = selected, role = Role.Checkbox) { onSelect() }
-            else Modifier.toggleable(value = done, enabled = enabled, role = Role.Checkbox) { onToggle() }
-        Box(Modifier.size(48.dp).then(mark), contentAlignment = Alignment.Center) {
-            val shape = if (selecting) RoundedCornerShape(3.dp) else CircleShape
-            val ticked = if (selecting) selected else done
-            Box(Modifier.size(22.dp)
-                .border(2.dp, colour?.let { Color(it) } ?: MaterialTheme.colorScheme.outline, shape),
-                contentAlignment = Alignment.Center) {
-                if (ticked) Text("✓", style = MaterialTheme.typography.labelMedium)
-            }
-        }
+        if (selecting) PickBox(selected, "Select $title", onSelect)
+        else RoundCheck(done, colour?.let { Color(it) } ?: MaterialTheme.colorScheme.outline, "Done: $title", enabled, onClick = onToggle)
         Column(Modifier.weight(1f).padding(top = 10.dp, start = 4.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -86,6 +80,16 @@ fun TaskLine(
             extra()
         }
     }
+}
+
+/** Picking several things, not finishing them: the square box. */
+@Composable
+fun PickBox(picked: Boolean, label: String, onToggle: () -> Unit) {
+    Box(
+        Modifier.size(48.dp).toggleable(value = picked, role = Role.Checkbox) { onToggle() }
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Checkbox(picked, onCheckedChange = null) }
 }
 
 private enum class Menu { NONE, MOVE, PRIORITY, DUE, START, DELETE }

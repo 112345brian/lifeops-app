@@ -1,5 +1,9 @@
 package com.lifeops.briefing
 
+import androidx.glance.layout.Box
+import androidx.glance.action.clickable
+import androidx.glance.ImageProvider
+import androidx.glance.Image
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
@@ -8,8 +12,6 @@ import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalSize
 import androidx.glance.action.actionParametersOf
-import androidx.glance.appwidget.CheckBox
-import androidx.glance.appwidget.CheckboxDefaults
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
@@ -216,16 +218,19 @@ internal fun NotableEventChip(event: NotableEvent, scale: Float, modifier: Glanc
 
 @Composable
 internal fun NextTaskRow(task: NextTask) {
-    CheckBox(
-        checked = false, // a completed task drops off the list on the next refresh rather than rendering checked-then-vanishing
-        onCheckedChange = actionRunCallback<CompleteTaskAction>(
-            actionParametersOf(CompleteTaskAction.TASK_ID_KEY to task.id),
-        ),
-        text = task.title,
-        colors = CheckboxDefaults.colors(checkedColor = Signboard.Yellow, uncheckedColor = Color.White),
-        style = TextStyle(color = Sign.PanelInk),
-        modifier = GlanceModifier.fillMaxWidth(),
-    )
+    // The same circle as RoundCheck, drawn by hand: a Glance CheckBox is always square. A done
+    // task drops off the list on the next refresh, so only the open circle is ever shown.
+    Row(GlanceModifier.fillMaxWidth().height(TASK_ROW_HEIGHT_DP.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            GlanceModifier.width(48.dp).height(TASK_ROW_HEIGHT_DP.dp).clickable(
+                actionRunCallback<CompleteTaskAction>(actionParametersOf(CompleteTaskAction.TASK_ID_KEY to task.id)),
+            ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(ImageProvider(R.drawable.ic_round_check), "Done: ${task.title}", GlanceModifier.size(26.dp))
+        }
+        Text(text = task.title, maxLines = 1, style = TextStyle(color = Sign.PanelInk))
+    }
 }
 
 /** "Jane BBQ at Papa's @ 6:00 PM", or just the title if [event]'s start

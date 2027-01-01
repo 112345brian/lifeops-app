@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.draw.alpha
 import androidx.compose.runtime.mutableStateOf
 import com.lifeops.briefing.doneText
 import androidx.compose.foundation.background
@@ -262,22 +264,38 @@ private fun Mechanical(
 private fun Modifier.opens(title: String, onOpen: (() -> Unit)?): Modifier =
     if (onOpen == null) this else clickable(onClickLabel = "Open $title", onClick = onOpen)
 
-/** The tick for something to do: a circle, filled once done. */
+/**
+ * The one control that marks something done: a circle, filled once done. Anything
+ * that can be finished uses this, never a square box; a box is for picking things.
+ * [label] is "Done: <what>".
+ */
 @Composable
-fun RoundCheck(checked: Boolean, ink: Color, label: String, onClick: () -> Unit) {
+fun RoundCheck(checked: Boolean, ink: Color, label: String, onClick: () -> Unit) =
+    RoundCheck(checked, ink, label, enabled = true, onClick = onClick)
+
+/**
+ * [RoundCheck] that can be switched off: faint while open, unchanged once done.
+ * [compact] is only for a calendar block, which is too short for the full target.
+ */
+@Composable
+fun RoundCheck(checked: Boolean, ink: Color, label: String, enabled: Boolean, compact: Boolean = false, onClick: () -> Unit) {
     Box(
-        Modifier.size(48.dp)
-            .toggleable(value = checked, role = Role.Checkbox, onValueChange = { onClick() })
+        Modifier.size(if (compact) 24.dp else 48.dp)
+            .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = { onClick() })
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.size(26.dp)
+            Modifier.size(if (compact) 14.dp else 26.dp)
+                .alpha(if (enabled || checked) 1f else 0.38f)
                 .background(if (checked) Signboard.Yellow else Color.Transparent, CircleShape)
-                .border(2.5.dp, if (checked) Signboard.Charcoal else ink, CircleShape),
+                .border(if (compact) 1.5.dp else 2.5.dp, if (checked) Signboard.Charcoal else ink, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            if (checked) Text("✓", color = Signboard.Charcoal, fontWeight = FontWeight.Black)
+            if (checked) {
+                Text("✓", color = Signboard.Charcoal, fontWeight = FontWeight.Black,
+                    fontSize = if (compact) 9.sp else TextUnit.Unspecified, lineHeight = if (compact) 10.sp else TextUnit.Unspecified)
+            }
         }
     }
 }
@@ -378,19 +396,6 @@ private fun MissingRow(source: MissingSource) {
             Text(source.label, Modifier.weight(1f), fontWeight = FontWeight.ExtraBold)
             if (source.onFix != null) Text("›", fontWeight = FontWeight.Black, fontSize = 20.sp)
         }
-    }
-}
-
-/** The mockup's square tick box. The row around it carries the click. */
-@Composable
-fun TickBox(checked: Boolean, ink: Color) {
-    Box(
-        Modifier.size(28.dp)
-            .background(if (checked) Signboard.Yellow else Color.Transparent, RoundedCornerShape(4.dp))
-            .border(3.dp, if (checked) Signboard.Yellow else ink, RoundedCornerShape(4.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (checked) Text("✓", color = Signboard.Charcoal, fontWeight = FontWeight.Black)
     }
 }
 

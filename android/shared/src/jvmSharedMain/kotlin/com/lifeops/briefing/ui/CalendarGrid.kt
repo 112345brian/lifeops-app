@@ -443,12 +443,7 @@ private fun Block(
         Column(Modifier.padding(start = 7.dp, end = 3.dp, top = if (short) 0.dp else 3.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 if (item.task != null) {
-                    Box(Modifier.padding(top = 2.dp, end = 4.dp).size(13.dp).clip(CircleShape)
-                        .background(if (item.done) colour else Color.Transparent).border(1.5.dp, colour, CircleShape)
-                        .then(if (item.preview) Modifier else Modifier.clickable(onClick = onTick)),
-                        contentAlignment = Alignment.Center) {
-                        if (item.done) Text("✓", fontSize = 8.sp, lineHeight = 9.sp, color = MaterialTheme.colorScheme.surface)
-                    }
+                    RoundCheck(item.done, colour, "Done: ${item.title}", enabled = !item.preview, compact = true, onClick = onTick)
                 }
                 Text(item.title, style = MaterialTheme.typography.labelMedium, lineHeight = 15.sp,
                     maxLines = if (short) 1 else ((height - 20.dp) / 15.dp).toInt().coerceAtLeast(1),

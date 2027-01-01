@@ -382,8 +382,10 @@ fun LocalTasksScreen(
                             .takeIf { task.earliestStartEpochMillis > now.toEpochMilli() }
                         val waits = waiting[task.id]?.let { ids -> waitingWords(ids) { id -> tasks.find { it.id == id }?.title } }
                         val tap = if (selecting) Modifier.clickable { pick(task.id) } else Modifier.clickable { editing = task }
-                        Text(listOfNotNull("✓".takeIf { task.id in picked }, task.title, opens, waits).joinToString(" · "),
-                            Modifier.fillMaxWidth().then(tap))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (selecting) PickBox(task.id in picked, "Select ${task.title}") { pick(task.id) }
+                            Text(listOfNotNull(task.title, opens, waits).joinToString(" · "), Modifier.weight(1f).then(tap))
+                        }
                         verdicts[task.id]?.takeIf { it.short || it.tight }?.let { fit ->
                             Text(fit.label(task.id) { id -> tasks.find { it.id == id }?.title },
                                 color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)

@@ -69,14 +69,13 @@ fun TaskBreakdown(
         }
         (if (all) plan.items else open.take(SHOWN)).forEach { row ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val name = itemLabel(task.shape, row.item)
+                RoundCheck(row.done, MaterialTheme.colorScheme.outline, "Done: $name") {
+                    if (row.done) change { it.withItem(row.item.id, "done" to false) } else finish(row.item.id)
+                }
                 TextButton(onClick = { editing = row }, modifier = Modifier.weight(1f)) {
                     Text("${itemLabel(task.shape, row.item)}: ${durationWords(row.estimate.upper)}" +
                         if (row.estimate.source == Source.APP) "" else " (${row.estimate.source.label})")
-                }
-                if (row.done) {
-                    TextButton(onClick = { change { it.withItem(row.item.id, "done" to false) } }) { Text("Undo") }
-                } else {
-                    TextButton(onClick = { finish(row.item.id) }) { Text("Done") }
                 }
             }
         }
