@@ -267,6 +267,7 @@ fun TaskEditor(
         Row(Modifier.fillMaxWidth().padding(top = if (onClose == null) 0.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (onClose != null) IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "Close") }
+            Box(Modifier.weight(1f)) {
             if (task != null) StatusPill(when {
                 task.completed -> "Completed"
                 !auto -> "Fixed time"
@@ -274,7 +275,7 @@ fun TaskEditor(
                     "Scheduled " + DateTimeFormatter.ofPattern("EEE h:mm a").format(it.start.atZone(zone))
                 } ?: "Not scheduled"
             })
-            Spacer(Modifier.weight(1f))
+            }
             if (task != null) PanelMenu(
                 autoIgnore = ignored.takeIf { repeat != null || task.dropIfMissed },
                 onAutoIgnore = { ignorePicked = it },

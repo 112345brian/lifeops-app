@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -113,7 +115,7 @@ fun RoutineCard(
                                     Modifier.weight(1f)
                                         .background(if (on) colors.onSurface else colors.surfaceContainer, RoundedCornerShape(4.dp))
                                         .border(2.dp, if (back == 0L) Signboard.Yellow else if (on) colors.onSurface else colors.outlineVariant, RoundedCornerShape(4.dp))
-                                        .padding(vertical = 5.dp),
+                                        .heightIn(min = 48.dp).wrapContentHeight(),
                                     color = if (on) colors.surface else colors.onSurface,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 12.sp,

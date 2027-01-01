@@ -65,7 +65,7 @@ fun TaskLine(
         .padding(vertical = 6.dp)) {
         val mark = if (selecting) Modifier.toggleable(value = selected, role = Role.Checkbox) { onSelect() }
             else Modifier.toggleable(value = done, enabled = enabled, role = Role.Checkbox) { onToggle() }
-        Box(Modifier.size(44.dp).then(mark), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(48.dp).then(mark), contentAlignment = Alignment.Center) {
             val shape = if (selecting) RoundedCornerShape(3.dp) else CircleShape
             val ticked = if (selecting) selected else done
             Box(Modifier.size(22.dp)
@@ -74,7 +74,7 @@ fun TaskLine(
                 if (ticked) Text("✓", style = MaterialTheme.typography.labelMedium)
             }
         }
-        Column(Modifier.weight(1f).padding(top = 8.dp, start = 4.dp)) {
+        Column(Modifier.weight(1f).padding(top = 10.dp, start = 4.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 due?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = toneColour(tone)) }

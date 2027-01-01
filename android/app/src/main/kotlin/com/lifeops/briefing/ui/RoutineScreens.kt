@@ -161,7 +161,8 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
-            FloatingActionButton(onClick = onNewRoutine) {
+            FloatingActionButton(onClick = onNewRoutine, containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary) {
                 Icon(Icons.Default.Add, contentDescription = "New routine")
             }
         },

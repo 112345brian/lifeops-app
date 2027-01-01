@@ -263,6 +263,7 @@ internal fun TaskForm(
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "Close") }
+            Box(Modifier.weight(1f)) {
             if (task != null) StatusPill(when {
                 task.completed -> "Completed"
                 !auto -> "Fixed time"
@@ -270,7 +271,7 @@ internal fun TaskForm(
                     "Scheduled " + DateTimeFormatter.ofPattern("EEE h:mm a").format(it.start.atZone(zone))
                 } ?: "Not scheduled"
             })
-            Spacer(Modifier.weight(1f))
+            }
             if (task != null) PanelMenu(
                 autoIgnore = ignored.takeIf { repeat != null || task.dropIfMissed },
                 onAutoIgnore = { ignorePicked = it },

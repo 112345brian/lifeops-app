@@ -187,7 +187,8 @@ fun CalendarBoard(
             HourGrid(days, items, now, zone, open, hourHeight, scroll, touch, actions, Modifier.fillMaxSize())
             if (touch) FloatingActionButton(
                 onClick = { creating = newAt() }, shape = CircleShape,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).semantics { contentDescription = "Add" },
             ) { Text("+", style = MaterialTheme.typography.headlineMedium) }
         }
     }
@@ -292,7 +293,7 @@ private fun HeaderAction(
     onClick: () -> Unit, modifier: Modifier = Modifier, narrow: Boolean = false, content: @Composable () -> Unit,
 ) {
     Box(
-        modifier.defaultMinSize(minWidth = if (narrow) 30.dp else 36.dp, minHeight = 44.dp)
+        modifier.defaultMinSize(minWidth = if (narrow) 36.dp else 40.dp, minHeight = 48.dp)
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = if (narrow) 4.dp else 6.dp),
         contentAlignment = Alignment.Center,
     ) { content() }
