@@ -44,7 +44,8 @@ fun ProposeOrder(
     var failed by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val now by rememberUpdatedState(listed)
-    TextButton(enabled = !asking && listed.size > 1, onClick = {
+    // With fewer than two tasks there is no order to propose, so nothing is offered.
+    if (listed.size > 1) TextButton(enabled = !asking, onClick = {
         asking = true
         failed = null
         val given = now

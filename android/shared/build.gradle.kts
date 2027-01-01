@@ -43,6 +43,8 @@ kotlin {
             api(compose.foundation)
             api(compose.material3)
             api(compose.ui)
+            // The same add icon on the calendar's button as on the other pages'.
+            implementation("org.jetbrains.compose.material:material-icons-core:1.7.3")
             // Long-press drag to reorder a lazy list, on both platforms.
             api("sh.calvin.reorderable:reorderable:3.1.0")
             // Refresh runs off the screen and reports through a StateFlow.

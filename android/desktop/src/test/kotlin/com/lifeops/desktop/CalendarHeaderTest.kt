@@ -44,9 +44,10 @@ class CalendarHeaderTest {
                 }
             }
         } }
-        listOf("‹", "Today", "›", "4 days", "+").forEach {
+        listOf("‹", "Today", "›", "4 days").forEach {
             assertTrue(it, onNodeWithText(it).getUnclippedBoundsInRoot().right <= 320.dp)
         }
+        assertTrue(onNodeWithContentDescription("Add").getUnclippedBoundsInRoot().right <= 320.dp)
         val triangle = onNodeWithContentDescription("1 late").getUnclippedBoundsInRoot()
         assertTrue("$triangle", triangle.right <= 320.dp && triangle.right - triangle.left >= 30.dp)
         val refresh = onNodeWithContentDescription("Recalculate").getUnclippedBoundsInRoot()
