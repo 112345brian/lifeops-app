@@ -84,11 +84,28 @@ val LocalCosts = compositionLocalOf<CostHost?> { null }
 
 fun dollars(amount: Int) = if (amount < 0) "-$${-amount}" else "$$amount"
 
-/** "Cost $40 · Budgeted $100 · Available $35", the last red when short. */
+/** "Budgeted $80 · Fun": what is set aside for this one, not for its whole category. */
+fun budgetedText(fit: CostFit): String = listOfNotNull(
+    "Budgeted ${dollars(fit.cost.dollars)}",
+    fit.cost.category.ifBlank { null },
+    if (fit.cost.paid) "paid" else "short".takeIf { fit.short },
+).joinToString(" · ")
+
+/** The amount budgeted for one event or task, to be read without looking for it; nothing when none is. */
+@Composable
+fun BudgetedLine(item: String, modifier: Modifier = Modifier) {
+    val fit = LocalCosts.current?.fits?.firstOrNull { it.cost.item == item } ?: return
+    Text(
+        budgetedText(fit), modifier, style = MaterialTheme.typography.titleMedium,
+        color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+    )
+}
+
+/** "Category budget $100 · Available $35", the last red when short. */
 @Composable
 private fun Figures(fit: CostFit) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        fit.budgeted?.let { Text("Budgeted ${dollars(it)}", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        fit.budgeted?.let { Text("Category budget ${dollars(it)}", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         fit.available?.let {
             Text("Available ${dollars(it)}", color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
         }

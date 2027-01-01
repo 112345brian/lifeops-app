@@ -6,6 +6,7 @@ import com.lifeops.briefing.calendar.lateTasks
 import com.lifeops.briefing.calendar.ignoredByDay
 import androidx.compose.foundation.verticalScroll
 import com.lifeops.briefing.eventCostItem
+import com.lifeops.briefing.taskCostItem
 import com.lifeops.briefing.calendar.CalendarPlan
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.semantics.semantics
@@ -419,6 +420,9 @@ private fun Details(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 val start = item.span.start.atZone(zone)
                 Text(DAY.format(start) + if (item.allDay) "" else " · " + timeRange(item.span, zone))
+                // A later occurrence of a task has no cost of its own.
+                if (task == null) BudgetedLine(eventCostItem(start.toLocalDate(), item.title))
+                else if (!item.preview) BudgetedLine(taskCostItem(task.id))
                 task?.deadlineEpochMillis?.let {
                     Text("Due " + DAY.format(Instant.ofEpochMilli(it).atZone(zone)),
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
