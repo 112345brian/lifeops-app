@@ -122,6 +122,13 @@ object WidgetConfigStore {
             ?.apply()
     }
 
+    /** The user's own key for the Guardian, for the daily briefing. */
+    fun getGuardianKey(context: Context): String = prefs(context)?.getString("guardian_key", null).orEmpty()
+
+    fun saveGuardianKey(context: Context, key: String) {
+        prefs(context)?.edit()?.putString("guardian_key", key)?.apply()
+    }
+
     /** The computer's pairing secret for sync; see PhoneCloud. */
     fun getSyncKey(context: Context): String? =
         prefs(context)?.getString("sync_key", null)?.takeIf { it.isNotBlank() }

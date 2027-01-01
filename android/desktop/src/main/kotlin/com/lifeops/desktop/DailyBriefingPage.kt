@@ -1,0 +1,140 @@
+package com.lifeops.desktop
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.lifeops.briefing.ai.AiProvider
+import com.lifeops.briefing.ai.provider
+import com.lifeops.briefing.daily.DailyBriefing
+import com.lifeops.briefing.daily.DailyBriefingView
+import com.lifeops.briefing.daily.HttpDownload
+import com.lifeops.briefing.daily.NewsSettings
+import com.lifeops.briefing.daily.NewsSettingsView
+import com.lifeops.briefing.daily.agenda
+import com.lifeops.briefing.daily.historyFromJson
+import com.lifeops.briefing.daily.historyToJson
+import com.lifeops.briefing.daily.makeBriefing
+import com.lifeops.briefing.daily.webReader
+import com.lifeops.briefing.data.PhoneSnapshot
+import com.lifeops.briefing.scheduling.including
+import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** This computer's briefing files, beside its settings. */
+internal class DesktopBriefingStore(
+    private val dir: File = File(System.getenv("APPDATA") ?: System.getProperty("user.home"), "LifeOps"),
+    private val cipher: SecretCipher = DpapiCipher,
+) {
+    private fun read(name: String) = File(dir, name).takeIf { it.isFile }?.readText()
+
+    private fun write(name: String, text: String) {
+        dir.mkdirs()
+        File(dir, name).writeText(text)
+    }
+
+    var settings: NewsSettings
+        get() = NewsSettings.fromJson(read("briefing-settings.json"))
+        set(value) = write("briefing-settings.json", value.toJson())
+
+    var aiOn: Boolean
+        get() = read("briefing-ai") == "on"
+        set(value) = write("briefing-ai", if (value) "on" else "off")
+
+    var guardianKey: String
+        get() = read("briefing-guardian-key")?.let { runCatching { cipher.decrypt(it) }.getOrNull() }.orEmpty()
+        set(value) = write("briefing-guardian-key", if (value.isBlank()) "" else cipher.encrypt(value))
+
+    var latest: DailyBriefing?
+        get() = DailyBriefing.fromJson(read("briefing.json"))
+        set(value) = write("briefing.json", value?.toJson().orEmpty())
+
+    var history
+        get() = historyFromJson(read("briefing-history.json"))
+        set(value) = write("briefing-history.json", historyToJson(value))
+}
+
+/** Made when asked; the computer delivers nothing on a schedule. */
+@Composable
+internal fun DailyBriefingPage(config: DesktopConfig, shared: TaskList, snapshot: PhoneSnapshot?) {
+    val store = remember { DesktopBriefingStore() }
+    var briefing by remember { mutableStateOf(store.latest) }
+    var settings by remember { mutableStateOf(store.settings) }
+    var aiOn by remember { mutableStateOf(store.aiOn) }
+    var sources by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun refresh() {
+        busy = true
+        problem = null
+        scope.launch {
+            try {
+                briefing = withContext(Dispatchers.IO) {
+                    val now = Instant.now()
+                    val zone = ZoneId.systemDefault()
+                    val mine = agenda(
+                        shared.tasks, snapshot?.calendar.orEmpty(), config.workHours.including(shared.hourSets),
+                        snapshot?.busyTime().orEmpty(), now, zone,
+                    )
+                    val model = if (aiOn && config.ai.ready) {
+                        runCatching { config.ai.provider(readTimeoutMs = 90_000) }
+                            .getOrElse { failure -> AiProvider { _, _ -> throw failure } }
+                    } else null
+                    val reader = webReader(
+                        HttpDownload, store.guardianKey, now,
+                        weekly = now.atZone(zone).dayOfWeek == settings.weeklyDay,
+                    )
+                    val made = makeBriefing(settings, mine, reader, store.history, model, now, zone)
+                    store.history = made.history
+                    store.latest = made.briefing
+                    made.briefing
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                problem = "Couldn't refresh"
+            }
+            busy = false
+        }
+    }
+
+    Column(Modifier.verticalScroll(rememberScrollState()).widthIn(max = 720.dp)) {
+        TextButton(onClick = { sources = !sources }) { Text(if (sources) "‹ Briefing" else "Sources") }
+        if (sources) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(aiOn, { aiOn = it; store.aiOn = it })
+                Text("AI themes")
+            }
+            NewsSettingsView(
+                settings,
+                onChange = { settings = it; store.settings = it },
+                guardianKey = remember { store.guardianKey },
+                onGuardianKey = { store.guardianKey = it },
+                delivery = false,
+            )
+        } else {
+            problem?.let { Text(it) }
+            DailyBriefingView(briefing, busy, ::refresh)
+        }
+    }
+}

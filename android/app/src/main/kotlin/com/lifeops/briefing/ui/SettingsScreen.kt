@@ -103,6 +103,7 @@ internal enum class SettingsPage(val title: String, private val under: String? =
     CATEGORIES("Spending categories", "YNAB"),
     FLOWSAVVY("FlowSavvy", "GENERAL"),
     AI("AI", "GENERAL"),
+    BRIEFING("Daily briefing", "GENERAL"),
     DEVICE_CALENDARS("Shown calendars", "CALENDARS"),
     SCRIPTS("Script docs", "GENERAL"),
     ROUTINES("Built-in routines", "EVENTS"),
@@ -143,6 +144,7 @@ fun SettingsScreen(
                 SettingsPage.CATEGORIES -> CategoriesPage(context)
                 SettingsPage.FLOWSAVVY -> FlowSavvyPage(context)
                 SettingsPage.AI -> AiPage(context)
+                SettingsPage.BRIEFING -> DailyBriefingPage(context)
                 SettingsPage.DEVICE_CALENDARS -> CalendarsPage(context)
                 SettingsPage.HOURS -> HoursPage(context, hoursAt)
                 SettingsPage.SCRIPTS -> ScriptDocs(Modifier.padding(horizontal = 16.dp))
@@ -189,6 +191,7 @@ private fun GeneralPage(
         NavRow("FlowSavvy", flowSavvy) { open(SettingsPage.FLOWSAVVY) }
         NavRow("AI", aiSummary(context)) { open(SettingsPage.AI) }
     }
+    Group { NavRow("Daily briefing", "") { open(SettingsPage.BRIEFING) } }
     AlertsGroup(context)
     Group("Advanced") {
         NavRow("Script docs", "") { open(SettingsPage.SCRIPTS) }
