@@ -40,13 +40,11 @@ class TaskPanelTest {
 
     private val calls = mutableListOf<String>()
     private val actions = object : TaskPanelActions {
-        override fun setDone(done: Boolean) { calls += "completed $done" }
         override fun start() { calls += "start" }
         override fun stop() { calls += "stop" }
         override fun partDone() { calls += "part" }
         override fun fixTime() { calls += "fix" }
         override fun log15() { calls += "log" }
-        override fun delete() { calls += "delete" }
         override fun nextBlock() { calls += "next" }
         override fun setDependencies(ids: List<String>) { calls += "waits $ids" }
         override fun change(edit: (SyncTask) -> SyncTask) { calls += "change" }
@@ -96,8 +94,11 @@ class TaskPanelTest {
     @Test
     fun `an open task can be worked on`() {
         val screen = show(task)
-        for (label in listOf("Mark done", "Start", "Log 15 min", "Delete")) screen.press(label)
-        assertEquals(listOf("completed true", "start", "log", "delete"), calls)
+        for (label in listOf("Start", "Log 15 min")) screen.press(label)
+        assertEquals(listOf("start", "log"), calls)
+        // The header checkbox and the menu finish and delete; the panel does not repeat them.
+        assertFalse(screen.has("Mark done"))
+        assertFalse(screen.has("Delete"))
         for (label in listOf("Waits for", "Steps", "Attachments")) assertTrue(label, screen.has(label))
         assertFalse(screen.has("Edit"))
     }
@@ -162,11 +163,10 @@ class TaskPanelTest {
     }
 
     @Test
-    fun `a finished task can be reopened or deleted`() {
+    fun `a finished task has nothing to work on`() {
         val screen = show(task.copy(completed = true))
-        screen.press("Undo done")
-        screen.press("Delete")
-        assertEquals(listOf("completed false", "delete"), calls)
+        assertFalse(screen.has("Undo done"))
+        assertFalse(screen.has("Delete"))
         assertFalse(screen.has("Start"))
         assertFalse(screen.has("Attachments"))
     }
@@ -176,7 +176,6 @@ class TaskPanelTest {
         val screen = show(task.copy(earliestStartEpochMillis = millis + 86_400_000))
         assertFalse(screen.has("Mark done"))
         assertFalse(screen.has("Start"))
-        assertTrue(screen.has("Delete"))
     }
 
     /** What only a device would show. */

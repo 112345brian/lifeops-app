@@ -32,6 +32,7 @@ internal class RuleActions(
     private val store: RuleStore,
     private val notify: (key: String, title: String, text: String) -> Boolean,
     private val complete: suspend (id: String, done: Boolean) -> Unit,
+    private val delete: suspend (id: String) -> Unit,
 ) {
     suspend fun run(actions: List<RuleAction>, now: LocalDateTime) {
         val ran = LinkedHashSet(store.ran)
@@ -123,7 +124,7 @@ internal class RuleActions(
                 if (done != null) complete(id, done)
             }
             // A task already gone is what was asked for.
-            "delete_task" -> localTask(args)?.let { OwnedTaskRepository(db).delete(it.id) }
+            "delete_task" -> localTask(args)?.let { delete(it.id) }
             else -> error("Unknown action ${action.type}")
         }
     }

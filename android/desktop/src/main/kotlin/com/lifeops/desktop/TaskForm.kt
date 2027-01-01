@@ -14,9 +14,11 @@ import com.lifeops.briefing.ui.SwitchRow
 import com.lifeops.briefing.ui.autoIgnore
 import com.lifeops.briefing.ui.canWaitForTheDay
 import com.lifeops.briefing.ui.defaultRepeatDue
-import com.lifeops.briefing.ui.fallbackSpan
-import com.lifeops.briefing.ui.fixedMinutes
-import com.lifeops.briefing.ui.habitOpens
+import com.lifeops.briefing.ui.FormDraft
+import com.lifeops.briefing.ui.FormFields
+import com.lifeops.briefing.ui.formDraft
+import com.lifeops.briefing.ui.needsDue
+import com.lifeops.briefing.ui.pinsWhenFixed
 import com.lifeops.briefing.ui.isAutoScheduled
 import com.lifeops.briefing.ui.nextStart
 import com.lifeops.briefing.calendar.encodePins
@@ -185,8 +187,7 @@ internal fun TaskForm(
     val repeat = if (repeatPicked) pickedRepeat else pickedRepeat ?: Recurrence.parse(readRepeat)
     val wasAuto = remember(task?.pinnedBlocksJson) { task?.let(::isAutoScheduled) ?: true }
     val auto = autoPicked ?: wasAuto
-    // A task that already repeats without a due date may stay that way.
-    val needsDue = auto && repeat != null && !(task?.recurrenceJson != null && task.deadlineEpochMillis == null)
+    val needsDue = needsDue(auto, repeat, task?.recurrenceJson, task?.deadlineEpochMillis?.let(::local))
     val deadline = pickedDeadline ?: read?.deadline.takeUnless { deadlineCleared }
         ?: if (needsDue && !deadlineCleared) defaultRepeatDue(LocalDate.now()) else null
     val storedRule = Recurrence.parse(task?.recurrenceJson)
@@ -197,38 +198,34 @@ internal fun TaskForm(
     val spans = pins(fixedPins ?: task?.pinnedBlocksJson ?: "[]", task?.completed == true)
     val planned = remember(task?.id) { task?.let { scheduled(it.id) }.orEmpty() }
 
-    fun result(): TaskFormResult {
-        // Null leaves the locked times.
-        val lockTo = when {
-            !auto -> fixedPins
-            !wasAuto -> "[]"
-            else -> null
-        }
-        val count = if (!auto && lockTo != null) fixedMinutes(task?.spentDurationMillis ?: 0, spans)
-            else minutes?.takeIf { it in 1..525_600 }
+    fun draft() = formDraft(
+        FormFields(
+            read?.title ?: title, auto, wasAuto, fixedPins, spans, task?.spentDurationMillis ?: 0, minutes, deadline,
+            hours, repeat, task?.recurrenceJson, storedDue, task?.dropIfMissed ?: false, ignorePicked, startPicked,
+        ),
+        sets,
+    )
+
+    fun result(draft: FormDraft = draft()): TaskFormResult {
         // Blank is "now", which drops how early the repeat opens.
-        val fromText = when (val opens = habitOpens(repeat, deadline, startPicked, storedStart, storedDue)) {
+        val fromText = when (val opens = draft.opens) {
             Opens.Keep -> from?.let(::dueInput).orEmpty()
             Opens.Now -> ""
             is Opens.At -> dueInput(opens.time)
         }
-        val unchanged = when (habitOpens(repeat, deadline, startPicked, storedStart, storedDue)) {
-            Opens.Keep -> task != null && fromText == shownFrom
-            Opens.Now -> false
-            is Opens.At -> false
-        }
+        val unchanged = draft.opens == Opens.Keep && task != null && fromText == shownFrom
         val extras = TaskExtras(
             hours = hours,
             // An unusual length from elsewhere is left unless one is picked.
             wholeBlock = (block == 0L).takeIf { blockPicked },
             minimumBlockMillis = ((if (block == 0L) 15 else block) * 60_000).takeIf { blockPicked },
-            dropIfMissed = ignored,
-            pins = lockTo,
+            dropIfMissed = draft.dropIfMissed,
+            pins = draft.lockTo,
             repeat = if (repeatPicked) pickedRepeat?.toJson().orEmpty() else null,
             details = details,
         )
         return TaskFormResult(
-            read?.title ?: title, count, deadline?.let(::dueInput).orEmpty(), priority, kind, readRepeat,
+            read?.title ?: title, draft.minutes, deadline?.let(::dueInput).orEmpty(), priority, kind, readRepeat,
             fromText.takeIf { !unchanged && !(task == null && it.isEmpty()) }, listName, extras,
         )
     }
@@ -237,15 +234,10 @@ internal fun TaskForm(
     val opened = remember { task?.let { result() } }
 
     fun save(action: FormAction? = null) {
-        if (title.isBlank()) return
-        problem = when {
-            auto && minutes != null && minutes !in 1..525_600 -> "Check the minutes."
-            needsDue && deadline == null -> "A repeating task needs a due date."
-            runCatching { sets.spec(hours) }.isFailure -> "Check the hours."
-            else -> null
-        }
+        val draft = draft()
+        problem = draft.problem
         if (problem != null) return
-        val saved = result()
+        val saved = result(draft)
         onSave(saved.copy(extras = saved.extras.copy(opened = opened, action = action)))
     }
 
@@ -257,8 +249,7 @@ internal fun TaskForm(
     fun toggleAuto(on: Boolean) {
         autoPicked = on
         if (!on && wasAuto && fixedPins == null) {
-            val length = minutes?.takeIf { it in 1..525_600 } ?: (learned.millis / 60_000)
-            fixedPins = encodePins(planned.ifEmpty { listOf(fallbackSpan(LocalDateTime.now(), length, zone)) })
+            fixedPins = pinsWhenFixed(planned, minutes, learned.millis, LocalDateTime.now(), zone)
         }
     }
 

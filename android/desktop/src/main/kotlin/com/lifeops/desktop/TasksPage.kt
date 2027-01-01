@@ -2,6 +2,9 @@ package com.lifeops.desktop
 
 import com.lifeops.briefing.progressLabel
 import com.lifeops.briefing.progressOf
+import com.lifeops.briefing.ui.Crossing
+import com.lifeops.briefing.ui.crossing
+import com.lifeops.briefing.ui.taskSections
 import com.lifeops.briefing.ui.FloatingPanel
 import com.lifeops.briefing.ui.computed
 import com.lifeops.briefing.scheduling.syncFits
@@ -76,27 +79,18 @@ import com.lifeops.briefing.scheduling.Fit
 import com.lifeops.briefing.ui.SwipeRow
 import com.lifeops.briefing.ui.Bulk
 import com.lifeops.briefing.ui.CrossDueDialog
-import com.lifeops.briefing.ui.DueChange
 import com.lifeops.briefing.ui.SelectionBar
 import com.lifeops.briefing.ui.TaskLine
 import com.lifeops.briefing.ui.TaskView
-import com.lifeops.briefing.ui.crossedDue
 import com.lifeops.briefing.ui.dueTone
 import com.lifeops.briefing.ui.inFinishOrder
 import com.lifeops.briefing.ui.listNames
-import com.lifeops.briefing.ui.withDueChange
 import com.lifeops.briefing.colourArgb
 import com.lifeops.briefing.ui.ProposeOrder
-import com.lifeops.briefing.taste.choiceFrom
-import com.lifeops.briefing.taste.Decided
 import com.lifeops.briefing.taste.Choice
-import com.lifeops.briefing.scheduling.reordered
 import com.lifeops.briefing.ai.OrderProposal
 import com.lifeops.briefing.ui.rememberMovableRows
 import com.lifeops.briefing.ui.movableRows
-import com.lifeops.briefing.ui.ListRow
-import com.lifeops.briefing.scheduling.moveChanges
-import com.lifeops.briefing.scheduling.listGroup
 import com.lifeops.briefing.scheduling.inTaskOrder
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
@@ -156,7 +150,6 @@ fun TasksPage(
 ) {
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(open) }
-    var deleting by remember { mutableStateOf<SyncTask?>(null) }
     var showUpcoming by remember { mutableStateOf(false) }
     var showDone by remember { mutableStateOf(false) }
     var selecting by remember(view) { mutableStateOf(false) }
@@ -169,7 +162,6 @@ fun TasksPage(
     val zone = ZoneId.systemDefault()
     // Work not yet available or waiting is listed apart, but a deadline it cannot meet is still counted.
     val waiting = waitingOn(tasks)
-    val (available, upcoming) = tasks.partition { it.completed || it.isAvailable(now.toEpochMilli(), waiting) }
     val verdicts by computed(tasks, hours, busy, now, initial = emptyMap()) { syncFits(tasks, hours, now, zone, busy) }
     val limits by computed(tasks, hours, busy, verdicts, initial = emptyMap()) {
         syncLimits(tasks, hours, now, zone, busy, verdicts)
@@ -217,29 +209,17 @@ fun TasksPage(
         }
     }
 
-    val (open, done) = inTaskOrder(tasks, hours.sets.prefer).filter { task -> available.any { it.id == task.id } }
-        .partition { !it.completed }
-    fun here(task: SyncTask) = view.holds(task)
-    val headings = listOf(2 to "Do ASAP", 1 to "High priority", 0 to "Normal", -1 to "Low priority")
-    // Every open task, headed by priority, whatever list is shown: moves are worked out over all.
-    val listed = headings.flatMap { (group, _) -> open.filter { listGroup(it.priority) == group } }
-    val rows = headings.flatMap { (group, title) ->
-        val under = listed.filter { listGroup(it.priority) == group && here(it) }
-        if (under.isEmpty()) emptyList()
-        else listOf(ListRow.Heading(group, title)) + under.map { ListRow.Open(it.id) }
+    val sections = taskSections(inTaskOrder(tasks, hours.sets.prefer), view) {
+        it.isAvailable(now.toEpochMilli(), waiting)
     }
-    val finished = done.filter(::here)
+    val listed = sections.listed
+    fun here(task: SyncTask) = view.holds(task)
+    val finished = sections.finished
     val listState = rememberLazyListState()
-    val upcomingHere = upcoming.filter(::here).sortedBy { it.earliestStartEpochMillis }
+    val upcomingHere = sections.upcoming
     val allDone = view == TaskView.Completed
-    val movable = rememberMovableRows(rows, listState, putBack) { drop ->
-        val move = Crossing(
-            drop.moved,
-            moveChanges(listed, drop.moved, drop.above, drop.below, drop.group),
-            choiceFrom(Decided.MOVED, drop.moved, listed, reordered(listed.map { it.id }, drop.moved, drop.above, drop.below),
-                System.currentTimeMillis()),
-            crossedDue(listed, drop),
-        )
+    val movable = rememberMovableRows(sections.rows, listState, putBack) { drop ->
+        val move = crossing(listed, drop, System.currentTimeMillis())
         if (move.due == null) move.apply(commands, move.changes) else crossing = move
     }
     val onPage = listed.filter(::here) + upcomingHere + finished.takeIf { showDone || allDone }.orEmpty()
@@ -315,7 +295,6 @@ fun TasksPage(
                 TaskPanel(
                     task, tasks, commands, now, verdicts[task.id], timers[task.id], breakdowns,
                     onSession = { running -> session = task to running },
-                    onDelete = { deleting = task },
                 )
             } }
             Box(drop) {
@@ -336,7 +315,7 @@ fun TasksPage(
     crossing?.let { move ->
         val change = move.due ?: return@let
         CrossDueDialog(tasks.find { it.id == move.moved }?.title.orEmpty(), change,
-            onChange = { move.apply(commands, withDueChange(move.changes, move.moved, change, zone)); crossing = null },
+            onChange = { move.apply(commands, move.withDue(zone)); crossing = null },
             onKeep = { move.apply(commands, move.changes); crossing = null },
             onCancel = { crossing = null; putBack++ })
     }
@@ -371,15 +350,6 @@ fun TasksPage(
             dismissButton = { TextButton(onClick = { session = null }) { Text("Cancel") } },
         )
     }
-    deleting?.let { task ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("Delete this task?") },
-            text = { Text("\"${task.title}\" will be removed here and on the phone.") },
-            confirmButton = { TextButton(onClick = { commands?.delete(task.id); deleting = null; editing = null }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } },
-        )
-    }
 }
 
 private fun lingering(task: SyncTask, now: Instant) =
@@ -394,17 +364,9 @@ private fun shortStamp(at: Instant, zone: ZoneId): String {
     return DateTimeFormatter.ofPattern(if (local.minute == 0) "MMM d, h a" else "MMM d, h:mm a").format(local)
 }
 
-/** What a drag changes, and the due date it would change if agreed. */
-private class Crossing(
-    val moved: String,
-    val changes: Map<String, (SyncTask) -> SyncTask>,
-    private val choice: Choice?,
-    val due: DueChange?,
-) {
-    fun apply(commands: TaskCommands?, changes: Map<String, (SyncTask) -> SyncTask>) {
-        commands?.changeAll(changes)
-        choice?.let { commands?.remember(listOf(it)) }
-    }
+private fun Crossing.apply(commands: TaskCommands?, changes: Map<String, (SyncTask) -> SyncTask>) {
+    commands?.changeAll(changes)
+    choice?.let { commands?.remember(listOf(it)) }
 }
 
 /** Where a task stands and what can be done with it, above its form. */
@@ -415,7 +377,6 @@ internal fun TaskPanel(
     fit: Fit?, started: Long?, breakdowns: DesktopBreakdownHost?,
     /** Opens "Part done" when true, else "Fix time". */
     onSession: (Boolean) -> Unit,
-    onDelete: () -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
     val stamp = DateTimeFormatter.ofPattern("EEE MMM d, h:mm a")
@@ -456,9 +417,6 @@ internal fun TaskPanel(
                         task.priority, task.kind.orEmpty(), "", task.listName.orEmpty())
                 }) { Text("Available now") }
             } else {
-                TextButton(onClick = { commands?.setCompleted(task.id, !done) }) {
-                    Text(if (done) "Undo done" else "Mark done")
-                }
                 if (started != null) {
                     TextButton(onClick = { commands?.stopTimer(task.id, null, null) }) { Text("Stop") }
                     TextButton(onClick = { onSession(true) }) { Text("Part done") }
@@ -471,7 +429,6 @@ internal fun TaskPanel(
                 }
             }
             if (!done) WaitsFor(task, tasks) { ids -> commands?.change(task.id) { it.withDependencies(ids, tasks) } }
-            TextButton(onClick = onDelete) { Text("Delete") }
         }
         // Files and notes can be added before the task can be started.
         if (!done) {

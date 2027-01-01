@@ -3,6 +3,7 @@ package com.lifeops.briefing.ui
 import com.lifeops.briefing.calendar.CalendarPlan
 import com.lifeops.briefing.calendar.Urgency
 import com.lifeops.briefing.calendar.pinned
+import com.lifeops.briefing.data.dueAt
 import com.lifeops.briefing.scheduling.Prefer
 import com.lifeops.briefing.scheduling.inTaskOrder
 import com.lifeops.briefing.sync.SyncTask
@@ -57,7 +58,7 @@ fun postponed(task: SyncTask, day: LocalDate, zone: ZoneId): SyncTask {
     val due = task.deadlineEpochMillis
         ?: return task.copy(earliestStartEpochMillis = day.atStartOfDay(zone).toInstant().toEpochMilli())
     val time: LocalTime = Instant.ofEpochMilli(due).atZone(zone).toLocalTime()
-    return task.copy(deadlineEpochMillis = day.atTime(time).atZone(zone).toInstant().toEpochMilli())
+    return task.dueAt(day.atTime(time).atZone(zone).toInstant().toEpochMilli(), zone)
 }
 
 /** Whether [changed], in place of the task it came from, would be late or find no time. */

@@ -525,7 +525,9 @@ class TaskStoreTest {
         val edited = desk.edit(id, extras = TaskExtras(hours = "", wholeBlock = true, dropIfMissed = true, repeat = ""))
         assertEquals(null, edited.hoursSpec)
         assertEquals(null, edited.recurrenceJson)
-        assertTrue(edited.wholeBlock && edited.dropIfMissed)
+        assertTrue(edited.wholeBlock)
+        // Taking the repeat off ends auto-ignore.
+        assertFalse(edited.dropIfMissed)
         assertEquals("Town hall", edited.location)
 
         val added = tool("add_task", JSONObject("""{"title":"x","notes":"n","colour":"blue","buffer_after_minutes":10}"""))
@@ -560,6 +562,18 @@ class TaskStoreTest {
         desk.stopTimer(task.id, minutes = 0)
         assertEquals(0L, desk.list().tasks.single().spentDurationMillis)
         assertTrue(desk.timers().isEmpty())
+    }
+
+    @Test
+    fun `taking a repeat off or counting it from done ends auto-ignore`() {
+        val desk = store("desk")
+        fun made() = desk.add("Stretch", 30, "2027-01-04 10:00",
+            extras = TaskExtras(repeat = """{"every":1,"unit":"day"}""", dropIfMissed = true)).id
+        assertFalse(desk.edit(made(), extras = TaskExtras(repeat = "")).dropIfMissed)
+        val habit = Recurrence(1, Recurrence.Unit.DAY, afterDone = true).toJson()
+        assertFalse(desk.edit(made(), extras = TaskExtras(repeat = habit)).dropIfMissed)
+        // Said outright, it stays on.
+        assertTrue(desk.edit(made(), extras = TaskExtras(repeat = habit, dropIfMissed = true)).dropIfMissed)
     }
 
     @Test

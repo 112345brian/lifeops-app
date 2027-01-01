@@ -226,10 +226,7 @@ internal object RoutineRemoval {
     }
 
     private suspend fun removeTask(context: Context, db: LifeOpsDatabase, task: String) {
-        TaskTimers.discard(context, task)
-        Pomodoro.stopped(context, task)
-        OwnedTaskRepository(db).delete(task)
-        Reminders.cancel(context, "deadline:$task")
+        TaskDeletion.delete(context, db, task)
         Reminders.forget(context, "deadline:$task")
     }
 

@@ -24,6 +24,7 @@ import java.io.File
 import java.time.LocalDateTime
 import java.time.ZoneId
 import com.lifeops.briefing.routines.RoutineLog
+import com.lifeops.briefing.TaskTimers
 
 /**
  * The app's side of rule scripts. QuickJS has no native library on this JVM, so
@@ -93,6 +94,14 @@ class RoutineRulesTest {
 
         tick(actions("""{"key":"d","type":"delete_task","args":{"id":"rule:t"}}"""))
         assertNull(db.ownedTaskDao().getById("rule:t"))
+    }
+
+    @Test fun `a rule deleting a task drops its running timer`() = runBlocking {
+        db.ownedTaskDao().insert(OwnedTaskEntity("timed", "Timed", 60_000, earliestStartEpochMillis = 0))
+        TaskTimers.start(context, "timed", 0)
+        tick(actions("""{"key":"d","type":"delete_task","args":{"id":"timed"}}"""))
+        assertNull(db.ownedTaskDao().getById("timed"))
+        assertEquals(emptyMap<String, Long>(), TaskTimers.all(context))
     }
 
     @Test fun `moving a monthly task's due date moves its day of the month`() = runBlocking {
@@ -212,7 +221,7 @@ class RoutineRulesTest {
         assertTrue(desktop.none { "RuleEngine" in it.readText() })
 
         val rules = sources.first { it.name == "RoutineRules.kt" }.readText()
-        assertTrue("RuleActions(db, RuleStore(context), notify) {" in rules)
+        assertTrue("RuleActions(db, RuleStore(context), notify, {" in rules)
         val worker = sources.first { it.name == "LifeOpsComputeWorker.kt" }.readText()
         // Both compute paths, and a FlowSavvy failure.
         assertEquals(3, Regex("RoutineRules\\.tick\\(").findAll(worker).count())

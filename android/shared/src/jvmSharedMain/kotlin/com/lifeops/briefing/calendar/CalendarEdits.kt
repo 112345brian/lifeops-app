@@ -1,5 +1,6 @@
 package com.lifeops.briefing.calendar
 
+import com.lifeops.briefing.data.dueAt
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.sync.SyncTask
 import java.time.DayOfWeek
@@ -126,8 +127,7 @@ fun dropped(task: SyncTask, item: CalItem, to: TimeSpan, choice: Choice, zone: Z
         Choice.BY_DATE -> {
             val end = to.start.atZone(zone).toLocalDate().atTime(LocalTime.of(23, 59)).atZone(zone).toInstant()
                 .toEpochMilli()
-            task.copy(
-                deadlineEpochMillis = minOf(task.deadlineEpochMillis ?: end, end),
+            task.dueAt(minOf(task.deadlineEpochMillis ?: end, end), zone).copy(
                 // It cannot be both due by then and not startable until later.
                 earliestStartEpochMillis = minOf(task.earliestStartEpochMillis, item.span.start.toEpochMilli(), to.start.toEpochMilli()),
             )
