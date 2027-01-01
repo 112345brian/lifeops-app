@@ -44,7 +44,7 @@ class TaskEditorLogicTest {
     }
 
     private fun assertNext(task: SyncTask, done: String, starts: String, due: String) {
-        val next = nextInstance(task, at(done), zone)!!
+        val next = nextInstance(task.copy(completed = true), at(done), zone)!!
         assertEquals("start after $done", LocalDateTime.parse(starts), local(next.earliestStartEpochMillis))
         assertEquals("due after $done", LocalDateTime.parse(due), local(next.deadlineEpochMillis!!))
     }
@@ -57,7 +57,7 @@ class TaskEditorLogicTest {
         // Finished late, it counts from when it was done.
         assertNext(task, "2027-01-09T23:30", "2027-01-11T00:00", "2027-01-11T17:00")
         // And the one after keeps the rule.
-        val second = nextInstance(task, at("2027-01-05T10:00"), zone)!!
+        val second = nextInstance(task.copy(completed = true), at("2027-01-05T10:00"), zone)!!
         assertNext(second, "2027-01-08T08:00", "2027-01-10T00:00", "2027-01-10T17:00")
     }
 

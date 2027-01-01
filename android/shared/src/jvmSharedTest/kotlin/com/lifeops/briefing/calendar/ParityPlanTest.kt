@@ -108,7 +108,7 @@ class ParityPlanTest {
 
     @Test
     fun `missed fixed repeats are ignored and do not pile up`() {
-        val missed = task("run", 30, deadline = at("20:00", 23), recurrence = daily)
+        val missed = task("run", 30, deadline = at("20:00", 23), recurrence = daily).copy(dropIfMissed = true)
         val result = plan(listOf(missed))
         val today = result.items.filter { it.span.start < at("00:00", 29) }
         assertEquals(1, today.size)
@@ -120,9 +120,7 @@ class ParityPlanTest {
 
     @Test
     fun `auto-ignore can be turned off for a repeat`() {
-        val kept = task("run", 30, deadline = at("20:00", 23), recurrence = """{"every":1,"unit":"day","keep":true}""")
-        assertTrue(Recurrence.parse(kept.recurrenceJson)!!.keepMissed)
-        assertEquals(kept.recurrenceJson?.contains("keep"), Recurrence.parse(kept.recurrenceJson)!!.toJson().contains("keep"))
+        val kept = task("run", 30, deadline = at("20:00", 23), recurrence = daily)
         // The missed one and today's.
         assertEquals(2, plan(listOf(kept)).items.count { it.span.start < at("00:00", 29) })
     }
@@ -148,7 +146,7 @@ class ParityPlanTest {
 
     @Test
     fun `today's schedule names a repeat by the task that exists`() {
-        val tasks = listOf(task("run", 30, deadline = at("20:00", 23), recurrence = daily))
+        val tasks = listOf(task("run", 30, deadline = at("20:00", 23), recurrence = daily).copy(dropIfMissed = true))
         assertEquals(listOf("run"), todayPlan(tasks, emptyList(), hours, now, zone).map { it.first })
     }
 

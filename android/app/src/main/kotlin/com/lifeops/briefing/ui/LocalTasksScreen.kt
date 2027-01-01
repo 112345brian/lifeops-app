@@ -432,8 +432,7 @@ fun LocalTasksScreen(
         val close = { adding = false; editing = null }
         // The panel shows the task as it is now; the form keeps it as opened.
         val live = tasks.find { it.id == task?.id }
-        Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Surface(Modifier.fillMaxSize()) {
+        TaskDrawer(close) {
                 TaskEditor(task, busy, past = past, onBadInput = {}, onClose = close,
                     spark = live?.takeIf { !it.completed && PhoneCloud.isOn(context) }?.let { current ->
                         { scope.launch { PhoneAsks.send(context, current.id, breakdown = true, estimate = true) }; Unit }
@@ -503,8 +502,7 @@ fun LocalTasksScreen(
                         close()
                     }
                 }
-            }
-        }
+}
     }
     if (searching) SearchDialog(tasks.map { it.toSync() }, onDismiss = { searching = false }, onPick = { id ->
         searching = false

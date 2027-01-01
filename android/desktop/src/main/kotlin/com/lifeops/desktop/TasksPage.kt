@@ -2,6 +2,7 @@ package com.lifeops.desktop
 
 import com.lifeops.briefing.progressLabel
 import com.lifeops.briefing.progressOf
+import com.lifeops.briefing.ui.FloatingPanel
 import com.lifeops.briefing.ui.computed
 import com.lifeops.briefing.scheduling.syncFits
 import com.lifeops.briefing.scheduling.syncLimits
@@ -307,7 +308,7 @@ fun TasksPage(
     val edited = editing?.let { id -> tasks.find { it.id == id } }
     if (adding || edited != null) {
         val close = { adding = false; editing = null }
-        Card(onDismiss = close) {
+        FloatingPanel(onDismiss = close) {
             // Files dropped anywhere on a task's screen are attached to it.
             val drop = edited?.let { task -> breakdowns?.let { attachmentDrop(task.id, it) } } ?: Modifier
             val panel: (@Composable () -> Unit)? = edited?.let { task -> @Composable {
@@ -378,14 +379,6 @@ fun TasksPage(
             confirmButton = { TextButton(onClick = { commands?.delete(task.id); deleting = null; editing = null }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } },
         )
-    }
-}
-
-/** A task's form, over the list. */
-@Composable
-private fun Card(onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.width(560.dp).padding(vertical = 24.dp), shape = MaterialTheme.shapes.large) { content() }
     }
 }
 

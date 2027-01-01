@@ -50,7 +50,6 @@ data class Recurrence(
     val count: Int? = null,
     val except: Set<LocalDate> = emptySet(),
     /** Auto-ignore turned off: a missed one stays to be done. */
-    val keepMissed: Boolean = false,
 ) {
     enum class Unit { DAY, WEEK, MONTH, YEAR }
 
@@ -68,7 +67,6 @@ data class Recurrence(
             until?.let { put("until", it.toString()) }
             count?.let { put("count", it) }
             if (except.isNotEmpty()) put("except", JSONArray(except.sorted().map(LocalDate::toString)))
-            if (keepMissed) put("keep", true)
         }.toString()
 
     fun step(date: LocalDate): LocalDate = when (unit) {
@@ -158,7 +156,6 @@ data class Recurrence(
                     except = o.optJSONArray("except")?.let { list ->
                         (0 until list.length()).map { LocalDate.parse(list.getString(it)) }.toSet()
                     }.orEmpty(),
-                    keepMissed = o.optBoolean("keep"),
                 )
             } catch (e: JSONException) {
                 null
@@ -198,13 +195,14 @@ fun reanchored(recurrenceJson: String?, from: Long?, to: Long?, zone: ZoneId = Z
     return rule.copy(dayOfMonth = day(to).dayOfMonth).toJson()
 }
 
-/** A missed occurrence of a fixed-schedule repeat: no time is set aside for it,
- * and the next ones carry on. Never a habit (see [Recurrence.afterDone]). */
+/** A missed occurrence of a fixed-schedule repeat with auto-ignore on
+ * ([SyncTask.dropIfMissed]): no time is set aside for it, and the next ones
+ * carry on. Never a habit (see [Recurrence.afterDone]). */
 fun SyncTask.isIgnored(now: Long): Boolean {
     val due = deadlineEpochMillis ?: return false
-    if (completed || due >= now) return false
+    if (!dropIfMissed || completed || due >= now) return false
     val rule = Recurrence.parse(recurrenceJson) ?: return false
-    return !rule.afterDone && !rule.keepMissed
+    return !rule.afterDone
 }
 
 /** The instance that follows [task] once it is finished at [now], or null if it does
