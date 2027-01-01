@@ -12,6 +12,9 @@ import com.lifeops.briefing.plainNotes
 import com.lifeops.briefing.availability.WeeklyWindows
 import com.lifeops.briefing.availability.checkedDependencies
 import com.lifeops.briefing.availability.dependencyIds
+import com.lifeops.briefing.calendar.encodePins
+import com.lifeops.briefing.scheduling.TimeSpan
+import com.lifeops.briefing.scheduling.dateChange
 import com.lifeops.briefing.scheduling.migratedSetId
 import com.lifeops.briefing.scheduling.migratedSetName
 import com.lifeops.briefing.scheduling.nameChange
@@ -39,7 +42,8 @@ data class FlowSavvyImportResult(
  * that is already here and never changes local edits; a copy whose original was since
  * finished in FlowSavvy is marked done once. A copy lacking something FlowSavvy has
  * gets it once: "filled" in its source records what was already offered, so what is
- * cleared here afterwards stays cleared. */
+ * cleared here afterwards stays cleared. A fixed-time task comes over pinned to its
+ * time, and one imported earlier as movable is pinned if it was not changed since. */
 suspend fun importFromFlowSavvy(
     db: LifeOpsDatabase,
     list: (completed: Boolean) -> JSONObject,
@@ -119,8 +123,13 @@ suspend fun importFromFlowSavvy(
                 bufferBeforeMinutes = there.bufferBefore,
                 bufferAfterMinutes = there.bufferAfter,
                 priority = there.priority,
-                minimumBlockMillis = (if (there.block > 0) minOf(there.block, minutes) else 15) * 60_000L,
-                wholeBlock = there.block >= minutes,
+                minimumBlockMillis = when {
+                    there.fixed != null -> minutes
+                    there.block > 0 -> minOf(there.block, minutes)
+                    else -> 15
+                } * 60_000L,
+                wholeBlock = there.fixed != null || there.block >= minutes,
+                pinnedBlocksJson = there.fixed?.let { encodePins(listOf(it)) } ?: "[]",
                 listName = there.listName,
                 hoursSpec = there.hours,
                 id = "$FLOWSAVVY_SOURCE:$id", title = title,
@@ -138,7 +147,7 @@ suspend fun importFromFlowSavvy(
         // After the insert, so that a task can wait for one that just came over.
         val freshIds = fresh.mapTo(mutableSetOf()) { it.id }
         filled += (linkDependencies(dao, repository, open) - freshIds - filledIds).size
-        createHourSets(db, hoursById, hourNames)
+        createHourSets(db, hoursById, hourNames, listNames, listHours)
         FlowSavvyImportResult(added = added, finished = finished, filled = filled, unreadRepeats = unread)
     }
 }
@@ -161,6 +170,8 @@ private data class RemoteTask(
     val colour: String?,
     val bufferBefore: Int,
     val bufferAfter: Int,
+    /** The time a task that is not auto-scheduled is set to. */
+    val fixed: TimeSpan?,
 ) {
     fun rule(anchor: Long?, zone: ZoneId): Recurrence? =
         recurrenceFromRrule(rrule, anchor?.let { day(it, zone) }, zone)?.let { rule ->
@@ -176,7 +187,10 @@ private data class RemoteTask(
         val days = ChronoUnit.DAYS.between(day(start, zone), date)
         if (days == 0L) return this
         fun later(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone).plusDays(days).toInstant().toEpochMilli()
-        return copy(due = later(start), from = from?.let(::later))
+        val pin = fixed?.let {
+            TimeSpan(Instant.ofEpochMilli(later(it.start.toEpochMilli())), Instant.ofEpochMilli(later(it.end.toEpochMilli())))
+        }
+        return copy(due = later(start), from = from?.let(::later), fixed = pin)
     }
 
     /** The fields this task has a value for. */
@@ -186,6 +200,8 @@ private data class RemoteTask(
         "repeat".takeIf { rrule != null }, "drop".takeIf { dropIfMissed },
         "notes".takeIf { notes != null }, "location".takeIf { location != null }, "colour".takeIf { colour != null },
         "buffers".takeIf { bufferBefore > 0 || bufferAfter > 0 },
+        // Last, so that the dates it is compared by are filled first.
+        "fixed".takeIf { fixed != null },
     )
 
     private fun day(millis: Long, zone: ZoneId): LocalDate = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
@@ -195,20 +211,20 @@ private fun remoteTask(
     item: JSONObject, moved: List<String?>, zone: ZoneId,
     listNames: Map<String, String>, hoursById: Map<String, String>, listHours: Map<String, String>,
 ): RemoteTask {
-    fun millis(name: String): Long? = item.text(name)?.let { value ->
-        runCatching { parseDueAt(value) }.getOrNull()
-            ?.atZone(zone)?.toInstant()?.toEpochMilli()
-    }
+    fun millis(name: String): Long? = item.millis(name, zone)
     // A fixed-time task has a start and an end instead of a due date and a duration.
     val start = millis("startDateTime")
     val end = millis("endDateTime")
-    val fixed = if (start != null && end != null && end > start) ((end - start) / 60_000).toInt() else null
+    val length = if (start != null && end != null && end > start) ((end - start) / 60_000).toInt() else null
+    val fixed = if (item.has("isAutoScheduled") && !item.optBoolean("isAutoScheduled", true) && length != null && length > 0) {
+        TimeSpan(Instant.ofEpochMilli(start!!), Instant.ofEpochMilli(end!!))
+    } else null
     val cancelled = item.optJSONArray("cancelledOccurrenceDates") ?: JSONArray()
     val dates = moved + (0 until cancelled.length()).map { cancelled.optString(it) }
     val listId = item.text("listId")
     return RemoteTask(
         priority = flowSavvyPriority(item.text("priority")),
-        minutes = item.optInt("durationMinutes", 0).takeIf { it > 0 } ?: fixed?.takeIf { it > 0 },
+        minutes = fixed?.let { length } ?: item.optInt("durationMinutes", 0).takeIf { it > 0 } ?: length?.takeIf { it > 0 },
         block = item.optInt("minLengthMinutes", 0),
         listName = listId?.let(listNames::get),
         hours = (item.text("schedulingHoursId") ?: listId?.let(listHours::get))?.let(hoursById::get)
@@ -223,7 +239,26 @@ private fun remoteTask(
         colour = cleanColour(item.text("customColor")),
         bufferBefore = cleanBuffer(item.optInt("bufferBeforeMinutes", 0)),
         bufferAfter = cleanBuffer(item.optInt("bufferAfterMinutes", 0)),
+        fixed = fixed,
     )
+}
+
+private fun JSONObject.millis(name: String, zone: ZoneId): Long? = text(name)?.let { value ->
+    runCatching { parseDueAt(value) }.getOrNull()?.atZone(zone)?.toInstant()?.toEpochMilli()
+}
+
+/** True while the times and length are still what [source], the item as imported, gave. */
+private fun OwnedTaskEntity.timesAsImported(source: JSONObject, there: RemoteTask, zone: ZoneId): Boolean {
+    val start = source.millis("startDateTime", zone)
+    val end = source.millis("endDateTime", zone)
+    val from = source.millis("canBeStartedAt", zone) ?: start
+    val due = source.millis("dueDateTime", zone) ?: end
+    val minutes = source.optInt("durationMinutes", 0).takeIf { it > 0 }
+        ?: if (start != null && end != null && end > start) ((end - start) / 60_000).toInt() else null
+    return (from == null || earliestStartEpochMillis == from) &&
+        // One the import could not see then has just been filled from what is there now.
+        (deadlineEpochMillis == due || (source.isNull("dueDateTime") && deadlineEpochMillis == there.due)) &&
+        (estimateGuessed || minutes == null || estimatedDurationMillis == minutes * 60_000L)
 }
 
 /** This copy with what it lacks, offering each field of [there] at most once. */
@@ -262,6 +297,18 @@ private fun OwnedTaskEntity.filledFrom(there: RemoteTask, source: JSONObject, no
             field == "colour" && task.colour == null -> task.copy(colour = there.colour)
             field == "buffers" && task.bufferBeforeMinutes == 0 && task.bufferAfterMinutes == 0 ->
                 task.copy(bufferBeforeMinutes = there.bufferBefore, bufferAfterMinutes = there.bufferAfter)
+            field == "fixed" && task.pinnedBlocksJson == "[]" && task.timesAsImported(source, there, zone) -> {
+                val pin = there.fixed!!
+                val length = pin.duration.toMillis()
+                val untouched = !task.wholeBlock && task.minimumBlockMillis == 15 * 60_000L
+                task.copy(
+                    pinnedBlocksJson = encodePins(listOf(pin)),
+                    estimatedDurationMillis = length, estimateGuessed = false,
+                    completedDurationMillis = task.completedDurationMillis.coerceAtMost(length - 60_000L).coerceAtLeast(0),
+                    minimumBlockMillis = if (untouched) length else task.minimumBlockMillis,
+                    wholeBlock = untouched || task.wholeBlock,
+                )
+            }
             else -> task
         }
     }
@@ -272,7 +319,10 @@ private fun OwnedTaskEntity.filledFrom(there: RemoteTask, source: JSONObject, no
     return task.copy(sourceJson = source.put("filled", JSONArray(offered.sorted())).toString())
 }
 
-private fun weeklyText(spec: String): String? = WeeklyWindows.read(spec)?.text()
+/** The weekly part of what [flowSavvyHours] gives. */
+private fun weeklyText(spec: String): String? = WeeklyWindows.read(spec.substringBefore(OVERRIDE))?.text()
+
+private const val OVERRIDE = '|'
 
 /** Gives open copies what they wait for in FlowSavvy, once, like any other field.
  * Links already set here are left alone, and one that would make a loop is skipped.
@@ -315,18 +365,36 @@ private suspend fun linkDependencies(dao: OwnedTaskDao, repository: OwnedTaskRep
     return changed
 }
 
-/** Makes the named hours that copies here now use, keyed as the upgrade to named
- * hours keys them. One already known, renamed or deleted is left as it is. */
-private suspend fun createHourSets(db: LifeOpsDatabase, hoursById: Map<String, String>, names: Map<String, String>) {
+/** Makes the named hours that copies and lists here now use, keyed as the upgrade to
+ * named hours keys them, with their date overrides and list defaults. Whatever was
+ * set, renamed or removed here is left as it is. */
+private suspend fun createHourSets(
+    db: LifeOpsDatabase, hoursById: Map<String, String>, names: Map<String, String>,
+    listNames: Map<String, String>, listHours: Map<String, String>,
+) {
     val used = db.ownedTaskDao().getAll().flatMapTo(mutableSetOf()) { it.hoursSpec?.split(",").orEmpty() }
-    val known = db.hourSettingDao().getAll().mapTo(mutableSetOf()) { it.key }
+    val rows = db.hourSettingDao().getAll().associate { it.key to it.value }
+    val defaults = listHours.mapNotNull { (list, hours) -> (listNames[list] ?: return@mapNotNull null) to hours }
+        .groupBy({ it.second }, { it.first })
     val changes = mutableMapOf<String, String>()
     for ((flowSavvyId, spec) in hoursById) {
         val weekly = weeklyText(spec) ?: continue
         val id = migratedSetId(weekly)
-        if ("@$id" !in used || !known.add("set:$id:name")) continue
-        changes.putAll(nameChange(id, names[flowSavvyId] ?: migratedSetName(weekly)))
-        changes.putAll(weekChange(id, weekly))
+        val name = "set:$id:name"
+        val lists = defaults[flowSavvyId].orEmpty()
+        // A blank name is a set deleted here.
+        if (rows[name]?.isEmpty() == true) continue
+        if (name !in rows && name !in changes) {
+            if ("@$id" !in used && lists.isEmpty()) continue
+            changes.putAll(nameChange(id, names[flowSavvyId] ?: migratedSetName(weekly)))
+            changes.putAll(weekChange(id, weekly))
+        }
+        for (override in spec.split(OVERRIDE).drop(1)) {
+            val date = LocalDate.parse(override.substringBefore(' '))
+            val change = dateChange(id, date, override.substringAfter(' '))
+            if (change.keys.none { it in rows || it in changes }) changes.putAll(change)
+        }
+        for (list in lists) if ("list:$list" !in rows) changes.putIfAbsent("list:$list", id)
     }
     // Stamped like the upgrade, so a set renamed elsewhere keeps its name.
     db.setHourSettings(changes, now = 1)
@@ -388,24 +456,35 @@ fun flowSavvyHourNames(answer: JSONObject): Map<String, String> {
     }.toMap()
 }
 
-/** Weekly hours by id from `GET /scheduling-hours`, in this app's writing.
- * Date overrides are not kept. A set with no hours, or one unreadable, is left out. */
+/** Weekly hours by id from `GET /scheduling-hours`, in this app's writing, each date
+ * override following as "|2027-01-11 off" or "|2027-01-12 10:00-12:00". A set with no
+ * weekly hours, or one unreadable, is left out, and so is an unreadable override. */
 fun flowSavvyHours(answer: JSONObject): Map<String, String> {
     val array = answer.optJSONArray("schedulingHours") ?: return emptyMap()
     return (0 until array.length()).mapNotNull { array.optJSONObject(it) }.mapNotNull { set ->
         val id = set.text("id") ?: return@mapNotNull null
         val week = set.optJSONObject("recurringHours") ?: return@mapNotNull null
-        val spec = week.keys().asSequence().flatMap { day ->
-            val ranges = week.optJSONArray(day) ?: JSONArray()
-            (0 until ranges.length()).asSequence().mapNotNull { ranges.optJSONObject(it) }.mapNotNull { range ->
-                val from = range.text("startTime") ?: return@mapNotNull null
-                val to = range.text("endTime") ?: return@mapNotNull null
-                "$day $from-$to"
-            }
-        }.joinToString("; ")
+        val spec = week.keys().asSequence().flatMap { day -> week.ranges(day).map { "$day $it" } }.joinToString("; ")
         val windows = WeeklyWindows.read(spec) ?: return@mapNotNull null
-        id to windows.text()
+        val dates = set.optJSONObject("dateOverrides") ?: JSONObject()
+        val overrides = dates.keys().asSequence().sorted().mapNotNull { day ->
+            val date = runCatching { LocalDate.parse(day) }.getOrNull() ?: return@mapNotNull null
+            val array = dates.optJSONArray(day) ?: return@mapNotNull null
+            val text = if (array.length() == 0) "off" else dates.ranges(day).joinToString(", ")
+            // Ranges that cannot be read must not turn the day into one off.
+            if (text.isEmpty() || runCatching { dateChange(id, date, text) }.isFailure) null else "$OVERRIDE$date $text"
+        }.joinToString("")
+        id to windows.text() + overrides
     }.toMap()
+}
+
+private fun JSONObject.ranges(name: String): List<String> {
+    val ranges = optJSONArray(name) ?: return emptyList()
+    return (0 until ranges.length()).mapNotNull { ranges.optJSONObject(it) }.mapNotNull { range ->
+        val from = range.text("startTime") ?: return@mapNotNull null
+        val to = range.text("endTime") ?: return@mapNotNull null
+        "$from-$to"
+    }
 }
 
 private fun JSONObject.text(name: String): String? =
