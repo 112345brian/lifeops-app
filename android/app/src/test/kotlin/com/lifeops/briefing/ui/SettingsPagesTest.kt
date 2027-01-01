@@ -6,9 +6,10 @@ import org.junit.Test
 class SettingsPagesTest {
     private fun under(page: SettingsPage) = SettingsPage.entries.filter { it.parent == page }.map { it.title }
 
-    @Test fun theSettingsListIsTheFivePages() {
+    @Test fun connectionsAndBriefingAreOnTheFirstLevel() {
         assertEquals(
-            listOf("General", "Calendars", "Events and tasks", "Scheduling hours", "Appearance"),
+            listOf("Computer", "YNAB", "FlowSavvy", "AI", "Web panel", "Calendars", "Events and tasks",
+                "Scheduling hours", "Daily briefing", "Appearance", "Advanced"),
             under(SettingsPage.HOME),
         )
     }

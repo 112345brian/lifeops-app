@@ -1,6 +1,9 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.sync.isEncryptedSyncKey
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.FilterChip
 import com.lifeops.briefing.ui.TasteSettings
 import com.lifeops.briefing.ui.ScriptDocs
 import androidx.compose.material3.OutlinedButton
@@ -54,7 +57,8 @@ private fun Section(title: String) {
 
 /** The pages of the Settings list; the phone's, less what this computer has nothing of. */
 private enum class Pane(val title: String) {
-    GENERAL("General"), EVENTS("Events and tasks"), HOURS("Scheduling hours")
+    CONNECTIONS("Connections"), CALENDARS("Calendars"), EVENTS("Events and tasks"), HOURS("Scheduling hours"),
+    APPEARANCE("Appearance"), ADVANCED("Advanced")
 }
 
 /** The phone's Settings, for what this computer holds. */
@@ -65,6 +69,9 @@ internal fun SettingsPage(
     /** Routine titles with their windows, to say what a set is used by. */
     routines: List<Pair<String, String?>> = emptyList(),
     openHours: String? = null, onOpenHours: (String?) -> Unit = {}, show: Limit? = null,
+    /** The phone's last data, which holds the only calendar there is here. */
+    snapshot: PhoneSnapshot? = null,
+    syncStatus: String = "Not synced yet",
 ) {
     var docs by remember { mutableStateOf(false) }
     if (docs) {
@@ -74,7 +81,7 @@ internal fun SettingsPage(
         }
         return
     }
-    var pane by remember { mutableStateOf(if (show != null || openHours != null) Pane.HOURS else Pane.GENERAL) }
+    var pane by remember { mutableStateOf(if (show != null || openHours != null) Pane.HOURS else Pane.CONNECTIONS) }
     Row {
         Column(Modifier.width(180.dp).padding(end = 16.dp)) {
             Pane.entries.forEach {
@@ -94,15 +101,24 @@ internal fun SettingsPage(
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())
                 .widthIn(max = if (pane == Pane.HOURS) 1000.dp else 560.dp)) {
                 when (pane) {
-                    Pane.GENERAL -> {
-                        Section("Connections")
-                        if (syncKey.isNotEmpty()) PhoneRow(syncKey, onNewKey)
+                    Pane.CONNECTIONS -> {
+                        Spacer(Modifier.height(8.dp))
+                        if (syncKey.isNotEmpty()) PhoneRow(syncKey, syncStatus, onNewKey)
                         FlowSavvyRows(config, onSave)
                         Spacer(Modifier.height(16.dp))
                         AiSettingsBlock(config.ai) { onSave(config.copy(ai = it)) }
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedButton(onClick = { docs = true }) { Text("Script docs") }
                     }
+                    Pane.CALENDARS -> CalendarRows(snapshot)
+                    Pane.APPEARANCE -> {
+                        Section("Theme")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ThemeChoice.entries.forEach {
+                                FilterChip(selected = config.theme == it, onClick = { onSave(config.copy(theme = it)) },
+                                    label = { Text(it.name) })
+                            }
+                        }
+                    }
+                    Pane.ADVANCED -> OutlinedButton(onClick = { docs = true }) { Text("Script docs") }
                     Pane.EVENTS -> TasteSettings(shared.stored, onHours)
                     Pane.HOURS -> HoursScreen(
                         hours = config.workHours.including(shared.hourSets),
@@ -122,8 +138,27 @@ internal fun SettingsPage(
     }
 }
 
+/** What the phone's calendar sends here. It is switched on and off on the phone. */
 @Composable
-private fun PhoneRow(syncKey: String, onNewKey: () -> Unit) {
+private fun CalendarRows(snapshot: PhoneSnapshot?) {
+    Section("Events come from your phone's calendar")
+    when {
+        snapshot == null -> Text("No phone data yet. Add the key from Connections to your phone.")
+        !snapshot.calendarOn -> Text("Your phone is not sharing its calendar. On the phone: Settings, Calendars, Show events.")
+        else -> {
+            Text(if (snapshot.calendar.size == 1) "1 event in the next two weeks."
+                else "${snapshot.calendar.size} events in the next two weeks.")
+            val writable = snapshot.calendars.filter { it.writable }
+            if (writable.isNotEmpty()) {
+                Section("This computer can add events to")
+                writable.forEach { Text(it.name, Modifier.padding(vertical = 4.dp)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhoneRow(syncKey: String, syncStatus: String, onNewKey: () -> Unit) {
     var shown by remember { mutableStateOf(false) }
     var copyFailed by remember { mutableStateOf(false) }
     var replacing by remember(syncKey) { mutableStateOf(false) }
@@ -136,6 +171,7 @@ private fun PhoneRow(syncKey: String, onNewKey: () -> Unit) {
             replacing = !replacing
         }) { Text(if (replacing) "Revoke old key?" else "New key") }
     }
+    Text(syncStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (!isEncryptedSyncKey(syncKey)) Text("Not encrypted · money not synced", color = MaterialTheme.colorScheme.error)
     if (shown) SelectionContainer { Text(syncKey, style = MaterialTheme.typography.bodyLarge) }
 }
@@ -156,10 +192,10 @@ private fun FlowSavvyRows(config: DesktopConfig, onSave: (DesktopConfig) -> Unit
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     Text("FlowSavvy", fontWeight = FontWeight.Bold)
-    OutlinedTextField(token, { token = it }, label = { Text("Token") }, singleLine = true,
-        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
     OutlinedTextField(address, { address = it }, label = { Text("Address") }, singleLine = true,
         modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(token, { token = it }, label = { Text("Token") }, singleLine = true,
+        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
     result?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     Spacer(Modifier.height(8.dp))
     Button(enabled = token.isNotBlank() && address.isNotBlank() && !busy, onClick = {
@@ -187,4 +223,8 @@ private fun FlowSavvyRows(config: DesktopConfig, onSave: (DesktopConfig) -> Unit
             busy = false
         }
     }) { Text("Connect") }
+    if (address.isBlank() || token.isBlank()) {
+        Text("Enter the address and token to connect.", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }

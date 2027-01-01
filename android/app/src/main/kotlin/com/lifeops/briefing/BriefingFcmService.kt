@@ -135,7 +135,7 @@ internal fun registerToken(context: android.content.Context, token: String): Boo
     }
 }
 
-private fun registerTokenDirect(baseUrl: String, authToken: String, token: String) {
+internal fun registerTokenDirect(baseUrl: String, authToken: String, token: String) {
     // JSONObject, not raw string interpolation -- an unescaped token
     // containing a quote or backslash would otherwise produce malformed
     // JSON the server rejects with a silent 400.

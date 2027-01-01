@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.ComputerMoney
 import com.lifeops.briefing.FlowSavvyClient
 import com.lifeops.briefing.LifeOpsComputeWorker
+import com.lifeops.briefing.PanelActivity
+import com.lifeops.briefing.registerTokenDirect
 import com.lifeops.briefing.PhoneCloud
 import com.lifeops.briefing.ScheduledTaskSetting
 import com.lifeops.briefing.TaskSync
@@ -271,8 +273,8 @@ internal fun FlowSavvyPage(context: Context) {
 
     if (!connected) {
         Fields {
-            Field("Token", token, { token = it }, secret = true)
             Field("Address", address, { address = it }, keyboard = KeyboardType.Uri)
+            Field("Token", token, { token = it }, secret = true)
             Button(enabled = token.isNotBlank() && address.isNotBlank() && !busy, onClick = {
                 val url = webAddress(address)
                 if (url == null) {
@@ -347,27 +349,58 @@ internal fun HoursPage(context: Context, start: String? = null) {
     }
 }
 
+/**
+ * What Save says about the web panel. Only the server answering counts as
+ * registered; the background fallback cannot confirm anything.
+ */
+internal suspend fun panelSaveResult(
+    url: String,
+    token: String,
+    fcmToken: suspend () -> String?,
+    register: (url: String, token: String, fcmToken: String) -> Unit,
+): String {
+    if (url.isBlank() || token.isBlank()) return "Saved. Phone not registered: enter both the address and the token."
+    val fcm = fcmToken() ?: return "Saved. Phone not registered: Android gave no notification token. Save again to retry."
+    val problem = problemWith("Saved. Phone not registered: check the address and token, then save again.") {
+        register(url, token, fcm)
+    }
+    return problem ?: "Saved. This phone is registered with the server."
+}
+
 @Composable
-internal fun TroubleshootingPage(context: Context, onOpenSystem: (() -> Unit)?) {
+internal fun WebPanelPage(context: Context) {
     var address by remember { mutableStateOf(WidgetConfigStore.getBaseUrl(context).orEmpty()) }
     var token by remember { mutableStateOf(WidgetConfigStore.getToken(context).orEmpty()) }
+    var saved by remember { mutableStateOf(WidgetConfigStore.getBaseUrl(context)) }
     var result by remember { mutableStateOf<String?>(null) }
-    onOpenSystem?.let { Group { NavRow("Diagnostics", "", onClick = it) } }
-    Group("Web panel") {
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    Group {
         Fields {
             Field("Address", address, { address = it; result = null }, keyboard = KeyboardType.Uri)
             Field("Token", token, { token = it; result = null }, secret = true)
-            TextButton(onClick = {
+            Button(enabled = !busy, onClick = {
                 val url = webAddress(address)
                 if (url == null) {
                     result = "Address must start with https://"
                 } else {
                     saveAccounts(context, baseUrl = url, token = token.trim())
+                    saved = WidgetConfigStore.getBaseUrl(context)
                     connectionChanged(context)
-                    result = "Saved"
+                    busy = true
+                    result = "Saved. Registering this phone"
+                    scope.launch {
+                        result = panelSaveResult(url, token.trim(), { currentFcmToken() }, ::registerTokenDirect)
+                        busy = false
+                    }
                 }
             }) { Text("Save") }
         }
     }
     Result(result)
+    saved?.takeIf { it.isNotBlank() }?.let { url ->
+        Group {
+            NavRow("Open web panel", "") { context.startActivity(PanelActivity.authenticatedIntent(context, url)) }
+        }
+    }
 }

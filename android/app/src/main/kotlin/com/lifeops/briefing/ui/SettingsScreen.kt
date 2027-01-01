@@ -71,6 +71,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.cancellation.CancellationException
 
 private val LOCAL_HTTP = Regex("""^http://(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)""", RegexOption.IGNORE_CASE)
@@ -94,22 +95,22 @@ internal fun webAddress(typed: String): String? {
 /** The pages behind the Settings list, each under the one Back returns to. */
 internal enum class SettingsPage(val title: String, private val under: String? = "HOME") {
     HOME("Settings", null),
-    GENERAL("General"),
-    CALENDARS("Calendars"),
-    EVENTS("Events and tasks"),
-    HOURS("Scheduling hours"),
-    APPEARANCE("Appearance"),
-    COMPUTER("Computer", "GENERAL"),
-    YNAB("YNAB", "GENERAL"),
+    COMPUTER("Computer"),
+    YNAB("YNAB"),
     CATEGORIES("Spending categories", "YNAB"),
-    FLOWSAVVY("FlowSavvy", "GENERAL"),
-    AI("AI", "GENERAL"),
-    BRIEFING("Daily briefing", "GENERAL"),
+    FLOWSAVVY("FlowSavvy"),
+    AI("AI"),
+    PANEL("Web panel"),
+    CALENDARS("Calendars"),
     DEVICE_CALENDARS("Shown calendars", "CALENDARS"),
-    SCRIPTS("Script docs", "GENERAL"),
+    EVENTS("Events and tasks"),
     ROUTINES("Built-in routines", "EVENTS"),
-    TROUBLESHOOTING("Troubleshooting", "GENERAL"),
-    SETUP("Set up", "GENERAL"),
+    HOURS("Scheduling hours"),
+    BRIEFING("Daily briefing"),
+    APPEARANCE("Appearance"),
+    ADVANCED("Advanced"),
+    SCRIPTS("Script docs", "ADVANCED"),
+    SETUP("Set up", "ADVANCED"),
     ;
 
     val parent: SettingsPage? get() = under?.let(::valueOf)
@@ -140,7 +141,8 @@ fun SettingsScreen(
             val open = { next: SettingsPage -> page = next }
             when (page) {
                 SettingsPage.HOME -> SettingsHome(context, open)
-                SettingsPage.GENERAL -> GeneralPage(context, open, onOpenSystem != null, onOpenRules)
+                SettingsPage.ADVANCED -> AdvancedPage(context, open, onOpenSystem, onOpenRules)
+                SettingsPage.PANEL -> WebPanelPage(context)
                 SettingsPage.CALENDARS -> CalendarGroup(context) { open(SettingsPage.DEVICE_CALENDARS) }
                 SettingsPage.EVENTS -> EventsPage(context, open)
                 SettingsPage.APPEARANCE -> Group {
@@ -156,7 +158,6 @@ fun SettingsScreen(
                 SettingsPage.HOURS -> HoursPage(context, hoursAt)
                 SettingsPage.SCRIPTS -> ScriptDocs(Modifier.padding(horizontal = 16.dp))
                 SettingsPage.ROUTINES -> Group { BuiltInRoutines(context) }
-                SettingsPage.TROUBLESHOOTING -> TroubleshootingPage(context, onOpenSystem)
                 SettingsPage.SETUP -> {}
             }
         }
@@ -166,22 +167,6 @@ fun SettingsScreen(
 @Composable
 private fun SettingsHome(context: Context, open: (SettingsPage) -> Unit) {
     val hours = rememberPlanningHours()
-    Group {
-        NavRow("General", "") { open(SettingsPage.GENERAL) }
-        NavRow("Calendars", "") { open(SettingsPage.CALENDARS) }
-        NavRow("Events and tasks", "") { open(SettingsPage.EVENTS) }
-        NavRow("Scheduling hours", "", detail = hours.summary()) { open(SettingsPage.HOURS) }
-        NavRow("Appearance", ThemePref.mode.name) { open(SettingsPage.APPEARANCE) }
-    }
-}
-
-@Composable
-private fun GeneralPage(
-    context: Context,
-    open: (SettingsPage) -> Unit,
-    troubleshooting: Boolean,
-    onOpenRules: (() -> Unit)?,
-) {
     val computer = if (PhoneCloud.isOn(context)) PhoneCloud.status(context) else "Not connected"
     val ynabFailed = context.getSharedPreferences(WidgetKeys.YNAB_REFRESH_PREFS_NAME, Context.MODE_PRIVATE)
         .getString(WidgetKeys.KEY_LAST_YNAB_REFRESH_STATUS, null) == "error"
@@ -192,25 +177,45 @@ private fun GeneralPage(
         else -> "Connected"
     }
     val flowSavvy = if (flowSavvyConnected(context)) "Connected" else "Not connected"
+    val panel = if (WidgetConfigStore.getBaseUrl(context).isNullOrBlank()) "Not set up" else "Set up"
 
     Group("Connections") {
         NavRow("Computer", computer) { open(SettingsPage.COMPUTER) }
         NavRow("YNAB", ynab) { open(SettingsPage.YNAB) }
         NavRow("FlowSavvy", flowSavvy) { open(SettingsPage.FLOWSAVVY) }
         NavRow("AI", aiSummary(context)) { open(SettingsPage.AI) }
+        NavRow("Web panel", panel) { open(SettingsPage.PANEL) }
     }
-    Group {
+    Group("Planning") {
+        NavRow("Calendars", "") { open(SettingsPage.CALENDARS) }
+        NavRow("Events and tasks", "") { open(SettingsPage.EVENTS) }
+        NavRow("Scheduling hours", "", detail = hours.summary()) { open(SettingsPage.HOURS) }
+    }
+    Group("App") {
         NavRow("Daily briefing", "") { open(SettingsPage.BRIEFING) }
         NavRow("Scheduled widgets", "") {
-            context.startActivity(android.content.Intent(context, com.lifeops.briefing.board.BoardEditorActivity::class.java))
+            context.startActivity(Intent(context, com.lifeops.briefing.board.BoardEditorActivity::class.java))
         }
+        NavRow("Appearance", ThemePref.mode.name) { open(SettingsPage.APPEARANCE) }
     }
     AlertsGroup(context)
-    Group("Advanced") {
+    Group {
+        NavRow("Advanced", "") { open(SettingsPage.ADVANCED) }
+    }
+}
+
+@Composable
+private fun AdvancedPage(
+    context: Context,
+    open: (SettingsPage) -> Unit,
+    onOpenSystem: (() -> Unit)?,
+    onOpenRules: (() -> Unit)?,
+) {
+    Group {
         NavRow("Set up again", "") { open(SettingsPage.SETUP) }
         NavRow("Script docs", "") { open(SettingsPage.SCRIPTS) }
         onOpenRules?.let { NavRow("Rules", if (RuleStore(context).script == null) "Default" else "Custom script", onClick = it) }
-        if (troubleshooting) NavRow("Troubleshooting", "") { open(SettingsPage.TROUBLESHOOTING) }
+        onOpenSystem?.let { NavRow("Diagnostics", "", onClick = it) }
     }
 }
 
@@ -224,7 +229,7 @@ private fun EventsPage(context: Context, open: (SettingsPage) -> Unit) {
             open(SettingsPage.ROUTINES)
         }
     }
-    Group("Planning choices") {
+    Group {
         val rows by remember(db) { db.hourSettingDao().observeAll() }.collectAsState(emptyList())
         val scope = rememberCoroutineScope()
         TasteSettings(rows.associate { it.key to it.value }, { changes ->
@@ -244,14 +249,20 @@ internal fun connectionChanged(context: Context) {
     // Register the current FCM token now too -- covers Settings being
     // configured after BriefingFcmService.onNewToken already fired.
     CoroutineScope(Dispatchers.IO).launch {
-        val fcmToken = try {
-            FirebaseMessaging.getInstance().token.await()
-        } catch (e: Exception) {
-            null
-        }
-        if (fcmToken != null) registerToken(app, fcmToken)
+        currentFcmToken()?.let { registerToken(app, it) }
     }
 }
+
+/** This phone's notification token, or null when Android cannot give one now. */
+internal suspend fun currentFcmToken(): String? = try {
+    withTimeoutOrNull(FCM_TOKEN_TIMEOUT_MS) { FirebaseMessaging.getInstance().token.await() }
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    null
+}
+
+private const val FCM_TOKEN_TIMEOUT_MS = 15_000L
 
 @Composable
 internal fun Field(

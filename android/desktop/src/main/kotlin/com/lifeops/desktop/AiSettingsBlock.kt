@@ -73,4 +73,8 @@ internal fun AiSettingsBlock(saved: AiSettings, onSave: (AiSettings) -> Unit) {
             ))
         }
     }) { Text("Save") }
+    if (ai == saved) {
+        Text("Change something above to save.", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
