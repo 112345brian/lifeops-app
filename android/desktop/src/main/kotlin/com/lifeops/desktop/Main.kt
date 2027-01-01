@@ -23,6 +23,11 @@ import com.lifeops.briefing.attach.ProposedStep
 import com.lifeops.briefing.attach.acceptProposal
 import com.lifeops.briefing.ui.BreakdownActions
 import androidx.compose.ui.awt.ComposeWindow
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,13 +53,26 @@ private const val REFRESH_EVERY_MS = 5 * 60 * 1000L
 private const val TASKS_EVERY_MS = 20 * 1000L
 private const val SYNC_EVERY_MS = 60 * 1000L
 
+/** Does [change] for every task, then says which could not be done. */
+internal fun eachOf(ids: Collection<String>, change: (String) -> Unit) {
+    val failures = ids.mapNotNull { runCatching { change(it) }.exceptionOrNull()?.message }
+    check(failures.isEmpty()) { "${failures.size} of ${ids.size}: ${failures.first()}" }
+}
+
 fun main() = application {
     var frame by remember { mutableStateOf<ComposeWindow?>(null) }
+    // Ctrl+K, from anywhere in the window.
+    val searching = remember { mutableStateOf(false) }
     LifeOpsTray(onOpen = { frame?.bringToFront() }, onQuit = ::exitApplication)
     Window(
         onCloseRequest = ::exitApplication,
         title = "LifeOps",
-        state = rememberWindowState(size = DpSize(960.dp, 720.dp)),
+        state = rememberWindowState(size = DpSize(1060.dp, 720.dp)),
+        onPreviewKeyEvent = { event ->
+            val search = event.type == KeyEventType.KeyDown && event.isCtrlPressed && event.key == Key.K
+            if (search) searching.value = true
+            search
+        },
     ) {
         LaunchedEffect(Unit) {
             window.iconImages = windowIcons()
@@ -127,6 +145,10 @@ fun main() = application {
                 override fun remember(made: List<Choice>) = run { changeHours(remembering(storedHours(), made)) }
                 override fun finishItem(id: String, item: String) = run { finishItem(id, item) }
                 override fun undoBreakdown(id: String) = run { unbreak(id) }
+                override fun changeAll(edits: Map<String, (SyncTask) -> SyncTask>) =
+                    run { eachOf(edits.keys) { update(it, edits.getValue(it)) } }
+                override fun completeAll(ids: List<String>) = run { eachOf(ids) { setCompleted(it, true) } }
+                override fun deleteAll(ids: List<String>) = run { eachOf(ids) { delete(it) } }
                 override fun addAt(title: String, minutes: Long, locked: TimeSpan?) = run {
                     val task = add(title, minutes)
                     if (locked != null) update(task.id) { lockedTo(it, locked) }
@@ -266,6 +288,7 @@ fun main() = application {
                 suggestion = shownSuggestion,
                 refreshState = refreshState,
                 commands = commands,
+                searching = searching,
                 breakdowns = DesktopBreakdownHost(breakdowns, ::actions, ::addFiles, attachProblem),
                 completingTaskId = completing,
                 routineEdits = routineEdits,

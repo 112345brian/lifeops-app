@@ -34,12 +34,9 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -79,6 +76,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import com.lifeops.briefing.taste.tasteNote
 import com.lifeops.briefing.taste.choiceFrom
+import com.lifeops.briefing.taste.Choice
+import com.lifeops.briefing.colourArgb
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Search
 import com.lifeops.briefing.taste.Decided
 import com.lifeops.briefing.ai.provider
 import com.lifeops.briefing.ai.proposeOrder
@@ -87,7 +88,13 @@ import com.lifeops.briefing.ai.orderPrompt
 /** Local task commands are deliberately separate from the connected calendar until migration is reviewed. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
+fun LocalTasksScreen(
+    open: String? = null,
+    onOpenLimit: (Limit) -> Unit = {},
+    view: TaskView = TaskView.All,
+    /** Opens the navigation drawer. */
+    onMenu: (() -> Unit)? = null,
+) {
     val context = LocalContext.current
     val db = remember(context) { LifeOpsDatabase.getInstance(context) }
     val repository = remember(db) { OwnedTaskRepository(db) }
@@ -107,7 +114,12 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
     var toOpen by rememberSaveable { mutableStateOf(open) }
     var showDone by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    var shownList by remember { mutableStateOf<String?>(null) }
+    var selecting by remember(view) { mutableStateOf(false) }
+    var picked by remember(view) { mutableStateOf(emptySet<String>()) }
+    var searching by remember { mutableStateOf(false) }
+    // A drag waiting for the answer about the due date.
+    var crossing by remember { mutableStateOf<Crossing?>(null) }
+    var putBack by remember { mutableStateOf(0) }
     LaunchedEffect(tasks, toOpen) {
         tasks.firstOrNull { it.id == toOpen }?.let {
             editing = it
@@ -135,6 +147,52 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
             catch (e: Exception) { message = e.message ?: "Couldn't save the task." }
             finally { busy = false }
         }
+    }
+
+    fun here(task: OwnedTaskEntity) = view.holds(task.listName, task.completed)
+
+    fun move(change: Crossing, changes: Map<String, (SyncTask) -> SyncTask>) = command {
+        changes.forEach { (id, edit) -> repository.change(id, edit) }
+        db.remember(listOfNotNull(change.choice))
+    }
+
+    fun bulk(action: Bulk) {
+        if (busy) return
+        val all = tasks.map { it.toSync() }
+        val ids = tasks.map { it.id }.filter { it in picked }
+        command {
+            val failures = mutableListOf<String>()
+            suspend fun each(which: List<String>, change: suspend (String) -> Unit) = which.forEach { id ->
+                try { change(id) }
+                catch (e: CancellationException) { throw e }
+                catch (e: Exception) { failures += e.message ?: "Couldn't save the task." }
+            }
+            when (action) {
+                Bulk.Complete -> each(inFinishOrder(all.filter { it.id in ids && !it.completed }.map { it.id }, all)) {
+                    TaskCompletion.set(context, db, it, true)
+                }
+                Bulk.Delete -> each(ids) {
+                    TaskTimers.discard(context, it)
+                    Pomodoro.stopped(context, it)
+                    repository.delete(it)
+                }
+                else -> action.edit(zone, System.currentTimeMillis())?.let { edit ->
+                    each(ids) { repository.change(it, edit) }
+                }
+            }
+            if (failures.isNotEmpty()) {
+                // The rest were saved.
+                localTasksChanged(context)
+                error("${failures.size} of ${ids.size}: ${failures.first()}")
+            }
+        }
+        selecting = false
+        picked = emptySet()
+    }
+
+    fun pick(id: String) {
+        selecting = true
+        picked = if (id in picked) picked - id else picked + id
     }
 
     // One set of verdicts, so the list and a task's screen cannot disagree.
@@ -168,7 +226,11 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
     Scaffold(
         modifier = Modifier.imePadding(),
         topBar = {
-            TopAppBar(title = { Text("Tasks") }, actions = {
+            TopAppBar(title = { Text(view.title) }, navigationIcon = {
+                onMenu?.let { IconButton(onClick = it) { Icon(Icons.Default.Menu, contentDescription = "Navigation") } }
+            }, actions = {
+                IconButton(onClick = { searching = true }) { Icon(Icons.Default.Search, contentDescription = "Search") }
+                if (!selecting && tasks.any(::here)) TextButton(onClick = { selecting = true }) { Text("Select") }
                 IconButton(onClick = { options = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Options") }
             })
         },
@@ -184,11 +246,8 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
         val (available, upcoming) = tasks.partition { it.completed || it.isAvailable(now.toEpochMilli(), waiting) }
         val (open, done) = ownedInOrder(tasks, hours.sets.prefer).filter { task -> available.any { it.id == task.id } }
             .partition { !it.completed }
-        val lists = tasks.mapNotNull { it.listName }.distinct().sorted()
-        val inList = shownList?.takeIf { it in lists }
         fun lingering(task: OwnedTaskEntity) = isLingering(task.deadlineEpochMillis,
             task.earliestStartEpochMillis, task.completed, now.toEpochMilli())
-        fun here(task: OwnedTaskEntity) = inList == null || task.listName == inList
         val headings = listOf(2 to "Do ASAP", 1 to "High priority", 0 to "Normal", -1 to "Low priority")
         // Every open task, headed by priority, whatever list is shown: moves are worked out over all.
         val listed = headings.flatMap { (group, _) -> open.filter { listGroup(it.priority) == group } }
@@ -198,42 +257,51 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
             else listOf(ListRow.Heading(group, title)) + under.map { ListRow.Open(it.id) }
         }
         val finished = done.filter(::here)
-        val movable = rememberMovableRows(rows, listState) { drop ->
+        val upcomingHere = upcoming.filter(::here).sortedBy { it.earliestStartEpochMillis }
+        val allDone = view == TaskView.Completed
+        val onPage = listed.filter(::here) + upcomingHere + finished.takeIf { showDone || allDone }.orEmpty()
+        val movable = rememberMovableRows(rows, listState, putBack) { drop ->
             val changes = moveChanges(listed.map { it.toSync() }, drop.moved, drop.above, drop.below, drop.group)
             val choice = choiceFrom(Decided.MOVED, drop.moved, listed.map { it.toSync() },
                 reordered(listed.map { it.id }, drop.moved, drop.above, drop.below), System.currentTimeMillis())
-            command {
-                changes.forEach { (id, edit) -> repository.change(id, edit) }
-                db.remember(listOfNotNull(choice))
-            }
+            val change = Crossing(drop.moved, changes, choice, crossedDue(listed.map { it.toSync() }, drop))
+            if (change.due == null) move(change, changes) else crossing = change
         }
         @Composable
         fun row(task: OwnedTaskEntity, handle: Modifier = Modifier) = key(task.id) {
             val fit = verdicts[task.id]
             val due = task.deadlineEpochMillis?.let(Instant::ofEpochMilli)
             val late = !task.completed && (fit?.short == true || due?.isBefore(now) == true)
-            SwipeRow(handle, onDone = if (task.completed) null else ({ command { TaskCompletion.set(context, db, task.id, true) } })) {
-                TaskRow(
+            SwipeRow(handle, onDone = if (task.completed || selecting) null else ({ command { TaskCompletion.set(context, db, task.id, true) } })) {
+                TaskLine(
                     title = task.title,
                     done = task.completed,
                     due = due?.let { "Due " + shortStamp(it, zone) },
-                    late = late,
+                    tone = dueTone(task.completed, task.deadlineEpochMillis, now.toEpochMilli(), fit?.short, fit?.tight == true),
+                    duration = durationWords(task.remainingDurationMillis).takeIf { !task.completed },
                     rest = listOfNotNull(
-                        durationWords(task.remainingDurationMillis).takeIf { !task.completed },
-                        task.listName.takeIf { inList == null },
+                        task.listName.takeIf { view !is TaskView.Named },
                         "Timing".takeIf { task.id in timers },
                         "Lingering".takeIf { lingering(task) },
                     ).joinToString(" · "),
                     warning = fit?.takeIf { !task.completed && (it.short || it.tight) }
                         ?.label(task.id) { id -> tasks.find { it.id == id }?.title },
-                    limit = limits[task.id]?.takeIf { !task.completed }, onLimit = onOpenLimit,
                     enabled = !busy,
                     onToggle = { command { TaskCompletion.set(context, db, task.id, !task.completed) } },
                     onOpen = { editing = task },
+                    colour = colourArgb(task.colour),
+                    selecting = selecting,
+                    selected = task.id in picked,
+                    onSelect = { pick(task.id) },
+                    extra = { limits[task.id]?.takeIf { !task.completed }?.let { LimitLine(it, onOpenLimit) } },
                 )
             }
         }
-        LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp), listState,
+        Column(Modifier.fillMaxSize().padding(padding)) {
+        if (selecting) SelectionBar(picked.count { id -> tasks.any { it.id == id } }, listNames(synced), !busy,
+            onSelectAll = { picked = onPage.mapTo(HashSet()) { it.id } }, onBulk = { bulk(it) },
+            onClose = { selecting = false; picked = emptySet() })
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), listState,
             // Room for the add button.
             contentPadding = PaddingValues(bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -250,7 +318,7 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                if (tasks.isEmpty()) Text("No tasks yet.")
+                if (tasks.none(::here)) Text(if (tasks.isEmpty()) "No tasks yet." else "Nothing here.")
                 if (showSchedule) {
                     if (!hasHours) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TimeButton(from) { from = it; prefs.edit().putInt("dayFrom", it.toSecondOfDay()).apply() }
@@ -283,30 +351,23 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
                         db.remember(offered.choices(accepted))
                     }
                 })
-                if (lists.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = inList == null, onClick = { shownList = null }, label = { Text("All") })
-                        lists.forEach { name ->
-                            FilterChip(selected = inList == name, onClick = { shownList = name }, label = { Text(name) })
-                        }
-                    }
-                }
             } }
             movableRows(movable, heading = { heading ->
                 Column {
                     Text(heading.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
                     HorizontalDivider()
                 }
-            }) { id, handle -> listed.find { it.id == id }?.let { row(it, handle) } }
-            if (upcoming.isNotEmpty()) item("upcoming") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { showUpcoming = !showUpcoming }) { Text("Upcoming (${upcoming.size})") }
+            }) { id, handle -> listed.find { it.id == id }?.let { row(it, if (selecting) Modifier else handle) } }
+            if (upcomingHere.isNotEmpty()) item("upcoming") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { showUpcoming = !showUpcoming }) { Text("Upcoming (${upcomingHere.size})") }
                 if (showUpcoming) {
-                    upcoming.sortedBy { it.earliestStartEpochMillis }.forEach { task ->
+                    upcomingHere.forEach { task ->
                         val opens = stamp.format(Instant.ofEpochMilli(task.earliestStartEpochMillis).atZone(zone))
                             .takeIf { task.earliestStartEpochMillis > now.toEpochMilli() }
                         val waits = waiting[task.id]?.let { ids -> waitingWords(ids) { id -> tasks.find { it.id == id }?.title } }
-                        Text(listOfNotNull(task.title, opens, waits).joinToString(" · "),
-                            Modifier.fillMaxWidth().clickable { editing = task })
+                        val tap = if (selecting) Modifier.clickable { pick(task.id) } else Modifier.clickable { editing = task }
+                        Text(listOfNotNull("✓".takeIf { task.id in picked }, task.title, opens, waits).joinToString(" · "),
+                            Modifier.fillMaxWidth().then(tap))
                         verdicts[task.id]?.takeIf { it.short || it.tight }?.let { fit ->
                             Text(fit.label(task.id) { id -> tasks.find { it.id == id }?.title },
                                 color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
@@ -320,9 +381,10 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
                 }
             } }
             if (finished.isNotEmpty()) item("completed") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { showDone = !showDone }) { Text("Completed (${finished.size})") }
-                if (showDone) finished.forEach { row(it) }
+                if (!allDone) TextButton(onClick = { showDone = !showDone }) { Text("Completed (${finished.size})") }
+                if (showDone || allDone) finished.forEach { row(it) }
             } }
+        }
         }
         if (options) ModalBottomSheet(onDismissRequest = { options = false }) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -424,10 +486,15 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
                     } }) { draft ->
                     // The form stays, with what was typed, until the save has worked.
                     command {
+                        val inView = view.newList
+                        val options = if (task != null || inView == null) draft.options else {
+                            val given = draft.options ?: TaskOptions()
+                            given.copy(listName = given.listName?.takeIf(String::isNotBlank) ?: inView)
+                        }
                         if (task == null) {
                             repository.create(draft.title, draft.minutes * 60_000, System.currentTimeMillis(),
                                 draft.deadlineEpochMillis, draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed,
-                                draft.options)
+                                options)
                         } else {
                             repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
                                 draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, draft.options,
@@ -438,6 +505,17 @@ fun LocalTasksScreen(open: String? = null, onOpenLimit: (Limit) -> Unit = {}) {
                 }
             }
         }
+    }
+    if (searching) SearchDialog(tasks.map { it.toSync() }, onDismiss = { searching = false }, onPick = { id ->
+        searching = false
+        editing = tasks.find { it.id == id }
+    })
+    crossing?.let { change ->
+        val due = change.due ?: return@let
+        CrossDueDialog(tasks.find { it.id == change.moved }?.title.orEmpty(), due,
+            onChange = { move(change, withDueChange(change.changes, change.moved, due, zone)); crossing = null },
+            onKeep = { move(change, change.changes); crossing = null },
+            onCancel = { crossing = null; putBack++ })
     }
     portion?.let { task ->
         val started = timers[task.id]
@@ -489,41 +567,18 @@ private val TaskSaver = Saver<OwnedTaskEntity?, String>(
     restore = { decodeTask(it)?.toEntity() },
 )
 
+/** What a drag changes, and the due date it would change if agreed. */
+private class Crossing(
+    val moved: String,
+    val changes: Map<String, (SyncTask) -> SyncTask>,
+    val choice: Choice?,
+    val due: DueChange?,
+)
+
 /** "Dec 17, 10 PM". */
 private fun shortStamp(at: Instant, zone: ZoneId): String {
     val local = at.atZone(zone)
     return DateTimeFormatter.ofPattern(if (local.minute == 0) "MMM d, h a" else "MMM d, h:mm a").format(local)
-}
-
-/** One line of the list: a circle to finish it, then the title, when it is due and how long it takes. */
-@Composable
-private fun TaskRow(
-    title: String, done: Boolean, due: String?, late: Boolean, rest: String, warning: String?,
-    enabled: Boolean, onToggle: () -> Unit, onOpen: () -> Unit, limit: Limit? = null, onLimit: (Limit) -> Unit = {},
-) {
-    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).clickable(onClick = onOpen)
-        .padding(vertical = 6.dp)) {
-        Box(Modifier.size(44.dp).toggleable(value = done, enabled = enabled, role = Role.Checkbox) { onToggle() },
-            contentAlignment = Alignment.Center) {
-            Box(Modifier.size(22.dp).border(2.dp, MaterialTheme.colorScheme.outline, CircleShape),
-                contentAlignment = Alignment.Center) {
-                if (done) Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp))
-            }
-        }
-        Column(Modifier.weight(1f).padding(top = 8.dp, start = 4.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                due?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall,
-                        color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (rest.isNotEmpty()) Text(rest, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            warning?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-            limit?.let { LimitLine(it, onLimit) }
-        }
-    }
 }
 
 /** Minutes start as what the clock says; change them if the timer was left running.

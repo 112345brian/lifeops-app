@@ -56,12 +56,13 @@ class MovableRows internal constructor(
     internal val stopped: (String) -> Unit,
 )
 
-/** [rows] that can be dragged within [list]; [onDrop] is told only of a real move. */
+/** [rows] that can be dragged within [list]; [onDrop] is told only of a real move.
+ * A new [revision] puts back a drag that was not kept. */
 @Composable
-fun rememberMovableRows(rows: List<ListRow>, list: LazyListState, onDrop: (Drop) -> Unit): MovableRows {
+fun rememberMovableRows(rows: List<ListRow>, list: LazyListState, revision: Int = 0, onDrop: (Drop) -> Unit): MovableRows {
     val haptics = LocalHapticFeedback.current
     // New rows from the data replace whatever was dragged.
-    var dragged by remember(rows) { mutableStateOf(rows) }
+    var dragged by remember(rows, revision) { mutableStateOf(rows) }
     val given by rememberUpdatedState(rows)
     val latest = rememberUpdatedState(dragged)
     val drop by rememberUpdatedState(onDrop)

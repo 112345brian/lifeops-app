@@ -46,6 +46,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.key
+import com.lifeops.briefing.ui.SearchDialog
+import com.lifeops.briefing.ui.TaskView
+import com.lifeops.briefing.ui.listColour
+import com.lifeops.briefing.ui.listNames
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.NextTasksState
@@ -119,26 +135,27 @@ fun DesktopApp(
     onMoveDone: ((routine: String, from: LocalDate, to: LocalDate) -> Unit)? = null,
     breakdowns: DesktopBreakdownHost? = null,
     refreshState: RefreshState = RefreshState.Idle,
+    /** True while the search box is open. */
+    searching: MutableState<Boolean> = remember { mutableStateOf(false) },
 ) {
     val scope = rememberCoroutineScope()
     val ticks = remember { Ticks(scope) }
     val phone = state.snapshot?.withMoves(completionMoves)
     // The task tapped on Today, shown when the Tasks page opens.
     var opened by remember { mutableStateOf<String?>(null) }
+    // Counts searches answered, so that one shows its task even on the page already open.
+    var found by remember { mutableStateOf(0) }
+    var view by remember { mutableStateOf<TaskView>(TaskView.All) }
+    var collapsed by remember { mutableStateOf(false) }
     // The set being edited in Settings, and the limit a "short" verdict sent there.
     var openHours by remember { mutableStateOf<String?>(null) }
     var showLimit by remember { mutableStateOf<Limit?>(null) }
     Surface(modifier = Modifier.fillMaxSize()) {
         Row {
-            Column(Modifier.width(150.dp).fillMaxHeight().background(Signboard.Charcoal).padding(top = 24.dp)) {
-                Text("LifeOps", color = Signboard.Yellow, style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp))
-                Page.entries.forEach { destination ->
-                    Text(destination.label, color = if (page == destination) Signboard.Yellow else Signboard.BoardMuted,
-                        fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth()
-                            .clickable { opened = null; openHours = null; showLimit = null; onPage(destination) }.padding(horizontal = 18.dp, vertical = 16.dp))
-                }
-            }
+            Sidebar(page, view, shared.tasks, collapsed, onCollapse = { collapsed = !collapsed },
+                onSearch = { searching.value = true },
+                onPage = { opened = null; openHours = null; showLimit = null; onPage(it) },
+                onView = { opened = null; view = it; onPage(Page.TASKS) })
             Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
                 // The calendar takes the whole window, as a week needs the width.
                 Column(modifier = if (page == Page.CALENDAR) Modifier else Modifier.widthIn(max = 1100.dp)) {
@@ -152,9 +169,10 @@ fun DesktopApp(
                             ticks, commands, onComplete, now, suggestion,
                             onOpenTask = { opened = it; onPage(Page.TASKS) },
                             onOpenSettings = { onPage(Page.SETTINGS) }.takeUnless { config.canReachFlowSavvy })
-                        Page.TASKS -> TasksPage(shared.tasks, commands, config.workHours.including(shared.hourSets),
+                        Page.TASKS -> key(found) { TasksPage(shared.tasks, commands, config.workHours.including(shared.hourSets),
                             Instant.ofEpochMilli(nowEpochMillis),
                             state.snapshot?.busyTime().orEmpty(), shared.timers, breakdowns = breakdowns, open = opened,
+                            view = view,
                             propose = if (!config.ai.ready) null else ({ listed ->
                                 val at = Instant.now()
                                 val zone = java.time.ZoneId.systemDefault()
@@ -170,7 +188,7 @@ fun DesktopApp(
                                     showLimit = limit
                                     onPage(Page.SETTINGS)
                                 }
-                            })
+                            }) }
                         Page.CALENDAR -> CalendarPage(shared.tasks, state.snapshot, config.workHours.including(shared.hourSets),
                             commands, onOpenTask = { opened = it; onPage(Page.TASKS) })
                         Page.ROUTINES -> phone?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit, onMoveDone) } ?: NothingYet()
@@ -181,6 +199,69 @@ fun DesktopApp(
                 }
             }
         }
+    }
+    if (searching.value) SearchDialog(shared.tasks, onDismiss = { searching.value = false }, onPick = {
+        searching.value = false
+        opened = it
+        view = TaskView.All
+        found++
+        onPage(Page.TASKS)
+    })
+}
+
+private val SIDEBAR = 240.dp
+
+/** Task views and lists among the other pages. Collapsed, only the button that opens it. */
+@Composable
+private fun Sidebar(
+    page: Page, view: TaskView, tasks: List<SyncTask>, collapsed: Boolean, onCollapse: () -> Unit,
+    onSearch: () -> Unit, onPage: (Page) -> Unit, onView: (TaskView) -> Unit,
+) {
+    val board = Modifier.fillMaxHeight().background(Signboard.Charcoal)
+    if (collapsed) {
+        Column(board.width(48.dp).padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            IconButton(onClick = onCollapse) {
+                Icon(Icons.Default.Menu, contentDescription = "Show sidebar", tint = Signboard.BoardInk)
+            }
+        }
+        return
+    }
+    Column(board.width(SIDEBAR).padding(top = 12.dp).verticalScroll(rememberScrollState())) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("LifeOps", Modifier.weight(1f).padding(horizontal = 18.dp), color = Signboard.Yellow,
+                style = MaterialTheme.typography.titleLarge)
+            IconButton(onClick = onCollapse) {
+                Icon(Icons.Default.Menu, contentDescription = "Hide sidebar", tint = Signboard.BoardInk)
+            }
+        }
+        SidebarRow("Search  Ctrl+K", false, onClick = onSearch)
+        @Composable
+        fun to(destination: Page) = SidebarRow(destination.label, page == destination) { onPage(destination) }
+        @Composable
+        fun show(of: TaskView, dot: Long? = null) =
+            SidebarRow(of.title, page == Page.TASKS && view == of, dot) { onView(of) }
+        to(Page.TODAY)
+        show(TaskView.Inbox)
+        show(TaskView.All)
+        show(TaskView.Completed)
+        to(Page.CALENDAR)
+        val lists = listNames(tasks)
+        if (lists.isNotEmpty()) Text("Lists", Modifier.padding(start = 18.dp, top = 16.dp, bottom = 4.dp),
+            color = Signboard.BoardMuted, style = MaterialTheme.typography.labelMedium)
+        lists.forEach { show(TaskView.Named(it), listColour(it)) }
+        HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Signboard.BoardLine)
+        to(Page.ROUTINES)
+        to(Page.SETTINGS)
+    }
+}
+
+@Composable
+private fun SidebarRow(label: String, selected: Boolean, dot: Long? = null, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        dot?.let { Box(Modifier.size(10.dp).background(Color(it), CircleShape)) }
+        Text(label, color = if (selected) Signboard.Yellow else Signboard.BoardMuted, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
