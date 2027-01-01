@@ -141,6 +141,7 @@ internal data class ConditionRows(val any: Boolean, val rows: List<Condition>) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ConditionEditor(condition: Condition?, places: List<String>, empty: String, onChange: (Condition?) -> Unit) {
     val rows = ConditionRows.of(condition)
@@ -162,7 +163,8 @@ internal fun ConditionEditor(condition: Condition?, places: List<String>, empty:
             val negated = row is Condition.Not
             val inner = if (row is Condition.Not) row.of else row
             fun update(next: Condition) = set(if (negated) Condition.Not(next) else next)
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // Wraps, so large system fonts push a control down instead of off the screen.
+            FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
                 Pick("If", inner.kind()!!, ConditionKind.entries, { it.label }) { update(it.start()) }
                 Checkbox(negated, { set(if (it) Condition.Not(inner) else inner) })
                 Text("not")

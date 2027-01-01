@@ -14,6 +14,8 @@ import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import java.time.Duration
 import org.robolectric.shadows.ShadowDialog
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.testing.unit.runGlanceAppWidgetUnitTest
 import androidx.glance.testing.unit.hasText
 import org.robolectric.RuntimeEnvironment
@@ -123,6 +125,7 @@ class BoardAppTest {
     @Test
     fun theWidgetDrawsTheCardsOfTheSceneShowing() = runGlanceAppWidgetUnitTest {
         setContext(context)
+        setAppWidgetSize(DpSize(250.dp, 180.dp))
         provideComposable {
             BoardContent(BoardView(listOf("Going home"),
                 listOf(Card("commute", "To Home", "24 min", listOf("Arrive about 5:24 PM"))), listOf("Script: boom")))
@@ -131,6 +134,17 @@ class BoardAppTest {
         onNode(hasText("24 min")).assertExists()
         onNode(hasText("Arrive about 5:24 PM")).assertExists()
         onNode(hasText("Script: boom")).assertExists()
+    }
+
+    @Test
+    fun aShortWidgetGivesItsRoomToTheAnswer() = runGlanceAppWidgetUnitTest {
+        setContext(context)
+        setAppWidgetSize(DpSize(110.dp, 56.dp))
+        provideComposable {
+            BoardContent(BoardView(listOf("Going home"), listOf(Card("commute", "To Home", "24 min"))))
+        }
+        onNode(hasText("24 min")).assertExists()
+        onNode(hasText("Going home")).assertDoesNotExist()
     }
 
     @Test

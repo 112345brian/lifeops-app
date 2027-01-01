@@ -12,6 +12,14 @@ import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
+import androidx.glance.LocalSize
+import androidx.glance.appwidget.SizeMode
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
+import androidx.glance.layout.height
+import androidx.glance.layout.size
+import androidx.glance.semantics.contentDescription
+import androidx.glance.semantics.semantics
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
@@ -36,6 +44,9 @@ import androidx.glance.text.TextStyle
 
 /** The scheduled widget: the cards of whichever scene its board shows now. */
 class BoardWidget : GlanceAppWidget() {
+    // The true placed size, which decides whether there is room for the header.
+    override val sizeMode = SizeMode.Exact
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
         fun board() = BoardStore.board(context, BoardStore.boardFor(context, appWidgetId))
@@ -60,19 +71,31 @@ class RefreshBoardAction : ActionCallback {
     }
 }
 
+private val TOUCH = 48.dp
+private val HEADER_FROM = 110.dp
+
 @Composable
 internal fun BoardContent(view: BoardView, openEditor: GlanceModifier = GlanceModifier) {
     val text = GlanceTheme.colors.onSurface
     val muted = GlanceTheme.colors.onSurfaceVariant
     Column(GlanceModifier.fillMaxSize().cornerRadius(20.dp).background(GlanceTheme.colors.surface).padding(8.dp)) {
-        Row(GlanceModifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-            Text(
-                view.scenes.joinToString(" · ").ifEmpty { "Nothing scheduled now" },
-                GlanceModifier.defaultWeight().then(openEditor),
-                TextStyle(color = muted, fontSize = 12.sp, fontWeight = FontWeight.Bold), maxLines = 1,
-            )
-            Text("↻", GlanceModifier.padding(horizontal = 8.dp).clickable(actionRunCallback<RefreshBoardAction>()),
-                TextStyle(color = muted, fontSize = 16.sp))
+        // A short widget gives all its room to the answer; the scheduled refresh still runs.
+        if (LocalSize.current.height >= HEADER_FROM) {
+            Row(GlanceModifier.fillMaxWidth().height(TOUCH).padding(start = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    view.scenes.joinToString(" · ").ifEmpty { "Nothing scheduled now" },
+                    GlanceModifier.defaultWeight().then(openEditor),
+                    TextStyle(color = muted, fontSize = 12.sp, fontWeight = FontWeight.Bold), maxLines = 1,
+                )
+                Box(
+                    GlanceModifier.size(TOUCH).semantics { contentDescription = "Refresh" }
+                        .clickable(actionRunCallback<RefreshBoardAction>()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("↻", style = TextStyle(color = muted, fontSize = 20.sp))
+                }
+            }
         }
         LazyColumn(GlanceModifier.fillMaxSize()) {
             items(view.cards.size + view.errors.size) { index ->
@@ -83,7 +106,7 @@ internal fun BoardContent(view: BoardView, openEditor: GlanceModifier = GlanceMo
                 } else {
                     Column(GlanceModifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp).then(openEditor)) {
                         if (card.title.isNotEmpty()) {
-                            Text(card.title, style = TextStyle(color = muted, fontSize = 11.sp), maxLines = 1)
+                            Text(card.title, style = TextStyle(color = muted, fontSize = 12.sp), maxLines = 1)
                         }
                         card.headline?.let {
                             Text(it, style = TextStyle(color = text, fontSize = 28.sp, fontWeight = FontWeight.Bold), maxLines = 1)

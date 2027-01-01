@@ -52,6 +52,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.fetchOneShotLocation
 import com.lifeops.briefing.hasLocationPermission
@@ -290,6 +292,7 @@ private fun Preview(board: Board, places: List<Place>) {
     }) { Text(if (fetching) "Reading…" else "Read weather, travel and news now") }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SceneCard(
     scene: Scene, places: List<String>, index: Int, count: Int,
@@ -316,13 +319,13 @@ private fun SceneCard(
                 scene.blocks.forEachIndexed { i, block ->
                     fun set(next: Block) = onChange(scene.copy(blocks = scene.blocks.replaced(i, next)))
                     fun reorder(blocks: List<Block>) { blocksChanged++; onChange(scene.copy(blocks = blocks)) }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
                         Pick("Block", block.kind(), BlockKind.entries, { it.label }) {
                             blocksChanged++; set(block.copy(content = it.start()))
                         }
-                        TextButton(onClick = { reorder(scene.blocks.moved(i, -1)) }, enabled = i > 0) { Text("↑") }
-                        TextButton(onClick = { reorder(scene.blocks.moved(i, 1)) }, enabled = i < scene.blocks.lastIndex) { Text("↓") }
-                        TextButton(onClick = { reorder(scene.blocks.filterIndexed { j, _ -> j != i }) }) { Text("✕") }
+                        TextButton(onClick = { reorder(scene.blocks.moved(i, -1)) }, enabled = i > 0) { Text("↑", Modifier.semantics { contentDescription = "Move block up" }) }
+                        TextButton(onClick = { reorder(scene.blocks.moved(i, 1)) }, enabled = i < scene.blocks.lastIndex) { Text("↓", Modifier.semantics { contentDescription = "Move block down" }) }
+                        TextButton(onClick = { reorder(scene.blocks.filterIndexed { j, _ -> j != i }) }) { Text("✕", Modifier.semantics { contentDescription = "Remove block" }) }
                     }
                     StringField("Heading (optional)", block.title, { set(block.copy(title = it)) })
                     BlockFields(block, places, ::set)

@@ -3,6 +3,9 @@
 The "LifeOps Scheduled" widget shows different things at different times. Add it from the
 launcher, or edit it in Settings > Planning > Scheduled widgets.
 
+A widget under 110dp tall shows only its cards. Taller ones add the scene name and a
+refresh button.
+
 ## Model
 
 A **board** is a list of **scenes**. Each scene has a condition and a list of **blocks**. The
