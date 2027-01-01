@@ -480,7 +480,7 @@ fun TaskEditor(
                 spark?.let { AskTotal(it) }
             }
             learned.why?.takeIf { pickedMinutes == null && read?.minutes == null && (task == null || kind != task.kind.orEmpty()) }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            FieldRow("during") { HourChips(sets, hours, { pickedHours = it }) }
+            FieldRow("during") { HourWheel(sets, hours, { pickedHours = it }) }
             }
             FieldRow("Priority") {
                 Pick(PRIORITIES.firstOrNull { it.first == priority }?.second ?: "Normal", PRIORITIES) { pickedPriority = it }

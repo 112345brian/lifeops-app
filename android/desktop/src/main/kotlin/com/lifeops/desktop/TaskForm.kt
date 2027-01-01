@@ -10,7 +10,7 @@ import com.lifeops.briefing.ui.KindSwitch
 import com.lifeops.briefing.ui.RoundCheck
 import com.lifeops.briefing.ui.BLOCK_PRESETS
 import com.lifeops.briefing.ui.DurationDialog
-import com.lifeops.briefing.ui.HourChips
+import com.lifeops.briefing.ui.HourWheel
 import com.lifeops.briefing.ui.NextStart
 import com.lifeops.briefing.ui.Opens
 import com.lifeops.briefing.ui.PRIORITIES
@@ -454,7 +454,7 @@ internal fun TaskForm(
                     spark?.let { AskTotal(it) }
                 }
                 learned.why?.takeIf { pickedMinutes == null && read?.minutes == null }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                FieldRow("during") { HourChips(sets, hours, { hours = it }) }
+                FieldRow("during") { HourWheel(sets, hours, { hours = it }) }
                 }
                 FieldRow("Priority") {
                     Pick(PRIORITIES.first { it.first == priority.coerceIn(-1, 2) }.second, PRIORITIES) { pickedPriority = it }

@@ -33,6 +33,7 @@ import com.lifeops.briefing.scheduling.nameChange
 import com.lifeops.briefing.scheduling.scriptChange
 import com.lifeops.briefing.scheduling.weekChange
 import com.lifeops.briefing.ui.HourChips
+import com.lifeops.briefing.ui.HourWheel
 import com.lifeops.briefing.ui.HoursScreen
 import com.lifeops.briefing.ui.LifeOpsTheme
 import com.lifeops.briefing.ui.ScriptDocs
@@ -182,6 +183,19 @@ class HoursScreenTest {
         assertEquals(null, picked)
         press("Work")
         assertEquals("@w", picked)
+    }
+
+    @Test
+    fun `the wheel picks one row and leaves typed hours until another is tapped`() = runComposeUiTest {
+        var picked: String? = null
+        setContent {
+            LifeOpsTheme { HourWheel(hourSets(start), "mon 09:00-10:00", { picked = it }) }
+        }
+        waitForIdle()
+        onNodeWithText("mon 9 AM-10 AM").assertIsSelected()
+        assertEquals(null, picked)
+        press("Any time")
+        assertEquals(com.lifeops.briefing.scheduling.ANY_TIME, picked)
     }
 
     @Test
