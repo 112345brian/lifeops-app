@@ -77,12 +77,13 @@ object SnapshotExport {
                 routines = db.routineDao().getAll().filterNot { it.off }.map {
                     // A script's window or start date wins over the stored one.
                     val gate = ruled.states[it.id]?.gate(sets) ?: RoutineGate.of(it.constraintsJson, sets)
-                    SnapshotRoutine(it.id, it.title, it.timesPerWindow, it.perDays, it.anchor, gate.window, gate.notBefore?.toString())
+                    SnapshotRoutine(it.id, it.title, it.timesPerWindow, it.perDays, it.anchor, gate.window, gate.notBefore?.toString(), it.onDue)
                 },
                 history = db.historyEventDao().getAll().filterNot { it.domain.removeSuffix("_skip") in off }.map { SnapshotEvent(it.domain, it.timestampEpochMillis) },
                 rules = ruled.forSnapshot(),
                 calendar = events,
                 calendarOn = on,
+                calendars = if (PhoneCalendar.canWrite(context)) PhoneCalendar.counted(context).filter { it.writable } else emptyList(),
                 later = later(context),
             )
             send(context, remote, snapshot)

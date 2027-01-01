@@ -3,6 +3,7 @@ package com.lifeops.briefing.data
 import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
+import com.lifeops.briefing.FirstRun
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -74,7 +75,7 @@ abstract class LifeOpsDatabase : RoomDatabase() {
     abstract fun hourSettingDao(): HourSettingDao
 
     companion object {
-        private const val DATABASE_NAME = "lifeops.db"
+        internal const val DATABASE_NAME = "lifeops.db"
 
         /** v1 -> v2: adds the `blocked_days` table (see this class's kdoc).
          * Matches [BlockedDayEntity]'s Room-generated column set exactly
@@ -228,7 +229,9 @@ abstract class LifeOpsDatabase : RoomDatabase() {
                     context.applicationContext,
                     LifeOpsDatabase::class.java,
                     DATABASE_NAME,
-                ).addMigrations(*MIGRATIONS).build().also { instance = it }
+                ).addMigrations(*MIGRATIONS)
+                    .addCallback(FirstRun.databaseCallback(context.applicationContext))
+                    .build().also { instance = it }
             }
         }
     }

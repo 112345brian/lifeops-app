@@ -54,7 +54,7 @@ class CalendarLateTest {
                         { id, edit -> tasks = tasks.map { if (it.id == id) edit(it) else it } },
                         { id, _ -> done += id }, { _, _, _ -> }, {},
                         events = EventWrites(
-                            listOf(CalCalendar(1, "Home", true)), { _, _ -> }, { _, _, _ -> }, delete = { removed += it },
+                            listOf(CalCalendar(1, "Home", true)), { _, _ -> }, { _, _ -> }, { _, _, _ -> }, delete = { removed += it },
                         ),
                         deleteTask = { deleted += it },
                     ),

@@ -229,7 +229,8 @@ private fun signature(t: SyncTask) = listOf(
 ).joinToString("|") + if (t.dependenciesJson == "[]") "" else "|${t.dependenciesJson}"
 
 private fun signature(e: CalendarEvent) =
-    "${e.span.start.toEpochMilli()}|${e.span.end.toEpochMilli()}|${e.allDay}|${e.busy}|${e.title}"
+    "${e.span.start.toEpochMilli()}|${e.span.end.toEpochMilli()}|${e.allDay}|${e.busy}|${e.title}" +
+        if (e.travelBefore == 0 && e.travelAfter == 0) "" else "|${e.travelBefore}|${e.travelAfter}"
 
 /**
  * One look at the tasks and the calendar: what changed, whether everything still

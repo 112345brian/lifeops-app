@@ -5,6 +5,7 @@ import com.lifeops.briefing.scheduling.Prefer
 import com.lifeops.briefing.scheduling.preferChange
 import com.lifeops.briefing.scheduling.lockChange
 import com.lifeops.briefing.scheduling.bufferChange
+import com.lifeops.briefing.scheduling.bufferDaysChange
 import com.lifeops.briefing.scheduling.MAX_BUFFER_DAYS
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
@@ -261,9 +262,19 @@ private fun SetList(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("${sets.bufferDays}", Modifier.weight(1f))
                 TextButton(enabled = sets.bufferDays > 0,
-                    onClick = { onChange(bufferChange(sets.bufferDays - 1)) }) { Text("−") }
+                    onClick = { onChange(bufferDaysChange(sets.bufferDays - 1)) }) { Text("−") }
                 TextButton(enabled = sets.bufferDays < MAX_BUFFER_DAYS,
-                    onClick = { onChange(bufferChange(sets.bufferDays + 1)) }) { Text("+") }
+                    onClick = { onChange(bufferDaysChange(sets.bufferDays + 1)) }) { Text("+") }
+            }
+        }
+
+        Heading("Default buffer")
+        Panel {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0, 5, 15, 30).forEach { minutes ->
+                    FilterChip(selected = sets.bufferMinutes == minutes, onClick = { onChange(bufferChange(minutes)) },
+                        label = { Text(if (minutes == 0) "None" else "$minutes min") })
+                }
             }
         }
 

@@ -9,6 +9,8 @@ import com.lifeops.briefing.data.hourSets
 import com.lifeops.briefing.data.setHourSettings
 import com.lifeops.briefing.scheduling.defaultChange
 import com.lifeops.briefing.scheduling.nameChange
+import com.lifeops.briefing.sync.costOp
+import com.lifeops.briefing.sync.costValues
 import com.lifeops.briefing.sync.hourOp
 import com.lifeops.briefing.sync.hourValues
 import com.lifeops.briefing.sync.Fetched
@@ -45,12 +47,14 @@ class TaskSyncTest {
         var refuseSends = false
         var routineEdits = emptyList<RoutineEdit>()
         var moves = emptyList<CompletionMove>()
+        var defs = emptyList<com.lifeops.briefing.sync.RoutineDef>()
         override val id = "cloud"
         override fun paired(): Boolean = if (offline) throw SyncException("Offline") else computerSeen
         override fun fetch(since: String?): Fetched {
             if (offline) throw SyncException("Offline")
             val ops = docs.mapValues { TaskOp.parse(it.value)!! }
-            return Fetched(ops.values.toList(), ops.keys.toSet(), since, routineEdits = routineEdits, completionMoves = moves)
+            return Fetched(ops.values.toList(), ops.keys.toSet(), since, routineEdits = routineEdits, completionMoves = moves,
+                routineDefs = defs)
         }
         override fun create(ops: List<TaskOp>) {
             if (offline || refuseSends) throw SyncException("Offline")
@@ -112,11 +116,40 @@ class TaskSyncTest {
     }
 
     @Test
+    fun `planned costs go both ways and the later change wins`() = runBlocking {
+        val costs = CostFile(File(stateFile.parentFile, "costs-test.json").also { it.delete() })
+        fun sync() = runBlocking { TaskSync.sync(db, cloud, stateFile, ++clock * 10, costs = costs) }
+        costs.change(mapOf("c:e:a" to "mine"), now = 100)
+        assertEquals(false, sync())
+        assertEquals("mine", costValues(cloud.ops).getValue("c:e:a").value)
+        cloud.create(listOf(costOp("desk", 200, "c:e:a", "theirs")))
+        assertEquals(true, sync())
+        assertEquals("theirs", costs.values()["c:e:a"])
+        costs.change(mapOf("c:e:a" to ""), now = 300)
+        sync()
+        assertEquals("", costValues(cloud.ops).getValue("c:e:a").value)
+        assertEquals(false, sync())
+        assertTrue(phoneTasks().isEmpty())
+    }
+
+    @Test
     fun `a window changed on the computer reaches the routine once`() = runBlocking {
         cloud.routineEdits = listOf(RoutineEdit.new("gym", "mon 18:00-20:00", "", at = 100))
         assertEquals(true, sync())
         val saved = db.routineDao().getById("gym")!!.constraintsJson!!
         assertEquals(true, "mon 18:00-20:00" in saved)
+        assertEquals(false, sync())
+    }
+
+    @Test
+    fun `a routine added on the computer arrives with its window`() = runBlocking {
+        File(stateFile.parentFile, "routine-defs-applied").delete()
+        cloud.defs = listOf(com.lifeops.briefing.sync.RoutineDef.new(
+            "water-1", null, com.lifeops.briefing.sync.RoutineShape("Water", 1, 3, "since_last", "notify"), at = 50,
+        ))
+        cloud.routineEdits = listOf(RoutineEdit.new("water-1", "mon 18:00-20:00", "", at = 100))
+        assertEquals(true, sync())
+        assertTrue("mon 18:00-20:00" in db.routineDao().getById("water-1")!!.constraintsJson!!)
         assertEquals(false, sync())
     }
 

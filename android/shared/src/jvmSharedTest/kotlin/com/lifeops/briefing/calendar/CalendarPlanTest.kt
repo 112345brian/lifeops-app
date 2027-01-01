@@ -48,6 +48,13 @@ class CalendarPlanTest {
     }
 
     @Test
+    fun `travel to and from an event is not free for work`() {
+        val meeting = event("meeting", span("09:00", "10:00")).copy(travelBefore = 30, travelAfter = 15)
+        val result = plan(listOf(task("a", 180)), listOf(meeting))
+        assertEquals(listOf(span("08:00", "08:30"), span("10:15", "12:45")), blocks(result, "a"))
+    }
+
+    @Test
     fun `a free event does not push tasks away`() {
         val result = plan(listOf(task("a", 120)), listOf(event("birthday", span("08:00", "20:00"), busy = false)))
         assertEquals(listOf(span("08:00", "10:00")), blocks(result, "a"))

@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.TonightNotice
+import androidx.compose.runtime.rememberCoroutineScope
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -195,6 +197,22 @@ internal fun AlertsGroup(context: Context) {
                     )
                 }
             }
+        }
+        var budget by remember { mutableStateOf(TonightNotice.on(context)) }
+        var amount by remember { mutableStateOf(TonightNotice.amount(context)) }
+        val scope = rememberCoroutineScope()
+        ToggleRow("Event budget", budget && notifyAllowed.value) {
+            budget = it
+            TonightNotice.setOn(context, it)
+            scope.launch { TonightNotice.sync(context.applicationContext) }
+            if (it && !notifyAllowed.value && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        if (budget) ToggleRow("Amount in notification", amount) {
+            amount = it
+            TonightNotice.setAmount(context, it)
+            scope.launch { TonightNotice.sync(context.applicationContext) }
         }
         val value = if (always.value) "Always" else if (foreground.value) "While using" else "Off"
         NavRow("Weather location", value) {

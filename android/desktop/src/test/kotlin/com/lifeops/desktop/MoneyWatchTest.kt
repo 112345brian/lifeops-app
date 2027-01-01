@@ -12,6 +12,10 @@ import org.junit.rules.TemporaryFolder
 class MoneyWatchTest {
     @get:Rule val folder = TemporaryFolder()
 
+    private val cipher = object : SecretCipher {
+        override fun encrypt(plain: String) = plain.reversed()
+        override fun decrypt(stored: String) = stored.reversed()
+    }
     private val on = WatcherConfig(enabled = true, judge = true)
     private val hour = 3_600_000L
     private var at = 1_000_000_000L
@@ -25,10 +29,10 @@ class MoneyWatchTest {
     ).toString()
 
     private val watch by lazy {
-        MoneyWatch(folder.root, { reads++; answer }, { sends++; if (online) null else "offline" }, { at })
+        MoneyWatch(folder.root, { reads++; answer }, { sends++; if (online) null else "offline" }, { at }, cipher)
     }
 
-    private fun dollars() = moneyReport(folder.root)?.reading?.categories
+    private fun dollars() = moneyReport(folder.root, cipher)?.reading?.categories
 
     @Test
     fun readsNowAndThenNotAtEveryLook() {
@@ -41,7 +45,7 @@ class MoneyWatchTest {
         watch.tick(on)
         assertEquals(2, reads)
         assertEquals(2, sends)
-        assertNotNull(JSONObject(outbox(folder.root)!!).getJSONObject("money"))
+        assertNotNull(JSONObject(outbox(folder.root, cipher)!!).getJSONObject("money"))
     }
 
     @Test
@@ -49,7 +53,7 @@ class MoneyWatchTest {
         watch.tick(WatcherConfig(enabled = true))
         watch.tick(on.copy(moneyHours = 0))
         assertEquals(0, reads)
-        assertNull(moneyReport(folder.root))
+        assertNull(moneyReport(folder.root, cipher))
     }
 
     @Test
@@ -65,11 +69,11 @@ class MoneyWatchTest {
     @Test
     fun aFailedReadKeepsTheOlderFiguresAndTriesLater() {
         watch.tick(on)
-        val first = moneyReport(folder.root)
+        val first = moneyReport(folder.root, cipher)
         at += 4 * hour
         answer = """{"status":"failed","reason":"Claude did not answer."}"""
         assertEquals("Money: Claude did not answer.", watch.tick(on))
-        assertEquals(first, moneyReport(folder.root))
+        assertEquals(first, moneyReport(folder.root, cipher))
         at += hour - 1
         watch.tick(on)
         assertEquals(2, reads)
@@ -84,7 +88,7 @@ class MoneyWatchTest {
             folder.root.resolve("money.json").delete()
             answer = it
             assertNotNull(it, watch.tick(on))
-            assertNull(it, moneyReport(folder.root))
+            assertNull(it, moneyReport(folder.root, cipher))
         }
     }
 
@@ -94,7 +98,7 @@ class MoneyWatchTest {
         at += 4 * hour
         answer = """{"status":"unavailable","reason":"Connect YNAB in Claude."}"""
         watch.tick(on)
-        assertNotNull(moneyReport(folder.root))
+        assertNotNull(moneyReport(folder.root, cipher))
         assertNull(dollars())
     }
 

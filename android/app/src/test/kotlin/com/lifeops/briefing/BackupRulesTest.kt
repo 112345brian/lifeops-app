@@ -38,4 +38,10 @@ class BackupRulesTest {
         assertEquals(expected, excluded("data_extraction_rules.xml", "device-transfer"))
         assertEquals(expected, excluded("backup_rules.xml", "full-backup-content"))
     }
+
+    @Test
+    fun `tasks go to a cloud backup only when it is encrypted`() {
+        val rules = File("src/main/res/xml/data_extraction_rules.xml").readText()
+        assertEquals(true, "<cloud-backup disableIfNoEncryptionCapabilities=\"true\">" in rules)
+    }
 }

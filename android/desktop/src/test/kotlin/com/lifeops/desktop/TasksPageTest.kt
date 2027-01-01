@@ -58,8 +58,8 @@ class TasksPageTest {
         override fun addAt(title: String, minutes: Long, locked: com.lifeops.briefing.scheduling.TimeSpan?) = Unit
     }
 
-    private val CHAPTER = 278f
-    private val LAUNDRY = 382f
+    private val CHAPTER = 366f
+    private val LAUNDRY = 474f
 
     private class Screen(width: Int, height: Int, content: @Composable () -> Unit) : AutoCloseable {
         private var time = 0L
@@ -144,6 +144,8 @@ class TasksPageTest {
     @Test
     fun `a swipe is still done and moves nothing`() {
         Screen(900, 760) { Page() }.use {
+            // Rows move once the verdicts are in.
+            repeat(30) { _ -> it.frame() }
             it.drag(Offset(300f, LAUNDRY), Offset(700f, LAUNDRY), 0)
         }
         assertEquals(listOf("local:3" to true), done)

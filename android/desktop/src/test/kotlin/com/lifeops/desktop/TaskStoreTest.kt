@@ -205,7 +205,7 @@ class TaskStoreTest {
         assertEquals("2025-06-18", hello.getString("protocolVersion"))
         assertTrue(hello.getJSONObject("capabilities").has("tools"))
         assertNull(server.handle("""{"jsonrpc":"2.0","method":"notifications/initialized"}"""))
-        assertEquals(16, send("tools/list").getJSONObject("result").getJSONArray("tools").length())
+        assertEquals(19, send("tools/list").getJSONObject("result").getJSONArray("tools").length())
         assertEquals(-32601, send("resources/list").getJSONObject("error").getInt("code"))
         assertEquals(-32602, send("tools/call", JSONObject().put("name", "delete_task")).getJSONObject("error").getInt("code"))
         assertEquals(-32700, JSONObject(server.handle("{oops")!!).getJSONObject("error").getInt("code"))
@@ -219,7 +219,7 @@ class TaskStoreTest {
         val fit = tool("deadline_fit").first
         assertEquals(1, fit.getInt("short_count"))
         val row = fit.getJSONArray("with_deadline").getJSONObject(0)
-        assertEquals("Late by 1 day. Move this", row.getString("verdict"))
+        assertEquals("Short 1 h", row.getString("verdict"))
         assertEquals(1, row.getInt("late_days"))
         assertEquals(0, tool("deadline_fit", JSONObject("""{"hours_per_day":8}""")).first.getInt("short_count"))
         assertEquals("Essay 2", tool("edit_task", JSONObject().put("id", id).put("title", "Essay 2")).first.getString("title"))
@@ -247,9 +247,9 @@ class TaskStoreTest {
         assertEquals(1, saved.getInt("priority"))
         assertEquals("week", JSONObject(store("mcp").list().tasks.single().recurrenceJson!!).getString("unit"))
 
-        // Fields given win; a line without a time takes 30 minutes.
+        // Fields given win; a line without a time is guessed from its words.
         val other = tool("add_task", JSONObject("""{"line":"call friday","due":"2027-01-05","priority":2}""")).first
-        assertEquals(listOf("call", 30, "2027-01-05 23:59", 2),
+        assertEquals(listOf("call", 15, "2027-01-05 23:59", 2),
             listOf(other.getString("title"), other.getInt("minutes"), other.getString("due"), other.getInt("priority")))
         // A title is taken as written.
         assertEquals("Read Friday", tool("add_task", JSONObject("""{"title":"Read Friday","minutes":5}""")).first.getString("title"))
@@ -359,6 +359,14 @@ class TaskStoreTest {
         assertEquals("essay", next.getString("kind"))
         assertEquals(60, next.getInt("likely_minutes"))
         assertTrue(next.getInt("planning_minutes") > 60)
+    }
+
+    @Test
+    fun `a task added without minutes is guessed from its title`() {
+        val trash = store("guess").add("Take out the trash", null)
+        assertEquals(5 * 60_000L, trash.estimatedDurationMillis)
+        assertTrue(trash.estimateGuessed)
+        assertEquals(20 * 60_000L, store("guess").add("Take out the trash", 20).estimatedDurationMillis)
     }
 
     @Test

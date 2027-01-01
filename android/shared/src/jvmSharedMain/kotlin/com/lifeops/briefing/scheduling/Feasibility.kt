@@ -36,7 +36,7 @@ data class Fit(
     val overdue: Boolean,
     /** Days past the deadline the work would finish; null when it fits or never would. */
     val lateDays: Long? = null,
-    /** When short: the lowest-priority task competing for the same time, possibly this one. */
+    /** When short: another task, of no higher priority, whose moving would close the whole gap. */
     val move: String? = null,
     /** Left out of the plan by auto-ignore. */
     val ignored: Boolean = false,
@@ -91,7 +91,9 @@ fun fits(
         val overdue = task.id in past
         val short = !overdue && binding.value.isNegative
         var lateDays: Long? = null
-        var move: String? = null
+        // The hours this task keeps to, with what each union of them has left.
+        var rooms: List<Pair<TaskWindows, Duration>> = emptyList()
+        var alone: Duration? = null
         if (short) {
             // The last start to run out of time decides when it can all be done.
             val finishes = relevant.filterKeys { spares.getValue(it).isNegative }
@@ -100,10 +102,6 @@ fun fits(
                 val due = task.deadline.minusMillis(1).atZone(zone).toLocalDate()
                 lateDays = maxOf(1, ChronoUnit.DAYS.between(due, finishes.filterNotNull().max()))
             }
-            move = (0..index).filter { starts[it] >= binding.key }.map { ordered[it] }.minWith(
-                compareBy<Due> { it.priority }.thenBy { it.remaining < binding.value.negated() }
-                    .thenByDescending { it.deadline }.thenBy { it.id },
-            ).id
         }
         // Work kept to its own hours must also fit inside those.
         var spare = binding.value
@@ -122,10 +120,12 @@ fun fits(
             var bound: TaskWindows = window
             var shared = Duration.ZERO
             var together: Duration? = null
+            val lefts = mutableListOf<Pair<TaskWindows, Duration>>()
             for ((i, union) in unions.withIndex()) {
                 if (!union.contains(window)) continue
                 val lost = excess.filter { union.contains(it.first) }.maxOfOrNull { it.second } ?: Duration.ZERO
                 val left = inside(union, now) - (demand[i] - lost)
+                lefts += union to left
                 if (together == null || left < together) {
                     together = left
                     bound = union
@@ -133,13 +133,14 @@ fun fits(
                 }
             }
             checkNotNull(together)
-            val alone = inside(window, own) - task.remaining
-            spare = minOf(spare, together, alone)
-            if (spare.isNegative && move == null) move = task.id
+            val inOwn = inside(window, own) - task.remaining
+            spare = minOf(spare, together, inOwn)
+            rooms = lefts
+            alone = inOwn
             // Late within its hours, even where the day as a whole would do.
             val finishes = listOfNotNull(
                 if (together.isNegative) Triple(bound, now, shared) else null,
-                if (alone.isNegative) Triple(window, own, task.remaining) else null,
+                if (inOwn.isNegative) Triple(window, own, task.remaining) else null,
             ).map { (of, from, work) -> calendar.finishInside(of, from, work) }
             if (finishes.isNotEmpty()) {
                 val due = task.deadline.minusMillis(1).atZone(zone).toLocalDate()
@@ -148,9 +149,52 @@ fun fits(
                 }
             }
         }
+        // Whether taking task [i] out would leave nothing missing anywhere this one is short.
+        fun closes(i: Int): Boolean {
+            val freed = ordered[i].remaining
+            val days = spares.all { (from, left) -> !(left + if (starts[i] >= from) freed else Duration.ZERO).isNegative }
+            val hoursToo = alone?.isNegative != true && rooms.all { (union, left) ->
+                !(left + if (windows[i]?.let(union::contains) == true) freed else Duration.ZERO).isNegative
+            }
+            return days && hoursToo
+        }
+        // What others wait for keeps their deadline, so a later one of its own moves nothing.
+        val move = if (overdue || !spare.isNegative) null else (0 until index)
+            .filter { ordered[it].priority <= task.priority && !chain.awaited(ordered[it].id) && closes(it) }
+            .map { ordered[it] }
+            .minWithOrNull(compareBy<Due> { it.priority }.thenByDescending { it.deadline }.thenBy { it.id })?.id
         task.id to Fit(spare, needed.getValue(binding.key), overdue, lateDays, move)
     }
     return chain.worst(ordered, verdicts)
+}
+
+/** What one of the coming days is owed, and what it has to give. */
+data class DayLoad(val date: LocalDate, val due: Duration, val free: Duration)
+
+/**
+ * The next [days] days, today first. Work counts on the day it is owed by,
+ * overdue work today, buffers included; a task others wait for is owed by
+ * their deadlines. Hours only: nothing is placed.
+ */
+fun dayLoads(
+    tasks: List<Due>, now: Instant, hours: WorkHours, zone: ZoneId, busy: List<TimeSpan> = emptyList(), days: Int = 7,
+): List<DayLoad> {
+    val calendar = Capacity(now, hours, zone, busy)
+    calendar.anyHours = tasks.mapNotNull { hours.sets.windowsFor(it.hours, it.list) }.reduceOrNull { all, next -> all + next }
+    val chain = Chain(tasks)
+    val today = now.atZone(zone).toLocalDate()
+    fun midnight(date: LocalDate) = date.atStartOfDay(zone).toInstant()
+    val end = midnight(today.plusDays(days.toLong()))
+    val owed = tasks.mapNotNull { task ->
+        val deadline = chain.deadline(task).takeIf { it <= end } ?: return@mapNotNull null
+        maxOf(today, deadline.minusMillis(1).atZone(zone).toLocalDate()) to
+            task.remaining + task.bufferBefore + task.bufferAfter
+    }.groupBy({ it.first }, { it.second })
+    return (0 until days).map { offset ->
+        val date = today.plusDays(offset.toLong())
+        DayLoad(date, owed[date].orEmpty().fold(Duration.ZERO, Duration::plus),
+            calendar.between(maxOf(now, midnight(date)), midnight(date.plusDays(1))))
+    }
 }
 
 private const val MAX_UNIONS = 256
@@ -180,6 +224,8 @@ private class Chain(tasks: List<Due>) {
     private val deadlines = HashMap<String, Instant>()
     private val starts = HashMap<String, Instant>()
     private val depths = HashMap<String, Int>()
+
+    fun awaited(id: String): Boolean = id in followers
 
     // Each is remembered before it is worked out, so that a loop ends.
     fun deadline(task: Due): Instant = deadlines[task.id] ?: run {
@@ -351,7 +397,7 @@ fun Fit.pressure(): String? = when {
 fun Fit.label(id: String, title: (String) -> String?): String = when {
     ignored -> "Ignored"
     overdue -> "Overdue"
-    short -> howShort() + (move?.let { other -> if (other == id) ". Move this" else title(other)?.let { ". Move $it" } } ?: "")
+    short -> "Short ${spare.words()}" + (move?.takeIf { it != id }?.let(title)?.let { ". Move $it" } ?: "")
     tight -> "Tight, ${spare.words()} to spare"
     else -> "Enough time, ${spare.words()} to spare"
 }

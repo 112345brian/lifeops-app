@@ -255,7 +255,11 @@ fun freshItems(json: String): String = itemsJson(
 )
 
 /** Back to what the app suggests. */
-fun useSuggestion(task: SyncTask): SyncTask = task.copy(estimateGuessed = true, claudeMillis = 0, claudeWhy = null)
+fun useSuggestion(task: SyncTask): SyncTask = task.copy(
+    estimateGuessed = true, claudeMillis = 0, claudeWhy = null,
+    // A title that says how long is otherwise left at the figure it has.
+    estimatedDurationMillis = DurationHistory(emptyList()).guess(task.title)?.millis ?: task.estimatedDurationMillis,
+)
 
 enum class Source(val label: String) { APP("suggested"), CLAUDE("Claude"), YOURS("yours") }
 
@@ -285,6 +289,7 @@ private fun ordinary(effort: Int) = if (effort <= 0) 1.0 else effort / 100.0
 class Learning(tasks: List<SyncTask>) {
     private val all = tasks.sortedBy { it.id }
     private val past = all.map { it.toPastTask() }
+    private val history = DurationHistory(past)
 
     private class Timed(val task: SyncTask, val item: Item, val millis: Long)
 
@@ -337,9 +342,17 @@ class Learning(tasks: List<SyncTask>) {
         // With too few of this kind for a median, what there is still counts a little.
         val level = if (sameKind.size in 1..2) pool(sameKind, fallback) else fallback
         val variance = if (sameKind.size > 2) pool(sameKind, fallback).variance else level.variance
+        // What was guessed from the title when the task was added stays: later rates are for
+        // later tasks. One broken down and undone goes back to the plain figure.
+        val titled = if (!task.estimateGuessed || task.claudeMillis > 0 || itemMap(task.itemsJson).isNotEmpty()) null
+            else history.guess(task.title)?.takeIf { it.fromWords || sameKind.isEmpty() }
         val estimate = when {
             !task.estimateGuessed -> Estimate(task.estimatedDurationMillis, task.estimatedDurationMillis, Source.YOURS)
             task.claudeMillis > 0 -> claude(task.claudeMillis, task.claudeWhy, task.kind, variance)
+            titled != null -> Estimate(
+                task.estimatedDurationMillis, task.estimatedDurationMillis, Source.APP,
+                titled.why.takeIf { titled.millis == task.estimatedDurationMillis },
+            )
             sameKind.isEmpty() && learned.why == null -> Estimate(learned.millis, learned.millis, Source.APP)
             else -> {
                 val typical = if (sameKind.size in 1..2) Math.round(exp(level.mean)) else learned.millis
@@ -424,6 +437,7 @@ fun replan(tasks: List<SyncTask>): List<SyncTask> {
 fun SyncTask.toPastTask() = PastTask(
     title, kind, estimatedDurationMillis, spentDurationMillis, completed, spentJson, partsJson,
     given = !estimateGuessed && shape == null,
+    listName = listName, location = location, hoursSpec = hoursSpec, deadlineMillis = deadlineEpochMillis,
 )
 
 /** "about 40 min, up to 55 min (suggested)". */

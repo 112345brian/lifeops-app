@@ -56,7 +56,7 @@ class StandingPlan {
         tasks: List<SyncTask>, events: List<CalEvent>, hours: WorkHours, now: Instant, through: LocalDate,
         zone: ZoneId = ZoneId.systemDefault(),
     ): CalendarPlan {
-        val taken = busySpans(events.map { com.lifeops.briefing.scheduling.CalendarEvent(it.title, it.span, it.allDay, it.busy) })
+        val taken = busySpans(events.map { com.lifeops.briefing.scheduling.CalendarEvent(it.title, it.span, it.allDay, it.busy, it.travelBefore, it.travelAfter) })
         val at = settle("calendar", tasks, taken, hours, now, zone)
             ?: return calendarPlan(tasks, events, hours, now, through, zone)
         return calendarPlan(tasks, events, hours, at, through, zone, kept).also { blocks = it.blocks }

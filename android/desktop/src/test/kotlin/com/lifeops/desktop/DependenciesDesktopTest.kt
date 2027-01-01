@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.TaskDetails
+import com.lifeops.briefing.scheduling.bufferChange
 import com.lifeops.briefing.tasks.todayTasks
 import com.lifeops.briefing.availability.NotAvailableException
 import com.lifeops.briefing.data.NextTasksState
@@ -74,5 +76,32 @@ class DependenciesDesktopTest {
 
         store.setCompleted(first.id, true)
         assertTrue(store.setCompleted(second.id, true).completed)
+    }
+
+    @Test
+    fun `a follow-on waits for its task from the moment it is added`() {
+        val first = store.add("First", 60)
+        val next = store.add("Next", 60, extras = TaskExtras(waitsFor = listOf(first.id)))
+        assertEquals("Waiting for First", call("list_tasks", """{"include_upcoming":true}""")
+            .getJSONArray("tasks").let { all -> (0 until all.length()).map(all::getJSONObject) }
+            .first { it.getString("id") == next.id }.getString("blocked"))
+    }
+
+    @Test
+    fun `a new task takes the default buffer unless it is given one`() {
+        store.changeHours(bufferChange(5))
+        val plain = store.add("Plain", 60)
+        assertEquals(5 to 5, plain.bufferBeforeMinutes to plain.bufferAfterMinutes)
+        val given = store.add("Given", 60, extras = TaskExtras(details = TaskDetails()))
+        assertEquals(0 to 0, given.bufferBeforeMinutes to given.bufferAfterMinutes)
+        val id = call("add_task", """{"title":"Half","buffer_before_minutes":30}""").getString("id")
+        val half = store.list().tasks.first { it.id == id }
+        assertEquals(30 to 5, half.bufferBeforeMinutes to half.bufferAfterMinutes)
+    }
+
+    @Test
+    fun `a start typed in a line is kept`() {
+        val id = call("add_task", """{"line":"essay 2h from 2031-01-10"}""").getString("id")
+        assertTrue(store.list().tasks.first { it.id == id }.earliestStartEpochMillis > now.toEpochMilli())
     }
 }

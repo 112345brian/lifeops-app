@@ -69,6 +69,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.lifeops.briefing.scheduling.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.rememberLazyListState
 import java.time.*
@@ -107,6 +110,8 @@ fun LocalTasksScreen(
     var from by remember { mutableStateOf(dayFrom(context)) }
     var until by remember { mutableStateOf(dayUntil(context)) }
     var adding by rememberSaveable { mutableStateOf(false) }
+    // The task a new one is being added after.
+    var after by rememberSaveable { mutableStateOf<String?>(null) }
     var options by remember { mutableStateOf(false) }
     // The task tapped on Today, opened once the list has loaded.
     var toOpen by rememberSaveable { mutableStateOf(open) }
@@ -118,6 +123,9 @@ fun LocalTasksScreen(
     // A drag waiting for the answer about the due date.
     var crossing by remember { mutableStateOf<Crossing?>(null) }
     var putBack by remember { mutableStateOf(0) }
+    var way by remember { mutableStateOf<Way?>(null) }
+    var sweeping by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(tasks, toOpen) {
         tasks.firstOrNull { it.id == toOpen }?.let {
             editing = it
@@ -189,6 +197,17 @@ fun LocalTasksScreen(
         picked = if (id in picked) picked - id else picked + id
     }
 
+    /** Ticking offers to take it back. */
+    fun setDone(id: String, done: Boolean) = command {
+        TaskCompletion.set(context, db, id, done)
+        val title = tasks.find { it.id == id }?.title
+        if (done && title != null) scope.launch {
+            snackbar.offerUndo(title) {
+                TaskCompletion.set(context, db, id, false)
+                localTasksChanged(context)
+            }
+        }
+    }
     // One set of verdicts, so the list and a task's screen cannot disagree.
     val now = Instant.now()
     val lastDeadline = tasks.filter { !it.completed }.mapNotNull { it.deadlineEpochMillis }.maxOrNull()
@@ -218,12 +237,16 @@ fun LocalTasksScreen(
 
     Scaffold(
         modifier = Modifier.imePadding(),
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(title = { Text(view.title) }, navigationIcon = {
                 onMenu?.let { IconButton(onClick = it) { Icon(Icons.Default.Menu, contentDescription = "Navigation") } }
             }, actions = {
                 IconButton(onClick = { searching = true }) { Icon(Icons.Default.Search, contentDescription = "Search") }
                 if (!selecting && tasks.any(::here)) TextButton(onClick = { selecting = true }) { Text("Select") }
+                if (!selecting && sweepTasks(tasks.map { it.toSync() }, verdicts, now).isNotEmpty()) {
+                    TextButton(onClick = { sweeping = true }) { Text("Sweep") }
+                }
                 IconButton(onClick = { options = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Options") }
             })
         },
@@ -253,11 +276,11 @@ fun LocalTasksScreen(
             if (change.due == null) move(change, change.changes) else crossing = change
         }
         @Composable
-        fun row(task: OwnedTaskEntity, handle: Modifier = Modifier) = key(task.id) {
+        fun row(task: OwnedTaskEntity, handle: Modifier = Modifier, later: Boolean = false) = key(task.id) {
             val fit = verdicts[task.id]
             val due = task.deadlineEpochMillis?.let(Instant::ofEpochMilli)
             val late = !task.completed && (fit?.short == true || due?.isBefore(now) == true)
-            SwipeRow(handle, onDone = if (task.completed || selecting) null else ({ command { TaskCompletion.set(context, db, task.id, true) } })) {
+            SwipeRow(handle, onDone = if (task.completed || later || selecting) null else ({ setDone(task.id, true) })) {
                 TaskLine(
                     title = task.title,
                     done = task.completed,
@@ -271,14 +294,19 @@ fun LocalTasksScreen(
                     ).joinToString(" · "),
                     warning = fit?.takeIf { !task.completed && (it.short || it.tight) }
                         ?.label(task.id) { id -> tasks.find { it.id == id }?.title },
-                    enabled = !busy,
-                    onToggle = { command { TaskCompletion.set(context, db, task.id, !task.completed) } },
+                    // Work that cannot be started yet cannot be finished either.
+                    enabled = !busy && !later,
+                    onToggle = { setDone(task.id, !task.completed) },
                     onOpen = { editing = task },
                     colour = colourArgb(task.colour),
                     selecting = selecting,
                     selected = task.id in picked,
                     onSelect = { pick(task.id) },
-                    extra = { limits[task.id]?.takeIf { !task.completed }?.let { LimitLine(it, onOpenLimit) } },
+                    extra = {
+                        if (!task.completed && fit?.short == true) {
+                            WaysOutButtons(task.id, limits[task.id], onWay = { way = it }, onBreakDown = { editing = task })
+                        } else limits[task.id]?.takeIf { !task.completed }?.let { LimitLine(it, onOpenLimit) }
+                    },
                 )
             }
         }
@@ -291,6 +319,7 @@ fun LocalTasksScreen(
             contentPadding = PaddingValues(bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item("summary") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                WeekLine(Planned(synced, hours, now, zone, busyTime), verdicts)
                 if (verdicts.isNotEmpty()) {
                     val short = verdicts.values.count { it.short }
                     Text(
@@ -357,7 +386,9 @@ fun LocalTasksScreen(
                             Text(fit.label(task.id) { id -> tasks.find { it.id == id }?.title },
                                 color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                         }
-                        limits[task.id]?.let { LimitLine(it, onOpenLimit) }
+                        if (verdicts[task.id]?.short == true) {
+                            WaysOutButtons(task.id, limits[task.id], onWay = { way = it }, onBreakDown = { editing = task })
+                        }
                         Row {
                             WaitsFor(task.toSync(), synced) { ids -> command { repository.setDependencies(task.id, ids) } }
                             TextButton(enabled = !busy, onClick = { deleting = task }) { Text("Delete") }
@@ -414,7 +445,8 @@ fun LocalTasksScreen(
     }
     if (adding || editing != null) {
         val task = editing
-        val close = { adding = false; editing = null }
+        val close = { adding = false; editing = null; after = null }
+        val follows = tasks.find { it.id == after }
         // The panel shows the task as it is now; the form keeps it as opened.
         val live = tasks.find { it.id == task?.id }
         TaskDrawer(close) {
@@ -423,6 +455,7 @@ fun LocalTasksScreen(
                         { scope.launch { PhoneAsks.send(context, current.id, breakdown = true, estimate = true) }; Unit }
                     },
                     lists = tasks.mapNotNull { it.listName }.distinct().sorted(),
+                    canBreakDown = PhoneCloud.isOn(context),
                     panel = live?.let { current -> @Composable {
                         TaskPanel(current, tasks, now, verdicts[current.id], timers[current.id], block, busy,
                             limit = limits[current.id], onLimit = { adding = false; editing = null; onOpenLimit(it) },
@@ -444,6 +477,7 @@ fun LocalTasksScreen(
                                 override fun setDependencies(ids: List<String>) = command {
                                     repository.setDependencies(current.id, ids)
                                 }
+                                override fun addNext() { after = current.id; editing = null; adding = true }
                                 override fun change(edit: (SyncTask) -> SyncTask) = command {
                                     repository.change(current.id, edit)
                                 }
@@ -463,7 +497,7 @@ fun LocalTasksScreen(
                             extras = {
                                 PhoneBreakdown(current.toSync(), repository)
                             })
-                    } }) { draft ->
+                    } }, follows = follows) { draft ->
                     // The form stays, with what was typed, until the save has worked.
                     command {
                         val inView = view.newList
@@ -472,9 +506,12 @@ fun LocalTasksScreen(
                             given.copy(listName = given.listName?.takeIf(String::isNotBlank) ?: inView)
                         }
                         if (task == null) {
-                            repository.create(draft.title, draft.minutes * 60_000, System.currentTimeMillis(),
+                            val made = repository.create(draft.title, draft.minutes * 60_000, System.currentTimeMillis(),
                                 draft.deadlineEpochMillis, draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed,
                                 options)
+                            // It may have been deleted while the form was open.
+                            after?.takeIf { repository.exists(it) }?.let { repository.setDependencies(made.id, listOf(it)) }
+                            if (draft.breakDown) PhoneAsks.send(context, made.id, breakdown = true)
                         } else {
                             repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
                                 draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, draft.options,
@@ -495,6 +532,19 @@ fun LocalTasksScreen(
             onChange = { move(change, change.withDue(zone)); crossing = null },
             onKeep = { move(change, change.changes); crossing = null },
             onCancel = { crossing = null; putBack++ })
+    }
+    val planned = Planned(tasks.map { it.toSync() }, hours, now, zone, busyTime)
+    if (sweeping) SweepScreen(planned, verdicts, onWay = { way = it }, onClose = { sweeping = false })
+    // After the sweep, so that it opens over it.
+    way?.let { shownWay ->
+        WayDialog(shownWay, planned, onClose = { way = null },
+            onDeadline = { id, deadline -> command { repository.change(id) { it.copy(deadlineEpochMillis = deadline) } } },
+            onDrop = { id -> command {
+                TaskTimers.discard(context, id)
+                Pomodoro.stopped(context, id)
+                repository.delete(id)
+            } },
+            onOpenLimit = { sweeping = false; onOpenLimit(it) })
     }
     portion?.let { task ->
         val started = timers[task.id]

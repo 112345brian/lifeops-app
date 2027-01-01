@@ -97,7 +97,7 @@ Attach files (PDF, images, text, Markdown, LaTeX, CSV, Word `.docx`, `.odt`; 10 
 - The run sees copies of that task's files, alone in a temporary folder, and may only `Read` them. It has no task tools, no web, no context file and no session. Its reply can only become a proposal for that task.
 - It is also sent the task's title, due date and steps, the links and notes, and up to 15 finished pieces of work of the same kind with their real times.
 - Links are stored and shown to Claude as text. Nothing opens them.
-- **Stored unencrypted:** files, links, notes and proposals in `%APPDATA%\LifeOps\tasks` (`attachments` folder and `attachments.json`); on the phone in the app's private storage until sent; in Firestore, where file chunks stay until this computer has them, and links and notes stay among the task changes until the sync key is replaced. Anyone with the sync key, or access to the Firebase project, can read them.
+- **Stored unencrypted:** files, links, notes and proposals in `%APPDATA%\LifeOps\tasks` (`attachments` folder and `attachments.json`); on the phone in the app's private storage until sent; in Firestore, where file chunks stay until this computer has them, and links and notes stay among the task changes until the sync key is replaced. In Firestore they are encrypted with the sync key's secret; with a key made before that, anyone with the key, or access to the Firebase project, can read them.
 - With the computer off, a phone's files wait in Firestore and the request says so after 2 minutes. A request the computer sees within a day is still answered.
 
 ### What it may do

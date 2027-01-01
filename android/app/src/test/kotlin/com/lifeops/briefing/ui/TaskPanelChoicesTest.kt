@@ -40,6 +40,7 @@ class TaskPanelChoicesTest {
 
     private fun idle() {
         // An earlier test can leave Compose's own notifier on a looper that no longer runs.
+        wakeCompose()
         androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
     }

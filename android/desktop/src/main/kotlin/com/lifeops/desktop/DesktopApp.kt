@@ -1,6 +1,8 @@
 package com.lifeops.desktop
 
 import com.lifeops.briefing.scheduling.TimeSpan
+import com.lifeops.briefing.ui.TodayCosts
+import com.lifeops.briefing.ui.TonightBudget
 import com.lifeops.briefing.ai.orderPrompt
 import com.lifeops.briefing.ai.proposeOrder
 import com.lifeops.briefing.ai.provider
@@ -74,6 +76,8 @@ import com.lifeops.briefing.scheduling.todayEvents
 import java.time.ZoneId
 import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.sync.CompletionMove
+import com.lifeops.briefing.sync.EventRequest
+import com.lifeops.briefing.sync.withEventRequests
 import com.lifeops.briefing.sync.withMoves
 import com.lifeops.briefing.data.cadenceLabel
 import com.lifeops.briefing.data.isoLocalDateTime
@@ -83,11 +87,20 @@ import com.lifeops.briefing.withDue
 import java.time.LocalDate
 import com.lifeops.briefing.ui.RoutineCard
 import com.lifeops.briefing.sync.RoutineEdit
+import com.lifeops.briefing.sync.RoutineDef
+import com.lifeops.briefing.sync.RoutineShape
+import com.lifeops.briefing.sync.shape
+import com.lifeops.briefing.sync.withRoutineDefs
+import com.lifeops.briefing.data.SnapshotRoutine
+import androidx.compose.runtime.LaunchedEffect
 import com.lifeops.briefing.scheduling.HourSets
 import com.lifeops.briefing.ui.TodaySummary
 import com.lifeops.briefing.ui.MissingSource
 import com.lifeops.briefing.ui.RowActions
 import com.lifeops.briefing.ui.reasonTaskId
+import com.lifeops.briefing.ui.rankSign
+import com.lifeops.briefing.ui.taskNotes
+import com.lifeops.briefing.scheduling.syncFits
 import com.lifeops.briefing.scheduling.comingUp
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.CoroutineScope
@@ -141,10 +154,23 @@ fun DesktopApp(
     refreshState: RefreshState = RefreshState.Idle,
     /** True while the search box is open. */
     searching: MutableState<Boolean> = remember { mutableStateOf(false) },
+    shortcuts: Shortcuts? = null,
+    /** Routines added or changed here; shown until the phone's data is newer. */
+    routineDefs: List<RoutineDef> = emptyList(),
+    /** A null routine is a new one. */
+    onRoutineDef: ((routine: String?, was: RoutineShape?, shape: RoutineShape) -> Unit)? = null,
+    /** Calendar changes asked for here; shown until the phone's data is newer. */
+    eventRequests: List<EventRequest> = emptyList(),
+    /** Null when the phone cannot be asked, as in a preview. */
+    onEventRequest: ((EventRequest) -> Unit)? = null,
 ) {
+    // Everything below counts an event asked for here as taken time.
+    val state = remember(state, eventRequests) {
+        state.copy(snapshot = state.snapshot?.withEventRequests(eventRequests))
+    }
     val scope = rememberCoroutineScope()
     val ticks = remember { Ticks(scope) }
-    val phone = state.snapshot?.withMoves(completionMoves)
+    val phone = state.snapshot?.withMoves(completionMoves)?.withRoutineDefs(routineDefs)
     // The task tapped on Today, shown when the Tasks page opens.
     var opened by remember { mutableStateOf<String?>(null) }
     // Counts searches answered, so that one shows its task even on the page already open.
@@ -168,14 +194,18 @@ fun DesktopApp(
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                     Spacer(Modifier.height(12.dp))
+                    // Tasks and Calendar offer the same Undo as Today, which draws its own.
+                    val undoable = commands?.let { undoable(it, shared.tasks, ticks) }
+                    if (page == Page.TASKS || page == Page.CALENDAR) UndoLine(ticks)
                     when (page) {
                         Page.TODAY -> TodayPage(state.copy(snapshot = phone), shared.tasks, config.workHours.including(shared.hourSets), completingTaskId,
                             ticks, commands, onComplete, now, suggestion,
-                            onOpenTask = { opened = it; onPage(Page.TASKS) },
-                            onOpenSettings = { onPage(Page.SETTINGS) }.takeUnless { config.canReachFlowSavvy })
-                        Page.TASKS -> key(found) { TasksPage(shared.tasks, commands, config.workHours.including(shared.hourSets),
+                            onOpenTask = { opened = it; onPage(Page.TASKS) }, flowSavvy = config.canReachFlowSavvy)
+                        Page.TASKS -> key(found) { TasksPage(shared.tasks, undoable, config.workHours.including(shared.hourSets),
                             Instant.ofEpochMilli(nowEpochMillis),
-                            state.snapshot?.busyTime().orEmpty(), shared.timers, breakdowns = breakdowns, open = opened,
+                            state.snapshot?.busyTime().orEmpty(), shared.timers, breakdowns = breakdowns, shortcuts = shortcuts,
+                            // A key asking for something else must not reopen the last task from Today.
+                            open = opened.takeUnless { shortcuts?.newWanted == true },
                             view = view, scheduled = { scheduled(it, config.workHours.including(shared.hourSets)) },
                             propose = if (!config.ai.ready) null else ({ listed ->
                                 val at = Instant.now()
@@ -194,8 +224,8 @@ fun DesktopApp(
                                 }
                             }) }
                         Page.CALENDAR -> CalendarPage(shared.tasks, state.snapshot, config.workHours.including(shared.hourSets),
-                            commands, onOpenTask = { opened = it; onPage(Page.TASKS) })
-                        Page.ROUTINES -> phone?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit, onMoveDone) } ?: NothingYet()
+                            undoable, onOpenTask = { opened = it; onPage(Page.TASKS) }, onEventRequest = onEventRequest)
+                        Page.ROUTINES -> phone?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit, onMoveDone, onRoutineDef, shortcuts) } ?: NothingYet()
                         Page.BRIEFING -> DailyBriefingPage(config, shared, phone)
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours,
                             routines = state.snapshot?.routines.orEmpty().map { it.title to it.window },
@@ -205,12 +235,28 @@ fun DesktopApp(
             }
         }
     }
-    if (searching.value) SearchDialog(shared.tasks, onDismiss = { searching.value = false }, onPick = {
-        searching.value = false
+    TaskSearch(shared.tasks, searching, shortcuts) {
         opened = it
         view = TaskView.All
         found++
         onPage(Page.TASKS)
+    }
+}
+
+/** The one task search, opened by the sidebar, Ctrl+K or "/". */
+@Composable
+internal fun TaskSearch(
+    tasks: List<SyncTask>, searching: MutableState<Boolean>, shortcuts: Shortcuts?, onPick: (String) -> Unit,
+) {
+    LaunchedEffect(shortcuts?.searchWanted) {
+        if (shortcuts?.searchWanted == true) {
+            shortcuts.searchWanted = false
+            searching.value = true
+        }
+    }
+    if (searching.value) SearchDialog(tasks, onDismiss = { searching.value = false }, onPick = {
+        searching.value = false
+        onPick(it)
     })
 }
 
@@ -300,8 +346,7 @@ private fun TodayPage(
     state: DesktopState, shared: List<SyncTask>, hours: WorkHours, completingTaskId: String?, ticks: Ticks,
     commands: TaskCommands?, onComplete: ((String) -> Unit)?, now: LocalDateTime, update: String?,
     onOpenTask: (String) -> Unit,
-    /** Null once FlowSavvy is set up. */
-    onOpenSettings: (() -> Unit)?,
+    flowSavvy: Boolean,
 ) {
     var note by remember { mutableStateOf<String?>(null) }
     // With shared tasks on the board every row has a live tick, so say why one did nothing.
@@ -328,26 +373,35 @@ private fun TodayPage(
     fun openTask(id: String) {
         if (shared.any { it.id == id }) onOpenTask(id) else note = open.firstOrNull { it.first == id }?.let { "${it.second} \u00b7 FlowSavvy" }
     }
-    val briefing = state.snapshot?.quietBriefing(now, hours.sets) ?: BriefingState.empty()
+    val summary = state.snapshot?.quietBriefing(now, hours.sets) ?: BriefingState.empty()
+    // The same verdicts the Tasks page works out, so the two cannot disagree.
+    val at = now.atZone(zone).toInstant()
+    val verdicts by computed(shared, hours, state.snapshot, at, initial = null) {
+        syncFits(shared, hours, at, zone, state.snapshot?.busyTime().orEmpty())
+    }
+    val remoteTasks = flowSavvy || state.tasks.tasks.isNotEmpty()
+    val ranked = rankSign(summary.reasons, shared, verdicts.orEmpty(), next.events, remoteTasks, at, zone)
+    val theirs = state.tasks.tasks.map { it.id to it.title }
+    val briefing = summary.copy(reasons = ranked.items
+        .filterNot { reason -> reason.title?.let { reasonTaskId(it, theirs) } in ticks.sending })
     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-        ticks.title?.let { title ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Done: $title", Modifier.weight(1f))
-                TextButton(onClick = ticks::undo) { Text("Undo") }
-            }
-        }
+        UndoLine(ticks)
+        TonightBudget(Modifier.padding(vertical = 4.dp))
         TodaySummary(
             briefing = briefing.copy(notableEvents = state.snapshot?.let {
                 comingUp(it.calendar, now.atZone(zone).toInstant(), zone)
             }.orEmpty()),
             nextTasks = shown,
             notice = "Waiting for the phone's first sync.".takeIf { state.snapshot == null },
+            loading = verdicts == null,
+            oldOverdue = ranked.oldOverdue,
+            notes = taskNotes(shared, verdicts.orEmpty(), now.toLocalDate(), zone),
             completingTaskId = completingTaskId,
             onComplete = complete?.let { ::tick },
             wide = true,
             reasonActions = { reason ->
-                val id = reason.title?.takeIf { reason.domain == "coursework" }?.let { reasonTaskId(it, open) }
+                val id = reason.taskId ?: reason.title?.takeIf { reason.domain == "coursework" }?.let { reasonTaskId(it, open) }
                 if (id == null) RowActions()
                 else RowActions(onDone = complete?.let { { tick(id) } }, onOpen = { openTask(id) })
             },
@@ -355,11 +409,31 @@ private fun TodayPage(
             update = update,
             missing = listOfNotNull(
                 MissingSource("Allow calendar on your phone", null).takeIf { state.snapshot?.calendarOn == false },
-                onOpenSettings?.let { MissingSource("Connect FlowSavvy", it) },
             ),
         )
+        TodayCosts(Modifier.padding(vertical = 4.dp))
     }
 }
+
+@Composable
+private fun UndoLine(ticks: Ticks) {
+    ticks.title?.let { title ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Done: $title", Modifier.weight(1f))
+            TextButton(onClick = ticks::undo) { Text("Undo") }
+        }
+    }
+}
+
+/** [commands] with finishing a task offering to take it back. */
+internal fun undoable(commands: TaskCommands, tasks: List<SyncTask>, ticks: Ticks): TaskCommands =
+    object : TaskCommands by commands {
+        override fun setCompleted(id: String, completed: Boolean) {
+            val title = tasks.find { it.id == id }?.title
+            if (!completed || title == null) return commands.setCompleted(id, completed)
+            ticks.done(title, undo = { commands.setCompleted(id, false) }) { commands.setCompleted(id, true) }
+        }
+    }
 
 /**
  * The last tick and how to take it back. It outlives the Today page, so turning
@@ -446,12 +520,34 @@ private fun RoutinesPage(
     snapshot: PhoneSnapshot, now: LocalDateTime, hours: HourSets,
     edits: Map<String, RoutineEdit>, onEdit: ((String, String, String) -> Unit)?,
     onMove: ((String, LocalDate, LocalDate) -> Unit)?,
+    onDefine: ((String?, RoutineShape?, RoutineShape) -> Unit)?, shortcuts: Shortcuts?,
 ) {
+    // The routine in the form; a null one inside is a new routine.
+    var form by remember { mutableStateOf<Pair<String?, RoutineShape?>?>(null) }
+    fun edit(routine: SnapshotRoutine) { form = routine.id to routine.shape() }
+    LaunchedEffect(shortcuts?.newWanted) {
+        if (shortcuts?.newWanted == true) {
+            shortcuts.newWanted = false
+            if (onDefine != null && form == null) form = null to null
+        }
+    }
+    form?.let { (id, was) ->
+        RoutineForm(was, onDismiss = { form = null }) { shape ->
+            form = null
+            if (shape != was) onDefine?.invoke(id, was, shape)
+        }
+    }
     // The rule script runs on the phone; its answer only holds for the day it was given.
     val rules = snapshot.rules.takeIf {
         isoLocalDateTime(snapshot.exportedAtEpochMillis).take(10) == now.toLocalDate().toString()
     }.orEmpty()
     LazyColumn {
+        if (onDefine != null) item("add") {
+            Row(Modifier.fillMaxWidth()) {
+                Spacer(Modifier.weight(1f))
+                Button(onClick = { form = null to null }) { Text("New routine") }
+            }
+        }
         items(snapshot.openRoutines(now, hours).sortedByDescending { rules[it.id]?.priority ?: 0 }, key = { it.id }) { routine ->
             val rule = rules[routine.id]
             val day = snapshot.routineDay(routine, now, hours)
@@ -467,6 +563,7 @@ private fun RoutinesPage(
                 today = now.toLocalDate(),
                 label = rule?.label,
                 next = rule?.next?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+                onEdit = if (onDefine == null) null else ({ edit(routine) }),
                 onMove = onMove?.let { move -> { from, to -> move(routine.id, from, to) } },
             )
         }
@@ -479,6 +576,8 @@ private fun RoutinesPage(
                     routine.title, hours,
                     edit?.window ?: routine.window.orEmpty(),
                     edit?.notBefore ?: routine.notBefore.orEmpty(),
+                    // Also the way to one whose window is shut.
+                    onOpen = if (onDefine == null) null else ({ edit(routine) }),
                 ) { window, notBefore -> onEdit(routine.id, window, notBefore) }
             }
         }

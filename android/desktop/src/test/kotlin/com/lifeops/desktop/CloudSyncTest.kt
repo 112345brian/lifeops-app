@@ -39,7 +39,7 @@ import java.util.zip.GZIPOutputStream
 import java.io.ByteArrayOutputStream
 
 /** Enough of the Firestore REST API and of firestore.rules, on loopback. */
-private class FakeFirestore {
+internal class FakeFirestore {
     val docs = sortedMapOf<String, JSONObject>()
     var time: Instant = Instant.parse("2027-01-04T09:00:00Z")
     var served = 0
@@ -322,6 +322,22 @@ class CloudSyncTest {
     }
 
     @Test
+    fun `routines made on the computer reach the phone's sync in order`() {
+        val shape = com.lifeops.briefing.sync.RoutineShape("Water", 1, 3, "window", "notify")
+        val made = com.lifeops.briefing.sync.RoutineDef.new("water-1", null, shape, at = 5)
+        val changed = com.lifeops.briefing.sync.RoutineDef.new("water-1", shape, shape.copy(times = 2), at = 6)
+        val computer = DesktopCloud(File(root, "desk"), project = project)
+        computer.defineRoutine(made)
+        computer.defineRoutine(changed)
+        assertEquals(listOf(made, changed), computer.routineDefs())
+        remote().routineDef(made)
+        // Sent again after a lost answer.
+        remote().routineDef(made)
+        remote().routineDef(changed)
+        assertEquals(setOf(made, changed), remote().fetch(null).routineDefs.toSet())
+    }
+
+    @Test
     fun `computer changes and answers are pushed to the phone, work in progress is not`() {
         val pushes = mutableListOf<Boolean>()
         var key = true
@@ -419,7 +435,7 @@ class CloudSyncTest {
         assertNull(cloud.newKey(desk))
         val second = cloud.key()
         assertTrue(first != second)
-        assertEquals(listOf("mark"), fake.docs.keys.filter { first in it }.map { it.substringAfterLast('/') })
+        assertEquals(listOf("mark"), fake.docs.keys.filter { first.substringBefore('.') in it }.map { it.substringAfterLast('/') })
         val fresh = store("fresh")
         fresh.sync(remote(syncKey = second))
         assertEquals(setOf("Mine", "Unread"), fresh.titles())

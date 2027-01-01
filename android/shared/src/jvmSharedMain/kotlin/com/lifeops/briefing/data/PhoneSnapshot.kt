@@ -5,6 +5,7 @@ import com.lifeops.briefing.scheduling.busySpans
 import com.lifeops.briefing.Anchor
 import com.lifeops.briefing.Routine
 import com.lifeops.briefing.availability.RoutineGate
+import com.lifeops.briefing.calendar.CalCalendar
 import com.lifeops.briefing.scheduling.HourSets
 import com.lifeops.briefing.withDue
 import com.lifeops.briefing.RoutineStatus
@@ -35,6 +36,8 @@ data class SnapshotRoutine(
     /** See [RoutineGate]; the effective values when a script sets them. */
     val window: String? = null,
     val notBefore: String? = null,
+    /** "notify" or "schedule_task". */
+    val onDue: String = "notify",
 ) {
     fun gate(sets: HourSets): RoutineGate = RoutineGate(window, RoutineGate.parseTime(notBefore), sets)
 }
@@ -70,6 +73,8 @@ data class PhoneSnapshot(
     val calendarOn: Boolean = true,
     /** Busy time further ahead than [calendar] goes, without saying what it is. */
     val later: List<TimeSpan> = emptyList(),
+    /** The calendars the computer may add events to, by the phone's ids. */
+    val calendars: List<CalCalendar> = emptyList(),
 ) {
     /** All the busy time known, for "is there enough time". */
     fun busyTime(): List<TimeSpan> = mergedSpans(busySpans(calendar) + later)
@@ -123,7 +128,7 @@ data class PhoneSnapshot(
         put("routines", JSONArray(routines.map {
             JSONObject().put("id", it.id).put("title", it.title).put("times", it.timesPerWindow)
                 .put("perDays", it.perDays).put("anchor", it.anchor).putOpt("window", it.window)
-                .putOpt("notBefore", it.notBefore)
+                .putOpt("notBefore", it.notBefore).put("onDue", it.onDue)
         }))
         put("history", JSONArray(history.map {
             JSONObject().put("domain", it.domain).put("at", it.timestampEpochMillis)
@@ -131,7 +136,11 @@ data class PhoneSnapshot(
         put("calendar", JSONArray(calendar.map {
             JSONObject().put("title", it.title).put("start", it.span.start.toEpochMilli())
                 .put("end", it.span.end.toEpochMilli()).put("allDay", it.allDay).put("busy", it.busy)
+                .also { o -> if (it.travelBefore > 0) o.put("travelBefore", it.travelBefore) }
+                .also { o -> if (it.travelAfter > 0) o.put("travelAfter", it.travelAfter) }
+                .putOpt("location", it.location)
         }))
+        put("calendars", JSONArray(calendars.map { JSONObject().put("id", it.id).put("name", it.name) }))
         put("calendarOn", calendarOn)
         put("later", JSONArray(later.map { JSONArray().put(it.start.toEpochMilli()).put(it.end.toEpochMilli()) }))
         put("rules", JSONObject().also { all ->
@@ -158,7 +167,8 @@ data class PhoneSnapshot(
                     SnapshotRoutine(it.getString("id"), it.getString("title"), it.getInt("times"),
                         it.getInt("perDays"), it.getString("anchor"),
                         it.optString("window").takeIf { v -> v.isNotBlank() },
-                        it.optString("notBefore").takeIf { v -> v.isNotBlank() })
+                        it.optString("notBefore").takeIf { v -> v.isNotBlank() },
+                        it.optString("onDue").ifBlank { "notify" })
                 },
                 history = (0 until history.length()).map { history.getJSONObject(it) }.map {
                     SnapshotEvent(it.getString("domain"), it.getLong("at"))
@@ -182,10 +192,17 @@ data class PhoneSnapshot(
                             it.getString("title"),
                             TimeSpan(Instant.ofEpochMilli(it.getLong("start")), Instant.ofEpochMilli(it.getLong("end"))),
                             it.getBoolean("allDay"), it.getBoolean("busy"),
+                            it.optInt("travelBefore"), it.optInt("travelAfter"),
+                            it.optString("location").takeIf { v -> v.isNotBlank() },
                         )
                     }
                 }.orEmpty(),
                 calendarOn = o.optBoolean("calendarOn", true),
+                calendars = o.optJSONArray("calendars")?.let { all ->
+                    (0 until all.length()).map { all.getJSONObject(it) }.map {
+                        CalCalendar(it.getLong("id"), it.getString("name"), writable = true)
+                    }
+                }.orEmpty(),
             )
         }
     }

@@ -5,7 +5,7 @@ import com.lifeops.briefing.data.nextInstance
 import com.lifeops.briefing.scheduling.HourSets
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
-import com.lifeops.briefing.scheduling.bufferChange
+import com.lifeops.briefing.scheduling.bufferDaysChange
 import com.lifeops.briefing.scheduling.hourSets
 import com.lifeops.briefing.scheduling.lockChange
 import com.lifeops.briefing.scheduling.syncFits
@@ -234,7 +234,7 @@ class ParityPlanTest {
     fun `buffer days set when a task turns orange`() {
         val tasks = listOf(task("a", 60, deadline = at("20:00", 30)))
         fun urgency(days: Int?) = plan(
-            tasks, h = if (days == null) hours else hours.copy(sets = hourSets(bufferChange(days))),
+            tasks, h = if (days == null) hours else hours.copy(sets = hourSets(bufferDaysChange(days))),
         ).items.single().urgency
         assertEquals(1, hours.sets.bufferDays)
         assertEquals(Urgency.ON_TIME, urgency(null))

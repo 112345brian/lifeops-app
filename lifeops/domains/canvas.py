@@ -1,6 +1,6 @@
 """Canvas domain: sync newly-unlocked modules into FlowSavvy tasks."""
 import os, datetime, hashlib
-from .. import actions, config, history, state_store
+from .. import actions, config, coursework, history, state_store
 from ..engines.canvas_tasks import classify as _classify, phase_count_for
 from ..engines.canvas_engine import _parse_date
 from ..canvas import extract_text_file_refs
@@ -640,10 +640,12 @@ def _canvas_sync(cv, strip_html, canvas_engine, llm, fs, now, course=None):
             # should delete it too), as opposed to an id that just
             # references something that already existed (e.g. a completed
             # task an ntfy/flowsavvy-sourced log entry points at).
+            # Undo deletes from FlowSavvy, so it is not offered for a LifeOps task.
+            undoable = bool(tid) and not coursework.is_lifeops_id(tid)
             history.append("course_task", source="canvas",
-                           meta={"id": tid, "title": spec["title"], "creates_task": bool(tid)})
+                           meta={"id": tid, "title": spec["title"], "creates_task": undoable})
             actions.log("canvas", "created course task", spec["title"],
-                        item_id=tid, undoable=True)
+                        item_id=tid if undoable else None, undoable=undoable)
             _touch()
         except Exception as e:
             print(f"[canvas] create failed for {spec.get('title','?')}: {e}")

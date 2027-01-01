@@ -36,7 +36,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -64,6 +63,7 @@ import com.lifeops.briefing.status
 import com.lifeops.briefing.pastDayName
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.util.Locale
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -220,7 +220,6 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var id by remember { mutableStateOf(routineId ?: "") }
     var title by remember { mutableStateOf("") }
     var timesPerWindow by remember { mutableStateOf("1") }
     var perDays by remember { mutableStateOf("7") }
@@ -233,15 +232,14 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
     var savedEndAfter by remember { mutableStateOf<Int?>(null) }
     var constraintsJson by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf("") }
-    var advanced by remember { mutableStateOf(false) }
     var loaded by remember { mutableStateOf(routineId == null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
 
     LaunchedEffect(routineId) {
         if (routineId != null) {
             val existing = LifeOpsDatabase.getInstance(context).routineDao().getById(routineId)
             if (existing != null) {
-                id = existing.id
                 title = existing.title
                 timesPerWindow = existing.timesPerWindow.toString()
                 perDays = existing.perDays.toString()
@@ -272,128 +270,93 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                 .verticalScroll(rememberScrollState())
                 .padding(20.dp),
         ) {
-            Row(
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = { Text("Title") },
+                singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(text = "Advanced view", style = MaterialTheme.typography.labelLarge)
-                Switch(
-                    checked = advanced,
-                    onCheckedChange = {
-                        // Both views show the tags.
-                        if (it) constraintsJson = withTags(constraintsJson, tags) else tags = tagsOf(constraintsJson)
-                        advanced = it
-                    },
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = timesPerWindow,
+                    onValueChange = { timesPerWindow = it },
+                    label = { Text("Times") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = perDays,
+                    onValueChange = { perDays = it },
+                    label = { Text("Per days") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
                 )
             }
             Spacer(Modifier.height(12.dp))
-
-            if (!advanced) {
-                OutlinedTextField(
-                    value = id,
-                    onValueChange = { id = it },
-                    label = { Text("Id") },
-                    enabled = routineId == null,
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+            Text(text = "Count", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = anchor == RoutineEntity.ANCHOR_WINDOW,
+                    onClick = { anchor = RoutineEntity.ANCHOR_WINDOW },
+                    label = { Text("In any period") },
                 )
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Title") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                FilterChip(
+                    selected = anchor == RoutineEntity.ANCHOR_SINCE_LAST,
+                    onClick = { anchor = RoutineEntity.ANCHOR_SINCE_LAST },
+                    label = { Text("Since last time") },
                 )
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = tags,
-                    onValueChange = { tags = it },
-                    label = { Text("Tags") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(text = "When due", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = onDue == RoutineEntity.ON_DUE_NOTIFY,
+                    onClick = { onDue = RoutineEntity.ON_DUE_NOTIFY },
+                    label = { Text("Notify me") },
                 )
+                FilterChip(
+                    selected = onDue == RoutineEntity.ON_DUE_SCHEDULE_TASK,
+                    onClick = { onDue = RoutineEntity.ON_DUE_SCHEDULE_TASK },
+                    label = { Text("Schedule a task") },
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            AvailabilityFields(constraintsJson, rememberPlanningHours().sets) { constraintsJson = it }
+            // Built-in routines never end.
+            if (routineId == null || RoutineLog.canDelete(routineId)) {
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
-                        value = timesPerWindow,
-                        onValueChange = { timesPerWindow = it },
-                        label = { Text("Times") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        value = endsOn,
+                        onValueChange = { endsOn = it },
+                        label = { Text("End date") },
+                        placeholder = { Text("YYYY-MM-DD") },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
                     OutlinedTextField(
-                        value = perDays,
-                        onValueChange = { perDays = it },
-                        label = { Text("Per days") },
+                        value = endAfter,
+                        onValueChange = { endAfter = it },
+                        label = { Text("End after") },
+                        placeholder = { Text("Times") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
                 }
-                Spacer(Modifier.height(12.dp))
-                Text(text = "Count", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = anchor == RoutineEntity.ANCHOR_WINDOW,
-                        onClick = { anchor = RoutineEntity.ANCHOR_WINDOW },
-                        label = { Text("In any period") },
-                    )
-                    FilterChip(
-                        selected = anchor == RoutineEntity.ANCHOR_SINCE_LAST,
-                        onClick = { anchor = RoutineEntity.ANCHOR_SINCE_LAST },
-                        label = { Text("Since last time") },
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(text = "When due", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = onDue == RoutineEntity.ON_DUE_NOTIFY,
-                        onClick = { onDue = RoutineEntity.ON_DUE_NOTIFY },
-                        label = { Text("Notify me") },
-                    )
-                    FilterChip(
-                        selected = onDue == RoutineEntity.ON_DUE_SCHEDULE_TASK,
-                        onClick = { onDue = RoutineEntity.ON_DUE_SCHEDULE_TASK },
-                        label = { Text("Schedule a task") },
-                    )
-                }
-                // Built-in routines never end.
-                if (RoutineLog.canDelete(id.trim())) {
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedTextField(
-                            value = endsOn,
-                            onValueChange = { endsOn = it },
-                            label = { Text("End date") },
-                            placeholder = { Text("YYYY-MM-DD") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                        OutlinedTextField(
-                            value = endAfter,
-                            onValueChange = { endAfter = it },
-                            label = { Text("End after") },
-                            placeholder = { Text("Times") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                AvailabilityFields(constraintsJson, rememberPlanningHours().sets) { constraintsJson = it }
-            } else {
-                OutlinedTextField(
-                    value = constraintsJson,
-                    onValueChange = { constraintsJson = it },
-                    label = { Text("constraintsJson") },
-                    modifier = Modifier.fillMaxWidth().height(240.dp),
-                )
             }
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = tags,
+                onValueChange = { tags = it },
+                label = { Text("Tags") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
 
             Spacer(Modifier.height(20.dp))
             Button(
@@ -401,11 +364,11 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                 onClick = {
                     val times = timesPerWindow.toIntOrNull()
                     val days = perDays.toIntOrNull()
-                    if (id.isBlank() || times == null || times < 1 || days == null || days < 1) {
-                        scope.launch { snackbarHostState.showSnackbar("Id, times, and per-days must be valid") }
+                    if ((routineId == null && title.isBlank()) || times == null || times < 1 || days == null || days < 1) {
+                        scope.launch { snackbarHostState.showSnackbar("Title, times, and per-days must be valid") }
                         return@Button
                     }
-                    val ends = RoutineLog.canDelete(id.trim())
+                    val ends = routineId == null || RoutineLog.canDelete(routineId)
                     val lastDay = endsOn.trim().takeIf { ends && it.isNotEmpty() }
                     val count = endAfter.trim().takeIf { ends && it.isNotEmpty() }
                     if (lastDay != null && !isDayFromToday(lastDay)) {
@@ -416,24 +379,23 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                         scope.launch { snackbarHostState.showSnackbar("End after must be 1 or more") }
                         return@Button
                     }
+                    // A second press must not add a second routine.
+                    if (saving) return@Button
+                    saving = true
                     scope.launch {
-                        val dao = LifeOpsDatabase.getInstance(context).routineDao()
-                        if (routineId == null && dao.getById(id.trim()) != null) {
-                            snackbarHostState.showSnackbar("That id is already used")
-                            return@launch
-                        }
+                        val db = LifeOpsDatabase.getInstance(context)
+                        val id = routineId ?: newRoutineId(db, title)
                         // The new routine is not the removed one.
-                        if (routineId == null) RoutineRemoval.forget(context, id.trim())
-                        dao.upsert(
+                        if (routineId == null) RoutineRemoval.forget(context, id)
+                        db.routineDao().upsert(
                             RoutineEntity(
-                                id = id.trim(),
-                                title = title.ifBlank { id.trim() },
+                                id = id,
+                                title = title.trim().ifBlank { id },
                                 timesPerWindow = times,
                                 perDays = days,
                                 anchor = anchor,
                                 onDue = onDue,
-                                constraintsJson = (if (advanced) constraintsJson else withTags(constraintsJson, tags))
-                                    .ifBlank { null },
+                                constraintsJson = withTags(constraintsJson, tags).ifBlank { null },
                                 endsOn = lastDay,
                                 endAfter = count?.toInt(),
                                 // An unchanged limit keeps counting from where it did.
@@ -487,6 +449,19 @@ private suspend fun removeRoutine(context: Context, id: String) {
             RoutineSwitch.set(context, db, id, on = false)
         }
     }
+}
+
+/** A new routine's id, made from its title. One that a routine has, or had and left
+ * history under, is passed over. Never holds "_", which marks a routine's skips. */
+internal suspend fun newRoutineId(db: LifeOpsDatabase, title: String): String {
+    val words = title.lowercase(Locale.ROOT).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+    val base = words.joinToString("-").take(40).trimEnd('-').ifEmpty { "routine" }
+    suspend fun used(id: String) = RoutineDefaults.isBuiltIn(id) || db.routineDao().getById(id) != null ||
+        db.historyEventDao().getForDomain(id).isNotEmpty() || db.historyEventDao().getForDomain("${id}_skip").isNotEmpty()
+    var id = base
+    var next = 2
+    while (used(id)) id = "$base-${next++}"
+    return id
 }
 
 /** Whether [text] is a date that has not passed. */

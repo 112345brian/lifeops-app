@@ -1,6 +1,7 @@
 package com.lifeops.briefing.scheduling
 
 import com.lifeops.briefing.DEFAULT_ESTIMATE_MILLIS
+import com.lifeops.briefing.MAX_BUFFER_MINUTES
 import com.lifeops.briefing.availability.Span
 import com.lifeops.briefing.availability.WeeklyWindows
 import java.io.InputStream
@@ -22,6 +23,7 @@ import java.util.Locale
  * key/value pairs so two devices can change different things at once:
  *
  *   default                 set id
+ *   buffer                  minutes kept free before and after a new task
  *   list:<list name>        set id, several as "a,b", or "any"
  *   off:<date>              "1": no time at all that day
  *   lockStarted             "1": a change leaves started time blocks in place
@@ -124,6 +126,8 @@ data class HourSets(
     val lockStarted: Boolean = false,
     /** A task that finishes within this many days of its due time is shown as close. */
     val bufferDays: Int = DEFAULT_BUFFER_DAYS,
+    /** Minutes before and after a new task, as chosen in Settings. */
+    val bufferMinutes: Int = 0,
 ) {
     val defaultEstimate: Long get() = estimateMinutes?.let { it * 60_000 } ?: DEFAULT_ESTIMATE_MILLIS
     fun byId(id: String?): HourSet? = sets.firstOrNull { it.id == id }
@@ -268,6 +272,7 @@ fun hourSets(values: Map<String, String>): HourSets {
     var prefer = Prefer.PRIORITY
     var lockStarted = false
     var bufferDays = DEFAULT_BUFFER_DAYS
+    var buffer = 0
     var maxEveryDay: Duration? = null
     val maxByDay = mutableMapOf<DayOfWeek, Duration>()
     val files = mutableMapOf<String, String>()
@@ -279,9 +284,10 @@ fun hourSets(values: Map<String, String>): HourSets {
         when {
             key == "default" -> default = value
             key == ESTIMATE_KEY -> estimate = value.toLongOrNull()?.takeIf { it in 5..1440 }
+            key == BUFFER_KEY -> buffer = value.toIntOrNull()?.takeIf { it in 0..MAX_BUFFER_MINUTES } ?: 0
             key == "max" -> maxEveryDay = minutes(value)
             key == LOCK_KEY -> lockStarted = value == "1"
-            key == BUFFER_KEY -> bufferDays = value.toIntOrNull()?.takeIf { it in 0..MAX_BUFFER_DAYS } ?: bufferDays
+            key == BUFFER_DAYS_KEY -> bufferDays = value.toIntOrNull()?.takeIf { it in 0..MAX_BUFFER_DAYS } ?: bufferDays
             key == PREFER_KEY -> prefer = Prefer.entries.firstOrNull { it.key == value } ?: prefer
             key.startsWith("max:") -> {
                 val day = key.removePrefix("max:").toIntOrNull()?.takeIf { it in 1..7 } ?: continue
@@ -315,7 +321,7 @@ fun hourSets(values: Map<String, String>): HourSets {
     }
         .sortedWith(compareBy<HourSet> { it.name.lowercase() }.thenBy { it.id })
     return HourSets(sets, default, lists, daysOff, maxEveryDay, maxByDay, estimateMinutes = estimate, prefer = prefer,
-        lockStarted = lockStarted, bufferDays = bufferDays)
+        lockStarted = lockStarted, bufferDays = bufferDays, bufferMinutes = buffer)
 }
 
 /* Changes, as the keys to write. */
@@ -382,10 +388,12 @@ const val PREFER_KEY = "prefer"
 fun preferChange(prefer: Prefer) = mapOf(PREFER_KEY to prefer.key)
 const val LOCK_KEY = "lockStarted"
 fun lockChange(on: Boolean) = mapOf(LOCK_KEY to if (on) "1" else "")
-const val BUFFER_KEY = "buffer"
+const val BUFFER_DAYS_KEY = "bufferDays"
 const val DEFAULT_BUFFER_DAYS = 1
 const val MAX_BUFFER_DAYS = 30
-fun bufferChange(days: Int) = mapOf(BUFFER_KEY to "${days.coerceIn(0, MAX_BUFFER_DAYS)}")
+fun bufferDaysChange(days: Int) = mapOf(BUFFER_DAYS_KEY to "${days.coerceIn(0, MAX_BUFFER_DAYS)}")
+const val BUFFER_KEY = "buffer"
+fun bufferChange(minutes: Int) = mapOf(BUFFER_KEY to "$minutes")
 
 /** [id] is a set id or several ("@a,@b"); null or blank follows the default, [ANY_TIME] is any time. */
 fun listChange(list: String, id: String?) = mapOf(

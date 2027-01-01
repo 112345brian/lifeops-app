@@ -30,6 +30,12 @@ data class CalEvent(
     val colour: Int? = null,
     val editable: Boolean = false,
     val repeats: Boolean = false,
+    /** Minutes, kept by the app beside the event. */
+    val travelBefore: Int = 0,
+    val travelAfter: Int = 0,
+    val location: String? = null,
+    /** What the app's own notes on the event are filed under; the same for every occurrence. */
+    val noteKey: String = "",
 )
 
 data class CalCalendar(val id: Long, val name: String, val writable: Boolean, val colour: Int? = null)
@@ -261,7 +267,7 @@ fun calendarPlan(
         ?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } ?: today
     val end = maxOf(through, minOf(lastDue, today.plusDays(MAX_DAYS)), today.plusDays(13))
         .coerceAtMost(today.plusDays(MAX_DAYS))
-    val eventBusy = busySpans(events.map { CalendarEvent(it.title, it.span, it.allDay, it.busy) })
+    val eventBusy = busySpans(events.map { CalendarEvent(it.title, it.span, it.allDay, it.busy, it.travelBefore, it.travelAfter) })
     val days = planDays(
         tasks, eventBusy, hours, now, end, zone, maxOf(through, today).plusDays(1).atStartOfDay(zone).toInstant(),
         kept,

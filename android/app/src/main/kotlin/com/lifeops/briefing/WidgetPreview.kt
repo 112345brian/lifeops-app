@@ -112,19 +112,21 @@ internal fun WidgetPreview(
                 color = PREVIEW_ON_BG_DIM, fontSize = 10.sp,
             )
         }
-        if (plan.showBadge) Row(
+        if (plan.showBadge && !previewState.attentionState.equals("ok", ignoreCase = true)) Row(
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Signboard.Yellow)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "${previewState.attentionSymbol ?: "●"} ${previewState.attentionLabel ?: "OK"}",
+                text = "${previewState.attentionSymbol ?: "●"} ${previewState.attentionLabel.orEmpty()}",
                 color = Signboard.Charcoal, fontWeight = FontWeight.Black, fontSize = (17 * scale).sp,
             )
             if (plan.dotsInline && previewState.reasons.isNotEmpty()) {
                 Spacer(modifier = Modifier.width((8 * scale).dp))
                 PreviewSeverityDots(previewState.reasons, scale)
             }
+            Spacer(modifier = Modifier.weight(1f))
+            Text("+", color = Signboard.Charcoal, fontWeight = FontWeight.Black, fontSize = (22 * scale).sp)
         }
 
         for (group in plan.groups) {
@@ -240,6 +242,8 @@ internal fun ComboGridPreview(
                         color = PREVIEW_ON_BG, fontWeight = FontWeight.Bold,
                         fontSize = (COMBO_TILE_VALUE_SP * scale).sp, maxLines = 1,
                     )
+                    Spacer(modifier = Modifier.weight(1f))
+                    Text("+", color = PREVIEW_ON_BG, fontWeight = FontWeight.Black, fontSize = (22 * scale).sp)
                 }
             }
         } else {

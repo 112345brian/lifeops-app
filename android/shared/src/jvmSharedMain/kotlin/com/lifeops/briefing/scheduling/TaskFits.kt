@@ -96,8 +96,13 @@ fun syncLimits(
     return shortLimits(owed, now, hours, zone, busy, capacity)
 }
 
+/** The coming days' load over the open tasks; see [dayLoads]. */
+fun syncDayLoads(
+    tasks: List<SyncTask>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan> = emptyList(),
+): List<DayLoad> = dayLoads(owedTasks(tasks, ignoredIds(tasks, busy, hours, now, zone)), now, hours, zone, busy)
+
 /** Every open task that takes time; one without a deadline is owed at no time. */
-private fun owedTasks(tasks: List<SyncTask>, ignored: Set<String>): List<Due> {
+internal fun owedTasks(tasks: List<SyncTask>, ignored: Set<String>): List<Due> {
     val waiting = waitingOn(tasks)
     val unplanned = tasks.filter { it.id in ignored || isInbox(it.listName) }.mapTo(mutableSetOf()) { it.id }
     return tasks.filter { it.remainingDurationMillis > 0 && it.id !in unplanned }.map { task ->

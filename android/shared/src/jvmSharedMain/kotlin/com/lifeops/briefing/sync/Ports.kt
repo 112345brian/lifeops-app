@@ -21,6 +21,10 @@ class Fetched(
     val notes: List<Attachment> = emptyList(),
     /** Completions moved to another day on the computer; only the phone acts on them. */
     val completionMoves: List<CompletionMove> = emptyList(),
+    /** Routines added or changed on the computer; only the phone acts on them. */
+    val routineDefs: List<RoutineDef> = emptyList(),
+    /** Calendar changes asked for on the computer; only the phone acts on them. */
+    val eventRequests: List<EventRequest> = emptyList(),
 )
 
 /** Where operations are shared. Every call throws [IOException] on failure. */

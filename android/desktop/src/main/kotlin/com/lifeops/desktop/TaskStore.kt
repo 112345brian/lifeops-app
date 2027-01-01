@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.sync.costOp
+import com.lifeops.briefing.sync.costValues
 import com.lifeops.briefing.withTotal
 import com.lifeops.briefing.scheduling.ESTIMATE_KEY
 import com.lifeops.briefing.tasks.cleanTitle
@@ -14,11 +16,13 @@ import com.lifeops.briefing.availability.requireCanFinish
 import com.lifeops.briefing.data.withLead
 import com.lifeops.briefing.addLogEntry
 import com.lifeops.briefing.cleanKind
+import com.lifeops.briefing.cleanNotes
 import com.lifeops.briefing.cleanPart
 import com.lifeops.briefing.lastSession
 import com.lifeops.briefing.items
 import com.lifeops.briefing.replan
 import com.lifeops.briefing.toPastTask
+import com.lifeops.briefing.suggestDuration
 import com.lifeops.briefing.withItem
 import com.lifeops.briefing.withDetails
 import com.lifeops.briefing.logEntries
@@ -75,6 +79,8 @@ data class TaskList(
     val hourSets: HourSets = HourSets(),
     /** The synced settings as stored; the taste choices are among them. */
     val stored: Map<String, String> = emptyMap(),
+    /** Planned costs shared with the phone, as stored. */
+    val costs: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -176,9 +182,10 @@ class TaskStore(
         recurrenceJson: String? = null, availableFrom: String? = null, listName: String? = null, hours: String? = null,
         extras: TaskExtras = TaskExtras(),
         waitsFor: List<String> = emptyList(),
+        id: String = "local:${UUID.randomUUID()}",
+        notes: String? = null,
     ): SyncTask {
         val name = cleanTitle(title)
-        val id = "local:${UUID.randomUUID()}"
         val from = parseAvailable(availableFrom, zone)
         val deadline = parseDue(due, zone)
         val repeat = extras.repeat.let { if (it == null) recurrenceJson else repeatFor(it, null, null, deadline, zone) }
@@ -193,15 +200,26 @@ class TaskStore(
             listName = cleanList(listName),
             hoursSpec = hourSets().spec(extras.hours ?: hours),
             estimateGuessed = minutes == null,
+            bufferBeforeMinutes = hourSets().bufferMinutes,
+            bufferAfterMinutes = hourSets().bufferMinutes,
+            notes = cleanNotes(notes),
         ).withExtras(extras)
         val saved = change { tasks ->
+            val past = tasks.map { it.toPastTask() }
+            val sort = if (kind == null) suggestKind(name, past)?.kind else cleanKind(kind)
             tasks + task.copy(
-                kind = if (kind == null) suggestKind(name, tasks.map { it.toPastTask() })?.kind else cleanKind(kind),
-                dependenciesJson = checkedDependencies(id, waitsFor, dependencyLinks(tasks)),
+                kind = sort,
+                estimatedDurationMillis = if (minutes == null) suggestDuration(name, sort, past).millis
+                    else task.estimatedDurationMillis,
+                dependenciesJson = checkedDependencies(id, (waitsFor + extras.waitsFor).distinct(), dependencyLinks(tasks)),
             )
         }
         return saved.tasks.first { it.id == id }
     }
+
+    /** Whether [id] was ever deleted; such an id cannot be added again. */
+    fun wasDeleted(id: String): Boolean =
+        locked { TaskSyncState.load(stateFile).log.any { it.id == id && it.set == null } }
 
     /** Null leaves a field as it is; a blank [due] or [kind] removes it. */
     fun edit(
@@ -413,7 +431,20 @@ class TaskStore(
         // Reading is not a reason to rewrite the only copy.
         if (state != loaded || !stateFile.exists()) state.save(stateFile)
         TaskList(materialize(state.log), hourSets = setsOf(state),
-            stored = hourValues(state.log).mapValues { it.value.value })
+            stored = hourValues(state.log).mapValues { it.value.value },
+            costs = costValues(state.log).mapValues { it.value.value })
+    }
+
+    /** A change to the planned costs; only what differs is written. */
+    fun changeCosts(changes: Map<String, String>) {
+        locked {
+            val state = TaskSyncState.load(stateFile)
+            val known = costValues(state.log)
+            val ops = changes.filter { (key, value) -> (known[key]?.value ?: "") != value }.map { (key, value) ->
+                costOp(state.device, maxOf(now(), (known[key]?.at ?: 0) + 1), key, value)
+            }
+            if (ops.isNotEmpty()) state.merge(ops).save(stateFile)
+        }
     }
 
     /** A change to the steps, items or whose estimate counts. */

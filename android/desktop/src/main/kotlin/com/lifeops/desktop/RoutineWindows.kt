@@ -1,6 +1,7 @@
 package com.lifeops.desktop
 
 import com.lifeops.briefing.ui.HourChips
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,7 +29,8 @@ import java.time.LocalTime
 /** One routine's window and start date, changed here and applied on the phone. */
 @Composable
 internal fun RoutineWindowRow(
-    title: String, sets: HourSets, window: String, notBefore: String, onSave: (String, String) -> Unit,
+    title: String, sets: HourSets, window: String, notBefore: String, onOpen: (() -> Unit)? = null,
+    onSave: (String, String) -> Unit,
 ) {
     var editing by remember { mutableStateOf(false) }
     var typedWindow by remember(window, editing) { mutableStateOf(window) }
@@ -36,7 +38,8 @@ internal fun RoutineWindowRow(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(title, if (onOpen == null) Modifier else Modifier.clickable(onClickLabel = "Edit $title", onClick = onOpen),
+                    style = MaterialTheme.typography.titleSmall)
                 // Sets that are all gone restrict nothing.
                 val shown = if (namesSets(window)) sets.picked(window).joinToString(", ") { it.name } else window
                 Text(listOf(shown.ifBlank { "Any time" }, notBefore.replace('T', ' ')).filter { it.isNotBlank() }

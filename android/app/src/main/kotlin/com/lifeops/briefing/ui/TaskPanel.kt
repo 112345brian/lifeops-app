@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,7 +36,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** What can be done with a task from its edit screen. */
+/** What can be done with a task from its screen. */
 internal interface TaskPanelActions {
     fun start()
     fun stop()
@@ -43,12 +46,14 @@ internal interface TaskPanelActions {
     /** The next Pomodoro block, after a break. */
     fun nextBlock()
     fun setDependencies(ids: List<String>)
+    /** Adds a task that waits for this one. */
+    fun addNext()
     fun change(edit: (SyncTask) -> SyncTask)
     fun finishItem(item: String)
     fun undoBreakdown()
 }
 
-/** Where a task stands and what can be done with it, above its form.
+/** Where a task stands and what can be done with it: the verdict, Done, Start and the steps.
  * [extras] is what needs the phone: attachments. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -64,6 +69,8 @@ internal fun TaskPanel(
     actions: TaskPanelActions,
     limit: Limit? = null,
     onLimit: (Limit) -> Unit = {},
+    /** Ways to fix a task that does not fit, under its verdict. */
+    waysOut: @Composable () -> Unit = {},
     extras: @Composable () -> Unit = {},
 ) {
     val zone = ZoneId.systemDefault()
@@ -77,6 +84,12 @@ internal fun TaskPanel(
     // Not yet available, or waiting for another task: it can be changed but not worked on.
     val later = !done && !task.isAvailable(now.toEpochMilli(), waiting)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        fit?.let {
+            Text(it.label(task.id) { id -> tasks.find { t -> t.id == id }?.title }, style = MaterialTheme.typography.titleMedium,
+                color = if (it.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+        }
+        limit?.let { LimitLine(it, onLimit) }
+        waysOut()
         Text(if (done) "Done" else leftLabel(task.estimatedDurationMillis, task.spentDurationMillis, task.remainingDurationMillis),
             style = MaterialTheme.typography.bodySmall)
         if (isLingering(task.deadlineEpochMillis, task.earliestStartEpochMillis, done, now.toEpochMilli())) {
@@ -103,29 +116,28 @@ internal fun TaskPanel(
                 Text(waitingWords(ids) { id -> tasks.find { it.id == id }?.title }, style = MaterialTheme.typography.bodySmall)
             }
         }
-        fit?.let {
-            Text(it.label(task.id) { id -> tasks.find { t -> t.id == id }?.title }, style = MaterialTheme.typography.titleSmall,
-                color = if (it.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-        }
-        limit?.let { LimitLine(it, onLimit) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!later) {
                 if (started != null) {
-                    TextButton(enabled = !busy, onClick = actions::stop) { Text("Stop") }
-                    TextButton(enabled = !busy, onClick = actions::partDone) { Text("Part done") }
+                    OutlinedButton(enabled = !busy, onClick = actions::stop) { Text("Stop") }
+                    OutlinedButton(enabled = !busy, onClick = actions::partDone) { Text("Part done") }
                 } else if (!done) {
-                    TextButton(enabled = !busy, onClick = actions::start) { Text("Start") }
+                    OutlinedButton(enabled = !busy, onClick = actions::start) { Text("Start") }
                 }
                 if (started == null && lastSession(task.spentJson) != null) {
                     TextButton(enabled = !busy, onClick = actions::fixTime) { Text("Fix time") }
                 }
                 if (!done) TextButton(enabled = !busy, onClick = actions::log15) { Text("Log 15 min") }
             }
-            if (!done) WaitsFor(shared, synced, actions::setDependencies)
         }
+        TaskCostRow(shared)
         TaskBreakdown(shared, learning.plan(shared), change = actions::change, finish = actions::finishItem,
             unbreak = actions::undoBreakdown)
         // Files and notes can be added before the task can be started.
         if (!done) extras()
+        if (!done) Row {
+            WaitsFor(shared, synced, actions::setDependencies)
+            TextButton(onClick = actions::addNext) { Text("Add next") }
+        }
     }
 }

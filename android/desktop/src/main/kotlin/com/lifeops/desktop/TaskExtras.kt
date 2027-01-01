@@ -35,6 +35,10 @@ data class TaskExtras(
     val pins: String? = null,
     /** Chosen from the form's menu or checkbox; [TaskStore.edit] carries it out. */
     val action: FormAction? = null,
+    /** A new task the user asked to have broken down. */
+    val breakDown: Boolean = false,
+    /** What a new task waits for. */
+    val waitsFor: List<String> = emptyList(),
 ) {
     /** What differs from [was]; details are taken one by one onto those of [current]. */
     internal fun changedFrom(was: TaskExtras, current: SyncTask?): TaskExtras {

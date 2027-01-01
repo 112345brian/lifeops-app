@@ -10,10 +10,12 @@ import com.lifeops.briefing.calendar.CalFilter
 import com.lifeops.briefing.calendar.CalView
 import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.scheduling.WorkHours
+import com.lifeops.briefing.sync.EventRequest
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.ui.CalendarBoard
 import com.lifeops.briefing.ui.CalendarHost
 import com.lifeops.briefing.ui.CalendarSettings
+import com.lifeops.briefing.ui.EventWrites
 import java.util.prefs.Preferences
 
 private fun prefs() = Preferences.userRoot().node("lifeops/calendar")
@@ -35,9 +37,12 @@ private fun save(settings: CalendarSettings) = prefs().run {
     putBoolean("showDone", settings.filter.showDone)
 }
 
-/** The phone's events as it last sent them: shown, and never changed from here. */
+/** The phone's events as it last sent them: shown, never moved from here. */
 internal fun snapshotEvents(snapshot: PhoneSnapshot?): List<CalEvent> = snapshot?.calendar.orEmpty()
-    .mapIndexed { i, event -> CalEvent("phone$i", 0, event.title, event.span, event.allDay, event.busy) }
+    .mapIndexed { i, event -> CalEvent(
+        "phone$i", 0, event.title, event.span, event.allDay, event.busy,
+        travelBefore = event.travelBefore, travelAfter = event.travelAfter, location = event.location,
+    ) }
 
 /** Null [commands]: nothing can be changed, as in a preview. */
 @Composable
@@ -47,6 +52,7 @@ fun CalendarPage(
     hours: WorkHours,
     commands: TaskCommands?,
     onOpenTask: (String) -> Unit,
+    onEventRequest: ((EventRequest) -> Unit)? = null,
 ) {
     var settings by remember { mutableStateOf(loadSettings()) }
     val events = remember(snapshot) { snapshotEvents(snapshot) }
@@ -56,6 +62,15 @@ fun CalendarPage(
         addTask = { title, minutes, locked -> commands?.addAt(title, minutes, locked) },
         openTask = onOpenTask,
         deleteTask = commands?.let { it::delete },
+        // The phone does the writing; only once it has named calendars it may add to.
+        events = onEventRequest?.takeIf { !snapshot?.calendars.isNullOrEmpty() }?.let { ask ->
+            EventWrites(
+                snapshot!!.calendars,
+                move = { _, _ -> },
+                add = { calendar, event -> ask(EventRequest.add(calendar, event)) },
+                travel = { event, before, after -> ask(EventRequest.travel(event.title, event.span, before, after)) },
+            )
+        },
     )
     CalendarBoard(
         tasks, events, hours, emptyList(), host, settings,

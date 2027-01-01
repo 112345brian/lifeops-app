@@ -20,6 +20,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.graphics.Color
 import android.os.Bundle
@@ -44,11 +46,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.ui.res.painterResource
+import com.lifeops.briefing.R
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import com.lifeops.briefing.FirstRun
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -73,6 +83,13 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 private const val WHILE_VISIBLE_MS = 30_000L
+
+private const val EXTRA_TASK = "com.lifeops.briefing.TASK"
+
+/** Opens one task's screen, over whatever the app was showing. */
+internal fun openTaskIntent(context: Context, id: String): Intent = Intent(context, MainActivity::class.java)
+    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+    .putExtra(EXTRA_TASK, id)
 
 /**
  * The app's new single-Activity entry point, replacing SettingsActivity as
@@ -119,6 +136,8 @@ class MainActivity : ComponentActivity() {
         ThemePref.load(this)
         com.lifeops.briefing.Reminders.requestPermissionOnce(this)
         syncTasksWhileOpen()
+        // Only when first opened: a rotation keeps the screen it is on.
+        val open = if (savedInstanceState == null) intent?.getStringExtra(EXTRA_TASK) else null
         setContent {
             val dark = ThemePref.isDark()
             // The system bar icons follow the chosen theme, not only the system's.
@@ -127,7 +146,18 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
             LifeOpsTheme(darkTheme = dark) {
-                LifeOpsApp()
+                val context = LocalContext.current
+                // Only a first start has to make the database before it knows.
+                val made = remember { getDatabasePath(LifeOpsDatabase.DATABASE_NAME).exists() }
+                var setup by remember { mutableStateOf(if (made) FirstRun.pending(context) else null) }
+                LaunchedEffect(Unit) {
+                    if (setup == null) setup = withContext(Dispatchers.IO) { FirstRun.pending(context.applicationContext) }
+                }
+                when (setup) {
+                    true -> SetupScreen { setup = false }
+                    false -> ProvidePhoneCosts { LifeOpsApp(open) }
+                    null -> {}
+                }
             }
         }
     }
@@ -144,7 +174,7 @@ private enum class TopLevelDestination(val route: String, val label: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LifeOpsApp() {
+private fun LifeOpsApp(open: String?) {
     val navController = rememberNavController()
     // Where the setting behind a "short" verdict is.
     val openLimit = { limit: Limit ->
@@ -184,12 +214,15 @@ private fun LifeOpsApp() {
             modifier = Modifier.padding(padding).consumeWindowInsets(padding),
         ) {
             composable(TopLevelDestination.TODAY.route) {
-                TodayScreen(
-                    onOpenTask = { id -> navController.navigate("task/${Uri.encode(id)}") },
-                    onOpenRoutine = { id -> navController.navigate("routines/edit/${Uri.encode(id)}") },
-                    onOpenSettings = { navController.navigate(TopLevelDestination.SYSTEM.route) },
-                    onOpenSystem = { navController.navigate("diagnostics") },
-                )
+                Box(Modifier.fillMaxSize()) {
+                    TodayScreen(
+                        onOpenTask = { id -> navController.navigate("task/${Uri.encode(id)}") },
+                        onOpenRoutine = { id -> navController.navigate("routines/edit/${Uri.encode(id)}") },
+                        onOpenSettings = { navController.navigate(TopLevelDestination.SYSTEM.route) },
+                        onOpenSystem = { navController.navigate("diagnostics") },
+                    )
+                    MicButton(Modifier.align(Alignment.BottomEnd).padding(16.dp))
+                }
             }
             composable("hours/{at}", arguments = listOf(navArgument("at") { type = NavType.StringType })) { entry ->
                 val context = LocalContext.current
@@ -202,7 +235,11 @@ private fun LifeOpsApp() {
                 LocalTasksScreen(open = entry.arguments?.getString("taskId"), onOpenLimit = openLimit, onMenu = openDrawer)
             }
             composable(TopLevelDestination.TASKS.route) {
-                LocalTasksScreen(onOpenLimit = openLimit, view = view, onMenu = openDrawer)
+                Box(Modifier.fillMaxSize()) {
+                    LocalTasksScreen(onOpenLimit = openLimit, view = view, onMenu = openDrawer)
+                    // Centred above the screen's own add button.
+                    MicButton(Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 84.dp))
+                }
             }
             composable(TopLevelDestination.CALENDAR.route) {
                 CalendarScreen(onOpenTask = { id -> navController.navigate("task/${Uri.encode(id)}") })
@@ -236,7 +273,21 @@ private fun LifeOpsApp() {
             }
             composable("rules") { RulesScreen() }
         }
+        LaunchedEffect(Unit) {
+            if (open != null) navController.navigate("task/${Uri.encode(open)}")
+        }
     }
+    }
+}
+
+/** One press and the app is listening. */
+@Composable
+private fun MicButton(modifier: Modifier) {
+    val context = LocalContext.current
+    SmallFloatingActionButton(onClick = { context.startActivity(Intent(context, VoiceActivity::class.java)) },
+        modifier = modifier, containerColor = androidx.compose.material3.MaterialTheme.colorScheme.primary,
+        contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onPrimary) {
+        Icon(painterResource(R.drawable.ic_mic), contentDescription = "Speak")
     }
 }
 

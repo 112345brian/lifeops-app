@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
@@ -34,7 +35,9 @@ class TaskEditScreenTest {
         override fun add(title: String, minutes: Long?, due: String, priority: Int, kind: String,
             recurrenceJson: String?, availableFrom: String, listName: String, extras: TaskExtras) = Unit
         override fun edit(id: String, title: String, minutes: Long?, due: String, priority: Int, kind: String,
-            availableFrom: String?, listName: String, extras: TaskExtras) { calls += "edit $id from=$availableFrom" }
+            availableFrom: String?, listName: String, extras: TaskExtras) {
+            calls += if (extras.action == com.lifeops.desktop.FormAction.DELETE) "delete $id" else "edit $id from=$availableFrom"
+        }
         override fun setCompleted(id: String, completed: Boolean) { calls += "completed $id $completed" }
         override fun delete(id: String) { calls += "delete $id" }
         override fun logTime(id: String, minutes: Long) { calls += "log $id $minutes" }
@@ -71,9 +74,27 @@ class TaskEditScreenTest {
         } }
         press("Laundry")
         onNodeWithText("Save").assertExists()
+        onNodeWithContentDescription("Done").assertExists()
         onNodeWithText("Mark done").assertDoesNotExist()
         onNodeWithText("Delete").assertDoesNotExist()
         onNodeWithText("Edit").assertDoesNotExist()
+        fun delete() {
+            onNodeWithContentDescription("More actions").performClick()
+            waitForIdle()
+            onNodeWithText("Delete task").performClick()
+            waitForIdle()
+        }
+        delete()
+        // The confirmation, over the form.
+        onNodeWithText("Keep").performClick()
+        waitForIdle()
+        assertEquals(emptyList<String>(), calls)
+        delete()
+        onNodeWithText("Delete this task?").assertExists()
+        onNodeWithText("Delete").performClick()
+        waitForIdle()
+        assertEquals(listOf("delete local:1"), calls)
+        onNodeWithText("Save").assertDoesNotExist()
     }
 
     @Test
@@ -113,7 +134,7 @@ class TaskEditScreenTest {
     @Test
     fun `a task not yet available can be made available but not worked on`() = runComposeUiTest {
         setContent { PlanInline { Panel(task.copy(earliestStartEpochMillis = millis + 86_400_000)) } }
-        onNodeWithText("Mark done").assertDoesNotExist()
+        onNodeWithText("Done").assertDoesNotExist()
         onNodeWithText("Start").assertDoesNotExist()
         press("Available now")
         assertEquals(listOf("edit local:1 from="), calls)

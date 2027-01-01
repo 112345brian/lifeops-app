@@ -71,12 +71,15 @@ import androidx.compose.material3.TimeInput
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
@@ -89,6 +92,11 @@ import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.details
 import com.lifeops.briefing.durationWords
 import com.lifeops.briefing.learnedEstimate
+import com.lifeops.briefing.suggestDuration
+import com.lifeops.briefing.Field
+import com.lifeops.briefing.Filled
+import com.lifeops.briefing.suggestDetails
+import com.lifeops.briefing.ui.SuggestionChips
 import com.lifeops.briefing.partsLabel
 import com.lifeops.briefing.scheduling.HourSets
 import com.lifeops.briefing.scheduling.label
@@ -137,6 +145,10 @@ internal fun TaskForm(
     spark: (() -> Unit)? = null,
     /** Where the calendar has a task now, for turning auto-schedule off. */
     scheduled: (String) -> List<TimeSpan> = { emptyList() },
+    /** Whether a new task can be sent to be broken down. */
+    canBreakDown: Boolean = false,
+    /** For a new task: the one it waits for. It starts in the same list and hours. */
+    follows: SyncTask? = null,
     onSave: (TaskFormResult) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
@@ -169,23 +181,34 @@ internal fun TaskForm(
         task?.earliestStartEpochMillis?.takeIf { it > System.currentTimeMillis() }?.let { dueText(it) }.orEmpty()
     }
     var from by remember { mutableStateOf(task?.earliestStartEpochMillis?.takeIf { shownFrom.isNotEmpty() }?.let(::local)) }
-    var listName by remember { mutableStateOf(task?.listName.orEmpty()) }
+    var fromCleared by remember { mutableStateOf(false) }
+    var listName by remember { mutableStateOf((task ?: follows)?.listName.orEmpty()) }
     // The stored form, so that several sets keep apart.
-    var hours by remember { mutableStateOf(task?.hoursSpec.orEmpty()) }
+    var hours by remember { mutableStateOf((task ?: follows)?.hoursSpec.orEmpty()) }
     var block by remember {
         mutableStateOf(if (task?.wholeBlock == true) 0L else (task?.minimumBlockMillis ?: (15 * 60_000L)) / 60_000)
     }
     var blockPicked by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf(task?.details ?: TaskDetails()) }
+    // A new task shows the default buffer until one is picked.
+    var pickedBefore by remember { mutableStateOf<Int?>(null) }
+    var pickedAfter by remember { mutableStateOf<Int?>(null) }
+    val buffered = if (task != null) details else details.copy(
+        bufferBeforeMinutes = pickedBefore ?: sets.bufferMinutes, bufferAfterMinutes = pickedAfter ?: sets.bufferMinutes,
+    )
 
     // A new task's line is read; a picked field wins over it.
     val found = if (task == null) parseQuickAdd(title, LocalDateTime.now()).takeIf { it.understoodSomething } else null
     val read = found.takeUnless { asTyped }
     val guess = if (typedKind == null) suggestKind(read?.title ?: title, past) else null
     val kind = typedKind ?: guess?.kind.orEmpty()
-    val learned = learnedEstimate(kind, past)
+    val wanted = read?.title ?: title
+    val learned = remember(wanted, kind, past) {
+        if (task == null) suggestDuration(wanted, kind, past) else learnedEstimate(kind, past)
+    }
     val minutes = pickedMinutes ?: read?.minutes
     val priority = pickedPriority ?: read?.priority ?: 0
+    val opens = from ?: read?.startAt?.takeUnless { fromCleared }
     val readRepeat = read?.repeat?.toJson(read.deadline)
     val repeat = if (repeatPicked) pickedRepeat else pickedRepeat ?: Recurrence.parse(readRepeat)
     val wasAuto = remember(task?.pinnedBlocksJson) { task?.let(::isAutoScheduled) ?: true }
@@ -212,12 +235,21 @@ internal fun TaskForm(
         sets,
     )
 
+    var breakDown by remember { mutableStateOf(false) }
+    val offers = if (task != null) emptyList() else {
+        val filled = Filled(listName, details.location.orEmpty(), hours, deadline != null || deadlineCleared)
+        val length = minutes ?: (learned.millis / 60_000)
+        remember(wanted, past, length, filled, sets) {
+            suggestDetails(wanted, past, length, filled, sets, LocalDateTime.now(), zone)
+        }.filter { canBreakDown || it.field != Field.BREAKDOWN }
+    }
+
     fun result(draft: FormDraft = draft()): TaskFormResult {
         // Blank is "now", which drops how early the repeat opens.
-        val fromText = when (val opens = draft.opens) {
-            Opens.Keep -> from?.let(::dueInput).orEmpty()
+        val fromText = when (val choice = draft.opens) {
+            Opens.Keep -> opens?.let(::dueInput).orEmpty()
             Opens.Now -> ""
-            is Opens.At -> dueInput(opens.time)
+            is Opens.At -> dueInput(choice.time)
         }
         val unchanged = draft.opens == Opens.Keep && task != null && fromText == shownFrom
         val extras = TaskExtras(
@@ -228,7 +260,9 @@ internal fun TaskForm(
             dropIfMissed = draft.dropIfMissed,
             pins = draft.lockTo,
             repeat = if (repeatPicked) pickedRepeat?.toJson().orEmpty() else null,
-            details = details,
+            details = buffered,
+            waitsFor = listOfNotNull(follows?.id),
+            breakDown = breakDown && offers.any { it.field == Field.BREAKDOWN },
         )
         return TaskFormResult(
             read?.title ?: title, draft.minutes, deadline?.let(::dueInput).orEmpty(), priority, kind, readRepeat,
@@ -260,6 +294,9 @@ internal fun TaskForm(
     }
 
 
+    val titleFocus = remember { FocusRequester() }
+    if (task == null) LaunchedEffect(Unit) { titleFocus.requestFocus() }
+
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "Close") }
@@ -285,24 +322,36 @@ internal fun TaskForm(
             if (task != null) Checkbox(task.completed, onCheckedChange = { done ->
                 save(if (done) FormAction.COMPLETE else FormAction.REOPEN)
             }, modifier = Modifier.semantics { contentDescription = "Done" })
-            TextField(title, { title = it }, placeholder = { Text("Add title", style = MaterialTheme.typography.headlineSmall) },
+            TextField(title, { title = it }, placeholder = { Text("essay 2h friday", style = MaterialTheme.typography.headlineSmall) },
                 textStyle = MaterialTheme.typography.headlineSmall, singleLine = true,
                 colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { save() }), modifier = Modifier.weight(1f))
+                keyboardActions = KeyboardActions(onDone = { save() }),
+                modifier = Modifier.weight(1f).focusRequester(titleFocus))
             }
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (found != null) {
                 read?.let {
                     Text(it.title, style = MaterialTheme.typography.titleSmall)
                     // What Add will save, picked fields included.
-                    val saved = it.copy(minutes = minutes, deadline = deadline, priority = priority.takeIf { value -> value > 0 })
+                    val saved = it.copy(minutes = minutes, deadline = deadline, priority = priority.takeIf { value -> value > 0 },
+                        startAt = opens)
                     Text(saved.summary(), style = MaterialTheme.typography.bodySmall)
                 }
                 FilterChip(selected = asTyped, onClick = { asTyped = !asTyped }, label = { Text("As typed") })
             }
+            follows?.let { Text("After ${it.title}", style = MaterialTheme.typography.bodySmall) }
             panel?.invoke()
+            SuggestionChips(offers, breakDown, { breakDown = it }) { offer ->
+                when (offer.field) {
+                    Field.LIST -> listName = offer.value
+                    Field.PLACE -> details = details.copy(location = offer.value)
+                    Field.HOURS -> hours = offer.value
+                    Field.DUE -> pickedDeadline = LocalDateTime.parse(offer.value)
+                    Field.BREAKDOWN -> Unit
+                }
+            }
 
             FormCard {
                 FieldRow("List") {
@@ -350,7 +399,7 @@ internal fun TaskForm(
                     }
                     spark?.let { AskTotal(it) }
                 }
-                learned.why?.takeIf { pickedMinutes == null }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                learned.why?.takeIf { pickedMinutes == null && read?.minutes == null }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 FieldRow("during") { HourChips(sets, hours, { hours = it }) }
                 }
                 FieldRow("Priority") {
@@ -379,17 +428,18 @@ internal fun TaskForm(
             if (more) {
             FormCard {
                 FieldRow("Can be started") {
-                    val opens = if (habitStart) deadline?.toLocalDate()?.atStartOfDay() else from
-                    DateButton(opens?.toLocalDate(), "Now") {
-                        from = it.atTime(opens?.toLocalTime() ?: LocalTime.MIDNIGHT)
+                    val shown = if (habitStart) deadline?.toLocalDate()?.atStartOfDay() else opens
+                    DateButton(shown?.toLocalDate(), "Now") {
+                        from = it.atTime(shown?.toLocalTime() ?: LocalTime.MIDNIGHT)
                         startPicked = NextStart.OTHER
+                        fromCleared = false
                     }
-                    if (opens != null) {
-                        TimeButton(opens.toLocalTime()) {
-                            from = opens.toLocalDate().atTime(it)
+                    if (shown != null) {
+                        TimeButton(shown.toLocalTime()) {
+                            from = shown.toLocalDate().atTime(it)
                             startPicked = NextStart.OTHER
                         }
-                        IconButton(onClick = { from = null; startPicked = NextStart.OTHER }) {
+                        IconButton(onClick = { from = null; fromCleared = true; startPicked = NextStart.OTHER }) {
                             Icon(Icons.Default.Close, contentDescription = "Start now")
                         }
                     }
@@ -426,10 +476,11 @@ internal fun TaskForm(
 
             FormCard {
                 listOf("Buffer before" to true, "Buffer after" to false).forEach { (label, before) ->
-                    val value = if (before) details.bufferBeforeMinutes else details.bufferAfterMinutes
+                    val value = if (before) buffered.bufferBeforeMinutes else buffered.bufferAfterMinutes
                     fun words(m: Int) = if (m == 0) "None" else durationWords(m * 60_000L)
                     FieldRow(label) {
                         Pick(words(value), listOf(0, 5, 15, 30, 60).map { it to words(it) }) {
+                            if (before) pickedBefore = it else pickedAfter = it
                             details = if (before) details.copy(bufferBeforeMinutes = it) else details.copy(bufferAfterMinutes = it)
                         }
                     }
@@ -441,7 +492,6 @@ internal fun TaskForm(
                     supportingText = guess?.let { { Text(it.why) } }, modifier = Modifier.fillMaxWidth())
                 partsLabel(kind, past)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
-            }
 
             FormCard {
                 FieldRow("Colour") {
@@ -451,13 +501,14 @@ internal fun TaskForm(
                         details = details.copy(colour = it)
                     }
                 }
-            }
-
-            FormCard {
-                OutlinedTextField(details.notes.orEmpty(), { details = details.copy(notes = it) },
-                    label = { Text("Notes") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(details.location.orEmpty(), { details = details.copy(location = it) },
                     label = { Text("Location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+
+            }
+            if (more || !task?.notes.isNullOrBlank()) FormCard {
+                OutlinedTextField(details.notes.orEmpty(), { details = details.copy(notes = it) },
+                    label = { Text("Notes") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth())
             }
             Spacer(Modifier.height(16.dp))
         }

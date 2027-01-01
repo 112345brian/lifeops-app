@@ -1,12 +1,20 @@
 package com.lifeops.briefing.ai
 
+import com.lifeops.briefing.scheduling.Fit
+import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.writeAtomically
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
 
 const val SUGGESTION_FILE_NAME = "suggestion.json"
-private const val SHOWN_MS = 24 * 60 * 60 * 1000L
+
+/** The open tasks a line can still be about: those short or tight, with their deadlines. */
+fun pressedTasks(tasks: List<SyncTask>, fits: Map<String, Fit>): Map<String, Long?> = tasks
+    .filter { task -> !task.completed && fits[task.id]?.let { it.short || it.tight } == true }
+    .associate { it.id to it.deadlineEpochMillis }
 
 /** The latest thing a model said about the plan; what the Today screen reads. */
 data class Suggestion(
@@ -18,12 +26,16 @@ data class Suggestion(
 ) {
     fun toJson(): String = JSONObject().put("id", id).put("at", at).put("text", text).put("tasks", JSONArray(tasks)).toString()
 
-    /** False once everything it talks about has been deleted or done. */
-    fun stillApplies(open: Set<String>): Boolean = tasks.isEmpty() || tasks.any { it in open }
+    /**
+     * Whether it still holds, for the sign and for its notification: the day it was
+     * said, while every task it is about is still [pressed] (see [pressedTasks]) and
+     * none of their deadlines has passed since.
+     */
+    fun current(pressed: Map<String, Long?>, now: Long, zone: ZoneId = ZoneId.systemDefault()): Boolean =
+        summaryLine(text) != null && day(at, zone) == day(now, zone) &&
+            tasks.all { id -> id in pressed && pressed[id].let { it == null || it <= at || it > now } }
 
-    /** Whether Today's sign still shows it: for a day, while what it talks about is open. */
-    fun current(open: Set<String>, now: Long): Boolean =
-        summaryLine(text) != null && now - at < SHOWN_MS && stillApplies(open)
+    private fun day(millis: Long, zone: ZoneId) = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
 
     fun save(dir: File) {
         dir.mkdirs()

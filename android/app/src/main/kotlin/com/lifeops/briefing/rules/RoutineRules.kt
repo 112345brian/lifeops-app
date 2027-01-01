@@ -99,7 +99,7 @@ data class RulePreview(
     val error: String?,
 )
 
-private const val NOT_RUNNING = "Your rule script is not JavaScript, so it is not running: see Settings > Rules"
+internal const val RULES_NOT_RUNNING = "Your rule script is not JavaScript, so it is not running: see Settings > Rules"
 
 /**
  * Runs the stored script against this phone's data. Script actions never leave
@@ -217,7 +217,7 @@ object RoutineRules {
             val out = engine.evaluate(input, script)
             store.error = out.error
             // A script left from before JavaScript must not just stop: Today says so.
-            val broken = listOfNotNull(NOT_RUNNING.takeIf { out.error != null && !isJavaScript(script) })
+            val broken = listOfNotNull(RULES_NOT_RUNNING.takeIf { out.error != null && !isJavaScript(script) })
             RuledRoutines(
                 out.states, builtin, broken + out.nudges.map { it.text },
                 closed = input.routines.filterNot { out.states[it.id]?.gate(input.hours)?.openAt(now) ?: true }

@@ -43,7 +43,7 @@ class CalendarDragTest {
                     tasks, events, WorkHours(Duration.ofHours(8)), emptyList(),
                     CalendarHost(
                         { _, edit -> task = edit(task) }, { _, _ -> }, { _, _, _ -> }, {},
-                        events = EventWrites(listOf(CalCalendar(1, "Home", true)), { _, to -> moves += to }, { _, _, _ -> }),
+                        events = EventWrites(listOf(CalCalendar(1, "Home", true)), { _, to -> moves += to }, { _, _ -> }, { _, _, _ -> }),
                     ),
                     CalendarSettings(CalView.DAY), {}, { _, _ -> },
                     touch = false, zone = ZoneOffset.UTC, clock = { at("08:00") },

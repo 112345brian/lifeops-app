@@ -38,6 +38,7 @@ suspend fun localTasksChanged(context: Context) {
     com.lifeops.briefing.board.BoardRefresh.redraw(context)
     // Now, not at the next tick: a finished task's reminder should not linger.
     ReminderOutputs.sync(context)
+    TonightNotice.sync(context)
     LifeOpsComputeWorker.enqueueOnce(context, ExistingWorkPolicy.APPEND_OR_REPLACE)
 }
 

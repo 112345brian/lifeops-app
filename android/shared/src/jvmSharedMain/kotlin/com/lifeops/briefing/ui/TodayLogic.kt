@@ -1,6 +1,18 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.data.AttentionReason
 import com.lifeops.briefing.data.BriefingState
+import com.lifeops.briefing.data.TodayEvent
+import com.lifeops.briefing.scheduling.Fit
+import com.lifeops.briefing.scheduling.howShort
+import com.lifeops.briefing.scheduling.words
+import com.lifeops.briefing.sync.SyncTask
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.time.ZoneId
 
 /**
  * Whether Today may say all is done, its own list being empty: everything was
@@ -8,9 +20,100 @@ import com.lifeops.briefing.data.BriefingState
  */
 fun allCaughtUp(
     loading: Boolean, notice: String?, missing: List<MissingSource>, briefing: BriefingState,
-    nudges: List<String>, routines: List<RoutineLane>,
+    routines: List<RoutineLane>,
 ): Boolean = !loading && notice == null && missing.isEmpty() && briefing.reasons.isEmpty() &&
-    nudges.isEmpty() && routines.none { it.due && !it.actions.done }
+    routines.none { it.due && !it.actions.done }
+
+/** Under a task's title on Today: when it is due and how much is left; [short] is shown red. */
+data class TaskNote(val text: String, val short: Boolean)
+
+private val EVENT_TIME = DateTimeFormatter.ofPattern("H:mm")
+
+/** A note for each of [tasks], by id. [verdicts] are the ones the task list shows. */
+fun taskNotes(
+    tasks: List<SyncTask>, verdicts: Map<String, Fit>, today: LocalDate, zone: ZoneId = ZoneId.systemDefault(),
+): Map<String, TaskNote> = tasks.filterNot { it.completed }.mapNotNull { task ->
+    val due = task.deadlineEpochMillis?.let {
+        // A deadline at midnight belongs to the day it ends.
+        whenLabel(Instant.ofEpochMilli(it - 1).atZone(zone).toLocalDate().toString(), today)
+    }
+    val left = Duration.ofMillis(task.remainingDurationMillis).takeIf { it >= Duration.ofMinutes(1) }?.words()
+    val text = listOfNotNull(due, left).joinToString(" \u00b7 ")
+    if (text.isEmpty()) null else task.id to TaskNote(text, verdicts[task.id]?.short == true)
+}.toMap()
+
+private val DUE_TODAY_COUNT = Regex("""\d+ tasks due today""")
+
+/** What the sign has to say: [items], the one to act on first, and how much was left overdue too long to lead. */
+data class SignItems(val items: List<AttentionReason>, val oldOverdue: Int = 0) {
+    val count: Int get() = items.size + oldOverdue
+}
+
+/** Overdue longer than this is only counted. */
+private val OLD_OVERDUE_DAYS = 3L
+private val EVENT_LEAD = Duration.ofMinutes(60)
+
+/**
+ * The sign's order, by what can still be acted on: tasks short or overdue in the last
+ * few days, an event starting within the hour, tasks that are tight, then what is due
+ * today. Money, gym and sync never outrank a task.
+ *
+ * For tasks kept here the live [verdicts] replace what the [stored] summary said of
+ * them. Its task reasons stay only for FlowSavvy's own, when [remote] says there is one.
+ */
+fun rankSign(
+    stored: List<AttentionReason>, tasks: List<SyncTask>, verdicts: Map<String, Fit>, events: List<TodayEvent>,
+    remote: Boolean, now: Instant, zone: ZoneId = ZoneId.systemDefault(),
+): SignItems {
+    val here = now.atZone(zone).toLocalDateTime()
+    val old = here.minusDays(OLD_OVERDUE_DAYS)
+    fun at(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone).toLocalDateTime()
+    val titles = tasks.map { it.id to it.title }
+    val others = stored.filter { it.domain != "coursework" }
+    val theirs = stored.filter { reason ->
+        val title = reason.title.orEmpty()
+        reason.domain == "coursework" && remote &&
+            (tasks.isEmpty() || (reasonTaskId(title, titles) == null && !DUE_TODAY_COUNT.matches(title)))
+    }
+    fun overdueSince(reason: AttentionReason) =
+        reason.due?.let { runCatching { LocalDateTime.parse(it.take(19)) }.getOrNull() }
+
+    var oldOverdue = 0
+    val pressed = mutableListOf<AttentionReason>()
+    val tight = mutableListOf<AttentionReason>()
+    val today = mutableListOf<AttentionReason>()
+    val open = tasks.filter { !it.completed && it.remainingDurationMillis > 0 }
+        .sortedWith(compareBy<SyncTask> { verdicts[it.id]?.overdue != true }
+            .thenBy { it.deadlineEpochMillis ?: Long.MAX_VALUE }.thenByDescending { it.priority }.thenBy { it.id })
+    for (task in open) {
+        val fit = verdicts[task.id] ?: continue
+        fun reason(severity: String, words: String) =
+            AttentionReason("coursework", severity, task.title, words, taskId = task.id)
+        val due = task.deadlineEpochMillis?.let { at(it - 1).toLocalDate() }
+        when {
+            fit.overdue && task.deadlineEpochMillis?.let { at(it) < old } == true -> oldOverdue++
+            fit.overdue -> pressed += reason("fucked", "Overdue")
+            fit.short -> pressed += reason("risk", fit.howShort())
+            fit.tight -> tight += reason("watch", "Tight, ${fit.spare.words()} to spare")
+            due == here.toLocalDate() -> today += reason("watch", "Due today")
+        }
+    }
+    for (reason in theirs) {
+        val title = reason.title.orEmpty()
+        when {
+            title.startsWith("Overdue: ") ->
+                if (overdueSince(reason)?.let { it < old } == true) oldOverdue++ else pressed += reason
+            title.startsWith("Deadline risk: ") -> tight += reason
+            else -> today += reason
+        }
+    }
+    val soon = events.mapNotNull { event ->
+        val start = event.start?.let { runCatching { LocalDateTime.parse(it.take(19)) }.getOrNull() }
+        if (start == null || start <= here || start > here.plus(EVENT_LEAD)) null
+        else start to AttentionReason("event", "watch", event.title, start.format(EVENT_TIME))
+    }.sortedBy { it.first }.map { it.second }
+    return SignItems(pressed + soon + tight + today + others, oldOverdue)
+}
 
 /**
  * The id of the task a coursework reason names, or null. A reason is "Overdue:

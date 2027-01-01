@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import java.time.LocalDateTime
 import com.lifeops.briefing.data.hourSets
 import android.app.AlarmManager
 import android.app.PendingIntent
@@ -121,7 +122,10 @@ internal object WakeAlarms {
             val db = LifeOpsDatabase.getInstance(context)
             val sets = db.hourSets()
             val gates = routinesWithDefaults(db).map { RoutineGate.of(it.constraintsJson, sets) }
-            val next = nextMoment(tasks, planningHours(context), now, ZoneId.systemDefault(), busy, gates)
+            val zone = ZoneId.systemDefault()
+            val budget = nextTonightChange(phoneDatedCosts(context), LocalDateTime.ofInstant(now, zone))?.atZone(zone)?.toInstant()
+            val planned = nextMoment(tasks, planningHours(context), now, zone, busy, gates)
+            val next = listOfNotNull(planned, budget).min()
             // Also wake when a calendar entry is over, to take it out.
             schedule(context, wakeAt(next, LifeOpsCalendar.nextExpiry(context), now))
         } catch (e: CancellationException) {
@@ -154,6 +158,10 @@ internal suspend fun handleWake(
 ) {
     WakeAlarms.reschedule(context)
     Pomodoro.reschedule(context)
+    // A budget window may have opened or closed: the widgets read again, and the notice follows.
+    PhoneCosts.changed()
+    BriefingWidget().updateAll(context)
+    TonightNotice.sync(context)
     // A reboot drops the running timer's notification.
     TimerNotice.sync(context)
     // A tick under way does all of this itself; running beside it could make a task twice.

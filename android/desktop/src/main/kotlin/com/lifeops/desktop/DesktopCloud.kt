@@ -2,15 +2,18 @@ package com.lifeops.desktop
 
 import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.sync.CompletionMove
+import com.lifeops.briefing.sync.EventRequest
 import com.lifeops.briefing.data.SNAPSHOT_FILE_NAME
 import com.lifeops.briefing.sync.FirebaseProject
 import com.lifeops.briefing.sync.Firestore
+import com.lifeops.briefing.sync.RoutineDef
 import com.lifeops.briefing.sync.RoutineEdit
 import com.lifeops.briefing.sync.SyncException
 import com.lifeops.briefing.sync.isSyncKey
-import com.lifeops.briefing.sync.newSyncKey
+import com.lifeops.briefing.sync.newPairingCode
 import com.lifeops.briefing.sync.writeAtomically
 import java.io.File
+import java.io.RandomAccessFile
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.util.Properties
@@ -56,7 +59,7 @@ class DesktopCloud(
             ?: throw SyncException("Cannot read the sync key. To make another, delete $file")
         if (file.exists()) return read()
         dir.mkdirs()
-        val fresh = newSyncKey()
+        val fresh = newPairingCode()
         // Written in full before it takes the name, and only if nothing has it yet.
         val temp = File.createTempFile("sync-key.", ".tmp", dir)
         try {
@@ -109,6 +112,63 @@ class DesktopCloud(
         return waiting.size
     }
 
+    private val eventsFile = File(dir, "event-requests.jsonl")
+    private val eventsSentFile = File(dir, "event-requests-sent")
+
+    /** Calendar changes asked for here, oldest first. */
+    fun eventRequests(): List<EventRequest> = if (!eventsFile.isFile) emptyList() else
+        eventsFile.readLines().mapNotNull(EventRequest::parse)
+
+    /** Those older than a month have long reached the phone, or never will, and are dropped. */
+    @Synchronized
+    fun requestEvent(request: EventRequest) {
+        dir.mkdirs()
+        // The window and the MCP server both add to this file.
+        RandomAccessFile(File(dir, "events.lock"), "rw").use { file ->
+            file.channel.lock().use {
+                val kept = eventRequests().filter { request.at - it.at < 31 * 86_400_000L }
+                writeAtomically(eventsFile, (kept + request).joinToString("") { it.toLine() + "\n" })
+            }
+        }
+    }
+
+    private fun sendEventRequests(remote: Firestore): Int {
+        val sent = if (eventsSentFile.isFile) eventsSentFile.readLines().toSet() else emptySet()
+        val waiting = eventRequests().filter { "${remote.id} ${it.id}" !in sent }
+        var done = sent
+        waiting.forEach {
+            remote.eventRequest(it)
+            done = done + "${remote.id} ${it.id}"
+            writeAtomically(eventsSentFile, done.joinToString("\n"))
+        }
+        return waiting.size
+    }
+
+    private val defsFile = File(dir, "routine-defs.jsonl")
+    private val defsSentFile = File(dir, "routine-defs-sent")
+
+    /** Routines added or changed here, oldest first. */
+    fun routineDefs(): List<RoutineDef> = if (!defsFile.isFile) emptyList() else
+        defsFile.readLines().mapNotNull(RoutineDef::parse)
+
+    /** All are kept, not only the newest: a change builds on the one before it. */
+    @Synchronized
+    fun defineRoutine(def: RoutineDef) {
+        writeAtomically(defsFile, (routineDefs() + def).joinToString("") { it.toLine() + "\n" })
+    }
+
+    private fun sendRoutineDefs(remote: Firestore): Int {
+        val sent = if (defsSentFile.isFile) defsSentFile.readLines().toSet() else emptySet()
+        val waiting = routineDefs().filter { "${remote.id} ${it.id}" !in sent }
+        var done = sent
+        waiting.forEach {
+            remote.routineDef(it)
+            done = done + "${remote.id} ${it.id}"
+            writeAtomically(defsSentFile, done.joinToString("\n"))
+        }
+        return waiting.size
+    }
+
     private fun sendRoutineEdits(remote: Firestore): Int {
         val sent = if (editsSentFile.isFile) editsSentFile.readLines().toSet() else emptySet()
         val waiting = routineEdits().values.filter { "${remote.id} ${it.id}" !in sent }
@@ -132,9 +192,12 @@ class DesktopCloud(
         try {
             val old = Firestore(project, key(), endpoint)
             // What the phone sent and was not read yet. It fails if already revoked.
-            runCatching { store.sync(old) }
+            runCatching {
+                store.sync(old)
+                AttachmentStore(dir).pull(old)
+            }
             old.revoke()
-            writeAtomically(File(dir, "sync-key"), cipher.encrypt(newSyncKey()))
+            writeAtomically(File(dir, "sync-key"), cipher.encrypt(newPairingCode()))
         } catch (e: Exception) {
             return e.message ?: "Sync failed"
         }
@@ -144,24 +207,29 @@ class DesktopCloud(
         return sync(store)
     }
 
+    /** This build cannot sync at all. */
+    val off: Boolean get() = project == null
+
     /** Null when it worked, otherwise what to show. The phone's snapshot is read at most every five minutes. */
     @Synchronized
     fun sync(store: TaskStore, freshSnapshot: Boolean = false): String? {
         val project = project ?: return "Sync is off: no google-services.json in this build"
         return try {
+            // A snapshot an earlier version left readable.
+            sealFile(snapshotFile, cipher)
             val remote = Firestore(project, key(), endpoint)
             if (!announced) {
                 toldPhone = told()
-                remote.announce(outbox(dir))
+                remote.announce(outbox(dir, cipher))
                 announced = true
             }
             // Changes made here reach a closed app; quietly, as they need no answer.
-            if (store.sync(remote) + sendRoutineEdits(remote) + sendMoves(remote) > 0) push(urgent = false)
+            if (store.sync(remote) + sendRoutineDefs(remote) + sendRoutineEdits(remote) + sendMoves(remote) + sendEventRequests(remote) > 0) push(urgent = false)
             // Files from the phone; then tell it what is here now.
             AttachmentStore(dir).pull(remote)
             val current = told()
             if (current != toldPhone) {
-                remote.announce(outbox(dir))
+                remote.announce(outbox(dir, cipher))
                 toldPhone = current
                 push(urgent = false)
             }
@@ -170,7 +238,7 @@ class DesktopCloud(
                 remote.getSnapshot()?.let {
                     // Checked first, so a bad one never replaces a good one.
                     PhoneSnapshot.fromJson(it)
-                    writeAtomically(snapshotFile, it)
+                    writeSealed(snapshotFile, it, cipher)
                 }
                 snapshotAt = now()
             }
@@ -191,7 +259,7 @@ class DesktopCloud(
     fun publishSuggestion(): String? {
         val project = project ?: return "Sync is off: no google-services.json in this build"
         return try {
-            Firestore(project, key(), endpoint).announce(outbox(dir))
+            Firestore(project, key(), endpoint).announce(outbox(dir, cipher))
             pushNews()
             null
         } catch (e: Exception) {
@@ -224,7 +292,7 @@ class DesktopCloud(
 
     /** The phone's last snapshot, if one has arrived. */
     fun snapshot(): PhoneSnapshot? =
-        runCatching { PhoneSnapshot.fromJson(snapshotFile.readText()) }.getOrNull()
+        runCatching { PhoneSnapshot.fromJson(readSealed(snapshotFile, cipher)) }.getOrNull()
 
     private companion object {
         const val SNAPSHOT_EVERY_MS = 5 * 60 * 1000L

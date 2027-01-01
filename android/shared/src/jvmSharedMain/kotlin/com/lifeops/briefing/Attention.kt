@@ -137,18 +137,18 @@ fun compute(facts: AttentionFacts, system: SystemHealth? = null): AttentionResul
 
     if (hasSystem && sys.errors.isNotEmpty()) {
         reasons += AttentionReason(
-            Domain.SYSTEM, Severity.FUCKED, "Automation has errors",
-            "Open System and fix the failed domains.",
+            Domain.SYSTEM, Severity.FUCKED, "Sync failed",
+            sys.errors.keys.joinToString(", "),
         )
     } else if (hasSystem && (ageMins == null || ageMins >= 120)) {
         reasons += AttentionReason(
-            Domain.SYSTEM, Severity.RISK, "LifeOps data is stale",
-            "Run catchup and check the scheduler.",
+            Domain.SYSTEM, Severity.RISK, "Data is old",
+            "Refresh",
         )
     } else if (hasSystem && ageMins != null && ageMins >= 30) {
         reasons += AttentionReason(
-            Domain.SYSTEM, Severity.WATCH, "LifeOps has not synced recently",
-            "Refresh if the next scheduled run does not recover.",
+            Domain.SYSTEM, Severity.WATCH, "Not synced lately",
+            "Refresh",
         )
     }
 
@@ -163,7 +163,7 @@ fun compute(facts: AttentionFacts, system: SystemHealth? = null): AttentionResul
         val title = item.title?.takeIf { it.isNotEmpty() } ?: "Overdue task"
         reasons += AttentionReason(
             Domain.COURSEWORK, severity, "Overdue: $title",
-            "Do it now or deliberately reschedule it.", due = item.due,
+            "Do or reschedule", due = item.due,
         )
     }
 
@@ -175,7 +175,7 @@ fun compute(facts: AttentionFacts, system: SystemHealth? = null): AttentionResul
         if (title !in seen) {
             reasons += AttentionReason(
                 Domain.COURSEWORK, Severity.RISK, "Deadline risk: $title",
-                "Protect enough focused time before the deadline.",
+                "Start soon",
             )
         }
     }
@@ -184,7 +184,7 @@ fun compute(facts: AttentionFacts, system: SystemHealth? = null): AttentionResul
         val title = if (facts.dueToday.size == 1) facts.dueToday[0] else "${facts.dueToday.size} tasks due today"
         reasons += AttentionReason(
             Domain.COURSEWORK, Severity.WATCH, title,
-            "Finish today's due work before lower-priority tasks.",
+            "Due today",
         )
     }
 
@@ -195,13 +195,13 @@ fun compute(facts: AttentionFacts, system: SystemHealth? = null): AttentionResul
     val money = facts.discretionaryDollars
     if (money != null && money < 0) {
         reasons += AttentionReason(
-            Domain.MONEY, Severity.RISK, "Discretionary balance is negative after upcoming plans",
-            "Pause optional spending and review the cash-flow plan.",
+            Domain.MONEY, Severity.RISK, "Money short after plans",
+            "Pause spending",
         )
     } else if (money != null && money < 100) {
         reasons += AttentionReason(
-            Domain.MONEY, Severity.WATCH, "Discretionary buffer is low after upcoming plans",
-            "Check upcoming spending before committing.",
+            Domain.MONEY, Severity.WATCH, "Money low after plans",
+            "Check upcoming costs",
         )
     }
 
@@ -209,8 +209,8 @@ fun compute(facts: AttentionFacts, system: SystemHealth? = null): AttentionResul
     val target = facts.gymTarget
     if (gym != null && target != null && target != 0 && gym <= maxOf(0, target - 2)) {
         reasons += AttentionReason(
-            Domain.GYM, Severity.WATCH, "Gym cadence is behind target",
-            "Take the next viable gym slot.",
+            Domain.GYM, Severity.WATCH, "Gym behind",
+            "Go next chance",
         )
     }
 
@@ -244,7 +244,7 @@ fun compute(facts: AttentionFacts, system: SystemHealth? = null): AttentionResul
     val state = finalReasons.firstOrNull()?.severity ?: Severity.OK
     val (symbol, label) = SEVERITY_VISUALS.getValue(state)
     val headline = finalReasons.firstOrNull()?.recommendedAction
-        ?: "You are clear. Follow the next scheduled move."
+        ?: "All clear"
 
     return AttentionResult(state, symbol, label, headline, finalReasons)
 }

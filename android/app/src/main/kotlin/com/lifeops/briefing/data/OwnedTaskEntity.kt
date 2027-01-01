@@ -78,4 +78,5 @@ data class OwnedTaskEntity(
 fun OwnedTaskEntity.toPast() = PastTask(
     title, kind, estimatedDurationMillis, spentDurationMillis, completed, spentJson, partsJson,
     given = !estimateGuessed && shape == null,
+    listName = listName, location = location, hoursSpec = hoursSpec, deadlineMillis = deadlineEpochMillis,
 )

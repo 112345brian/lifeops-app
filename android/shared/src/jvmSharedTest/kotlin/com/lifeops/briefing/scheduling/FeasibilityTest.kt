@@ -44,7 +44,8 @@ class FeasibilityTest {
         // Two days of 3 h, however much time there is before the start.
         assertEquals(Duration.ofHours(-4), fit.spare)
         assertEquals(2L, fit.lateDays)
-        assertEquals("a", fit.move)
+        // Nothing else to move.
+        assertEquals(null, fit.move)
     }
 
     @Test
@@ -82,14 +83,14 @@ class FeasibilityTest {
         val fit = fits(listOf(due("a", 5, "2026-12-29T00:00:00Z")), now, hours, ZoneOffset.UTC).getValue("a")
         assertEquals(Duration.ofHours(-2), fit.spare)
         assertEquals(1L, fit.lateDays)
-        assertEquals("Late by 1 day. Move this", fit.label("a") { null })
+        assertEquals("Short 2 h", fit.label("a") { "Task" })
     }
 
     @Test
     fun `with no hours at all it is short but never late by a number`() {
         val fit = fits(listOf(due("a", 2, "2027-01-04T00:00:00Z")), now, WorkHours(Duration.ZERO), ZoneOffset.UTC).getValue("a")
         assertEquals(null, fit.lateDays)
-        assertEquals("Short by 2 h. Move this", fit.label("a") { null })
+        assertEquals("Short 2 h", fit.label("a") { "Task" })
     }
 
     @Test
@@ -100,7 +101,31 @@ class FeasibilityTest {
             task("essay", 1, "2026-12-28T00:00:00Z"), task("unrelated", 0, "2027-02-01T00:00:00Z"))
         val short = result.values.first { it.short }
         assertEquals("chore", short.move)
-        assertEquals("Late by 1 day. Move Laundry", short.label("exam") { "Laundry" })
+        assertEquals("Short 3 h. Move Laundry", short.label("essay") { "Laundry" })
+    }
+
+    @Test
+    fun `no task is named when moving it would leave time missing`() {
+        // 9 h due tomorrow, 6 h on offer: the 15 minute task cannot make up 3 h.
+        val call = Due("call", Duration.ofMinutes(15), Instant.parse("2026-12-26T00:00:00Z"))
+        val essay = run(call, due("essay", 9, "2026-12-28T00:00:00Z")).getValue("essay")
+        assertEquals(null, essay.move)
+        assertEquals("Short ${essay.spare.words()}", essay.label("essay") { "Call the bank" })
+    }
+
+    @Test
+    fun `a task big enough to close the gap is named, a higher priority one is not`() {
+        fun task(id: String, hours: Long, priority: Int) =
+            Due(id, Duration.ofHours(hours), Instant.parse("2026-12-28T00:00:00Z"), priority = priority)
+        assertEquals("b", run(task("b", 3, 0), task("z", 6, 0)).getValue("z").move)
+        assertEquals(null, run(task("b", 3, 2), task("z", 6, 0)).getValue("z").move)
+    }
+
+    @Test
+    fun `what others wait for is not offered for moving`() {
+        val soon = Instant.parse("2026-12-28T00:00:00Z")
+        val result = run(Due("a", Duration.ofHours(3), soon), Due("b", Duration.ofHours(6), soon, after = listOf("a")))
+        assertEquals(null, result.getValue("b").move)
     }
 
     @Test

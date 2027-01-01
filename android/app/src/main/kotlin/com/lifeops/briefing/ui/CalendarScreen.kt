@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -72,6 +73,7 @@ fun CalendarScreen(onOpenTask: (String) -> Unit) {
     var settings by remember { mutableStateOf(loadSettings(context)) }
     var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
 
     var on by remember { mutableStateOf(PhoneCalendar.isOn(context) && PhoneCalendar.hasPermission(context)) }
     var changed by remember { mutableStateOf(0) }
@@ -124,7 +126,18 @@ fun CalendarScreen(onOpenTask: (String) -> Unit) {
 
     val host = CalendarHost(
         changeTask = { id, edit -> command { repository.change(id, edit) } },
-        setDone = { id, done -> command { TaskCompletion.set(context, db, id, done) } },
+        setDone = { id, done ->
+            command {
+                TaskCompletion.set(context, db, id, done)
+                val title = tasks.find { it.id == id }?.title
+                if (done && title != null) scope.launch {
+                    snackbar.offerUndo(title) {
+                        TaskCompletion.set(context, db, id, false)
+                        localTasksChanged(context)
+                    }
+                }
+            }
+        },
         addTask = { title, minutes, locked ->
             command {
                 val task = repository.create(title, minutes * 60_000, System.currentTimeMillis())
@@ -139,7 +152,12 @@ fun CalendarScreen(onOpenTask: (String) -> Unit) {
         events = EventWrites(
             calendars,
             move = { event: CalEvent, to: TimeSpan -> deviceWrite { PhoneCalendar.move(context, event, to) } },
-            add = { calendarId, title, span -> deviceWrite { PhoneCalendar.add(context, calendarId, title, span) } },
+            add = { calendarId, event -> deviceWrite { PhoneCalendar.add(context, calendarId, event) } },
+            travel = { event, before, after ->
+                PhoneCalendar.setTravel(context, event, before, after)
+                changed++
+                scope.launch { localTasksChanged(context) }
+            },
             delete = { event: CalEvent -> deviceWrite { PhoneCalendar.delete(context, event) } },
         ).takeIf { on },
         deleteTask = { id ->
@@ -149,6 +167,7 @@ fun CalendarScreen(onOpenTask: (String) -> Unit) {
         },
     )
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         message?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
         if (!on) TextButton(onClick = {
@@ -160,5 +179,7 @@ fun CalendarScreen(onOpenTask: (String) -> Unit) {
             onShown = { from, to -> shown = from to to },
             touch = true,
         )
+    }
+    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
 }

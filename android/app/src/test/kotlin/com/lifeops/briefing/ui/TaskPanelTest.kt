@@ -7,6 +7,10 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -19,6 +23,7 @@ import com.lifeops.briefing.sync.SyncTask
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -29,7 +34,7 @@ import java.io.File
 import java.time.Duration
 import java.time.Instant
 
-/** Everything that can be done with a task is on its edit screen. */
+/** Everything that can be done with a task is on its screen. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class TaskPanelTest {
@@ -47,13 +52,19 @@ class TaskPanelTest {
         override fun log15() { calls += "log" }
         override fun nextBlock() { calls += "next" }
         override fun setDependencies(ids: List<String>) { calls += "waits $ids" }
+        override fun addNext() { calls += "add next" }
         override fun change(edit: (SyncTask) -> SyncTask) { calls += "change" }
         override fun finishItem(item: String) { calls += "item $item" }
         override fun undoBreakdown() { calls += "unbreak" }
     }
 
+    /** An open menu asks for a frame constantly; without a delay the clock never gets past it. */
+    @Before
+    fun pacedFrames() = org.robolectric.shadows.ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+
     private fun idle() {
         // An earlier test can leave Compose's own notifier on a looper that no longer runs.
+        wakeCompose()
         androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
     }
@@ -63,8 +74,11 @@ class TaskPanelTest {
 
     private fun show(shown: OwnedTaskEntity, started: Long? = null, block: Pomodoro.Block? = null): FormHost {
         FormHost.content = {
-            TaskPanel(shown, listOf(shown, other), now, null, started, block, busy = false, actions = actions) {
-                Text("Attachments")
+            // Scrolled, as on its screen.
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                TaskPanel(shown, listOf(shown, other), now, null, started, block, busy = false, actions = actions) {
+                    Text("Attachments")
+                }
             }
         }
         val host = Robolectric.buildActivity(FormHost::class.java).setup()
@@ -88,6 +102,8 @@ class TaskPanelTest {
 
     /** Presses [label] in the dialog on top, which is a window of its own. */
     private fun confirm(label: String) {
+        // In a long run the dialog can take a few more turns to appear.
+        repeat(20) { if (org.robolectric.shadows.ShadowDialog.getLatestDialog() == null) idle() }
         val window = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!
         root(window.decorView)!!.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true)
             .first { it.says(label) && it.config.getOrNull(SemanticsActions.OnClick) != null }
@@ -101,7 +117,7 @@ class TaskPanelTest {
         for (label in listOf("Start", "Log 15 min")) screen.press(label)
         assertEquals(listOf("start", "log"), calls)
         // The header checkbox and the menu finish and delete; the panel does not repeat them.
-        assertFalse(screen.has("Mark done"))
+        assertFalse(screen.has("Done"))
         assertFalse(screen.has("Delete"))
         for (label in listOf("Waits for", "Steps", "Attachments")) assertTrue(label, screen.has(label))
         assertFalse(screen.has("Edit"))
@@ -178,7 +194,7 @@ class TaskPanelTest {
     @Test
     fun `a task not yet available is not worked on`() {
         val screen = show(task.copy(earliestStartEpochMillis = millis + 86_400_000))
-        assertFalse(screen.has("Mark done"))
+        assertFalse(screen.has("Done"))
         assertFalse(screen.has("Start"))
     }
 

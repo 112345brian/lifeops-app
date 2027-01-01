@@ -108,6 +108,7 @@ internal enum class SettingsPage(val title: String, private val under: String? =
     SCRIPTS("Script docs", "GENERAL"),
     ROUTINES("Built-in routines", "EVENTS"),
     TROUBLESHOOTING("Troubleshooting", "GENERAL"),
+    SETUP("Set up", "GENERAL"),
     ;
 
     val parent: SettingsPage? get() = under?.let(::valueOf)
@@ -123,6 +124,11 @@ fun SettingsScreen(
     var page by rememberSaveable { mutableStateOf(if (hoursAt == null) SettingsPage.HOME else SettingsPage.HOURS) }
     val back = { page = page.parent ?: SettingsPage.HOME }
     if (page != SettingsPage.HOME) BackHandler(onBack = back)
+    // A whole screen with its own scroll and buttons.
+    if (page == SettingsPage.SETUP) {
+        SetupScreen(rerun = true) { page = SettingsPage.HOME }
+        return
+    }
     // Its own scroll position per page, so a page always opens at its top.
     key(page) {
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
@@ -150,6 +156,7 @@ fun SettingsScreen(
                 SettingsPage.SCRIPTS -> ScriptDocs(Modifier.padding(horizontal = 16.dp))
                 SettingsPage.ROUTINES -> Group { BuiltInRoutines(context) }
                 SettingsPage.TROUBLESHOOTING -> TroubleshootingPage(context, onOpenSystem)
+                SettingsPage.SETUP -> {}
             }
         }
     }
@@ -199,6 +206,7 @@ private fun GeneralPage(
     }
     AlertsGroup(context)
     Group("Advanced") {
+        NavRow("Set up again", "") { open(SettingsPage.SETUP) }
         NavRow("Script docs", "") { open(SettingsPage.SCRIPTS) }
         onOpenRules?.let { NavRow("Rules", if (RuleStore(context).script == null) "Default" else "Custom script", onClick = it) }
         if (troubleshooting) NavRow("Troubleshooting", "") { open(SettingsPage.TROUBLESHOOTING) }

@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import androidx.compose.runtime.CompositionLocalProvider
+import com.lifeops.briefing.ui.LocalCosts
 import com.lifeops.briefing.calendar.locked as lockedTo
 import com.lifeops.briefing.sync.moveOf
 import com.lifeops.briefing.sync.withMoves
@@ -10,6 +12,8 @@ import com.lifeops.briefing.taste.Choice
 import com.lifeops.briefing.taste.remembering
 import com.lifeops.briefing.taste.tasteNote
 import com.lifeops.briefing.ai.askSummary
+import com.lifeops.briefing.ai.pressedTasks
+import com.lifeops.briefing.ui.computed
 import com.lifeops.briefing.scheduling.syncFits
 import com.lifeops.briefing.scheduling.including
 import com.lifeops.briefing.ai.provider
@@ -17,6 +21,8 @@ import java.time.Instant
 import java.time.ZoneId
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.RoutineEdit
+import com.lifeops.briefing.sync.RoutineDef
+import com.lifeops.briefing.sync.newRoutineId
 import com.lifeops.briefing.attach.Proposal
 import com.lifeops.briefing.attach.ProposalState
 import com.lifeops.briefing.attach.ProposedStep
@@ -63,6 +69,8 @@ fun main() = application {
     var frame by remember { mutableStateOf<ComposeWindow?>(null) }
     // Ctrl+K, from anywhere in the window.
     val searching = remember { mutableStateOf(false) }
+    var page by remember { mutableStateOf(Page.TODAY) }
+    val shortcuts = remember { Shortcuts() }
     LifeOpsTray(onOpen = { frame?.bringToFront() }, onQuit = ::exitApplication)
     Window(
         onCloseRequest = ::exitApplication,
@@ -73,6 +81,8 @@ fun main() = application {
             if (search) searching.value = true
             search
         },
+        // Only what nothing on screen took.
+        onKeyEvent = { shortcuts.handle(it, page) { to -> page = to } },
     ) {
         LaunchedEffect(Unit) {
             window.iconImages = windowIcons()
@@ -81,7 +91,6 @@ fun main() = application {
         val settings = remember { DesktopSettings() }
         var config by remember { mutableStateOf(settings.load()) }
         var state by remember { mutableStateOf(DesktopState()) }
-        var page by remember { mutableStateOf(Page.TODAY) }
         var completing by remember { mutableStateOf<String?>(null) }
         val scope = rememberCoroutineScope()
         var shared by remember { mutableStateOf(TaskList()) }
@@ -101,6 +110,8 @@ fun main() = application {
 
         var routineEdits by remember { mutableStateOf(cloud.routineEdits()) }
         var completionMoves by remember { mutableStateOf(cloud.completionMoves()) }
+        var eventRequests by remember { mutableStateOf(cloud.eventRequests()) }
+        var routineDefs by remember { mutableStateOf(cloud.routineDefs()) }
 
         var breakdowns by remember { mutableStateOf(DesktopBreakdowns()) }
         var attachProblem by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -131,7 +142,10 @@ fun main() = application {
                 }
                 override fun add(title: String, minutes: Long?, due: String, priority: Int, kind: String, recurrenceJson: String?,
                     availableFrom: String, listName: String, extras: TaskExtras) =
-                    run { add(title, minutes, due, priority, kind, recurrenceJson, availableFrom, listName, extras = extras) }
+                    run {
+                        val made = add(title, minutes, due, priority, kind, recurrenceJson, availableFrom, listName, extras = extras)
+                        if (extras.breakDown) ask(made.id, System.currentTimeMillis(), breakdown = true)
+                    }
                 override fun edit(id: String, title: String, minutes: Long?, due: String, priority: Int, kind: String,
                     availableFrom: String?, listName: String, extras: TaskExtras) =
                     run { edit(id, title, minutes, due, priority, kind, availableFrom, listName, extras = extras) }
@@ -230,10 +244,23 @@ fun main() = application {
         }
 
         LifeOpsTheme {
+            // Read again each minute, so a line leaves at midnight or a deadline with nothing else changing.
+            val minute = System.currentTimeMillis() / 60_000
+            val pressed by computed(shared.tasks, shared.hourSets, config.hoursPerDay, config.hoursByDay, state.snapshot, minute, initial = null) {
+                val zone = ZoneId.systemDefault()
+                pressedTasks(shared.tasks, syncFits(shared.tasks, config.workHours.including(shared.hourSets),
+                    Instant.now(), zone, state.snapshot?.busyTime().orEmpty()))
+            }
             val shownSuggestion = suggestion?.takeIf { note ->
-                note.current(shared.tasks.filterNot { it.completed }.map { it.id }.toSet(), System.currentTimeMillis())
+                pressed?.let { note.current(it, System.currentTimeMillis()) } == true
             }?.text
-            DesktopApp(
+            CompositionLocalProvider(LocalCosts provides desktopCosts(shared, config.ai) { changes ->
+                scope.launch {
+                    tasksAfter { changeCosts(changes) }
+                    syncNow()
+                }
+            }) {
+            WatchTyping(shortcuts) { DesktopApp(
                 state = state,
                 page = page,
                 onPage = { page = it },
@@ -294,6 +321,29 @@ fun main() = application {
                 completingTaskId = completing,
                 routineEdits = routineEdits,
                 completionMoves = completionMoves,
+                eventRequests = eventRequests,
+                onEventRequest = { request ->
+                    scope.launch {
+                        eventRequests = withContext(Dispatchers.IO) {
+                            runCatching { cloud.requestEvent(request) }
+                            cloud.eventRequests()
+                        }
+                        syncNow()
+                    }
+                },
+                shortcuts = shortcuts,
+                routineDefs = routineDefs,
+                onRoutineDef = { routine, was, shape ->
+                    scope.launch {
+                        routineDefs = withContext(Dispatchers.IO) {
+                            runCatching {
+                                cloud.defineRoutine(RoutineDef.new(routine ?: newRoutineId(shape.title), was, shape))
+                            }
+                            cloud.routineDefs()
+                        }
+                        syncNow()
+                    }
+                },
                 onMoveDone = { routine, from, to ->
                     scope.launch {
                         completionMoves = withContext(Dispatchers.IO) {
@@ -331,7 +381,8 @@ fun main() = application {
                         }
                     }
                 },
-            )
+            ) }
+            }
         }
     }
 }

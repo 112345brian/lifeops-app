@@ -85,11 +85,11 @@ fun plan(
     val nudges = mutableListOf<String>()
     if (partnerDays != null && statusSinceLast(partnerRoutine, partnerDays).due) {
         nudges.add(
-            "It's been $partnerDays days since $partnerName — put a slot in for you two."
+            "$partnerName: $partnerDays days"
         )
     }
     if (friendDays != null && statusSinceLast(friendsRoutine, friendDays).due) {
-        nudges.add("$friendDays days since you saw a friend — reach out.")
+        nudges.add("Friends: $friendDays days")
     }
     return SocialPlan(nudges)
 }

@@ -18,9 +18,10 @@ fun fetchYnabCategoryBalances(token: String, budget: String): List<YnabCategoryB
         requireExactCode = HttpURLConnection.HTTP_OK,
     )
     val categories = JSONObject(body).getJSONObject("data").getJSONObject("month").getJSONArray("categories")
-    return categoryBalances((0 until categories.length()).mapNotNull { i ->
-        val category = categories.getJSONObject(i)
-        if (category.optBoolean("hidden", false) || category.optBoolean("deleted", false)) return@mapNotNull null
-        category.optString("name") to category.optLong("balance")
-    })
+    val shown = (0 until categories.length()).map { categories.getJSONObject(it) }
+        .filterNot { it.optBoolean("hidden", false) || it.optBoolean("deleted", false) }
+    return categoryBalances(
+        shown.map { it.optString("name") to it.optLong("balance") },
+        shown.filter { it.has("budgeted") }.associate { it.optString("name") to it.optLong("budgeted") },
+    )
 }

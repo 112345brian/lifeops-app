@@ -130,11 +130,10 @@ fun inFinishOrder(ids: Collection<String>, tasks: List<SyncTask>): List<String> 
 
 /** Tasks with every word of [query] in the title, notes or location; open ones first. */
 fun searchTasks(tasks: List<SyncTask>, query: String): List<SyncTask> {
-    val words = query.replace("\u0000", "").lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
-    if (words.isEmpty()) return emptyList()
+    val words = query.replace("\u0000", "")
+    if (words.isBlank()) return emptyList()
     return tasks.filter { task ->
-        val text = listOfNotNull(task.title, task.notes, task.location).joinToString("\n").lowercase()
-        words.all { it in text }
+        matchesSearch(words, task.title, task.listName, listOfNotNull(task.notes, task.location).joinToString("\n"))
     }.sortedBy { it.completed }
 }
 

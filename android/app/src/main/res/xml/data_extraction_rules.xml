@@ -6,7 +6,9 @@
      and rebuilt by use: the widgets' briefing (money, events), the last
      position, Claude's answers and the push token. -->
 <data-extraction-rules>
-    <cloud-backup>
+    <!-- Only to a cloud backup encrypted with the phone's lock screen: tasks and
+         planned costs are in it. -->
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
         <exclude domain="sharedpref" path="lifeops_widget_config.xml" />
         <exclude domain="file" path="flowsavvy_local_import.properties" />
         <exclude domain="file" path="ynab_local_import.properties" />
