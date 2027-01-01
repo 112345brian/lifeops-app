@@ -21,6 +21,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,16 +102,29 @@ fun TodaySummary(
     onOpenTask: ((String) -> Unit)? = null,
     gym: RowActions = RowActions(),
     missing: List<MissingSource> = emptyList(),
+    /** Tasks in [nextTasks] that are not for today, folded away; see [laterTasks]. */
+    later: Set<String> = emptySet(),
 ) {
+    // A new update is shown; until then the page the user turned to stays.
+    var page by remember(update) { mutableIntStateOf(if (update != null) 0 else 1) }
+    val shownPage = if (update != null) page else 1
+    // What the sign is showing large is not listed again under it.
+    val lead = briefing.reasons.firstOrNull().takeIf { shownPage == 1 }
+    val leadTask = lead?.taskId ?: lead?.takeIf { it.domain == "coursework" }?.title
+        ?.let { title -> reasonTaskId(title, nextTasks.tasks.map { it.id to it.title }) }
+    val listed = nextTasks.copy(
+        tasks = nextTasks.tasks.filterNot { it.id == leadTask },
+        events = nextTasks.events.filterNot { lead?.domain == "event" && it.title == lead.title },
+    )
     val caughtUp = allCaughtUp(loading, notice, missing, briefing, routines)
     BoxWithConstraints {
         val columns = wide && maxWidth >= 760.dp
         val board: @Composable () -> Unit = {
-            Board(nextTasks, notes, completingTaskId, onComplete, onOpenTask, caughtUp)
+            Board(listed, later, notes, completingTaskId, onComplete, onOpenTask, caughtUp)
             missing.forEach { MissingRow(it) }
         }
         Column {
-            AttentionSign(briefing, oldOverdue, nextTasks, loading, notice, reasonActions, update, refresh)
+            AttentionSign(briefing, oldOverdue, nextTasks, loading, notice, reasonActions, update, refresh, shownPage) { page = it }
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (columns) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -147,12 +161,12 @@ private fun AttentionSign(
     actionsFor: (AttentionReason) -> RowActions,
     update: String?,
     refresh: (@Composable () -> Unit)?,
+    shown: Int,
+    onPage: (Int) -> Unit,
 ) {
     val ink = MaterialTheme.colorScheme.onPrimaryContainer
     val paged = update != null
-    // A new update is shown; until then the page the user turned to stays.
-    var page by remember(update) { mutableIntStateOf(if (update != null) 0 else 1) }
-    val shown = if (paged) page else 1
+    val turnTo by rememberUpdatedState(onPage)
     var travel by remember { mutableFloatStateOf(0f) }
     val turn = with(LocalDensity.current) { 48.dp.toPx() }
     val drag = rememberDraggableState { travel += it }
@@ -163,8 +177,8 @@ private fun AttentionSign(
                     drag, Orientation.Horizontal, enabled = paged,
                     onDragStarted = { travel = 0f },
                     onDragStopped = {
-                        if (travel <= -turn) page = 1
-                        if (travel >= turn) page = 0
+                        if (travel <= -turn) turnTo(1)
+                        if (travel >= turn) turnTo(0)
                     },
                 )
                 .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
@@ -186,7 +200,7 @@ private fun AttentionSign(
                         listOf("Suggestion", "To do").forEachIndexed { index, name ->
                             Box(
                                 Modifier.size(32.dp)
-                                    .clickable(role = Role.Tab) { page = index }
+                                    .clickable(role = Role.Tab) { turnTo(index) }
                                     .semantics { contentDescription = name; selected = shown == index },
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -247,7 +261,30 @@ private fun Mechanical(
                     }
                 }
                 val more = briefing.reasons.size - 1 + oldOverdue
-                if (more > 0) small("+$more more")
+                if (more > 0) {
+                    var all by remember { mutableStateOf(false) }
+                    Text(if (all) "Show less" else "+$more more",
+                        Modifier.clickable(role = Role.Button) { all = !all }.heightIn(min = 48.dp).wrapContentHeight(),
+                        fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline)
+                    if (all) {
+                        briefing.reasons.drop(1).forEach { reason ->
+                            key(reason.domain, reason.taskId ?: reason.title) {
+                                val actions = actionsFor(reason)
+                                val title = reason.title ?: reason.domain.replaceFirstChar { it.uppercase() }
+                                Row(Modifier.fillMaxWidth().opens(title, actions.onOpen).heightIn(min = 48.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(title, fontWeight = FontWeight.Bold)
+                                        reason.recommendedAction?.let { Text(it, fontSize = 12.sp) }
+                                    }
+                                    actions.onDone?.let { RoundCheck(actions.done, ink, "Done: $title", it) }
+                                }
+                            }
+                        }
+                        // Only counted on the sign; the tasks themselves are in the list below.
+                        if (oldOverdue > 0) small("$oldOverdue long overdue")
+                    }
+                }
             }
             oldOverdue > 0 -> big("$oldOverdue overdue")
             // Unknown is not the same as clear.
@@ -320,21 +357,39 @@ private fun darkTheme() = MaterialTheme.colorScheme.background.luminance() < 0.5
 /** Red that reads on the board, which is dark in both themes. */
 private val BOARD_SHORT = Color(0xFFFF8A7A)
 
-/** The departure board: today's events and tasks, soonest first. */
+/** The departure board: today's events and tasks, soonest first, and the other tasks folded under "Later". */
 @Composable
 private fun Board(
     state: NextTasksState,
+    later: Set<String>,
     notes: Map<String, TaskNote>,
     completingTaskId: String?,
     onComplete: ((String) -> Unit)?,
     onOpen: ((String) -> Unit)?,
     caughtUp: Boolean,
 ) {
+    val (after, today) = state.tasks.partition { it.id in later }
     val rows = state.events.map { Triple(it.start, it.title, null as String?) } +
-        state.tasks.map { Triple(it.start, it.title, it.id as String?) }
+        today.map { Triple(it.start, it.title, it.id as String?) }
     // With nothing to list and no leave to say so, the heading alone would say nothing.
-    if (rows.isEmpty() && !caughtUp) return
-    SectionLabel("Today")
+    if (rows.isNotEmpty() || caughtUp) {
+        SectionLabel("Today")
+        Departures(rows, notes, completingTaskId, onComplete, onOpen)
+    }
+    if (after.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    TextButton(onClick = { open = !open }, Modifier.padding(horizontal = 10.dp)) { Text("Later (${after.size})") }
+    if (open) Departures(after.map { Triple(it.start, it.title, it.id as String?) }, notes, completingTaskId, onComplete, onOpen)
+}
+
+@Composable
+private fun Departures(
+    rows: List<Triple<String?, String, String?>>,
+    notes: Map<String, TaskNote>,
+    completingTaskId: String?,
+    onComplete: ((String) -> Unit)?,
+    onOpen: ((String) -> Unit)?,
+) {
     // With no times to show, the titles start at the edge.
     val timed = rows.any { it.first != null || it.third == null }
     val board = if (darkTheme()) MaterialTheme.colorScheme.surfaceContainer else Signboard.Charcoal

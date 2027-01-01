@@ -24,6 +24,10 @@ import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.lifeops.briefing.calendar.Urgency
@@ -56,7 +60,8 @@ fun TaskLine(
     title: String, done: Boolean, due: String?, tone: DueTone, duration: String?, rest: String,
     warning: String?, enabled: Boolean, onToggle: () -> Unit, onOpen: () -> Unit,
     colour: Long? = null, selecting: Boolean = false, selected: Boolean = false, onSelect: () -> Unit = {},
-    extra: @Composable () -> Unit = {},
+    /** The row's one control at its end; see [FixButton]. */
+    fix: (@Composable () -> Unit)? = null,
 ) {
     val window = LocalWindowInfo.current
     Row(Modifier.fillMaxWidth()
@@ -70,15 +75,24 @@ fun TaskLine(
         else RoundCheck(done, colour?.let { Color(it) } ?: MaterialTheme.colorScheme.outline, "Done: $title", enabled, onClick = onToggle)
         Column(Modifier.weight(1f).padding(top = 10.dp, start = 4.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                due?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = toneColour(tone)) }
-                listOfNotNull(duration, rest.takeIf { it.isNotEmpty() }).forEach {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            warning?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-            extra()
+            val error = MaterialTheme.colorScheme.error
+            val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+            val dueColour = toneColour(tone)
+            val parts = listOfNotNull(
+                warning?.let { it to error }, due?.let { it to dueColour }, duration?.let { it to quiet },
+                rest.takeIf { it.isNotEmpty() }?.let { it to quiet },
+            )
+            if (parts.isNotEmpty()) Text(
+                buildAnnotatedString {
+                    parts.forEachIndexed { index, (text, colour) ->
+                        if (index > 0) withStyle(SpanStyle(color = quiet)) { append(" \u00b7 ") }
+                        withStyle(SpanStyle(color = colour)) { append(text) }
+                    }
+                },
+                style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
+        fix?.invoke()
     }
 }
 

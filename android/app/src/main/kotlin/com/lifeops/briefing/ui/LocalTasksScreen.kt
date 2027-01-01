@@ -99,9 +99,8 @@ fun LocalTasksScreen(
     val context = LocalContext.current
     val db = remember(context) { LifeOpsDatabase.getInstance(context) }
     val repository = remember(db) { OwnedTaskRepository(db) }
-    val tasks by db.ownedTaskDao().observeAll().collectAsState(initial = emptyList())
+    val stored by db.ownedTaskDao().observeAll().collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
-    var deleting by remember { mutableStateOf<OwnedTaskEntity?>(null) }
     // The task as the form opened it; kept across a rotation with what was typed.
     var editing by rememberSaveable(stateSaver = TaskSaver) { mutableStateOf<OwnedTaskEntity?>(null) }
     var imported by remember { mutableStateOf<String?>(null) }
@@ -116,7 +115,6 @@ fun LocalTasksScreen(
     // The task tapped on Today, opened once the list has loaded.
     var toOpen by rememberSaveable { mutableStateOf(open) }
     var showDone by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
     var selecting by remember(view) { mutableStateOf(false) }
     var picked by remember(view) { mutableStateOf(emptySet<String>()) }
     var searching by remember { mutableStateOf(false) }
@@ -126,6 +124,18 @@ fun LocalTasksScreen(
     var way by remember { mutableStateOf<Way?>(null) }
     var sweeping by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
+    var message by remember { mutableStateOf<String?>(null) }
+    val deletion = remember {
+        DeleteOffer(snackbar, scope) { id ->
+            try {
+                TaskDeletion.delete(context, db, id)
+                localTasksChanged(context)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { message = e.message ?: "Couldn't delete the task." }
+        }
+    }
+    // A task being deleted is gone from the screen while Undo is offered.
+    val tasks = stored.filter { it.id !in deletion.hidden }
     LaunchedEffect(tasks, toOpen) {
         tasks.firstOrNull { it.id == toOpen }?.let {
             editing = it
@@ -156,6 +166,12 @@ fun LocalTasksScreen(
     }
 
     fun here(task: OwnedTaskEntity) = view.holds(task.listName, task.completed)
+
+    /** Deleting is offered back; every other way out shows what it would do first. */
+    fun choose(chosen: Way) {
+        if (chosen !is Way.Delete) way = chosen
+        else tasks.find { it.id == chosen.id }?.let { deletion.offer(it.id, deletedWords(it.toSync())) }
+    }
 
     fun move(change: Crossing, changes: Map<String, (SyncTask) -> SyncTask>) = command {
         changes.forEach { (id, edit) -> repository.change(id, edit) }
@@ -279,7 +295,9 @@ fun LocalTasksScreen(
         fun row(task: OwnedTaskEntity, handle: Modifier = Modifier, later: Boolean = false) = key(task.id) {
             val fit = verdicts[task.id]
             val due = task.deadlineEpochMillis?.let(Instant::ofEpochMilli)
-            val late = !task.completed && (fit?.short == true || due?.isBefore(now) == true)
+            val opens = task.earliestStartEpochMillis.takeIf { later && it > now.toEpochMilli() }
+            val status = fit?.takeIf { !task.completed && (it.short || it.tight) }
+                ?.label(task.id) { id -> tasks.find { it.id == id }?.title }
             SwipeRow(handle, onDone = if (task.completed || later || selecting) null else ({ setDone(task.id, true) })) {
                 TaskLine(
                     title = task.title,
@@ -288,12 +306,15 @@ fun LocalTasksScreen(
                     tone = dueTone(task.completed, task.deadlineEpochMillis, now.toEpochMilli(), fit, hours.sets.bufferDays),
                     duration = durationWords(task.remainingDurationMillis).takeIf { !task.completed },
                     rest = listOfNotNull(
+                        // Why it is listed apart: not yet, or not until something else.
+                        opens?.let { "Later: opens " + shortStamp(Instant.ofEpochMilli(it), zone) },
+                        waiting[task.id]?.takeIf { later }
+                            ?.let { ids -> "Blocked: " + waitingWords(ids) { id -> tasks.find { it.id == id }?.title }.replaceFirstChar(Char::lowercase) },
                         task.listName.takeIf { view !is TaskView.Named },
                         "Timing".takeIf { task.id in timers },
                         "Lingering".takeIf { lingering(task) },
                     ).joinToString(" · "),
-                    warning = fit?.takeIf { !task.completed && (it.short || it.tight) }
-                        ?.label(task.id) { id -> tasks.find { it.id == id }?.title },
+                    warning = status,
                     // Work that cannot be started yet cannot be finished either.
                     enabled = !busy && !later,
                     onToggle = { setDone(task.id, !task.completed) },
@@ -302,11 +323,7 @@ fun LocalTasksScreen(
                     selecting = selecting,
                     selected = task.id in picked,
                     onSelect = { pick(task.id) },
-                    extra = {
-                        if (!task.completed && fit?.short == true) {
-                            WaysOutButtons(task.id, limits[task.id], onWay = { way = it }, onBreakDown = { editing = task })
-                        } else limits[task.id]?.takeIf { !task.completed }?.let { LimitLine(it, onOpenLimit) }
-                    },
+                    fix = rowFix(task.toSync(), fit, limits[task.id], status, ::choose, { editing = task }, onOpenLimit),
                 )
             }
         }
@@ -314,26 +331,13 @@ fun LocalTasksScreen(
         if (selecting) SelectionBar(picked.count { id -> tasks.any { it.id == id } }, listNames(synced), !busy,
             onSelectAll = { picked = onPage.mapTo(HashSet()) { it.id } }, onBulk = { bulk(it) },
             onClose = { selecting = false; picked = emptySet() })
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), listState,
-            // Room for the add button.
-            contentPadding = PaddingValues(bottom = 88.dp),
+        // The list ends above the add button, so the button never covers a row.
+        LazyColumn(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = 88.dp), listState,
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item("summary") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                MissedCard(Planned(synced, hours, now, zone, busyTime), onWay = { way = it }) { setDone(it, true) }
-                WeekLine(Planned(synced, hours, now, zone, busyTime), verdicts)
-                if (verdicts.isNotEmpty()) {
-                    val counted = verdicts.values.filterNot { it.released }
-                    val short = counted.count { it.short }
-                    Text(
-                        if (short == 0) "Everything with a deadline fits." else "Not enough time for $short of ${counted.size}.",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (short == 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
-                    )
-                    if (!PhoneCalendar.isOn(context) || !PhoneCalendar.hasPermission(context)) {
-                        Text("Calendar not counted", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
+                RiskBanner(Planned(synced, hours, now, zone, busyTime), verdicts,
+                    "Calendar not counted".takeIf { !PhoneCalendar.isOn(context) || !PhoneCalendar.hasPermission(context) },
+                    onWay = ::choose) { setDone(it, true) }
                 if (tasks.none(::here)) Text(if (tasks.isEmpty()) "No tasks yet." else "Nothing here.")
                 if (showSchedule) {
                     if (!hasHours) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -377,27 +381,7 @@ fun LocalTasksScreen(
             if (upcomingHere.isNotEmpty()) item("upcoming") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick = { showUpcoming = !showUpcoming }) { Text("Upcoming (${upcomingHere.size})") }
                 if (showUpcoming) {
-                    upcomingHere.forEach { task ->
-                        val opens = stamp.format(Instant.ofEpochMilli(task.earliestStartEpochMillis).atZone(zone))
-                            .takeIf { task.earliestStartEpochMillis > now.toEpochMilli() }
-                        val waits = waiting[task.id]?.let { ids -> waitingWords(ids) { id -> tasks.find { it.id == id }?.title } }
-                        val tap = if (selecting) Modifier.clickable { pick(task.id) } else Modifier.clickable { editing = task }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (selecting) PickBox(task.id in picked, "Select ${task.title}") { pick(task.id) }
-                            Text(listOfNotNull(task.title, opens, waits).joinToString(" · "), Modifier.weight(1f).then(tap))
-                        }
-                        verdicts[task.id]?.takeIf { it.short || it.tight }?.let { fit ->
-                            Text(fit.label(task.id) { id -> tasks.find { it.id == id }?.title },
-                                color = if (fit.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-                        }
-                        if (verdicts[task.id]?.short == true) {
-                            WaysOutButtons(task.id, limits[task.id], onWay = { way = it }, onBreakDown = { editing = task })
-                        }
-                        Row {
-                            WaitsFor(task.toSync(), synced) { ids -> command { repository.setDependencies(task.id, ids) } }
-                            TextButton(enabled = !busy, onClick = { deleting = task }) { Text("Delete") }
-                        }
-                    }
+                    upcomingHere.forEach { row(it, later = true) }
                 }
             } }
             if (finished.isNotEmpty()) item("completed") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -538,16 +522,11 @@ fun LocalTasksScreen(
             onCancel = { crossing = null; putBack++ })
     }
     val planned = Planned(tasks.map { it.toSync() }, hours, now, zone, busyTime)
-    if (sweeping) SweepScreen(planned, verdicts, onWay = { way = it }, onClose = { sweeping = false })
+    if (sweeping) SweepScreen(planned, verdicts, onWay = ::choose, onClose = { sweeping = false }, host = snackbar)
     // After the sweep, so that it opens over it.
     way?.let { shownWay ->
         WayDialog(shownWay, planned, onClose = { way = null },
             onDeadline = { id, deadline -> command { repository.change(id) { it.copy(deadlineEpochMillis = deadline) } } },
-            onDrop = { id -> command {
-                TaskTimers.discard(context, id)
-                Pomodoro.stopped(context, id)
-                repository.delete(id)
-            } },
             onOpenLimit = { sweeping = false; onOpenLimit(it) })
     }
     portion?.let { task ->
@@ -568,20 +547,6 @@ fun LocalTasksScreen(
                 if (minutes != null) command { repository.fixSession(task.id, entry, minutes * 60_000) }
             }
         }
-    }
-    deleting?.let { task ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("Delete this task?") },
-            text = { Text("\"${task.title}\" and its logged progress will be removed from this phone.") },
-            confirmButton = {
-                TextButton(onClick = { deleting = null; command {
-                    TaskDeletion.delete(context, db, task.id)
-                    if (editing?.id == task.id) editing = null
-                } }) { Text("Delete") }
-            },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } },
-        )
     }
     // Last, and a window of its own: an error cannot end up behind a sheet or the form.
     message?.let { text ->

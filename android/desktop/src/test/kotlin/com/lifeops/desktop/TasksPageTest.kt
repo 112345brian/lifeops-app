@@ -59,8 +59,8 @@ class TasksPageTest {
         override fun addAt(title: String, minutes: Long, locked: com.lifeops.briefing.scheduling.TimeSpan?) = Unit
     }
 
-    private val CHAPTER = 366f
-    private val LAUNDRY = 474f
+    private val CHAPTER = 291f
+    private val LAUNDRY = 400f
 
     private class Screen(width: Int, height: Int, content: @Composable () -> Unit) : AutoCloseable {
         private var time = 0L
