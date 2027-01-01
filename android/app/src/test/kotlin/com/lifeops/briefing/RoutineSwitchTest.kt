@@ -268,7 +268,9 @@ class RoutineSwitchTest {
                 // Hours names every routine that uses a set, off ones too.
                 "RoutineSwitch.kt", "RoutineLog.kt", "SettingsPages.kt",
                 // Puts every built-in in off on a new install.
-                "FirstRun.kt", "SettingsScreen.kt", "SnapshotExport.kt", "WidgetConfigActivity.kt",
+                "FirstRun.kt", "SettingsScreen.kt",
+                // Offers the off built-ins while there is nothing else to show.
+                "RoutineScreens.kt", "SnapshotExport.kt", "WidgetConfigActivity.kt",
             ),
             readers,
         )
