@@ -13,6 +13,8 @@ in a project stays an ordinary task, scheduled and shown in widgets as now.
 | `02-desktop.md` | Desktop features |
 | `03-mobile.md` | Phone features |
 | `04-research.md` | What other tools do, with sources and how well each was checked |
+| `05-libraries.md` | Code libraries to use, extend or skip |
+| `06-prior-art.md` | Features from open-source tools, A1 to A36 |
 
 ## Desktop and phone
 
@@ -35,6 +37,34 @@ Data is identical on both. Only where you can do something differs.
 3. First release: Kanban, subtasks, milestones and reminders, filters and saved
    views, desktop Table, phone Project widget, MCP and feeds.
 4. Later: Timeline, reports, templates, import, LifeScript.
+
+## Adopted from prior art
+
+Owner's instruction: "if theres prior art we should adopt their features." So
+A1 to A36 in `06-prior-art.md` are in scope at the priority listed there; its
+section 4 lists what is left out. A1 ("Blocking N") and A2 (estimate left per
+column) join the first release. Where an adopted item contradicts an earlier
+spec (its section 5), the adopted item wins:
+
+- A dragged Timeline bar may offer to move dependents (A8).
+- Arrive and leave reminders (A34, P3) replace the "no geofencing" line in `03`.
+- Stage history (A14, P3) is wanted after all.
+- Dropped tasks (A5) will show as plain done on older builds.
+
+`01-model.md` does not yet have the fields several of these need (dropped, lag,
+project links, stage history and others). Extend it before building them.
+
+## Libraries
+
+| Need | Use |
+|---|---|
+| Drag across columns and onto the sidebar | compose-dnd (alpha: try it for a day first) |
+| List reordering | `sh.calvin.reorderable`, already used |
+| Report charts | Vico |
+| CSV import | FastCSV on desktop; Commons CSV if it moves to shared code |
+| Table, Gantt timeline, dependency ordering | Write them; no suitable library found |
+
+Checked from published metadata only; nothing has been built against them.
 
 ## Calls made where the drafts disagreed
 
