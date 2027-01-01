@@ -123,16 +123,18 @@ class ShareActivity : ComponentActivity() {
                             return@Column
                         }
                         TaskEditor(null, busy, initialText = shared, past = tasks.map { it.toPast() }, onBadInput = { message = it },
-                            lists = tasks.mapNotNull { it.listName }.distinct().sorted()) { draft ->
+                            lists = tasks.mapNotNull { it.listName }.distinct().sorted(), tasks = tasks,
+                            onEventAdded = ::finish) { draft ->
                             message = null
                             busy = true
                             scope.launch {
                                 try {
                                     // Closing the sheet must not drop a save that has started.
                                     withContext(NonCancellable) {
-                                        repository.create(draft.title, draft.minutes * 60_000, System.currentTimeMillis(),
-                                            draft.deadlineEpochMillis, draft.priority, draft.recurrence, draft.kind,
-                                            draft.estimateGuessed, draft.options)
+                                        val made = repository.create(draft.title, draft.minutes * 60_000,
+                                            System.currentTimeMillis(), draft.deadlineEpochMillis, draft.priority,
+                                            draft.recurrence, draft.kind, draft.estimateGuessed, draft.options)
+                                        draft.waitsFor?.takeIf { it.isNotEmpty() }?.let { repository.setDependencies(made.id, it) }
                                         localTasksChanged(applicationContext)
                                     }
                                     finish()

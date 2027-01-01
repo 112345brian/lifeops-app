@@ -5,6 +5,7 @@ import com.lifeops.briefing.dayUntil
 import com.lifeops.briefing.calendar.StandingPlan
 import com.lifeops.briefing.data.ownedLimits
 import com.lifeops.briefing.scheduling.Limit
+import androidx.room.withTransaction
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.lifeops.briefing.rememberPlanningHours
@@ -476,9 +477,6 @@ fun LocalTasksScreen(
                                     repository.recordProgress(current.id, Duration.ofMinutes(15).toMillis())
                                 }
                                 override fun nextBlock() = command { Pomodoro.next(context, repository) }
-                                override fun setDependencies(ids: List<String>) = command {
-                                    repository.setDependencies(current.id, ids)
-                                }
                                 override fun addNext() { after = current.id; editing = null; adding = true }
                                 override fun change(edit: (SyncTask) -> SyncTask) = command {
                                     repository.change(current.id, edit)
@@ -499,7 +497,7 @@ fun LocalTasksScreen(
                             extras = {
                                 PhoneBreakdown(current.toSync(), repository)
                             })
-                    } }, follows = follows) { draft ->
+                    } }, follows = follows, tasks = tasks) { draft ->
                     // The form stays, with what was typed, until the save has worked.
                     command {
                         val inView = view.newList
@@ -512,12 +510,17 @@ fun LocalTasksScreen(
                                 draft.deadlineEpochMillis, draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed,
                                 options)
                             // It may have been deleted while the form was open.
-                            after?.takeIf { repository.exists(it) }?.let { repository.setDependencies(made.id, listOf(it)) }
+                            val waits = draft.waitsFor.orEmpty().filter { repository.exists(it) }
+                            if (waits.isNotEmpty()) repository.setDependencies(made.id, waits)
                             if (draft.breakDown) PhoneAsks.send(context, made.id, breakdown = true)
                         } else {
-                            repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
-                                draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, draft.options,
-                                opened = openedForm(task, zone))
+                            // Together, so a refused dependency leaves nothing half saved.
+                            db.withTransaction {
+                                repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
+                                    draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, draft.options,
+                                    opened = openedForm(task, zone))
+                                draft.waitsFor?.let { repository.setDependencies(task.id, it) }
+                            }
                         }
                         close()
                     }

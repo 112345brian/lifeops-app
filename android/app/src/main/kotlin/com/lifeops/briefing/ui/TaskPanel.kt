@@ -1,13 +1,10 @@
 package com.lifeops.briefing.ui
 
-import com.lifeops.briefing.progressLabel
-import com.lifeops.briefing.progressOf
 import com.lifeops.briefing.scheduling.Limit
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
@@ -29,7 +26,6 @@ import com.lifeops.briefing.leftLabel
 import com.lifeops.briefing.scheduling.Fit
 import com.lifeops.briefing.scheduling.isLingering
 import com.lifeops.briefing.scheduling.label
-import com.lifeops.briefing.shownMinutes
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.toSync
 import java.time.Instant
@@ -45,7 +41,6 @@ internal interface TaskPanelActions {
     fun log15()
     /** The next Pomodoro block, after a break. */
     fun nextBlock()
-    fun setDependencies(ids: List<String>)
     /** Adds a task that waits for this one. */
     fun addNext()
     fun change(edit: (SyncTask) -> SyncTask)
@@ -95,9 +90,6 @@ internal fun TaskPanel(
         if (isLingering(task.deadlineEpochMillis, task.earliestStartEpochMillis, done, now.toEpochMilli())) {
             Text("Lingering", style = MaterialTheme.typography.bodySmall)
         }
-        progressOf(task.toSync()).let { (worked, total) ->
-            if (shownMinutes(worked) > 0) Text(progressLabel(worked, total), style = MaterialTheme.typography.bodySmall)
-        }
         block?.takeIf { it.task == task.id }?.let {
             val until = DateTimeFormatter.ofPattern("h:mm a").format(Instant.ofEpochMilli(it.endsAt).atZone(zone))
             val over = !it.working && now.toEpochMilli() >= it.endsAt
@@ -135,9 +127,6 @@ internal fun TaskPanel(
             unbreak = actions::undoBreakdown)
         // Files and notes can be added before the task can be started.
         if (!done) extras()
-        if (!done) Row {
-            WaitsFor(shared, synced, actions::setDependencies)
-            TextButton(onClick = actions::addNext) { Text("Add next") }
-        }
+        if (!done) TextButton(onClick = actions::addNext) { Text("Add next") }
     }
 }

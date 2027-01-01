@@ -1,6 +1,13 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.availability.dependencyIds
 import com.lifeops.briefing.ui.AskTotal
+import com.lifeops.briefing.ui.DependencyField
+import com.lifeops.briefing.ui.EventDraft
+import com.lifeops.briefing.ui.EventFields
+import com.lifeops.briefing.ui.EventSink
+import com.lifeops.briefing.ui.KindSwitch
+import com.lifeops.briefing.ui.RoundCheck
 import com.lifeops.briefing.ui.BLOCK_PRESETS
 import com.lifeops.briefing.ui.DurationDialog
 import com.lifeops.briefing.ui.HourChips
@@ -24,9 +31,6 @@ import com.lifeops.briefing.ui.nextStart
 import com.lifeops.briefing.calendar.encodePins
 import com.lifeops.briefing.calendar.pins
 import com.lifeops.briefing.scheduling.TimeSpan
-import androidx.compose.material3.Checkbox
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.produceState
@@ -37,9 +41,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -149,13 +151,23 @@ internal fun TaskForm(
     canBreakDown: Boolean = false,
     /** For a new task: the one it waits for. It starts in the same list and hours. */
     follows: SyncTask? = null,
+    /** Every task, to choose what this one waits for. */
+    tasks: List<SyncTask> = emptyList(),
+    /** Where an event can be put; without a writable calendar there is no Event/Task switch. */
+    events: EventSink? = null,
     onSave: (TaskFormResult) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
     fun local(at: Long) = LocalDateTime.ofInstant(Instant.ofEpochMilli(at), zone)
     var problem by remember { mutableStateOf<String?>(null) }
-    // A repeating task opens with its repeat in view.
-    var more by remember { mutableStateOf(task?.recurrenceJson != null) }
+    val held = remember { task?.let { dependencyIds(it.dependenciesJson) } ?: listOfNotNull(follows?.id) }
+    var waits by remember { mutableStateOf(held) }
+    val taskTitles = remember(tasks, follows) { (tasks + listOfNotNull(follows)).associate { it.id to it.title } }
+    var asEvent by remember { mutableStateOf(false) }
+    var event by remember { mutableStateOf(EventDraft.at(LocalDateTime.now())) }
+    val writable = events?.calendars?.filter { it.writable }.orEmpty()
+    // A repeating task, or one that waits, opens with that in view.
+    var more by remember { mutableStateOf(task?.recurrenceJson != null || held.isNotEmpty()) }
     var autoPicked by remember { mutableStateOf<Boolean?>(null) }
     // Null leaves the task's locked times.
     var fixedPins by remember { mutableStateOf<String?>(null) }
@@ -261,7 +273,7 @@ internal fun TaskForm(
             pins = draft.lockTo,
             repeat = if (repeatPicked) pickedRepeat?.toJson().orEmpty() else null,
             details = buffered,
-            waitsFor = listOfNotNull(follows?.id),
+            waitsFor = waits,
             breakDown = breakDown && offers.any { it.field == Field.BREAKDOWN },
         )
         return TaskFormResult(
@@ -274,6 +286,22 @@ internal fun TaskForm(
     val opened = remember { task?.let { result() } }
 
     fun save(action: FormAction? = null) {
+        if (asEvent && action == null) {
+            if (title.isBlank()) return
+            val calendar = writable.find { it.id == event.calendarId } ?: writable.firstOrNull()
+            val made = event.toEvent(title, details.location.orEmpty(), zone)
+            problem = when {
+                calendar == null -> "No calendar can take an event."
+                made == null -> "The end must be after the start."
+                events?.add?.invoke(calendar.id, made) != true -> "Couldn't add the event."
+                else -> null
+            }
+            if (problem != null) return
+            // A converted task is the event now.
+            val stored = opened
+            if (stored == null) onClose() else onSave(stored.copy(extras = stored.extras.copy(opened = stored, action = FormAction.DELETE)))
+            return
+        }
         val draft = draft()
         problem = draft.problem
         if (problem != null) return
@@ -310,18 +338,24 @@ internal fun TaskForm(
             })
             }
             if (task != null) PanelMenu(
+                onConvert = {
+                    planned.firstOrNull()?.let {
+                        val start = LocalDateTime.ofInstant(it.start, zone)
+                        event = EventDraft(start, start.plusMinutes(minutes?.coerceAtLeast(1) ?: 60))
+                    }
+                    asEvent = true
+                }.takeIf { writable.isNotEmpty() },
                 autoIgnore = ignored.takeIf { repeat != null || task.dropIfMissed },
                 onAutoIgnore = { ignorePicked = it },
                 onDuplicate = { menu(FormAction.DUPLICATE) },
                 onDelete = { menu(FormAction.DELETE) },
             )
-            Button(enabled = title.isNotBlank(), onClick = { save() }) { Text(if (task == null) "Add" else "Save") }
         }
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-            if (task != null) Checkbox(task.completed, onCheckedChange = { done ->
-                save(if (done) FormAction.COMPLETE else FormAction.REOPEN)
-            }, modifier = Modifier.semantics { contentDescription = "Done" })
+            if (task != null) RoundCheck(task.completed, MaterialTheme.colorScheme.onSurface, "Done") {
+                save(if (task.completed) FormAction.REOPEN else FormAction.COMPLETE)
+            }
             TextField(title, { title = it }, placeholder = { Text("essay 2h friday", style = MaterialTheme.typography.headlineSmall) },
                 textStyle = MaterialTheme.typography.headlineSmall, singleLine = true,
                 colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
@@ -331,7 +365,7 @@ internal fun TaskForm(
                 modifier = Modifier.weight(1f).focusRequester(titleFocus))
             }
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (found != null) {
+            if (found != null && !asEvent) {
                 read?.let {
                     Text(it.title, style = MaterialTheme.typography.titleSmall)
                     // What Add will save, picked fields included.
@@ -341,18 +375,16 @@ internal fun TaskForm(
                 }
                 FilterChip(selected = asTyped, onClick = { asTyped = !asTyped }, label = { Text("As typed") })
             }
-            follows?.let { Text("After ${it.title}", style = MaterialTheme.typography.bodySmall) }
-            panel?.invoke()
-            SuggestionChips(offers, breakDown, { breakDown = it }) { offer ->
-                when (offer.field) {
-                    Field.LIST -> listName = offer.value
-                    Field.PLACE -> details = details.copy(location = offer.value)
-                    Field.HOURS -> hours = offer.value
-                    Field.DUE -> pickedDeadline = LocalDateTime.parse(offer.value)
-                    Field.BREAKDOWN -> Unit
+            if (writable.isNotEmpty() && (task == null || asEvent)) KindSwitch(asEvent) { asEvent = it }
+            if (asEvent) {
+                FormCard {
+                    EventFields(event, writable,
+                        date = { value, pick -> DateButton(value, "Date") { pick(it) } },
+                        time = { value, pick -> TimeButton(value) { pick(it) } }) { event = it }
+                    OutlinedTextField(details.location.orEmpty(), { details = details.copy(location = it) },
+                        label = { Text("Location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
-            }
-
+            } else {
             FormCard {
                 FieldRow("List") {
                     Pick(listName.ifBlank { "None" },
@@ -418,13 +450,23 @@ internal fun TaskForm(
                         }
                     }
                 }
-                TextButton(onClick = { more = !more }) {
-                    Text((if (more) "Fewer options" else "More options") +
-                        (repeat?.let { r -> REPEAT_PRESETS.firstOrNull { it.first == r.unit to r.weekdays }?.second }
-                            ?.takeIf { !more }?.let { " \u00B7 $it" } ?: ""))
+            }
+            SuggestionChips(offers, breakDown, { breakDown = it }) { offer ->
+                when (offer.field) {
+                    Field.LIST -> listName = offer.value
+                    Field.PLACE -> details = details.copy(location = offer.value)
+                    Field.HOURS -> hours = offer.value
+                    Field.DUE -> pickedDeadline = LocalDateTime.parse(offer.value)
+                    Field.BREAKDOWN -> Unit
                 }
             }
 
+            TextButton(onClick = { more = !more }) {
+                val held = waits.mapNotNull { id -> taskTitles[id] }
+                Text((if (more) "Fewer options" else "More options") +
+                    (repeat?.let { r -> REPEAT_PRESETS.firstOrNull { it.first == r.unit to r.weekdays }?.second }?.takeIf { !more }?.let { " \u00B7 $it" } ?: "") +
+                    (if (more || held.isEmpty()) "" else " \u00B7 Waits for " + held.joinToString(", ")))
+            }
             if (more) {
             FormCard {
                 FieldRow("Can be started") {
@@ -487,12 +529,25 @@ internal fun TaskForm(
                 }
             }
 
+            if (task != null) FormCard {
+                FieldRow("Progress") {
+                    Text(durationWords(task.spentDurationMillis).takeIf { task.spentDurationMillis >= 60_000 }
+                        ?.let { "$it of ${durationWords(task.estimatedDurationMillis)} done" } ?: "Nothing logged yet")
+                }
+            }
+            FormCard { DependencyField(task?.id, tasks, waits) { waits = it } }
+
             FormCard {
                 OutlinedTextField(kind, { typedKind = it }, label = { Text("Kind") }, singleLine = true,
                     supportingText = guess?.let { { Text(it.why) } }, modifier = Modifier.fillMaxWidth())
                 partsLabel(kind, past)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
 
+            FormCard {
+                OutlinedTextField(details.location.orEmpty(), { details = details.copy(location = it) },
+                    label = { Text("Location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+            }
             FormCard {
                 FieldRow("Colour") {
                     Pick(TASK_COLOURS.firstOrNull { it.second.equals(details.colour, ignoreCase = true) }?.first
@@ -501,16 +556,16 @@ internal fun TaskForm(
                         details = details.copy(colour = it)
                     }
                 }
-                OutlinedTextField(details.location.orEmpty(), { details = details.copy(location = it) },
-                    label = { Text("Location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
-
-            }
-            if (more || !task?.notes.isNullOrBlank()) FormCard {
+            FormCard {
                 OutlinedTextField(details.notes.orEmpty(), { details = details.copy(notes = it) },
                     label = { Text("Notes") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth())
             }
-            Spacer(Modifier.height(16.dp))
+            }
+            panel?.invoke()
+        }
+        Button(enabled = title.isNotBlank(), onClick = { save() }, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+            Text(if (task == null) "Add" else "Save")
         }
     }
     if (pickingDuration) {

@@ -1,6 +1,7 @@
 package com.lifeops.briefing.ui
 
 import androidx.compose.foundation.horizontalScroll
+import com.lifeops.briefing.availability.dependencyIds
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
@@ -56,6 +57,8 @@ import com.lifeops.briefing.localTasksChanged
 import com.lifeops.briefing.toSync
 import com.lifeops.briefing.calendar.encodePins
 import com.lifeops.briefing.calendar.pins
+import com.lifeops.briefing.calendar.CalCalendar
+import com.lifeops.briefing.calendar.Repeat
 import com.lifeops.briefing.scheduling.TimeSpan
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -88,6 +91,8 @@ data class TaskDraft(
     val options: TaskOptions = TaskOptions(),
     /** The user tapped "Break down": ask for steps once the task exists. */
     val breakDown: Boolean = false,
+    /** What the task waits for; null leaves it as stored. */
+    val waitsFor: List<String>? = null,
 )
 
 /** Add a task, or change [task]. Only the title is needed; the rest is learned or defaulted.
@@ -114,13 +119,31 @@ fun TaskEditor(
     canBreakDown: Boolean = false,
     /** For a new task: the one it waits for. It starts in the same list and hours. */
     follows: OwnedTaskEntity? = null,
+    /** Every task, to choose what this one waits for. */
+    tasks: List<OwnedTaskEntity> = emptyList(),
+    /** Where an event can be put; without a writable calendar there is no Event/Task switch. */
+    events: EventSink? = phoneEvents(),
+    /** A new event went into the calendar. */
+    onEventAdded: () -> Unit = { onClose?.invoke() },
     onSave: (TaskDraft) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
     // Everything typed or picked is saveable, so rotating the phone keeps it.
     var problem by rememberSaveable { mutableStateOf<String?>(null) }
-    // A repeating task opens with its repeat in view.
-    var more by rememberSaveable(task?.id) { mutableStateOf(task?.recurrenceJson != null) }
+    val held = remember(task?.id, task?.dependenciesJson) {
+        task?.let { dependencyIds(it.dependenciesJson) } ?: listOfNotNull(follows?.id)
+    }
+    var waitsPicked by rememberSaveable(task?.id) { mutableStateOf<String?>(null) }
+    val waits = waitsPicked?.split("\n")?.filter { it.isNotEmpty() } ?: held
+    val synced = remember(tasks, follows) { (tasks + listOfNotNull(follows)).distinctBy { it.id }.map { it.toSync() } }
+    val taskTitles = remember(synced) { synced.associate { it.id to it.title } }
+    var asEvent by rememberSaveable(task?.id) { mutableStateOf(false) }
+    var event by rememberSaveable(task?.id, stateSaver = EventSaver) {
+        mutableStateOf(EventDraft.at(LocalDateTime.now()))
+    }
+    val writable = events?.calendars?.filter { it.writable }.orEmpty()
+    // A repeating task, or one that waits, opens with that in view.
+    var more by rememberSaveable(task?.id) { mutableStateOf(task?.recurrenceJson != null || held.isNotEmpty()) }
     var autoPicked by rememberSaveable(task?.id) { mutableStateOf<Boolean?>(null) }
     // Null leaves the task's locked times.
     var fixedPins by rememberSaveable(task?.id) { mutableStateOf<String?>(null) }
@@ -265,12 +288,8 @@ fun TaskEditor(
         )
         // Nothing is cleared here: the caller closes the form once the save has worked.
         return TaskDraft(read?.title ?: title, estimate, due, priority, rule, kind, guessed, options,
-            breakDown && offers.any { it.field == Field.BREAKDOWN })
-    }
-
-    fun save() {
-        if (busy) return
-        built()?.let(onSave)
+            breakDown && offers.any { it.field == Field.BREAKDOWN },
+            if (task == null) waits else waits.takeIf { it != held })
     }
 
     // The menu and the checkbox act at once; the screen behind follows the database.
@@ -289,6 +308,22 @@ fun TaskEditor(
                 bad(e.message ?: "Couldn't save the task.")
             }
         }
+    }
+
+    fun save() {
+        if (busy) return
+        if (!asEvent) {
+            built()?.let(onSave)
+            return
+        }
+        if (title.isBlank()) return
+        val calendar = writable.find { it.id == event.calendarId } ?: writable.firstOrNull()
+            ?: return bad("No calendar can take an event.")
+        val made = event.toEvent(title, details.location.orEmpty(), zone) ?: return bad("The end must be after the start.")
+        if (events?.add?.invoke(calendar.id, made) != true) return bad("Couldn't add the event.")
+        problem = null
+        // A converted task is the event now.
+        if (task == null) onEventAdded() else act { db, _ -> TaskDeletion.delete(context, db, task.id) }
     }
 
     fun toggleAuto(on: Boolean) {
@@ -324,6 +359,13 @@ fun TaskEditor(
             })
             }
             if (task != null) PanelMenu(
+                onConvert = {
+                    planned.firstOrNull()?.let {
+                        val start = LocalDateTime.ofInstant(it.start, zone)
+                        event = EventDraft(start, start.plusMinutes(minutes.toLongOrNull()?.coerceAtLeast(1) ?: 60))
+                    }
+                    asEvent = true
+                }.takeIf { writable.isNotEmpty() },
                 autoIgnore = ignored.takeIf { repeat != null || task.dropIfMissed },
                 onAutoIgnore = { ignorePicked = it },
                 onDuplicate = { act { _, repository -> repository.duplicate(task.id) } },
@@ -331,21 +373,21 @@ fun TaskEditor(
                     act { db, _ -> TaskDeletion.delete(context, db, task.id) }
                 },
             )
-            Button(enabled = !busy && title.isNotBlank(), onClick = ::save) { Text(if (task == null) "Add" else "Save") }
         }
         Column(if (onClose == null) Modifier else Modifier.weight(1f).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-        if (task != null) Checkbox(task.completed, enabled = !busy, onCheckedChange = { done ->
+        if (task != null) RoundCheck(task.completed, MaterialTheme.colorScheme.onSurface, "Done") {
             // What was typed is saved first; if it cannot be, nothing happens and the form stays.
-            val draft = built() ?: return@Checkbox
-            act { db, repository ->
+            val draft = if (busy) null else built()
+            if (draft != null) act { db, repository ->
                 repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
                     draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, draft.options,
                     opened = openedForm(task, zone))
-                TaskCompletion.set(context, db, task.id, done)
+                draft.waitsFor?.let { repository.setDependencies(task.id, it) }
+                TaskCompletion.set(context, db, task.id, !task.completed)
             }
-        }, modifier = Modifier.semantics { contentDescription = "Done" })
+        }
         TextField(title, { title = it }, placeholder = { Text("essay 2h friday", style = MaterialTheme.typography.headlineSmall) },
             textStyle = MaterialTheme.typography.headlineSmall, singleLine = true,
             colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
@@ -355,7 +397,7 @@ fun TaskEditor(
             modifier = Modifier.weight(1f).focusRequester(titleFocus))
         }
         problem?.takeIf { onClose != null }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (found != null) {
+        if (found != null && !asEvent) {
             if (read != null) {
                 Text(read.title, style = MaterialTheme.typography.titleSmall)
                 val saved = QuickAdd(read.title, minutes.toLongOrNull(), deadline, priority.takeIf { it > 0 },
@@ -366,18 +408,16 @@ fun TaskEditor(
             }
             FilterChip(selected = asTyped, onClick = { asTyped = !asTyped }, label = { Text("As typed") })
         }
-        follows?.let { Text("After ${it.title}", style = MaterialTheme.typography.bodySmall) }
-        panel?.invoke()
-        SuggestionChips(offers, breakDown, { breakDown = it }) { offer ->
-            when (offer.field) {
-                Field.LIST -> listName = offer.value
-                Field.PLACE -> details = details.copy(location = offer.value)
-                Field.HOURS -> pickedHours = offer.value
-                Field.DUE -> pickedDeadline = LocalDateTime.parse(offer.value)
-                Field.BREAKDOWN -> Unit
+        if (writable.isNotEmpty() && (task == null || asEvent)) KindSwitch(asEvent) { asEvent = it }
+        if (asEvent) {
+            FormCard {
+                EventFields(event, writable,
+                    date = { value, pick -> DateButton(value, "Date", plain = true) { pick(it) } },
+                    time = { value, pick -> TimeButton(value, plain = true) { pick(it) } }) { event = it }
+                OutlinedTextField(details.location.orEmpty(), { details = details.copy(location = it) },
+                    label = { Text("Location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
-        }
-
+        } else {
         FormCard {
             FieldRow("List") {
                 Pick(listName.ifBlank { "None" },
@@ -438,12 +478,23 @@ fun TaskEditor(
                     Icon(Icons.Default.Close, contentDescription = "Clear deadline")
                 }
             }
-            TextButton(onClick = { more = !more }) {
-                Text((if (more) "Fewer options" else "More options") +
-                    (repeatLabel(repeat?.toJson())?.takeIf { !more }?.let { " \u00B7 $it" } ?: ""))
+        }
+        SuggestionChips(offers, breakDown, { breakDown = it }) { offer ->
+            when (offer.field) {
+                Field.LIST -> listName = offer.value
+                Field.PLACE -> details = details.copy(location = offer.value)
+                Field.HOURS -> pickedHours = offer.value
+                Field.DUE -> pickedDeadline = LocalDateTime.parse(offer.value)
+                Field.BREAKDOWN -> Unit
             }
         }
 
+        TextButton(onClick = { more = !more }) {
+            val held = waits.mapNotNull { id -> taskTitles[id] }
+            Text((if (more) "Fewer options" else "More options") +
+                (repeatLabel(repeat?.toJson())?.takeIf { !more }?.let { " \u00B7 $it" } ?: "") +
+                (if (more || held.isEmpty()) "" else " \u00B7 Waits for " + held.joinToString(", ")))
+        }
         if (more) {
         FormCard {
             FieldRow("Can be started") {
@@ -569,12 +620,25 @@ fun TaskEditor(
             }
         }
 
+        if (task != null) FormCard {
+            FieldRow("Progress") {
+                Text(durationWords(task.spentDurationMillis).takeIf { task.spentDurationMillis >= 60_000 }
+                    ?.let { "$it of ${durationWords(task.estimatedDurationMillis)} done" } ?: "Nothing logged yet")
+            }
+        }
+        FormCard { DependencyField(task?.id, synced, waits) { waitsPicked = it.joinToString("\n") } }
+
         FormCard {
             OutlinedTextField(kind, { typedKind = it }, label = { Text("Kind") }, singleLine = true,
                 supportingText = guess?.let { { Text(it.why) } }, modifier = Modifier.fillMaxWidth())
             partsLabel(kind, past)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
 
+        FormCard {
+            OutlinedTextField(details.location.orEmpty(), { details = details.copy(location = it) },
+                label = { Text("Location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        }
+        }
         FormCard {
             FieldRow("Colour") {
                 Pick(TASK_COLOURS.firstOrNull { it.second.equals(details.colour, ignoreCase = true) }?.first
@@ -583,15 +647,17 @@ fun TaskEditor(
                     details = details.copy(colour = it)
                 }
             }
-            OutlinedTextField(details.location.orEmpty(), { details = details.copy(location = it) },
-                label = { Text("Location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         }
-
-        }
-        if (more || !task?.notes.isNullOrBlank()) FormCard {
+        FormCard {
             OutlinedTextField(details.notes.orEmpty(), { details = details.copy(notes = it) },
                 label = { Text("Notes") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth())
         }
+        }
+        panel?.invoke()
+        }
+        Button(enabled = !busy && title.isNotBlank(), onClick = ::save,
+            modifier = Modifier.fillMaxWidth().padding(bottom = if (onClose == null) 0.dp else 8.dp)) {
+            Text(if (task == null) "Add" else "Save")
         }
     }
     if (pickingDuration) DurationDialog(minutes.toLongOrNull() ?: 30, { pickingDuration = false }) {
@@ -601,6 +667,26 @@ fun TaskEditor(
 }
 
 private const val NEW = "\u0001new"
+
+/** The phone's own calendars, once the Calendar tab may use them. */
+@Composable
+private fun phoneEvents(): EventSink? {
+    val context = LocalContext.current
+    val calendars by produceState(emptyList<CalCalendar>(), context) {
+        if (PhoneCalendar.isOn(context) && PhoneCalendar.hasPermission(context)) {
+            value = withContext(Dispatchers.IO) { PhoneCalendar.counted(context) }
+        }
+    }
+    return EventSink(calendars) { id, event -> PhoneCalendar.add(context, id, event) }.takeIf { calendars.isNotEmpty() }
+}
+
+private val EventSaver = listSaver<EventDraft, Any>(
+    save = { listOf(it.start.toString(), it.end.toString(), it.allDay, it.repeat.name, it.calendarId ?: -1L) },
+    restore = {
+        EventDraft(LocalDateTime.parse(it[0] as String), LocalDateTime.parse(it[1] as String), it[2] as Boolean,
+            Repeat.valueOf(it[3] as String), (it[4] as Long).takeIf { id -> id >= 0 })
+    },
+)
 
 /** Editing shows the task's own estimate until its kind changes; a new task shows what was learned. */
 internal fun startingMinutes(task: OwnedTaskEntity?, kind: String, learnedMillis: Long): Long =

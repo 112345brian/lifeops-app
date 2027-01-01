@@ -211,7 +211,7 @@ class TaskStore(
                 kind = sort,
                 estimatedDurationMillis = if (minutes == null) suggestDuration(name, sort, past).millis
                     else task.estimatedDurationMillis,
-                dependenciesJson = checkedDependencies(id, (waitsFor + extras.waitsFor).distinct(), dependencyLinks(tasks)),
+                dependenciesJson = checkedDependencies(id, (waitsFor + extras.waitsFor.orEmpty()).distinct(), dependencyLinks(tasks)),
             )
         }
         return saved.tasks.first { it.id == id }
@@ -252,6 +252,7 @@ class TaskStore(
             )
         }
         val sets = hourSets()
+        val waits = waitsFor ?: extras.waitsFor
         return editOne(id) { task, all ->
         val deadline = if (due == null) task.deadlineEpochMillis else parseDue(due, zone)
         // Blank makes it available now.
@@ -274,8 +275,8 @@ class TaskStore(
             // A newer choice of priority replaces where it was dragged.
             placedAfter = task.placedAfter.takeIf { priority == null || priority == task.priority },
             kind = if (kind == null) task.kind else cleanKind(kind),
-            dependenciesJson = if (waitsFor == null) task.dependenciesJson
-                else checkedDependencies(task.id, waitsFor, dependencyLinks(all)),
+            dependenciesJson = if (waits == null) task.dependenciesJson
+                else checkedDependencies(task.id, waits, dependencyLinks(all)),
         ).withExtras(extras).let {
             // A repeat taken off or turned to after-completion takes auto-ignore with it.
             if (extras.repeat == null) it else it.copy(

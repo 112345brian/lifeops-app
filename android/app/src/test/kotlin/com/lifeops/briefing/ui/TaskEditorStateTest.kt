@@ -120,7 +120,7 @@ class TaskEditorStateTest {
         for (shown in listOf("essay 2h friday", "List", "I need", "during", "Due by", "Priority", "Add")) {
             assertTrue(shown, host.has(shown))
         }
-        val folded = listOf("Repeat", "Splittable", "Buffer before", "Colour", "Location", "Notes")
+        val folded = listOf("Repeat", "Splittable", "Buffer before", "Location", "Waits for")
         for (label in folded) assertTrue(label, !host.has(label))
         host.press("More options")
         for (label in folded) assertTrue(label, host.has(label))

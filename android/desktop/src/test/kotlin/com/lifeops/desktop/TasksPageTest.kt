@@ -1,8 +1,13 @@
+@file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+
 package com.lifeops.desktop
 
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
@@ -153,6 +158,12 @@ class TasksPageTest {
         assertEquals(tasks, changed)
     }
 
+    private fun press(label: String, content: @Composable () -> Unit) = runComposeUiTest {
+        setContent { LifeOpsTheme { content() } }
+        onNodeWithText(label).performClick()
+        waitForIdle()
+    }
+
     @Test
     fun `saving an untouched task keeps what it had`() {
         val task = SyncTask("local:9", "Read", 45 * 60_000, earliestStartEpochMillis = 0,
@@ -161,9 +172,8 @@ class TasksPageTest {
         var saved: TaskFormResult? = null
         Screen(560, 1500) { TaskForm(task, emptyList(), HourSets(), listOf("Course"), {}) { saved = it } }.use {
             it.save("tasks-edit")
-            // Save, top right.
-            it.click(510f, 32f)
         }
+        press("Save") { TaskForm(task, emptyList(), HourSets(), listOf("Course"), {}) { saved = it } }
         val result = saved!!
         assertEquals("Read", result.title)
         assertEquals(45L, result.minutes)
@@ -186,8 +196,8 @@ class TasksPageTest {
         var saved: TaskFormResult? = null
         Screen(340, 1600) { TaskForm(habit, emptyList(), HourSets(), emptyList(), {}, scheduled = { emptyList() }) { saved = it } }.use {
             it.save("tasks-habit")
-            it.click(290f, 32f)
         }
+        press("Save") { TaskForm(habit, emptyList(), HourSets(), emptyList(), {}, scheduled = { emptyList() }) { saved = it } }
         val result = saved!!
         assertNull(result.availableFrom)
         assertNull(result.extras.pins)
@@ -199,10 +209,7 @@ class TasksPageTest {
         val late = SyncTask("local:9", "Late", 10 * 60_000, earliestStartEpochMillis = 0,
             deadlineEpochMillis = millis + day, dropIfMissed = true)
         var saved: TaskFormResult? = null
-        Screen(340, 1600) { TaskForm(late, emptyList(), HourSets(), emptyList(), {}, scheduled = { emptyList() }) { saved = it } }.use {
-            it.frame()
-            it.click(290f, 32f)
-        }
+        press("Save") { TaskForm(late, emptyList(), HourSets(), emptyList(), {}, scheduled = { emptyList() }) { saved = it } }
         assertEquals(true, saved!!.extras.dropIfMissed)
     }
 
@@ -220,11 +227,12 @@ class TasksPageTest {
         val store = TaskStore(dir)
         val opened = store.add("Read", 45, dueText(millis + day), priority = 1, listName = "Course")
         var saved: TaskFormResult? = null
-        Screen(560, 1500) { TaskForm(opened, emptyList(), HourSets(), listOf("Course"), {}) { saved = it } }.use {
-            it.frame()
+        runComposeUiTest {
+            setContent { LifeOpsTheme { TaskForm(opened, emptyList(), HourSets(), listOf("Course"), {}) { saved = it } } }
+            waitForIdle()
             // The phone moves it while the form is open.
             store.edit(opened.id, due = dueText(millis + 5 * day), priority = 2, listName = "Home")
-            it.click(510f, 32f)
+            onNodeWithText("Save").performClick()
         }
         val result = saved!!
         store.edit(opened.id, result.title, result.minutes, result.due, result.priority, result.kind,

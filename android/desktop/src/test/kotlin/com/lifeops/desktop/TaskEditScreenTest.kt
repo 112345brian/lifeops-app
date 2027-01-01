@@ -101,7 +101,7 @@ class TaskEditScreenTest {
     fun `an open task can be worked on`() = runComposeUiTest {
         setContent { PlanInline { Panel(task) } }
         for (label in listOf("Start", "Log 15 min")) press(label)
-        onNodeWithText("Waits for").assertExists()
+        onNodeWithText("Add next").assertExists()
         onNodeWithText("Steps").assertExists()
         assertEquals(listOf("start local:1", "log local:1 15"), calls)
     }

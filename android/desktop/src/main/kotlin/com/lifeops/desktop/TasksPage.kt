@@ -2,8 +2,6 @@ package com.lifeops.desktop
 
 import com.lifeops.briefing.ui.LimitLine
 import com.lifeops.briefing.ui.TaskCostRow
-import com.lifeops.briefing.progressLabel
-import com.lifeops.briefing.progressOf
 import com.lifeops.briefing.ui.Crossing
 import com.lifeops.briefing.ui.crossing
 import com.lifeops.briefing.ui.taskSections
@@ -51,7 +49,6 @@ import com.lifeops.briefing.leftLabel
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import com.lifeops.briefing.durationWords
-import com.lifeops.briefing.shownMinutes
 import com.lifeops.briefing.Learning
 import com.lifeops.briefing.toPastTask
 import com.lifeops.briefing.ui.TaskBreakdown
@@ -59,8 +56,7 @@ import com.lifeops.briefing.lastSession
 import com.lifeops.briefing.availability.isAvailable
 import com.lifeops.briefing.availability.waitingOn
 import com.lifeops.briefing.availability.waitingWords
-import com.lifeops.briefing.availability.withDependencies
-import com.lifeops.briefing.ui.WaitsFor
+import com.lifeops.briefing.ui.EventSink
 import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.scheduling.TimeSpan
@@ -166,6 +162,8 @@ fun TasksPage(
     /** Where the calendar has a task now; read off the UI thread. */
     scheduled: (String) -> List<TimeSpan> = { emptyList() },
     shortcuts: Shortcuts? = null,
+    /** Where the form can put an event. */
+    events: EventSink? = null,
 ) {
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(open) }
@@ -355,7 +353,8 @@ fun TasksPage(
                 val spark = edited?.takeIf { !it.completed }?.let { task -> breakdowns?.let { host -> { host.actions(task.id).askTotal() } } }
                 // Keyed, so a form opened from a task does not keep that task's fields.
                 key(edited?.id, after) { TaskForm(edited, past, hours.sets, lists, onClose = close, panel = panel, spark = spark,
-                    scheduled = scheduled, canBreakDown = breakdowns != null, follows = tasks.find { it.id == after }) { saved ->
+                    scheduled = scheduled, canBreakDown = breakdowns != null, follows = tasks.find { it.id == after },
+                    tasks = tasks, events = events) { saved ->
                     close()
                     if (edited == null) {
                         commands?.add(saved.title, saved.minutes, saved.due, saved.priority, saved.kind, saved.recurrenceJson,
@@ -455,9 +454,6 @@ internal fun TaskPanel(
         Text(if (done) "Done" else leftLabel(task.estimatedDurationMillis, task.spentDurationMillis, task.remainingDurationMillis),
             style = MaterialTheme.typography.bodySmall)
         if (lingering(task, now)) Text("Lingering", style = MaterialTheme.typography.bodySmall)
-        progressOf(task).let { (worked, total) ->
-            if (shownMinutes(worked) > 0) Text(progressLabel(worked, total), style = MaterialTheme.typography.bodySmall)
-        }
         started?.let {
             Text("Timing since ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall)
         }
@@ -495,9 +491,6 @@ internal fun TaskPanel(
         if (!done) {
             breakdowns?.let { DesktopBreakdown(task, it) }
         }
-        if (!done) Row {
-            WaitsFor(task, tasks) { ids -> commands?.change(task.id) { it.withDependencies(ids, tasks) } }
-            TextButton(onClick = onAddNext) { Text("Add next") }
-        }
+        if (!done) TextButton(onClick = onAddNext) { Text("Add next") }
     }
 }

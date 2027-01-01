@@ -37,8 +37,8 @@ data class TaskExtras(
     val action: FormAction? = null,
     /** A new task the user asked to have broken down. */
     val breakDown: Boolean = false,
-    /** What a new task waits for. */
-    val waitsFor: List<String> = emptyList(),
+    /** What the task waits for; null leaves it. */
+    val waitsFor: List<String>? = null,
 ) {
     /** What differs from [was]; details are taken one by one onto those of [current]. */
     internal fun changedFrom(was: TaskExtras, current: SyncTask?): TaskExtras {
@@ -58,6 +58,7 @@ data class TaskExtras(
             // With a new repeat the flag is a choice about it, even when it reads the same.
             dropIfMissed.takeIf { it != was.dropIfMissed || repeat != was.repeat }, repeat.takeIf { it != was.repeat }, merged,
             pins = pins.takeIf { it != was.pins }, action = action,
+            waitsFor = waitsFor.takeIf { it != was.waitsFor },
         )
     }
 }

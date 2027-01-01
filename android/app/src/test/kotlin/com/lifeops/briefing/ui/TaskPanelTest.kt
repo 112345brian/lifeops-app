@@ -53,7 +53,6 @@ class TaskPanelTest {
         override fun fixTime() { calls += "fix" }
         override fun log15() { calls += "log" }
         override fun nextBlock() { calls += "next" }
-        override fun setDependencies(ids: List<String>) { calls += "waits $ids" }
         override fun addNext() { calls += "add next" }
         override fun change(edit: (SyncTask) -> SyncTask) { calls += "change" }
         override fun finishItem(item: String) { calls += "item $item" }
@@ -121,7 +120,7 @@ class TaskPanelTest {
         // The header checkbox and the menu finish and delete; the panel does not repeat them.
         assertFalse(screen.has("Done"))
         assertFalse(screen.has("Delete"))
-        for (label in listOf("Waits for", "Steps", "Attachments")) assertTrue(label, screen.has(label))
+        for (label in listOf("Add next", "Steps", "Attachments")) assertTrue(label, screen.has(label))
         assertFalse(screen.has("Edit"))
     }
 

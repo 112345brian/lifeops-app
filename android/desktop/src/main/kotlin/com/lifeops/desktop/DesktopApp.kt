@@ -77,6 +77,7 @@ import java.time.ZoneId
 import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.sync.CompletionMove
 import com.lifeops.briefing.sync.EventRequest
+import com.lifeops.briefing.ui.EventSink
 import com.lifeops.briefing.sync.withEventRequests
 import com.lifeops.briefing.sync.withMoves
 import com.lifeops.briefing.data.cadenceLabel
@@ -204,6 +205,11 @@ fun DesktopApp(
                         Page.TASKS -> key(found) { TasksPage(shared.tasks, undoable, config.workHours.including(shared.hourSets),
                             Instant.ofEpochMilli(nowEpochMillis),
                             state.snapshot?.busyTime().orEmpty(), shared.timers, breakdowns = breakdowns, shortcuts = shortcuts,
+                            events = onEventRequest?.let { ask ->
+                                val calendars = state.snapshot?.calendars.orEmpty()
+                                EventSink(calendars) { calendar, event -> ask(EventRequest.add(calendar, event)); true }
+                                    .takeIf { calendars.isNotEmpty() }
+                            },
                             // A key asking for something else must not reopen the last task from Today.
                             open = opened.takeUnless { shortcuts?.newWanted == true },
                             view = view, scheduled = { scheduled(it, config.workHours.including(shared.hourSets)) },

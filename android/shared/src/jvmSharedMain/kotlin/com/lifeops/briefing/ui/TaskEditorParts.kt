@@ -42,10 +42,108 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lifeops.briefing.calendar.CalCalendar
+import com.lifeops.briefing.calendar.NewEvent
+import com.lifeops.briefing.calendar.Repeat
+import com.lifeops.briefing.calendar.allDaySpan
 import com.lifeops.briefing.data.Recurrence
+import com.lifeops.briefing.scheduling.TimeSpan
+import java.time.Duration
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import kotlin.math.roundToInt
 
 /* Pieces of the item panel that the phone and the computer draw alike. */
+
+/** Where the form can put an event. [add] says whether it was taken. */
+class EventSink(val calendars: List<CalCalendar>, val add: (calendarId: Long, event: NewEvent) -> Boolean)
+
+/** The Event/Task switch. */
+@Composable
+fun KindSwitch(event: Boolean, onChange: (Boolean) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = event, onClick = { onChange(true) }, label = { Text("Event") })
+        FilterChip(selected = !event, onClick = { onChange(false) }, label = { Text("Task") })
+    }
+}
+
+/** What the form holds for an event besides its title and location. */
+data class EventDraft(
+    val start: LocalDateTime,
+    val end: LocalDateTime,
+    val allDay: Boolean = false,
+    val repeat: Repeat = Repeat.NEVER,
+    /** Null: the first that can be written. */
+    val calendarId: Long? = null,
+) {
+    /** Null when the end is not after the start. */
+    fun toEvent(title: String, location: String, zone: ZoneId): NewEvent? {
+        val span = if (allDay) {
+            val days = ChronoUnit.DAYS.between(start.toLocalDate(), end.toLocalDate()) + 1
+            if (days < 1) return null
+            allDaySpan(start.toLocalDate(), days.toInt(), zone)
+        } else {
+            if (end <= start) return null
+            TimeSpan(start.atZone(zone).toInstant(), end.atZone(zone).toInstant())
+        }
+        return NewEvent(title.trim(), span, allDay, location.trim(), repeat, busy = !allDay)
+    }
+
+    companion object {
+        /** The next whole hour, for an hour. */
+        fun at(now: LocalDateTime): EventDraft =
+            now.truncatedTo(ChronoUnit.HOURS).plusHours(1).let { EventDraft(it, it.plusHours(1)) }
+    }
+}
+
+/** An event's fields. The date and time buttons are each platform's own. */
+@Composable
+fun EventFields(
+    draft: EventDraft,
+    calendars: List<CalCalendar>,
+    date: @Composable (LocalDate, (LocalDate) -> Unit) -> Unit,
+    time: @Composable (LocalTime, (LocalTime) -> Unit) -> Unit,
+    onChange: (EventDraft) -> Unit,
+) {
+    var choosing by remember { mutableStateOf(false) }
+    var repeating by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box {
+            TextButton(onClick = { choosing = true }) {
+                Text("Calendar: " + (calendars.find { it.id == draft.calendarId } ?: calendars.first()).name)
+            }
+            DropdownMenu(choosing, onDismissRequest = { choosing = false }) {
+                calendars.forEach {
+                    DropdownMenuItem(text = { Text(it.name) }, onClick = { choosing = false; onChange(draft.copy(calendarId = it.id)) })
+                }
+            }
+        }
+        SwitchRow("All day", draft.allDay) { onChange(draft.copy(allDay = it)) }
+        // A new start keeps the length.
+        fun move(to: LocalDateTime) = onChange(draft.copy(start = to, end = to.plus(Duration.between(draft.start, draft.end))))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Starts", Modifier.weight(1f))
+            date(draft.start.toLocalDate()) { move(it.atTime(draft.start.toLocalTime())) }
+            if (!draft.allDay) time(draft.start.toLocalTime()) { move(draft.start.toLocalDate().atTime(it)) }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Ends", Modifier.weight(1f))
+            date(draft.end.toLocalDate()) { onChange(draft.copy(end = it.atTime(draft.end.toLocalTime()))) }
+            if (!draft.allDay) time(draft.end.toLocalTime()) { onChange(draft.copy(end = draft.end.toLocalDate().atTime(it))) }
+        }
+        Box {
+            TextButton(onClick = { repeating = true }) { Text("Repeat: " + draft.repeat.label) }
+            DropdownMenu(repeating, onDismissRequest = { repeating = false }) {
+                Repeat.entries.forEach {
+                    DropdownMenuItem(text = { Text(it.label) }, onClick = { repeating = false; onChange(draft.copy(repeat = it)) })
+                }
+            }
+        }
+    }
+}
 
 /** The state of the task, above its title. */
 @Composable
@@ -57,7 +155,11 @@ fun StatusPill(text: String) {
 
 /** The overflow menu. [autoIgnore] is null where the task does not repeat. Delete asks first. */
 @Composable
-fun PanelMenu(autoIgnore: Boolean?, onAutoIgnore: (Boolean) -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit) {
+fun PanelMenu(
+    autoIgnore: Boolean?, onAutoIgnore: (Boolean) -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit,
+    /** Null where no calendar can take an event. */
+    onConvert: (() -> Unit)? = null,
+) {
     var open by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(false) }
     Box {
@@ -68,6 +170,7 @@ fun PanelMenu(autoIgnore: Boolean?, onAutoIgnore: (Boolean) -> Unit, onDuplicate
                 text = { Text(if (autoIgnore) "Turn auto-ignore off" else "Turn auto-ignore on") },
                 onClick = { open = false; onAutoIgnore(!autoIgnore) },
             )
+            if (onConvert != null) DropdownMenuItem(text = { Text("Convert to event") }, onClick = { open = false; onConvert() })
             DropdownMenuItem(text = { Text("Delete task") }, onClick = { open = false; confirming = true })
         }
     }
