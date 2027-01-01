@@ -118,11 +118,16 @@ fun DailyBriefingView(
         if (briefing.failed.isNotEmpty()) Note("Couldn't load: ${briefing.failed.joinToString(", ")}")
         briefing.aiProblem?.let { Note("AI grouping unavailable: $it") }
         val shown = listOfNotNull(briefing.news, briefing.weekly)
-        if (shown.any { d -> d.stories.any { "Wikipedia" in it.sources } || d.notable.any { it.link.outlet == "Wikipedia" } }) {
+        fun quotes(outlet: String) =
+            shown.any { d -> d.stories.any { outlet in it.sources } || d.notable.any { it.link.outlet == outlet } }
+        if (quotes("Wikipedia")) {
             LinkLine(
                 "Wikipedia text: Portal:Current events, CC BY-SA 4.0",
                 "https://en.wikipedia.org/wiki/Portal:Current_events",
             )
+        }
+        if (quotes("Kagi News")) {
+            LinkLine("Kagi News: AI-written summaries, CC BY-NC 4.0", "https://news.kagi.com")
         }
     }
 }

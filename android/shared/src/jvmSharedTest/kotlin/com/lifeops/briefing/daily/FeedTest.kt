@@ -159,6 +159,21 @@ class FeedTest {
         assertTrue(NewsSettings().sources().first { it.id == "guardian" }.on.not())
     }
 
+    @Test fun kagiNewsIsOfferedButStartsOffAndIsReadAsAFeed() {
+        assertTrue(NewsSettings().sources().first { it.id == "kagi" }.on.not())
+        val kagi = NewsSettings().switched("kagi", true).sources().first { it.id == "kagi" }
+        val items = webReader(
+            {
+                "<rss><channel><item><title>Floods recede</title><link>https://kite.kagi.com/usa/1</link>" +
+                    "<description>&lt;p&gt;Water fell.&lt;/p&gt;</description>" +
+                    "<pubDate>Thu, 31 Dec 2026 12:00:00 +0000</pubDate></item></channel></rss>"
+            },
+            guardianKey = "", now = NOW, weekly = false,
+        ).read(kagi)
+        assertEquals("Kagi News", items.single().outlet)
+        assertEquals("Water fell.", items.single().summary)
+    }
+
     @Test fun oneBrokenSourceDoesNotLoseTheRest() {
         val got = fetchNews(listOf(source("ok", name = "Fine"), source("bad", name = "Broken"))) {
             if (it.id == "bad") throw StackOverflowError()

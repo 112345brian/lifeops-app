@@ -42,6 +42,8 @@ private val BUILT_IN = listOf(
     NewsSource("bbc", "BBC", SourceKind.FEED, "https://feeds.bbci.co.uk/news/rss.xml"),
     // Needs the user's own key, so it starts off.
     NewsSource("guardian", "Guardian", SourceKind.GUARDIAN, "https://content.guardianapis.com/search", on = false),
+    // Headlines and summaries are AI-written and CC BY-NC 4.0, so the reader chooses it.
+    NewsSource("kagi", "Kagi News", SourceKind.FEED, "https://news.kagi.com/usa.xml", on = false),
 )
 
 /** What a device is told to read and when. It holds no keys. */
