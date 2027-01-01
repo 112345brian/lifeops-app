@@ -7,6 +7,19 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.Icon
@@ -57,6 +70,7 @@ import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.data.RoutineEntity
 import com.lifeops.briefing.data.cadenceLabel
+import com.lifeops.briefing.data.offIds
 import com.lifeops.briefing.data.toRoutine
 import com.lifeops.briefing.rules.RoutineRules
 import com.lifeops.briefing.status
@@ -101,12 +115,20 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var routines by remember { mutableStateOf(emptyList<RoutineView>()) }
+    // Built-ins that are switched off, offered while there is nothing else.
+    var offered by remember { mutableStateOf(emptyList<RoutineEntity>()) }
+    var loaded by remember { mutableStateOf(false) }
     suspend fun reload() {
         withContext(Dispatchers.IO) {
             // The queued tick clears FlowSavvy.
             if (RoutineRemoval.removeEnded(context, LifeOpsDatabase.getInstance(context))) localTasksChanged(context)
         }
         routines = keepOrder(routines, withContext(Dispatchers.IO) { RoutineRules.load(context).first })
+        offered = withContext(Dispatchers.IO) {
+            val off = LifeOpsDatabase.getInstance(context).routineDao().offIds()
+            RoutineDefaults.ALL.filter { it.id in off }
+        }
+        loaded = true
     }
     LaunchedEffect(Unit) { reload() }
 
@@ -174,8 +196,18 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
                     TextButton(onClick = onOpenHistory) { Text("History") }
                 }
             }
-            if (routines.isEmpty()) {
-                item { Text("No routines yet. Tap + to create one.", Modifier.padding(16.dp)) }
+            if (loaded && routines.isEmpty()) {
+                item {
+                    NoRoutines(offered) { id ->
+                        scope.launch {
+                            // Leaving the screen must not leave it half switched.
+                            withContext(NonCancellable + Dispatchers.IO) {
+                                RoutineSwitch.set(context.applicationContext, LifeOpsDatabase.getInstance(context), id, on = true)
+                            }
+                            reload()
+                        }
+                    }
+                }
             }
             val (open, upcoming) = routines.partition { it.isOpen() }
             items(open, key = { it.routine.id }) { view ->
@@ -213,12 +245,11 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val snackbarHostState = remember { SnackbarHostState() }
 
     var title by remember { mutableStateOf("") }
     var timesPerWindow by remember { mutableStateOf("1") }
@@ -235,6 +266,10 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
     var loaded by remember { mutableStateOf(routineId == null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    // Errors appear under their fields once Save has been pressed.
+    var tried by remember { mutableStateOf(false) }
+    // A since-last routine does not ask for a number of times; it keeps the one it had.
+    var sinceLastTimes by remember { mutableStateOf(1) }
 
     LaunchedEffect(routineId) {
         if (routineId != null) {
@@ -242,6 +277,7 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
             if (existing != null) {
                 title = existing.title
                 timesPerWindow = existing.timesPerWindow.toString()
+                if (existing.anchor == RoutineEntity.ANCHOR_SINCE_LAST) sinceLastTimes = existing.timesPerWindow
                 perDays = existing.perDays.toString()
                 anchor = existing.anchor
                 onDue = existing.onDue
@@ -258,10 +294,26 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text(if (routineId == null) "New routine" else "Edit routine") }) },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = { Text(if (routineId == null) "New routine" else "Edit routine") },
+                navigationIcon = {
+                    IconButton(onClick = onSaved) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+            )
+        },
     ) { padding ->
         if (!loaded) return@Scaffold
+        // Built-in routines never end.
+        val ends = routineId == null || RoutineLog.canDelete(routineId)
+        val sinceLast = anchor == RoutineEntity.ANCHOR_SINCE_LAST
+        val errors = routineFormErrors(
+            title, routineId == null, sinceLast, timesPerWindow, perDays,
+            if (ends) endsOn else "", if (ends) endAfter else "",
+        )
+        val shown = if (tried) errors else RoutineFormErrors()
         Column(
             modifier = modifier
                 .fillMaxSize()
@@ -275,43 +327,30 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                 onValueChange = { title = it },
                 label = { Text("Title") },
                 singleLine = true,
+                isError = shown.title != null,
+                supportingText = shown.title?.let { { Text(it) } },
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = timesPerWindow,
-                    onValueChange = { timesPerWindow = it },
-                    label = { Text("Times") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedTextField(
-                    value = perDays,
-                    onValueChange = { perDays = it },
-                    label = { Text("Per days") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
+            Text("How often", style = MaterialTheme.typography.labelLarge)
+            CountChoice("A number of times in a period", !sinceLast) { anchor = RoutineEntity.ANCHOR_WINDOW }
+            CountChoice("A while after I last did it", sinceLast) { anchor = RoutineEntity.ANCHOR_SINCE_LAST }
+            Sentence {
+                if (sinceLast) {
+                    Words("Again")
+                    NumberField(perDays, { perDays = it }, "Days", shown.days != null)
+                    Words("days after the last time")
+                } else {
+                    NumberField(timesPerWindow, { timesPerWindow = it }, "Times", shown.times != null)
+                    Words("times in any")
+                    NumberField(perDays, { perDays = it }, "Days", shown.days != null)
+                    Words("days")
+                }
             }
+            FieldError(shown.times)
+            FieldError(shown.days)
             Spacer(Modifier.height(12.dp))
-            Text(text = "Count", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = anchor == RoutineEntity.ANCHOR_WINDOW,
-                    onClick = { anchor = RoutineEntity.ANCHOR_WINDOW },
-                    label = { Text("In any period") },
-                )
-                FilterChip(
-                    selected = anchor == RoutineEntity.ANCHOR_SINCE_LAST,
-                    onClick = { anchor = RoutineEntity.ANCHOR_SINCE_LAST },
-                    label = { Text("Since last time") },
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(text = "When due", style = MaterialTheme.typography.labelLarge)
+            Text(text = "When it is due", style = MaterialTheme.typography.labelLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = onDue == RoutineEntity.ON_DUE_NOTIFY,
@@ -326,59 +365,44 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
             }
             Spacer(Modifier.height(12.dp))
             AvailabilityFields(constraintsJson, rememberPlanningHours().sets) { constraintsJson = it }
-            // Built-in routines never end.
-            if (routineId == null || RoutineLog.canDelete(routineId)) {
+            if (ends) {
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(
-                        value = endsOn,
-                        onValueChange = { endsOn = it },
-                        label = { Text("End date") },
-                        placeholder = { Text("YYYY-MM-DD") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    OutlinedTextField(
-                        value = endAfter,
-                        onValueChange = { endAfter = it },
-                        label = { Text("End after") },
-                        placeholder = { Text("Times") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
+                Text("Ends (optional)", style = MaterialTheme.typography.labelLarge)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val lastDay = runCatching { LocalDate.parse(endsOn) }.getOrNull()
+                    Text("Last day")
+                    DateButton(lastDay, "Never") { endsOn = it.toString() }
+                    if (endsOn.isNotEmpty()) TextButton(onClick = { endsOn = "" }) { Text("Clear") }
                 }
+                FieldError(shown.endsOn)
+                Sentence {
+                    Words("Stop after")
+                    NumberField(endAfter, { endAfter = it }, "End after times", shown.endAfter != null)
+                    Words("times done")
+                }
+                FieldError(shown.endAfter)
             }
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = tags,
                 onValueChange = { tags = it },
-                label = { Text("Tags") },
+                label = { Text("Tags (optional)") },
+                supportingText = { Text("For rule scripts. Separate with commas.") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
 
             Spacer(Modifier.height(20.dp))
+            if (shown != RoutineFormErrors()) FieldError("Fix the marked fields to save.")
             Button(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
-                    val times = timesPerWindow.toIntOrNull()
-                    val days = perDays.toIntOrNull()
-                    if ((routineId == null && title.isBlank()) || times == null || times < 1 || days == null || days < 1) {
-                        scope.launch { snackbarHostState.showSnackbar("Title, times, and per-days must be valid") }
-                        return@Button
-                    }
-                    val ends = routineId == null || RoutineLog.canDelete(routineId)
+                    tried = true
+                    if (errors != RoutineFormErrors()) return@Button
+                    val times = if (sinceLast) sinceLastTimes else timesPerWindow.trim().toInt()
+                    val days = perDays.trim().toInt()
                     val lastDay = endsOn.trim().takeIf { ends && it.isNotEmpty() }
                     val count = endAfter.trim().takeIf { ends && it.isNotEmpty() }
-                    if (lastDay != null && !isDayFromToday(lastDay)) {
-                        scope.launch { snackbarHostState.showSnackbar("End date must be YYYY-MM-DD, today or later") }
-                        return@Button
-                    }
-                    if (count != null && (count.toIntOrNull() ?: 0) < 1) {
-                        scope.launch { snackbarHostState.showSnackbar("End after must be 1 or more") }
-                        return@Button
-                    }
                     // A second press must not add a second routine.
                     if (saving) return@Button
                     saving = true
@@ -422,6 +446,99 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                         onSaved()
                     }
                 }
+            }
+        }
+    }
+}
+
+/** What is wrong with each field of the routine form; all null when it can be saved. */
+internal data class RoutineFormErrors(
+    val title: String? = null,
+    val times: String? = null,
+    val days: String? = null,
+    val endsOn: String? = null,
+    val endAfter: String? = null,
+)
+
+internal fun routineFormErrors(
+    title: String, isNew: Boolean, sinceLast: Boolean, times: String, days: String,
+    endsOn: String, endAfter: String, today: LocalDate = LocalDate.now(),
+): RoutineFormErrors {
+    fun positive(text: String) = (text.trim().toIntOrNull() ?: 0) >= 1
+    return RoutineFormErrors(
+        title = "Give it a name".takeIf { isNew && title.isBlank() },
+        times = "Times must be 1 or more".takeIf { !sinceLast && !positive(times) },
+        days = "Days must be 1 or more".takeIf { !positive(days) },
+        endsOn = "Pick today or later".takeIf { endsOn.isNotBlank() && !isDayFromToday(endsOn.trim(), today) },
+        endAfter = "Use 1 or more, or leave it empty".takeIf { endAfter.isNotBlank() && !positive(endAfter) },
+    )
+}
+
+@Composable
+private fun CountChoice(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected, onClick = null)
+        Text(label, Modifier.padding(start = 12.dp))
+    }
+}
+
+/** Words and number fields that read as one line, wrapping when they must. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Sentence(content: @Composable FlowRowScope.() -> Unit) {
+    FlowRow(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        content = content,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FlowRowScope.Words(text: String) = Text(text, Modifier.align(Alignment.CenterVertically))
+
+@Composable
+private fun NumberField(value: String, onChange: (String) -> Unit, name: String, error: Boolean) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        isError = error,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        singleLine = true,
+        modifier = Modifier.width(80.dp).semantics { contentDescription = name },
+    )
+}
+
+@Composable
+private fun FieldError(message: String?) {
+    if (message != null) {
+        Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun NoRoutines(offered: List<RoutineEntity>, onAdd: (String) -> Unit) {
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        Text("No routines yet. Tap + to make your own.")
+        if (offered.isEmpty()) return@Column
+        Text("Or start with a built-in one", Modifier.padding(top = 20.dp, bottom = 4.dp),
+            style = MaterialTheme.typography.titleSmall)
+        offered.forEach { routine ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(routine.title, fontWeight = FontWeight.Bold)
+                    Text(routine.cadenceLabel(), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton(
+                    onClick = { onAdd(routine.id) },
+                    modifier = Modifier.semantics { contentDescription = "Add ${routine.title}" },
+                ) { Text("Add") }
             }
         }
     }

@@ -25,6 +25,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -115,13 +117,16 @@ fun RoutineCard(
                             textDecoration = TextDecoration.Underline.takeIf { onMove != null })
                     }
                     if (timesPerWindow > 1) {
-                        Row(Modifier.fillMaxWidth().padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Caption("Filled days were done, last 7 days")
+                        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             for (back in 6L downTo 0L) {
                                 val day = today.minusDays(back)
                                 val on = day in doneDays
+                                val name = day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)
                                 Text(
-                                    day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US),
+                                    name,
                                     Modifier.weight(1f)
+                                        .semantics { contentDescription = name + if (on) ", done" else ", not done" }
                                         .background(if (on) colors.onSurface else colors.surfaceContainer, RoundedCornerShape(4.dp))
                                         .border(2.dp, if (back == 0L) Signboard.Yellow else if (on) colors.onSurface else colors.outlineVariant, RoundedCornerShape(4.dp))
                                         .heightIn(min = 48.dp).wrapContentHeight(),
@@ -138,12 +143,31 @@ fun RoutineCard(
                             is RoutineStatus.Window -> status.timesThisWindow.toFloat()
                             else -> (since ?: 0).toFloat() / perDays.coerceAtLeast(1)
                         }.coerceIn(0f, 1f)
-                        Box(Modifier.padding(top = 9.dp).fillMaxWidth().height(8.dp).background(colors.outlineVariant, RoundedCornerShape(4.dp))) {
+                        barLabel(status, skipped, perDays)?.let { Caption(it) }
+                        Box(Modifier.padding(top = 4.dp).fillMaxWidth().height(8.dp).background(colors.outlineVariant, RoundedCornerShape(4.dp))) {
                             Box(Modifier.fillMaxWidth(used).fillMaxHeight().background(colors.onSurface, RoundedCornerShape(4.dp)))
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun Caption(text: String) {
+    Text(text, Modifier.padding(top = 9.dp), style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** What the progress bar is measuring. */
+private fun barLabel(status: RoutineStatus?, skipped: Boolean, perDays: Int): String? {
+    val days = if (perDays == 1) "day" else "$perDays days"
+    return when {
+        status == null -> null
+        skipped -> "Skipped, nothing counted"
+        status is RoutineStatus.Window -> "Done in the last $days"
+        else -> (status as RoutineStatus.SinceLast).daysSinceLast
+            ?.let { "$it of $perDays ${if (perDays == 1) "day" else "days"} since last done" } ?: "Not done yet"
     }
 }
