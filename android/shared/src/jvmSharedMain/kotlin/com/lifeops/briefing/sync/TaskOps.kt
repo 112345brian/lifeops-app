@@ -1,5 +1,7 @@
 package com.lifeops.briefing.sync
 
+import com.lifeops.briefing.tasks.wasSplit
+import com.lifeops.briefing.tasks.isSubtask
 import com.lifeops.briefing.MAX_LOG_MILLIS
 import com.lifeops.briefing.logEntries
 import com.lifeops.briefing.logJson
@@ -444,6 +446,9 @@ fun changes(
                 task.fields().filter { (k, _) -> (k.startsWith(SPENT) || k.startsWith(PART)) && k !in there }
             }
             else -> {
+                // Stamped oldest, like a repeat: a device that splits the same list
+                // later must not undo what was done to its subtasks meanwhile.
+                if (isSubtask(task.id)) seed = 1
                 if (isRepeat(task)) {
                     // Each device that finishes the same instance makes this one. It is
                     // stamped oldest, so no later change anywhere is overwritten by it.
@@ -476,6 +481,11 @@ fun changes(
         if (previous != null && given && "priority" in own) {
             derived += TaskOp(device, latest + 1, task.id, own.filterKeys { it == "priority" || it == "prioritySource" })
             own = own - "priority" - "prioritySource"
+        }
+        // Splitting a list is the app's doing too, and gives way to the user's changes.
+        if (previous != null && previous["shape"] == STEPS && wasSplit(task) && own.isNotEmpty()) {
+            derived += TaskOp(device, latest + 1, task.id, own)
+            own = emptyMap()
         }
         if (own.isEmpty()) null else TaskOp(device, seed ?: ++clock, task.id, own)
     }

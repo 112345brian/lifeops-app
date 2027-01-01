@@ -1,5 +1,6 @@
 package com.lifeops.briefing.tasks
 
+import com.lifeops.briefing.partDurations
 import com.lifeops.briefing.Learning
 import com.lifeops.briefing.STEPS
 import com.lifeops.briefing.itemLabel
@@ -13,7 +14,15 @@ import org.json.JSONArray
 private const val WRAP_UP = 5 * 60_000L
 
 /** The same on every device, so two that split one task make one set of subtasks. */
-private fun subtaskId(parent: String, item: String) = "local:sub-${parent.removePrefix("local:")}-$item"
+private fun subtaskId(parent: String, item: String) = subtasksOf(parent) + item
+
+private fun subtasksOf(parent: String) = "local:sub-${parent.removePrefix("local:")}-"
+
+internal fun isSubtask(id: String) = id.startsWith("local:sub-")
+
+/** Whether [task] is one whose list was just made into subtasks. */
+internal fun wasSplit(task: SyncTask) =
+    task.shape == null && dependencyIds(task.dependenciesJson).any { it.startsWith(subtasksOf(task.id)) }
 
 /**
  * A subtask is a task of its own that the bigger one waits for, so each step of a
@@ -25,10 +34,16 @@ fun splitSteps(tasks: List<SyncTask>): List<SyncTask> {
     val splitting = tasks.filter { it.shape == STEPS && !it.completed && it.recurrenceJson == null }
     if (splitting.isEmpty()) return tasks
     val learning = Learning(tasks)
-    val there = tasks.mapTo(mutableSetOf()) { it.id }
+    val there = tasks.associateBy { it.id }
     val made = mutableListOf<SyncTask>()
     val parents = splitting.associate { parent ->
-        val rows = learning.plan(parent).items
+        // A list given again adds only what is not already a subtask.
+        val held = dependencyIds(parent.dependenciesJson).mapNotNull { there[it]?.title?.lowercase() }.toSet()
+        val rows = learning.plan(parent).items.filter { itemLabel(parent.shape, it.item).lowercase() !in held }
+        // Time already tracked on a step goes with it.
+        val timed = partDurations(parent.spentJson, parent.partsJson)
+            .groupBy({ it.first.lowercase() }, { it.second }).mapValues { it.value.sum() }
+        fun tracked(id: String) = timed["#${id.removePrefix(subtasksOf(parent.id)).lowercase()}"] ?: 0
         val children = rows.map { row ->
             val item = row.item
             val given = item.userMillis.takeIf { it > 0 } ?: item.claudeMillis
@@ -37,6 +52,7 @@ fun splitSteps(tasks: List<SyncTask>): List<SyncTask> {
                 estimatedDurationMillis = given.takeIf { it > 0 } ?: row.estimate.typical.coerceAtLeast(60_000),
                 estimateGuessed = given <= 0, claudeMillis = item.claudeMillis,
                 claudeWhy = item.why.ifBlank { null }, completed = row.done,
+                completedDurationMillis = tracked(subtaskId(parent.id, item.id)),
                 earliestStartEpochMillis = parent.earliestStartEpochMillis,
                 deadlineEpochMillis = parent.deadlineEpochMillis,
                 priority = parent.priority, prioritySource = parent.prioritySource,
@@ -46,7 +62,10 @@ fun splitSteps(tasks: List<SyncTask>): List<SyncTask> {
             )
         }
         made += children.filter { it.id !in there }
-        val inSubtasks = children.sumOf { it.estimatedDurationMillis }
+        // Tracked time is already in the task's spent; the rest of a subtask is not.
+        val inSubtasks = children.sumOf {
+            if (it.completed && tracked(it.id) > 0) 0 else (it.estimatedDurationMillis - tracked(it.id)).coerceAtLeast(0)
+        }
         val own = (parent.estimatedDurationMillis - parent.spentDurationMillis - inSubtasks).coerceAtLeast(WRAP_UP)
         var out = parent.copy(
             shape = null, estimatedDurationMillis = parent.spentDurationMillis + own, estimateGuessed = false,

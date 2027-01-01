@@ -217,8 +217,10 @@ object TaskSync {
                 hourDao.put(newHours)
                 if (newHours.any { it.value != hours[it.key]?.value }) changed()
                 // A tag's settings that arrived reach the tasks here at once.
-                if (newHours.any { it.key.startsWith("tag") } || tasks.any { it.shape == STEPS }) repository.applyLearned()
+                if (newHours.any { it.key.startsWith("tag") }) repository.applyLearned()
             }
+            // A list that arrived from elsewhere becomes subtasks.
+            if (tasks.any { it.shape == STEPS }) repository.applyLearned()
             if (costs != null && costs.take(costValues(merged.log))) {
                 PhoneCosts.changed()
                 changed()
