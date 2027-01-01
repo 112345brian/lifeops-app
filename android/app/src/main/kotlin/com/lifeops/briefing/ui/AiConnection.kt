@@ -82,5 +82,9 @@ internal fun AiPage(context: Context) {
             uses = uses.copy(payees = it)
             AiUses.save(context, uses)
         }
+        ToggleRow("Daily briefing themes", uses.briefing) {
+            uses = uses.copy(briefing = it)
+            AiUses.save(context, uses)
+        }
     }
 }

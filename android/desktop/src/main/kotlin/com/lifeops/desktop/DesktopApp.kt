@@ -100,6 +100,7 @@ enum class Page(val label: String, val icon: ImageVector) {
     TASKS("Tasks", Icons.Default.DateRange),
     CALENDAR("Calendar", Icons.Default.DateRange),
     ROUTINES("Routines", Icons.Default.Refresh),
+    BRIEFING("Briefing", Icons.Default.DateRange),
     SETTINGS("Settings", Icons.Default.Settings),
 }
 
@@ -192,6 +193,7 @@ fun DesktopApp(
                         Page.CALENDAR -> CalendarPage(shared.tasks, state.snapshot, config.workHours.including(shared.hourSets),
                             commands, onOpenTask = { opened = it; onPage(Page.TASKS) })
                         Page.ROUTINES -> phone?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit, onMoveDone) } ?: NothingYet()
+                        Page.BRIEFING -> DailyBriefingPage(config, shared, phone)
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours,
                             routines = state.snapshot?.routines.orEmpty().map { it.title to it.window },
                             openHours = openHours, onOpenHours = { openHours = it }, show = showLimit)

@@ -681,6 +681,7 @@ class LifeOpsComputeWorker(
         // + an Anthropic API key, same reasoning weather/location already
         // established for their own zero-FlowSavvy-dependency pieces.
         runWeeklyDigestIfDue(applicationContext, db, now)
+        runDailyBriefingIfDue(applicationContext, now)
 
         // YNAB categorize/approve/hold/cover write tick (YnabWrite.kt's port
         // of runner.py's run_ynab) -- self-gated once/day same as the digest

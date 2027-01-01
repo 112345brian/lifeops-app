@@ -66,6 +66,12 @@
             </intent-filter>
         </activity>
 
+        <!-- The daily briefing; opened by its notification and from Settings. -->
+        <activity
+            android:name=".ui.DailyBriefingActivity"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:exported="false" />
+
         <!-- Text shared from another app: opens a filled add sheet and saves
              only when Add is pressed. -->
         <activity

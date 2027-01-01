@@ -1,0 +1,45 @@
+package com.lifeops.briefing.ui
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.lifeops.briefing.DailyBriefingStore
+import com.lifeops.briefing.WidgetConfigStore
+import com.lifeops.briefing.daily.NewsSettingsView
+
+@Composable
+internal fun DailyBriefingPage(context: Context) {
+    var settings by remember { mutableStateOf(DailyBriefingStore.settings(context)) }
+    val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    Group {
+        NavRow("Open briefing", "") { context.startActivity(Intent(context, DailyBriefingActivity::class.java)) }
+    }
+    NewsSettingsView(
+        settings,
+        onChange = { next ->
+            if (next.deliver && !settings.deliver && Build.VERSION.SDK_INT >= 33 &&
+                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            settings = next
+            DailyBriefingStore.save(context, next)
+        },
+        guardianKey = remember { WidgetConfigStore.getGuardianKey(context) },
+        onGuardianKey = { WidgetConfigStore.saveGuardianKey(context, it) },
+        delivery = true,
+        modifier = Modifier.padding(horizontal = 16.dp),
+    )
+}
