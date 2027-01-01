@@ -1,0 +1,151 @@
+package com.lifeops.briefing.ui
+
+import com.lifeops.briefing.TASK_COLOURS
+import com.lifeops.briefing.availability.dependencyIds
+import com.lifeops.briefing.colourArgb
+import com.lifeops.briefing.data.reanchored
+import com.lifeops.briefing.data.withLead
+import com.lifeops.briefing.scheduling.listGroup
+import com.lifeops.briefing.sync.SyncTask
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+
+/* What the task views show and change, the same on phone and computer. */
+
+/** One of the places tasks are listed. [key] is what is saved to come back to it. */
+sealed class TaskView(val key: String, val title: String) {
+    data object Inbox : TaskView("inbox", "Inbox")
+    data object All : TaskView("all", "All tasks")
+    data object Completed : TaskView("done", "Completed")
+    data class Named(val name: String) : TaskView(LIST + name, name)
+
+    fun holds(task: SyncTask): Boolean = holds(task.listName, task.completed)
+
+    fun holds(listName: String?, completed: Boolean): Boolean = when (this) {
+        Inbox -> listName.isNullOrBlank()
+        All -> true
+        Completed -> completed
+        is Named -> listName == name
+    }
+
+    /** The list a task added here goes in when none is chosen. */
+    val newList: String? get() = (this as? Named)?.name
+
+    companion object {
+        private const val LIST = "list:"
+        fun of(key: String): TaskView = when {
+            key == Inbox.key -> Inbox
+            key == Completed.key -> Completed
+            key.startsWith(LIST) -> Named(key.removePrefix(LIST))
+            else -> All
+        }
+    }
+}
+
+fun listNames(tasks: List<SyncTask>): List<String> =
+    tasks.mapNotNull { it.listName?.takeIf(String::isNotBlank) }.distinct().sorted()
+
+/** A list's dot. Lists have no stored colour, so the name picks one that stays. */
+fun listColour(name: String): Long = colourArgb(TASK_COLOURS[name.hashCode().mod(TASK_COLOURS.size)].second)!!
+
+/** The due date a dragged task would take; null [due] removes it. */
+data class DueChange(val due: Long?)
+
+/** What [drop] asks of the due date, or null when it keeps the order of due dates,
+ * or moves the task to another priority, which is the change the user made. */
+fun crossedDue(listed: List<SyncTask>, drop: Drop): DueChange? {
+    val task = listed.find { it.id == drop.moved } ?: return null
+    if (listGroup(task.priority) != drop.group) return null
+    fun mate(id: String?) = listed.find { it.id == id }?.takeIf { listGroup(it.priority) == drop.group }
+    fun key(of: SyncTask) = of.deadlineEpochMillis ?: Long.MAX_VALUE
+    val above = mate(drop.above)
+    val below = mate(drop.below)
+    return when {
+        above != null && key(task) < key(above) -> DueChange(above.deadlineEpochMillis)
+        below != null && key(task) > key(below) -> DueChange(below.deadlineEpochMillis)
+        else -> null
+    }
+}
+
+/** [this] due at [due]; a monthly repeat follows it. */
+fun SyncTask.dueAt(due: Long?, zone: ZoneId): SyncTask =
+    copy(deadlineEpochMillis = due, recurrenceJson = reanchored(recurrenceJson, deadlineEpochMillis, due, zone))
+
+/** [changes] to the order, with the moved task's due date changed too. */
+fun withDueChange(
+    changes: Map<String, (SyncTask) -> SyncTask>, moved: String, change: DueChange, zone: ZoneId,
+): Map<String, (SyncTask) -> SyncTask> {
+    val order = changes[moved]
+    return changes + (moved to { task: SyncTask -> (order?.invoke(task) ?: task).dueAt(change.due, zone) })
+}
+
+/** What can be done to several tasks at once. */
+sealed interface Bulk {
+    data object Complete : Bulk
+    data object Delete : Bulk
+    data class MoveTo(val list: String?) : Bulk
+    data class Priority(val priority: Int) : Bulk
+    /** Null removes the due date. */
+    data class DueOn(val date: LocalDate?) : Bulk
+    /** Null means now. */
+    data class StartAt(val at: Long?) : Bulk
+
+    /** The change to one task, or null for finishing and deleting, which have their own commands. */
+    fun edit(zone: ZoneId, now: Long): ((SyncTask) -> SyncTask)? = when (this) {
+        Complete, Delete -> null
+        is MoveTo -> { task -> task.copy(listName = list?.trim()?.take(60)?.takeIf { it.isNotEmpty() }) }
+        is Priority -> { task ->
+            task.copy(priority = priority, placedAfter = task.placedAfter.takeIf { priority == task.priority })
+        }
+        is DueOn -> { task ->
+            val time = task.deadlineEpochMillis?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime() }
+                ?: LocalTime.of(23, 59)
+            task.dueAt(date?.atTime(time)?.atZone(zone)?.toInstant()?.toEpochMilli(), zone)
+        }
+        is StartAt -> { task ->
+            task.copy(
+                earliestStartEpochMillis = at ?: minOf(now, task.earliestStartEpochMillis),
+                recurrenceJson = withLead(task.recurrenceJson, at, task.deadlineEpochMillis, zone),
+            )
+        }
+    }
+}
+
+/** [ids] that exist, each after any of the others it waits for, so all can be finished. */
+fun inFinishOrder(ids: Collection<String>, tasks: List<SyncTask>): List<String> {
+    val byId = tasks.associateBy { it.id }
+    val wanted = ids.toSet()
+    val seen = HashSet<String>()
+    val out = ArrayList<String>()
+    fun visit(id: String) {
+        val task = byId[id] ?: return
+        if (!seen.add(id)) return
+        dependencyIds(task.dependenciesJson).filter { it in wanted }.forEach(::visit)
+        out += id
+    }
+    ids.forEach(::visit)
+    return out
+}
+
+/** Tasks with every word of [query] in the title, notes or location; open ones first. */
+fun searchTasks(tasks: List<SyncTask>, query: String): List<SyncTask> {
+    val words = query.replace("\u0000", "").lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (words.isEmpty()) return emptyList()
+    return tasks.filter { task ->
+        val text = listOfNotNull(task.title, task.notes, task.location).joinToString("\n").lowercase()
+        words.all { it in text }
+    }.sortedBy { it.completed }
+}
+
+enum class DueTone { LATE, TIGHT, FITS, NONE }
+
+/** [short] is null when no time was planned for the task. */
+fun dueTone(done: Boolean, due: Long?, now: Long, short: Boolean?, tight: Boolean): DueTone = when {
+    done -> DueTone.NONE
+    short == true || (due != null && due < now) -> DueTone.LATE
+    short == null -> DueTone.NONE
+    tight -> DueTone.TIGHT
+    else -> DueTone.FITS
+}

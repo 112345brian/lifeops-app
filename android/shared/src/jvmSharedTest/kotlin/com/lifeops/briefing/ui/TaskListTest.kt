@@ -1,0 +1,116 @@
+package com.lifeops.briefing.ui
+
+import com.lifeops.briefing.sync.SyncTask
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+class TaskListTest {
+    private val zone = ZoneId.of("UTC")
+    private fun at(text: String) = LocalDateTime.parse(text).atZone(zone).toInstant().toEpochMilli()
+    private fun task(id: String, due: Long? = null, priority: Int = 0, list: String? = null, done: Boolean = false,
+        notes: String? = null, location: String? = null, waits: String = "[]") =
+        SyncTask(id, "Task $id", 60_000, earliestStartEpochMillis = 0, deadlineEpochMillis = due, priority = priority,
+            completed = done, listName = list, notes = notes, location = location, dependenciesJson = waits)
+
+    private val mon = at("2027-01-04T17:00")
+    private val wed = at("2027-01-06T17:00")
+    private val listed = listOf(task("a", mon), task("b", wed), task("c"), task("high", mon, priority = 1))
+
+    @Test
+    fun `each view holds its own tasks`() {
+        val inbox = task("1")
+        val filed = task("2", list = "Course")
+        val done = task("3", list = "Course", done = true)
+        val all = listOf(inbox, filed, done)
+        fun ids(view: TaskView) = all.filter(view::holds).map { it.id }
+        assertEquals(listOf("1"), ids(TaskView.Inbox))
+        assertEquals(listOf("1", "2", "3"), ids(TaskView.All))
+        assertEquals(listOf("3"), ids(TaskView.Completed))
+        assertEquals(listOf("2", "3"), ids(TaskView.Named("Course")))
+        for (view in listOf(TaskView.Inbox, TaskView.All, TaskView.Completed, TaskView.Named("a:b"))) {
+            assertEquals(view, TaskView.of(view.key))
+        }
+        assertEquals(TaskView.All, TaskView.of(""))
+        assertEquals(listOf("Course"), listNames(all + task("4", list = " ")))
+    }
+
+    @Test
+    fun `a drag that crosses a due date says what the date would become`() {
+        // Dragged up over an earlier due date.
+        assertEquals(DueChange(mon), crossedDue(listed, Drop("b", null, "a", 0)))
+        // Dragged down past a later one.
+        assertEquals(DueChange(wed), crossedDue(listed, Drop("a", "b", "c", 0)))
+        // Undated above a dated one takes its date; dated below an undated one loses its date.
+        assertEquals(DueChange(wed), crossedDue(listed, Drop("c", "a", "b", 0)))
+        assertEquals(DueChange(null), crossedDue(listed, Drop("a", "c", null, 0)))
+    }
+
+    @Test
+    fun `no question when the order of due dates holds, or the drag changes priority`() {
+        assertNull(crossedDue(listed, Drop("b", "a", "c", 0)))
+        assertNull(crossedDue(listed, Drop("c", null, "high", 1)))
+        // A neighbour under another heading is not crossed.
+        assertNull(crossedDue(listed, Drop("b", "a", "high", 0)))
+        assertNull(crossedDue(listed, Drop("gone", null, "a", 0)))
+    }
+
+    @Test
+    fun `bulk changes edit one field each`() {
+        val now = at("2027-01-01T09:00")
+        val one = task("1", mon, priority = 1, list = "Course").copy(placedAfter = "[]", earliestStartEpochMillis = wed)
+        fun Bulk.on(task: SyncTask) = edit(zone, now)!!(task)
+        assertNull(Bulk.MoveTo("  ").on(one).listName)
+        assertEquals("Home", Bulk.MoveTo(" Home ").on(one).listName)
+        assertNull(Bulk.Priority(2).on(one).placedAfter)
+        assertEquals("[]", Bulk.Priority(1).on(one).placedAfter)
+        // The time of day stays; an undated task is due at the end of the day.
+        assertEquals(at("2027-02-01T17:00"), Bulk.DueOn(LocalDate.of(2027, 2, 1)).on(one).deadlineEpochMillis)
+        assertEquals(at("2027-02-01T23:59"), Bulk.DueOn(LocalDate.of(2027, 2, 1)).on(task("2")).deadlineEpochMillis)
+        assertNull(Bulk.DueOn(null).on(one).deadlineEpochMillis)
+        assertEquals(now, Bulk.StartAt(null).on(one).earliestStartEpochMillis)
+        assertEquals(mon, Bulk.StartAt(mon).on(one).earliestStartEpochMillis)
+        assertNull(Bulk.Complete.edit(zone, now))
+        assertNull(Bulk.Delete.edit(zone, now))
+    }
+
+    @Test
+    fun `a repeat keeps its lead when it is told when it can be started`() {
+        val weekly = task("1", wed).copy(recurrenceJson = """{"every":1,"unit":"week"}""")
+        val changed = Bulk.StartAt(mon).edit(zone, 0)!!(weekly)
+        assertTrue(changed.recurrenceJson!!, "\"lead\":2880" in changed.recurrenceJson!!)
+    }
+
+    @Test
+    fun `what is waited for is finished first`() {
+        val tasks = listOf(task("a", waits = """["b"]"""), task("b", waits = """["c"]"""), task("c"),
+            task("loop", waits = """["loop"]"""))
+        assertEquals(listOf("c", "b", "a", "loop"), inFinishOrder(listOf("a", "b", "c", "loop", "gone"), tasks))
+    }
+
+    @Test
+    fun `search reads title, notes and location, and lists open tasks first`() {
+        val tasks = listOf(task("done", notes = "Library book", done = true), task("n", notes = "return the BOOK"),
+            task("l", location = "Bookshop"), task("x"))
+        assertEquals(listOf("n", "l", "done"), searchTasks(tasks, " book ").map { it.id })
+        assertEquals(listOf("n"), searchTasks(tasks, "book return").map { it.id })
+        assertEquals(listOf("x"), searchTasks(tasks, "task x\u0000").map { it.id })
+        assertTrue(searchTasks(tasks, "  ").isEmpty())
+        assertTrue(searchTasks(tasks, "\u0000").isEmpty())
+    }
+
+    @Test
+    fun `the due line is coloured by whether it can be met`() {
+        val now = at("2027-01-05T00:00")
+        assertEquals(DueTone.LATE, dueTone(done = false, due = mon, now = now, short = null, tight = false))
+        assertEquals(DueTone.LATE, dueTone(false, wed, now, short = true, tight = false))
+        assertEquals(DueTone.TIGHT, dueTone(false, wed, now, short = false, tight = true))
+        assertEquals(DueTone.FITS, dueTone(false, wed, now, short = false, tight = false))
+        assertEquals(DueTone.NONE, dueTone(false, wed, now, short = null, tight = false))
+        assertEquals(DueTone.NONE, dueTone(true, mon, now, short = null, tight = false))
+    }
+}

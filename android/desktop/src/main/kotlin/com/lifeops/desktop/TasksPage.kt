@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -26,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,7 +52,6 @@ import com.lifeops.briefing.scheduling.isLingering
 import com.lifeops.briefing.scheduling.label
 import com.lifeops.briefing.sync.SyncTask
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -62,23 +61,30 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.lifeops.briefing.scheduling.Fit
 import com.lifeops.briefing.ui.SwipeRow
+import com.lifeops.briefing.ui.Bulk
+import com.lifeops.briefing.ui.CrossDueDialog
+import com.lifeops.briefing.ui.DueChange
+import com.lifeops.briefing.ui.SelectionBar
+import com.lifeops.briefing.ui.TaskLine
+import com.lifeops.briefing.ui.TaskView
+import com.lifeops.briefing.ui.crossedDue
+import com.lifeops.briefing.ui.dueTone
+import com.lifeops.briefing.ui.inFinishOrder
+import com.lifeops.briefing.ui.listNames
+import com.lifeops.briefing.ui.withDueChange
+import com.lifeops.briefing.colourArgb
 import com.lifeops.briefing.ui.ProposeOrder
 import com.lifeops.briefing.taste.choiceFrom
 import com.lifeops.briefing.taste.Decided
@@ -119,6 +125,13 @@ interface TaskCommands {
     fun undoBreakdown(id: String)
     /** From the calendar: locked to [locked], or finding its own time when null. */
     fun addAt(title: String, minutes: Long, locked: TimeSpan?)
+
+    /* Several at once. The window overrides these to make each one save and one sync. */
+
+    fun changeAll(edits: Map<String, (SyncTask) -> SyncTask>) = edits.forEach { (id, edit) -> change(id, edit) }
+    /** In the order given: what is waited for comes first. */
+    fun completeAll(ids: List<String>) = ids.forEach { setCompleted(it, true) }
+    fun deleteAll(ids: List<String>) = ids.forEach { delete(it) }
 }
 
 @Composable
@@ -138,13 +151,19 @@ fun TasksPage(
     onOpenLimit: (Limit) -> Unit = {},
     /** Asks the model for an order of the tasks as listed; null when none can be asked. */
     propose: ((List<SyncTask>) -> OrderProposal?)? = null,
+    view: TaskView = TaskView.All,
 ) {
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(open) }
     var deleting by remember { mutableStateOf<SyncTask?>(null) }
     var showUpcoming by remember { mutableStateOf(false) }
     var showDone by remember { mutableStateOf(false) }
-    var list by remember { mutableStateOf<String?>(null) }
+    var selecting by remember(view) { mutableStateOf(false) }
+    var picked by remember(view) { mutableStateOf(emptySet<String>()) }
+    // A drag waiting for the answer about the due date.
+    var crossing by remember { mutableStateOf<Crossing?>(null) }
+    var putBack by remember { mutableStateOf(0) }
+    val latest by rememberUpdatedState(tasks)
     var session by remember { mutableStateOf<Pair<SyncTask, Boolean>?>(null) }
     val zone = ZoneId.systemDefault()
     // Work not yet available or waiting is listed apart, but a deadline it cannot meet is still counted.
@@ -154,8 +173,11 @@ fun TasksPage(
     val limits by computed(tasks, hours, busy, verdicts, initial = emptyMap()) {
         syncLimits(tasks, hours, now, zone, busy, verdicts)
     }
-    val lists = tasks.mapNotNull { it.listName }.distinct().sorted()
-    val inList = list?.takeIf { it in lists }
+    val lists = listNames(tasks)
+    fun pick(id: String) {
+        selecting = true
+        picked = if (id in picked) picked - id else picked + id
+    }
     val past = tasks.map { it.toPastTask() }
 
     @Composable
@@ -167,32 +189,36 @@ fun TasksPage(
         val drop = breakdowns?.let { attachmentDrop(task.id, it) } ?: Modifier
         // Work that cannot be started yet cannot be finished either.
         val finish: (() -> Unit)? = if (task.completed || later) null else ({ commands?.setCompleted(task.id, true) })
-        SwipeRow(handle.then(drop), onDone = finish) {
-            TaskRow(
+        SwipeRow(if (selecting) drop else handle.then(drop), onDone = finish.takeUnless { selecting }) {
+            TaskLine(
                 title = task.title,
                 done = task.completed,
                 due = due?.let { "Due " + shortStamp(it, zone) },
-                late = late,
+                tone = dueTone(task.completed, task.deadlineEpochMillis, now.toEpochMilli(), fit?.short, fit?.tight == true),
+                duration = durationWords(task.remainingDurationMillis).takeIf { !task.completed },
                 rest = listOfNotNull(
-                    durationWords(task.remainingDurationMillis).takeIf { !task.completed },
-                    task.listName.takeIf { inList == null },
+                    task.listName.takeIf { view !is TaskView.Named },
                     opens?.let { "Opens " + shortStamp(Instant.ofEpochMilli(it), zone) },
                     waiting[task.id]?.takeIf { later }?.let { ids -> waitingWords(ids) { id -> tasks.find { it.id == id }?.title } },
                     "Timing".takeIf { task.id in timers },
                     "Lingering".takeIf { lingering(task, now) },
                 ).joinToString(" · "),
                 warning = fit?.takeIf { !task.completed && (it.short || it.tight) }?.let { fitLabel(it, task.id, tasks) },
-                limit = limits[task.id]?.takeIf { !task.completed }, onLimit = onOpenLimit,
                 enabled = !later,
                 onToggle = { commands?.setCompleted(task.id, !task.completed) },
                 onOpen = { editing = task.id },
+                colour = colourArgb(task.colour),
+                selecting = selecting,
+                selected = task.id in picked,
+                onSelect = { pick(task.id) },
+                extra = { limits[task.id]?.takeIf { !task.completed }?.let { LimitLine(it, onOpenLimit) } },
             )
         }
     }
 
     val (open, done) = inTaskOrder(tasks, hours.sets.prefer).filter { task -> available.any { it.id == task.id } }
         .partition { !it.completed }
-    fun here(task: SyncTask) = inList == null || task.listName == inList
+    fun here(task: SyncTask) = view.holds(task)
     val headings = listOf(2 to "Do ASAP", 1 to "High priority", 0 to "Normal", -1 to "Low priority")
     // Every open task, headed by priority, whatever list is shown: moves are worked out over all.
     val listed = headings.flatMap { (group, _) -> open.filter { listGroup(it.priority) == group } }
@@ -203,21 +229,45 @@ fun TasksPage(
     }
     val finished = done.filter(::here)
     val listState = rememberLazyListState()
-    val movable = rememberMovableRows(rows, listState) { drop ->
-        moveChanges(listed, drop.moved, drop.above, drop.below, drop.group)
-            .forEach { (id, edit) -> commands?.change(id, edit) }
-        choiceFrom(Decided.MOVED, drop.moved, listed, reordered(listed.map { it.id }, drop.moved, drop.above, drop.below),
-            System.currentTimeMillis())?.let { commands?.remember(listOf(it)) }
+    val upcomingHere = upcoming.filter(::here).sortedBy { it.earliestStartEpochMillis }
+    val allDone = view == TaskView.Completed
+    val movable = rememberMovableRows(rows, listState, putBack) { drop ->
+        val move = Crossing(
+            drop.moved,
+            moveChanges(listed, drop.moved, drop.above, drop.below, drop.group),
+            choiceFrom(Decided.MOVED, drop.moved, listed, reordered(listed.map { it.id }, drop.moved, drop.above, drop.below),
+                System.currentTimeMillis()),
+            crossedDue(listed, drop),
+        )
+        if (move.due == null) move.apply(commands, move.changes) else crossing = move
+    }
+    val onPage = listed.filter(::here) + upcomingHere + finished.takeIf { showDone || allDone }.orEmpty()
+    // Tasks gone since they were picked are not counted.
+    val chosen = picked.intersect(tasks.mapTo(HashSet()) { it.id })
+    fun bulk(action: Bulk) {
+        val ids = latest.map { it.id }.filter { it in picked }
+        when (action) {
+            Bulk.Complete -> commands?.completeAll(inFinishOrder(latest.filter { it.id in ids && !it.completed }.map { it.id }, latest))
+            Bulk.Delete -> commands?.deleteAll(ids)
+            else -> action.edit(zone, System.currentTimeMillis())?.let { edit -> commands?.changeAll(ids.associateWith { edit }) }
+        }
+        selecting = false
+        picked = emptySet()
     }
 
     Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+        if (selecting) SelectionBar(chosen.size, lists, commands != null,
+            onSelectAll = { picked = onPage.mapTo(HashSet()) { it.id } }, onBulk = { bulk(it) },
+            onClose = { selecting = false; picked = emptySet() })
         LazyColumn(Modifier.fillMaxSize(), listState,
             // Room for the add button.
             contentPadding = PaddingValues(bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item("summary") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Tasks", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    Text(view.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    if (!selecting && tasks.any(::here)) TextButton(onClick = { selecting = true }) { Text("Select") }
                 }
                 if (verdicts.isNotEmpty()) {
                     val short = verdicts.values.count { it.short }
@@ -227,19 +277,11 @@ fun TasksPage(
                         color = if (short == 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
                     )
                 }
-                if (tasks.isEmpty()) Text("No tasks yet.")
+                if (tasks.none(::here)) Text(if (tasks.isEmpty()) "No tasks yet." else "Nothing here.")
                 if (propose != null) ProposeOrder(listed, ask = propose, decide = { offered, accepted ->
                     if (accepted) offered.changes.forEach { (id, edit) -> commands?.change(id, edit) }
                     commands?.remember(offered.choices(accepted))
                 })
-                if (lists.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = inList == null, onClick = { list = null }, label = { Text("All") })
-                        lists.forEach { name ->
-                            FilterChip(selected = inList == name, onClick = { list = name }, label = { Text(name) })
-                        }
-                    }
-                }
             } }
             movableRows(movable, heading = { heading ->
                 Column {
@@ -247,14 +289,15 @@ fun TasksPage(
                     HorizontalDivider()
                 }
             }) { id, handle -> listed.find { it.id == id }?.let { row(it, handle = handle) } }
-            if (upcoming.isNotEmpty()) item("upcoming") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { showUpcoming = !showUpcoming }) { Text("Upcoming (${upcoming.size})") }
-                if (showUpcoming) upcoming.sortedBy { it.earliestStartEpochMillis }.forEach { row(it, later = true) }
+            if (upcomingHere.isNotEmpty()) item("upcoming") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { showUpcoming = !showUpcoming }) { Text("Upcoming (${upcomingHere.size})") }
+                if (showUpcoming) upcomingHere.forEach { row(it, later = true) }
             } }
             if (finished.isNotEmpty()) item("completed") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { showDone = !showDone }) { Text("Completed (${finished.size})") }
-                if (showDone) finished.forEach { row(it) }
+                if (!allDone) TextButton(onClick = { showDone = !showDone }) { Text("Completed (${finished.size})") }
+                if (showDone || allDone) finished.forEach { row(it) }
             } }
+        }
         }
         FloatingActionButton(onClick = { adding = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
             Icon(Icons.Default.Add, contentDescription = "Add a task")
@@ -280,7 +323,7 @@ fun TasksPage(
                     close()
                     if (edited == null) {
                         commands?.add(saved.title, saved.minutes, saved.due, saved.priority, saved.kind, saved.recurrenceJson,
-                            saved.availableFrom.orEmpty(), saved.listName, saved.extras)
+                            saved.availableFrom.orEmpty(), saved.listName.ifBlank { view.newList.orEmpty() }, saved.extras)
                     } else {
                         commands?.edit(edited.id, saved.title, saved.minutes, saved.due, saved.priority, saved.kind,
                             saved.availableFrom, saved.listName, saved.extras)
@@ -288,6 +331,13 @@ fun TasksPage(
                 }
             }
         }
+    }
+    crossing?.let { move ->
+        val change = move.due ?: return@let
+        CrossDueDialog(tasks.find { it.id == move.moved }?.title.orEmpty(), change,
+            onChange = { move.apply(commands, withDueChange(move.changes, move.moved, change, zone)); crossing = null },
+            onKeep = { move.apply(commands, move.changes); crossing = null },
+            onCancel = { crossing = null; putBack++ })
     }
     session?.let { (task, running) ->
         val initial = if (running) {
@@ -351,34 +401,16 @@ private fun shortStamp(at: Instant, zone: ZoneId): String {
     return DateTimeFormatter.ofPattern(if (local.minute == 0) "MMM d, h a" else "MMM d, h:mm a").format(local)
 }
 
-/** One line of the list: a circle to finish it, then the title, when it is due and how long it takes. */
-@Composable
-private fun TaskRow(
-    title: String, done: Boolean, due: String?, late: Boolean, rest: String, warning: String?,
-    enabled: Boolean, onToggle: () -> Unit, onOpen: () -> Unit, limit: Limit? = null, onLimit: (Limit) -> Unit = {},
+/** What a drag changes, and the due date it would change if agreed. */
+private class Crossing(
+    val moved: String,
+    val changes: Map<String, (SyncTask) -> SyncTask>,
+    private val choice: Choice?,
+    val due: DueChange?,
 ) {
-    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).clickable(onClick = onOpen)
-        .padding(vertical = 6.dp)) {
-        Box(Modifier.size(44.dp).toggleable(value = done, enabled = enabled, role = Role.Checkbox) { onToggle() },
-            contentAlignment = Alignment.Center) {
-            Box(Modifier.size(22.dp).border(2.dp, MaterialTheme.colorScheme.outline, CircleShape),
-                contentAlignment = Alignment.Center) {
-                if (done) Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp))
-            }
-        }
-        Column(Modifier.weight(1f).padding(top = 8.dp, start = 4.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                due?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall,
-                        color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (rest.isNotEmpty()) Text(rest, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            warning?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-            limit?.let { LimitLine(it, onLimit) }
-        }
+    fun apply(commands: TaskCommands?, changes: Map<String, (SyncTask) -> SyncTask>) {
+        commands?.changeAll(changes)
+        choice?.let { commands?.remember(listOf(it)) }
     }
 }
 

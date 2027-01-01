@@ -1,0 +1,238 @@
+package com.lifeops.briefing.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import com.lifeops.briefing.sync.SyncTask
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
+@Composable
+private fun toneColour(tone: DueTone): Color {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    return when (tone) {
+        DueTone.LATE -> MaterialTheme.colorScheme.error
+        DueTone.TIGHT -> if (dark) Color(0xFFFFB870) else Color(0xFF9A5200)
+        DueTone.FITS -> if (dark) Color(0xFF7FD59A) else Color(0xFF1E6B45)
+        DueTone.NONE -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+}
+
+/**
+ * One line of a task list: a circle to finish it, then the title, when it is due and
+ * how long it takes. While [selecting], a square that picks it instead. A Ctrl or
+ * Shift click picks it too.
+ */
+@Composable
+fun TaskLine(
+    title: String, done: Boolean, due: String?, tone: DueTone, duration: String?, rest: String,
+    warning: String?, enabled: Boolean, onToggle: () -> Unit, onOpen: () -> Unit,
+    colour: Long? = null, selecting: Boolean = false, selected: Boolean = false, onSelect: () -> Unit = {},
+    extra: @Composable () -> Unit = {},
+) {
+    val window = LocalWindowInfo.current
+    Row(Modifier.fillMaxWidth()
+        .background(if (selected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface)
+        .clickable {
+            val keys = window.keyboardModifiers
+            if (selecting || keys.isCtrlPressed || keys.isShiftPressed) onSelect() else onOpen()
+        }
+        .padding(vertical = 6.dp)) {
+        val mark = if (selecting) Modifier.toggleable(value = selected, role = Role.Checkbox) { onSelect() }
+            else Modifier.toggleable(value = done, enabled = enabled, role = Role.Checkbox) { onToggle() }
+        Box(Modifier.size(44.dp).then(mark), contentAlignment = Alignment.Center) {
+            val shape = if (selecting) RoundedCornerShape(3.dp) else CircleShape
+            val ticked = if (selecting) selected else done
+            Box(Modifier.size(22.dp)
+                .border(2.dp, colour?.let { Color(it) } ?: MaterialTheme.colorScheme.outline, shape),
+                contentAlignment = Alignment.Center) {
+                if (ticked) Text("✓", style = MaterialTheme.typography.labelMedium)
+            }
+        }
+        Column(Modifier.weight(1f).padding(top = 8.dp, start = 4.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                due?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = toneColour(tone)) }
+                listOfNotNull(duration, rest.takeIf { it.isNotEmpty() }).forEach {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            warning?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            extra()
+        }
+    }
+}
+
+private enum class Menu { NONE, MOVE, PRIORITY, DUE, START, DELETE }
+
+/** What can be done with the picked tasks. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SelectionBar(
+    count: Int, lists: List<String>, enabled: Boolean,
+    onSelectAll: () -> Unit, onBulk: (Bulk) -> Unit, onClose: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(Menu.NONE) }
+    val any = enabled && count > 0
+    // A button may keep the click it was first given, so the latest is looked up when pressed.
+    val act by rememberUpdatedState(onBulk)
+    fun pick(bulk: Bulk) {
+        menu = Menu.NONE
+        act(bulk)
+    }
+    FlowRow(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text("$count selected", Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.titleSmall)
+        TextButton(onClick = onSelectAll) { Text("Select all") }
+        TextButton(enabled = any, onClick = { pick(Bulk.Complete) }) { Text("Complete") }
+        Box {
+            TextButton(enabled = any, onClick = { menu = Menu.MOVE }) { Text("Move") }
+            DropdownMenu(menu == Menu.MOVE, { menu = Menu.NONE }) {
+                DropdownMenuItem(text = { Text("Inbox") }, onClick = { pick(Bulk.MoveTo(null)) })
+                lists.forEach { name -> DropdownMenuItem(text = { Text(name) }, onClick = { pick(Bulk.MoveTo(name)) }) }
+            }
+        }
+        Box {
+            TextButton(enabled = any, onClick = { menu = Menu.PRIORITY }) { Text("Priority") }
+            DropdownMenu(menu == Menu.PRIORITY, { menu = Menu.NONE }) {
+                listOf("ASAP" to 2, "High" to 1, "Normal" to 0, "Low" to -1).forEach { (name, value) ->
+                    DropdownMenuItem(text = { Text(name) }, onClick = { pick(Bulk.Priority(value)) })
+                }
+            }
+        }
+        TextButton(enabled = any, onClick = { menu = Menu.DUE }) { Text("Due date") }
+        TextButton(enabled = any, onClick = { menu = Menu.START }) { Text("Can be started") }
+        TextButton(enabled = any, onClick = { menu = Menu.DELETE }) { Text("Delete") }
+        TextButton(onClick = onClose) { Text("Cancel selection") }
+    }
+    if (menu == Menu.DUE) {
+        DayDialog("No due date", onNone = { pick(Bulk.DueOn(null)) }, onDismiss = { menu = Menu.NONE }) { day, _ ->
+            pick(Bulk.DueOn(day))
+        }
+    }
+    if (menu == Menu.START) {
+        DayDialog("Now", onNone = { pick(Bulk.StartAt(null)) }, onDismiss = { menu = Menu.NONE }, withTime = true) { day, time ->
+            pick(Bulk.StartAt(day.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()))
+        }
+    }
+    if (menu == Menu.DELETE) {
+        AlertDialog(
+            onDismissRequest = { menu = Menu.NONE },
+            title = { Text(if (count == 1) "Delete 1 task?" else "Delete $count tasks?") },
+            text = { Text("They and their logged progress will be removed. This cannot be undone.") },
+            confirmButton = { TextButton(onClick = { pick(Bulk.Delete) }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { menu = Menu.NONE }) { Text("Keep") } },
+        )
+    }
+}
+
+/** Picks a day, and a time of day when [withTime]; [none] is the answer without either. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DayDialog(
+    none: String, onNone: () -> Unit, onDismiss: () -> Unit, withTime: Boolean = false,
+    onPick: (LocalDate, LocalTime) -> Unit,
+) {
+    // The picker works in UTC midnights.
+    val state = rememberDatePickerState(LocalDate.now().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+    var time by remember { mutableStateOf("09:00") }
+    val at = runCatching { LocalTime.parse(time.trim()) }.getOrNull()
+    val day = state.selectedDateMillis?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(enabled = day != null && (!withTime || at != null), onClick = { onPick(day!!, at ?: LocalTime.MIDNIGHT) }) {
+                Text("OK")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onNone) { Text(none) }
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            DatePicker(state)
+            if (withTime) OutlinedTextField(time, { time = it }, Modifier.padding(horizontal = 24.dp),
+                label = { Text("Time, as 14:30") }, singleLine = true, isError = at == null)
+        }
+    }
+}
+
+/** Asked when a drag puts [title] across a due date. */
+@Composable
+fun CrossDueDialog(title: String, change: DueChange, onChange: () -> Unit, onKeep: () -> Unit, onCancel: () -> Unit) {
+    val words = change.due?.let {
+        DateTimeFormatter.ofPattern("EEE MMM d, h:mm a").format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()))
+    }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Change the due date?") },
+        text = {
+            Text("\"$title\" was moved across a due date. " +
+                if (words == null) "Remove its due date?" else "Make it due $words?")
+        },
+        confirmButton = { TextButton(onClick = onChange) { Text("Change date") } },
+        dismissButton = {
+            TextButton(onClick = onKeep) { Text("Keep date") }
+            TextButton(onClick = onCancel) { Text("Cancel") }
+        },
+    )
+}
+
+private const val SHOWN_RESULTS = 50
+
+/** Finds a task by its title, notes or location. */
+@Composable
+fun SearchDialog(tasks: List<SyncTask>, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val found = remember(tasks, query) { searchTasks(tasks, query) }
+    val focus = remember { FocusRequester() }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(Modifier.widthIn(max = 520.dp).fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+            Column(Modifier.padding(16.dp)) {
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus),
+                    label = { Text("Search tasks") }, singleLine = true)
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    if (query.isNotBlank() && found.isEmpty()) Text("Nothing found", Modifier.padding(vertical = 12.dp))
+                    found.take(SHOWN_RESULTS).forEach { task ->
+                        Column(Modifier.fillMaxWidth().clickable { onPick(task.id) }.padding(vertical = 10.dp)) {
+                            Text(task.title, style = MaterialTheme.typography.bodyLarge)
+                            val about = listOfNotNull(task.listName, "Completed".takeIf { task.completed })
+                            if (about.isNotEmpty()) Text(about.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    if (found.size > SHOWN_RESULTS) Text("${found.size - SHOWN_RESULTS} more",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+}

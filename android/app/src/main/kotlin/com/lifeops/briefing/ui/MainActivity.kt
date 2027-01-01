@@ -25,6 +25,23 @@ import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
@@ -140,8 +157,23 @@ private fun LifeOpsApp() {
         })
     }
 
+    var viewKey by rememberSaveable { mutableStateOf(TaskView.All.key) }
+    val view = TaskView.of(viewKey)
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val openDrawer: () -> Unit = { scope.launch { drawer.open() } }
+    BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
+
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        // Only to close it: on the screens themselves a sideways swipe means other things.
+        gesturesEnabled = drawer.isOpen,
+        drawerContent = {
+            LifeOpsDrawer(navController, view, onView = { viewKey = it.key }) { scope.launch { drawer.close() } }
+        },
+    ) {
     Scaffold(
-        bottomBar = { LifeOpsBottomBar(navController) },
+        bottomBar = { LifeOpsBottomBar(navController) { viewKey = TaskView.All.key } },
         // Each screen handles the status bar, so Today's sign can reach the top.
         contentWindowInsets = WindowInsets(0),
     ) { padding ->
@@ -167,9 +199,11 @@ private fun LifeOpsApp() {
                     hoursAt = entry.arguments?.getString("at"))
             }
             composable("task/{taskId}", arguments = listOf(navArgument("taskId") { type = NavType.StringType })) { entry ->
-                LocalTasksScreen(open = entry.arguments?.getString("taskId"), onOpenLimit = openLimit)
+                LocalTasksScreen(open = entry.arguments?.getString("taskId"), onOpenLimit = openLimit, onMenu = openDrawer)
             }
-            composable(TopLevelDestination.TASKS.route) { LocalTasksScreen(onOpenLimit = openLimit) }
+            composable(TopLevelDestination.TASKS.route) {
+                LocalTasksScreen(onOpenLimit = openLimit, view = view, onMenu = openDrawer)
+            }
             composable(TopLevelDestination.CALENDAR.route) {
                 CalendarScreen(onOpenTask = { id -> navController.navigate("task/${Uri.encode(id)}") })
             }
@@ -203,10 +237,57 @@ private fun LifeOpsApp() {
             composable("rules") { RulesScreen() }
         }
     }
+    }
+}
+
+/** A tab or drawer row always opens at its top level, never where it was left. */
+private fun NavHostController.openTop(destination: TopLevelDestination) = navigate(destination.route) {
+    popUpTo(graph.findStartDestination().id)
+    launchSingleTop = true
+}
+
+/** Every destination, with the task views and one row for each list. */
+@Composable
+private fun LifeOpsDrawer(navController: NavHostController, view: TaskView, onView: (TaskView) -> Unit, close: () -> Unit) {
+    val context = LocalContext.current
+    val stored by remember(context) { LifeOpsDatabase.getInstance(context).ownedTaskDao().observeAll() }
+        .collectAsState(initial = emptyList())
+    val lists = stored.mapNotNull { it.listName?.takeIf(String::isNotBlank) }.distinct().sorted()
+    val route = navController.currentBackStackEntryAsState().value?.destination?.route
+
+    ModalDrawerSheet {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 12.dp)) {
+            @Composable
+            fun to(destination: TopLevelDestination) =
+                NavigationDrawerItem(label = { Text(destination.label) }, selected = route == destination.route,
+                    icon = { Icon(iconFor(destination), contentDescription = null) },
+                    onClick = { close(); navController.openTop(destination) })
+            @Composable
+            fun show(of: TaskView, dot: Long? = null) =
+                NavigationDrawerItem(label = { Text(of.title) },
+                    selected = route == TopLevelDestination.TASKS.route && view == of,
+                    icon = {
+                        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                            dot?.let { Box(Modifier.size(12.dp).background(ComposeColor(it), CircleShape)) }
+                        }
+                    },
+                    onClick = { close(); onView(of); navController.openTop(TopLevelDestination.TASKS) })
+            to(TopLevelDestination.TODAY)
+            show(TaskView.Inbox)
+            show(TaskView.All)
+            show(TaskView.Completed)
+            to(TopLevelDestination.CALENDAR)
+            lists.forEach { show(TaskView.Named(it), listColour(it)) }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            to(TopLevelDestination.ROUTINES)
+            to(TopLevelDestination.HISTORY)
+            to(TopLevelDestination.SYSTEM)
+        }
+    }
 }
 
 @Composable
-private fun LifeOpsBottomBar(navController: NavHostController) {
+private fun LifeOpsBottomBar(navController: NavHostController, onTab: () -> Unit) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination
 
@@ -214,11 +295,8 @@ private fun LifeOpsBottomBar(navController: NavHostController) {
         TopLevelDestination.entries.filter { it in listOf(TopLevelDestination.TODAY, TopLevelDestination.TASKS, TopLevelDestination.CALENDAR, TopLevelDestination.ROUTINES, TopLevelDestination.SYSTEM) }.forEach { destination ->
             val selected = currentRoute?.hierarchy?.any { it.route == destination.route } == true
             Column(Modifier.weight(1f).selectable(selected = selected, role = Role.Tab) {
-                // A tab always opens at its top level, never where it was left.
-                navController.navigate(destination.route) {
-                    popUpTo(navController.graph.findStartDestination().id)
-                    launchSingleTop = true
-                }
+                onTab()
+                navController.openTop(destination)
             }, horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.fillMaxWidth().height(4.dp).background(if (selected) Signboard.Yellow else Signboard.Charcoal))
                 Text(destination.label, color = if (selected) Signboard.Yellow else Signboard.BoardMuted,
