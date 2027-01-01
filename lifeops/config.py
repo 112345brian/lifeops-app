@@ -111,6 +111,14 @@ WEB_TOKEN  = os.environ.get("WEB_TOKEN", "")
 # don't include a tap-through link.
 PANEL_URL  = os.environ.get("PANEL_URL", "")
 
+# Publishing the panel and the Claude connector through a Cloudflare Tunnel
+# (see README "Public hostname and Claude connector").
+PUBLIC_HOST     = os.environ.get("PUBLIC_HOST", "").strip().lower()
+ACCESS_ISSUER   = os.environ.get("ACCESS_ISSUER", "").strip().rstrip("/")
+ACCESS_AUDIENCE = os.environ.get("ACCESS_AUDIENCE", "").strip()
+MCP_JAVA = os.environ.get("MCP_JAVA", "") or "java"
+MCP_LIB  = os.environ.get("MCP_LIB", "") or str(ROOT / "android" / "desktop" / "build" / "mcp" / "lib")
+
 # Where runner.py's daily backup step copies private/logs/state.db snapshots
 # (see runner._backup_state_db) -- out-of-git, since a binary SQLite file
 # doesn't diff/compact in git the way the old JSONL appends did. Defaults to
