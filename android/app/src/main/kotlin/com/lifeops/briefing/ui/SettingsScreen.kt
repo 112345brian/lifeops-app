@@ -90,22 +90,29 @@ internal fun webAddress(typed: String): String? {
     }
 }
 
-/** The pages behind the Settings list. */
-internal enum class SettingsPage(val title: String) {
-    HOME("Settings"),
-    COMPUTER("Computer"),
-    YNAB("YNAB"),
-    CATEGORIES("Spending categories"),
-    FLOWSAVVY("FlowSavvy"),
-    AI("AI"),
+/** The pages behind the Settings list, each under the one Back returns to. */
+internal enum class SettingsPage(val title: String, private val under: String? = "HOME") {
+    HOME("Settings", null),
+    GENERAL("General"),
     CALENDARS("Calendars"),
-    HOURS("Hours"),
-    SCRIPTS("Script docs"),
-    ROUTINES("Built-in routines"),
-    TROUBLESHOOTING("Troubleshooting"),
+    EVENTS("Events and tasks"),
+    HOURS("Scheduling hours"),
+    APPEARANCE("Appearance"),
+    COMPUTER("Computer", "GENERAL"),
+    YNAB("YNAB", "GENERAL"),
+    CATEGORIES("Spending categories", "YNAB"),
+    FLOWSAVVY("FlowSavvy", "GENERAL"),
+    AI("AI", "GENERAL"),
+    DEVICE_CALENDARS("Shown calendars", "CALENDARS"),
+    SCRIPTS("Script docs", "GENERAL"),
+    ROUTINES("Built-in routines", "EVENTS"),
+    TROUBLESHOOTING("Troubleshooting", "GENERAL"),
+    ;
+
+    val parent: SettingsPage? get() = under?.let(::valueOf)
 }
 
-/** A short list of what is connected and how it behaves; each row opens its page. */
+/** The list of settings pages; each row opens its page. */
 @Composable
 fun SettingsScreen(
     context: Context, onOpenSystem: (() -> Unit)? = null, onOpenRules: (() -> Unit)? = null,
@@ -113,26 +120,30 @@ fun SettingsScreen(
     hoursAt: String? = null,
 ) {
     var page by rememberSaveable { mutableStateOf(if (hoursAt == null) SettingsPage.HOME else SettingsPage.HOURS) }
-    val back = { page = if (page == SettingsPage.CATEGORIES) SettingsPage.YNAB else SettingsPage.HOME }
+    val back = { page = page.parent ?: SettingsPage.HOME }
     if (page != SettingsPage.HOME) BackHandler(onBack = back)
     // Its own scroll position per page, so a page always opens at its top.
     key(page) {
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            if (page != SettingsPage.HOME) {
-                TextButton(onClick = back, modifier = Modifier.padding(start = 4.dp, top = 8.dp)) {
-                    Text(if (page == SettingsPage.CATEGORIES) "‹ YNAB" else "‹ Settings")
-                }
+            page.parent?.let {
+                TextButton(onClick = back, modifier = Modifier.padding(start = 4.dp, top = 8.dp)) { Text("‹ ${it.title}") }
             }
             ScreenTitle(page.title)
             val open = { next: SettingsPage -> page = next }
             when (page) {
-                SettingsPage.HOME -> SettingsHome(context, open, onOpenSystem != null, onOpenRules)
+                SettingsPage.HOME -> SettingsHome(context, open)
+                SettingsPage.GENERAL -> GeneralPage(context, open, onOpenSystem != null, onOpenRules)
+                SettingsPage.CALENDARS -> CalendarGroup(context) { open(SettingsPage.DEVICE_CALENDARS) }
+                SettingsPage.EVENTS -> EventsPage(context, open)
+                SettingsPage.APPEARANCE -> Group {
+                    ChoiceRow("Theme", ThemePref.Mode.entries.map { it to it.name }, ThemePref.mode) { ThemePref.set(context, it) }
+                }
                 SettingsPage.COMPUTER -> ComputerPage(context)
                 SettingsPage.YNAB -> YnabPage(context, open)
                 SettingsPage.CATEGORIES -> CategoriesPage(context)
                 SettingsPage.FLOWSAVVY -> FlowSavvyPage(context)
                 SettingsPage.AI -> AiPage(context)
-                SettingsPage.CALENDARS -> CalendarsPage(context)
+                SettingsPage.DEVICE_CALENDARS -> CalendarsPage(context)
                 SettingsPage.HOURS -> HoursPage(context, hoursAt)
                 SettingsPage.SCRIPTS -> ScriptDocs(Modifier.padding(horizontal = 16.dp))
                 SettingsPage.ROUTINES -> Group { BuiltInRoutines(context) }
@@ -143,7 +154,19 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsHome(
+private fun SettingsHome(context: Context, open: (SettingsPage) -> Unit) {
+    val hours = rememberPlanningHours()
+    Group {
+        NavRow("General", "") { open(SettingsPage.GENERAL) }
+        NavRow("Calendars", "") { open(SettingsPage.CALENDARS) }
+        NavRow("Events and tasks", "") { open(SettingsPage.EVENTS) }
+        NavRow("Scheduling hours", "", detail = hours.summary()) { open(SettingsPage.HOURS) }
+        NavRow("Appearance", ThemePref.mode.name) { open(SettingsPage.APPEARANCE) }
+    }
+}
+
+@Composable
+private fun GeneralPage(
     context: Context,
     open: (SettingsPage) -> Unit,
     troubleshooting: Boolean,
@@ -166,31 +189,30 @@ private fun SettingsHome(
         NavRow("FlowSavvy", flowSavvy) { open(SettingsPage.FLOWSAVVY) }
         NavRow("AI", aiSummary(context)) { open(SettingsPage.AI) }
     }
-    CalendarGroup(context) { open(SettingsPage.CALENDARS) }
     AlertsGroup(context)
-    Group("Planning") {
-        val hours = rememberPlanningHours()
-        NavRow("Hours", "", detail = hours.summary()) { open(SettingsPage.HOURS) }
-        val db = remember(context) { LifeOpsDatabase.getInstance(context) }
+    Group("Advanced") {
+        NavRow("Script docs", "") { open(SettingsPage.SCRIPTS) }
+        onOpenRules?.let { NavRow("Rules", if (RuleStore(context).script == null) "Default" else "Custom script", onClick = it) }
+        if (troubleshooting) NavRow("Troubleshooting", "") { open(SettingsPage.TROUBLESHOOTING) }
+    }
+}
+
+@Composable
+private fun EventsPage(context: Context, open: (SettingsPage) -> Unit) {
+    val db = remember(context) { LifeOpsDatabase.getInstance(context) }
+    Group {
         val saved by remember(db) { db.routineDao().observeAll() }.collectAsState(emptyList())
         val off = RoutineDefaults.ALL.count { default -> saved.firstOrNull { it.id == default.id }?.off == true }
         NavRow("Built-in routines", "${RoutineDefaults.ALL.size - off} of ${RoutineDefaults.ALL.size} on") {
             open(SettingsPage.ROUTINES)
         }
-        NavRow("Script docs", "") { open(SettingsPage.SCRIPTS) }
-        onOpenRules?.let { NavRow("Rules", if (RuleStore(context).script == null) "Default" else "Custom script", onClick = it) }
     }
     Group("Planning choices") {
-        val db = remember(context) { LifeOpsDatabase.getInstance(context) }
         val rows by remember(db) { db.hourSettingDao().observeAll() }.collectAsState(emptyList())
         val scope = rememberCoroutineScope()
         TasteSettings(rows.associate { it.key to it.value }, { changes ->
             scope.launch { db.setHourSettings(changes); localTasksChanged(context) }
         }, Modifier.padding(horizontal = 16.dp))
-    }
-    Group("App") {
-        ChoiceRow("Theme", ThemePref.Mode.entries.map { it to it.name }, ThemePref.mode) { ThemePref.set(context, it) }
-        if (troubleshooting) NavRow("Troubleshooting", "") { open(SettingsPage.TROUBLESHOOTING) }
     }
 }
 
