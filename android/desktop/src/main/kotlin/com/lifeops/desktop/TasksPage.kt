@@ -1,5 +1,8 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.LocalTaskLists
+import com.lifeops.briefing.ui.allListNames
+import com.lifeops.briefing.ui.colourOf
 import com.lifeops.briefing.ui.LimitLine
 import com.lifeops.briefing.ui.TaskCostRow
 import com.lifeops.briefing.progressLabel
@@ -100,7 +103,6 @@ import com.lifeops.briefing.ui.TaskLine
 import com.lifeops.briefing.ui.TaskView
 import com.lifeops.briefing.ui.dueTone
 import com.lifeops.briefing.ui.inFinishOrder
-import com.lifeops.briefing.ui.listNames
 import com.lifeops.briefing.colourArgb
 import com.lifeops.briefing.ui.ProposeOrder
 import com.lifeops.briefing.taste.Choice
@@ -189,7 +191,8 @@ fun TasksPage(
     val limits by computed(tasks, hours, busy, verdicts, initial = emptyMap()) {
         syncLimits(tasks, hours, now, zone, busy, verdicts)
     }
-    val lists = listNames(tasks)
+    val taskLists = LocalTaskLists.current
+    val lists = allListNames(tasks)
     fun pick(id: String) {
         selecting = true
         picked = if (id in picked) picked - id else picked + id
@@ -223,7 +226,7 @@ fun TasksPage(
                 enabled = !later,
                 onToggle = { commands?.setCompleted(task.id, !task.completed) },
                 onOpen = { editing = task.id },
-                colour = colourArgb(task.colour),
+                colour = colourArgb(task.colour) ?: taskLists.colourOf(task.listName),
                 selecting = selecting,
                 selected = task.id in picked,
                 onSelect = { pick(task.id) },

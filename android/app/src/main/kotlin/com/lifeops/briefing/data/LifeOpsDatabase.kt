@@ -1,5 +1,6 @@
 package com.lifeops.briefing.data
 
+import com.lifeops.briefing.lists.listsFromNames
 import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
@@ -55,6 +56,7 @@ import com.lifeops.briefing.scheduling.weekChange
  * - v9: adds named scheduling hours and moves each task's own weekly hours into
  *   one.
  * - v10: adds a task's notes, location, colour and buffers.
+ * - v13: gives every list a task names its own colour, see [MIGRATION_12_13].
  */
 @Database(
     entities = [
@@ -62,7 +64,7 @@ import com.lifeops.briefing.scheduling.weekChange
         BlockedDayEntity::class, ChoreCycleStateEntity::class, OwnedTaskEntity::class,
         HourSettingEntity::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = false,
 )
 abstract class LifeOpsDatabase : RoomDatabase() {
@@ -210,10 +212,33 @@ abstract class LifeOpsDatabase : RoomDatabase() {
             }
         }
 
+        /** v12 -> v13: lists become things of their own. Every name a task is filed
+         * under, or that has default hours, gets a colour among the synced settings;
+         * see [com.lifeops.briefing.lists]. No table changes and nothing is removed. */
+        val MIGRATION_12_13: Migration = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val stored = mutableMapOf<String, String>()
+                db.query("SELECT `key`, `value` FROM `hour_settings`").use {
+                    while (it.moveToNext()) stored[it.getString(0)] = it.getString(1)
+                }
+                val names = mutableListOf<String>()
+                db.query("SELECT DISTINCT `listName` FROM `owned_tasks` WHERE `listName` IS NOT NULL").use {
+                    while (it.moveToNext()) names += it.getString(0)
+                }
+                // Stamped as old as can be, so that a choice made on any device wins.
+                listsFromNames(stored, names).forEach { (key, value) ->
+                    db.execSQL(
+                        "INSERT OR IGNORE INTO `hour_settings` (`key`, `value`, `changedAt`) VALUES (?, ?, 1)",
+                        arrayOf<Any>(key, value),
+                    )
+                }
+            }
+        }
+
         /** Every step, oldest first; the upgrade tests open with this same list. */
         val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
             MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
-            MIGRATION_11_12)
+            MIGRATION_11_12, MIGRATION_12_13)
 
         @Volatile
         private var instance: LifeOpsDatabase? = null

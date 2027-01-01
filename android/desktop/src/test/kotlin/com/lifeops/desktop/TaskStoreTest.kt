@@ -200,12 +200,27 @@ class TaskStoreTest {
     }
 
     @Test
+    fun `the assistant makes, renames and deletes lists`() {
+        tool("set_list", JSONObject("""{"name":"Home","colour":"#123456"}"""))
+        tool("add_task", JSONObject("""{"title":"Sweep","minutes":10,"list":"Home"}"""))
+        val renamed = tool("set_list", JSONObject("""{"name":"home","rename":"House"}""")).first.getJSONArray("lists")
+        assertEquals("House", renamed.getJSONObject(0).getString("name"))
+        assertEquals("#123456", renamed.getJSONObject(0).getString("colour"))
+        assertEquals(1, renamed.getJSONObject(0).getInt("open_tasks"))
+        val left = tool("set_list", JSONObject("""{"name":"House","delete":true}""")).first.getJSONArray("lists")
+        assertEquals(0, left.length())
+        assertEquals("Sweep", tool("list_tasks").first.getJSONArray("tasks").getJSONObject(0).getString("title"))
+        assertTrue(tool("set_list", JSONObject("""{"name":"Nowhere","delete":true}""")).second)
+        assertEquals(0, tool("list_lists").first.getJSONArray("lists").length())
+    }
+
+    @Test
     fun `the server speaks the protocol`() {
         val hello = send("initialize", JSONObject().put("protocolVersion", "2025-06-18")).getJSONObject("result")
         assertEquals("2025-06-18", hello.getString("protocolVersion"))
         assertTrue(hello.getJSONObject("capabilities").has("tools"))
         assertNull(server.handle("""{"jsonrpc":"2.0","method":"notifications/initialized"}"""))
-        assertEquals(19, send("tools/list").getJSONObject("result").getJSONArray("tools").length())
+        assertEquals(21, send("tools/list").getJSONObject("result").getJSONArray("tools").length())
         assertEquals(-32601, send("resources/list").getJSONObject("error").getInt("code"))
         assertEquals(-32602, send("tools/call", JSONObject().put("name", "delete_task")).getJSONObject("error").getInt("code"))
         assertEquals(-32700, JSONObject(server.handle("{oops")!!).getJSONObject("error").getInt("code"))

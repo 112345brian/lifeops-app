@@ -307,6 +307,12 @@ fun main() = application {
                     }
                 },
                 shared = shared,
+                onList = { action ->
+                    scope.launch {
+                        tasksAfter { applyList(action) }
+                        syncNow()
+                    }
+                },
                 onHours = { changes ->
                     scope.launch {
                         tasksAfter { changeHours(changes) }
