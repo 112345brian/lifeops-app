@@ -1,5 +1,11 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.tags.PRIORITY_AUTO
+import com.lifeops.briefing.tags.PRIORITY_PICKED
+import com.lifeops.briefing.tags.allTags
+import com.lifeops.briefing.tags.applyTagDefaults
+import com.lifeops.briefing.tags.matchTags
+import com.lifeops.briefing.tags.ownPriority
 import com.lifeops.briefing.sync.costOp
 import com.lifeops.briefing.sync.costValues
 import com.lifeops.briefing.withTotal
@@ -122,7 +128,8 @@ class TaskStore(
             if (ops.isNotEmpty()) state.merge(ops).save(stateFile)
         }
         // Estimates the app filled in follow a new default at once.
-        if (ESTIMATE_KEY in changes) list()
+        // What tags give follows their settings at once too.
+        if (ESTIMATE_KEY in changes || changes.keys.any { it.startsWith("tag") }) list()
     }
 
     /**
@@ -179,7 +186,7 @@ class TaskStore(
      * With no [minutes] the estimate is learned; with no [kind] one is suggested. */
     fun add(
         title: String, minutes: Long?, due: String? = null, priority: Int = 0, kind: String? = null,
-        recurrenceJson: String? = null, availableFrom: String? = null, listName: String? = null, hours: String? = null,
+        recurrenceJson: String? = null, availableFrom: String? = null, tags: List<String> = emptyList(), hours: String? = null,
         extras: TaskExtras = TaskExtras(),
         waitsFor: List<String> = emptyList(),
         id: String = "local:${UUID.randomUUID()}",
@@ -197,7 +204,8 @@ class TaskStore(
             deadlineEpochMillis = deadline,
             priority = checkedPriority(priority),
             recurrenceJson = if (from == null) repeat else withLead(repeat, from, deadline, zone),
-            listName = cleanList(listName),
+            tags = spelled(tags),
+            prioritySource = if (extras.priorityPicked) PRIORITY_PICKED else PRIORITY_AUTO,
             hoursSpec = hourSets().spec(extras.hours ?: hours),
             estimateGuessed = minutes == null,
             bufferBeforeMinutes = hourSets().bufferMinutes,
@@ -224,7 +232,7 @@ class TaskStore(
     /** Null leaves a field as it is; a blank [due] or [kind] removes it. */
     fun edit(
         id: String, title: String? = null, minutes: Long? = null, due: String? = null, priority: Int? = null,
-        kind: String? = null, availableFrom: String? = null, listName: String? = null, hours: String? = null,
+        kind: String? = null, availableFrom: String? = null, tags: List<String>? = null, hours: String? = null,
         extras: TaskExtras = TaskExtras(), waitsFor: List<String>? = null,
     ): SyncTask {
         when (extras.action) {
@@ -236,7 +244,7 @@ class TaskStore(
             FormAction.DUPLICATE -> return duplicate(id)
             // What was typed is saved first.
             FormAction.COMPLETE, FormAction.REOPEN -> {
-                edit(id, title, minutes, due, priority, kind, availableFrom, listName, hours, extras.copy(action = null), waitsFor)
+                edit(id, title, minutes, due, priority, kind, availableFrom, tags, hours, extras.copy(action = null), waitsFor)
                 return setCompleted(id, extras.action == FormAction.COMPLETE)
             }
             null -> Unit
@@ -247,11 +255,12 @@ class TaskStore(
             return edit(
                 id, title.takeIf { it != was.title }, minutes.takeIf { it != was.minutes }, due.takeIf { it != was.due },
                 priority.takeIf { it != was.priority }, kind.takeIf { it != was.kind }, availableFrom,
-                listName.takeIf { it != was.listName }, hours,
+                tags.takeIf { it != was.tags }, hours,
                 extras.changedFrom(was.extras, list().tasks.find { it.id == id }), waitsFor,
             )
         }
         val sets = hourSets()
+        val named = tags?.let(::spelled)
         val waits = waitsFor ?: extras.waitsFor
         return editOne(id) { task, all ->
         val deadline = if (due == null) task.deadlineEpochMillis else parseDue(due, zone)
@@ -264,7 +273,7 @@ class TaskStore(
         val newHours = extras.hours ?: hours
         task.copy(
             earliestStartEpochMillis = from ?: task.earliestStartEpochMillis,
-            listName = if (listName == null) task.listName else cleanList(listName),
+            tags = named ?: task.tags,
             hoursSpec = if (newHours == null) task.hoursSpec else sets.spec(newHours),
             title = title?.let(::cleanTitle) ?: task.title,
             estimatedDurationMillis = minutes?.let(::millisFor) ?: task.estimatedDurationMillis,
@@ -286,6 +295,13 @@ class TaskStore(
             )
         }
         }
+    }
+
+    /** [tags] as the tags already here spell them. */
+    private fun spelled(tags: List<String>): List<String> {
+        if (tags.isEmpty()) return tags
+        val here = list()
+        return matchTags(tags, allTags(here.stored, here.tasks.flatMap { it.tags }).map { it.name })
     }
 
     private fun SyncTask.withExtras(extras: TaskExtras): SyncTask {
@@ -416,19 +432,24 @@ class TaskStore(
     /** [edit] also gets every task, for checks across them. */
     private fun editOne(id: String, edit: (SyncTask, List<SyncTask>) -> SyncTask): SyncTask {
         var result: SyncTask? = null
-        change { tasks ->
+        val saved = change { tasks ->
             val task = requireNotNull(tasks.find { it.id == id }) { "No such task" }
             val changed = edit(task, tasks).also { result = it }
             tasks.map { if (it.id == id) changed else it }
         }
-        return result!!
+        // As stored, with what its tags give it.
+        return saved.tasks.find { it.id == id } ?: result!!
     }
 
     private fun change(edit: (List<SyncTask>) -> List<SyncTask>): TaskList = locked {
         val loaded = TaskSyncState.load(stateFile)
         val before = materialize(loaded.log)
         defaultEstimateMillis = setsOf(loaded).defaultEstimate
-        val state = loaded.merge(changes(loaded.log, before, replan(edit(before)), loaded.device, now()))
+        val held = before.associateBy { it.id }
+        // A priority changed here is the user's, and no tag writes over it.
+        val edited = edit(before).map { task -> held[task.id]?.let { ownPriority(it, task) } ?: task }
+        val after = applyTagDefaults(replan(edited), hourValues(loaded.log).mapValues { it.value.value })
+        val state = loaded.merge(changes(loaded.log, before, after, loaded.device, now()))
         // Reading is not a reason to rewrite the only copy.
         if (state != loaded || !stateFile.exists()) state.save(stateFile)
         TaskList(materialize(state.log), hourSets = setsOf(state),
@@ -519,8 +540,6 @@ fun parseAvailable(text: String?, zone: ZoneId = ZoneId.systemDefault()): Long? 
     val at = requireNotNull(RoutineGate.parseTime(text.trim())) { "Available from must look like 2027-01-04 or 2027-01-04 18:00" }
     return at.atZone(zone).toInstant().toEpochMilli()
 }
-
-fun cleanList(name: String?): String? = name?.trim()?.take(60)?.takeIf { it.isNotEmpty() }
 
 /** A deadline back in the form [parseDue] reads. */
 fun dueText(epochMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String =

@@ -331,7 +331,6 @@ internal fun HoursPage(context: Context, start: String? = null) {
     Column(Modifier.padding(horizontal = 16.dp)) {
         HoursScreen(
             hours = hours,
-            lists = tasks.mapNotNull { it.listName }.distinct().sorted(),
             tasks = tasks.filter { !it.completed }.map { it.title to it.hoursSpec },
             routines = routines.map { it.title to RoutineGate.of(it.constraintsJson, hours.sets).window },
             today = LocalDate.now(),

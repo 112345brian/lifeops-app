@@ -41,6 +41,8 @@ data class TaskExtras(
     val breakDown: Boolean = false,
     /** What the task waits for; null leaves it. */
     val waitsFor: List<String>? = null,
+    /** A new task's priority was chosen, Normal included, so no tag gives one. */
+    val priorityPicked: Boolean = false,
 ) {
     /** What differs from [was]; details are taken one by one onto those of [current]. */
     internal fun changedFrom(was: TaskExtras, current: SyncTask?): TaskExtras {

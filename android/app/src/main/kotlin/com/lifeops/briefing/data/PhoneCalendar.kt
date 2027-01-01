@@ -154,6 +154,7 @@ object PhoneCalendar {
                             travelBefore = travel.before, travelAfter = travel.after,
                             location = c.getString(13)?.takeIf { it.isNotBlank() },
                             noteKey = noteKey,
+                            tags = EventNotes.tags(context, noteKey, row),
                         ))
                     }
                 }.filter { it.span.end > from && it.span.start < to }
@@ -168,7 +169,7 @@ object PhoneCalendar {
     /** [occurrences] as the planner reads them. */
     fun events(context: Context, from: Instant, to: Instant, zone: ZoneId = ZoneId.systemDefault()): List<CalendarEvent> =
         occurrences(context, from, to, zone).map {
-            CalendarEvent(it.title, it.span, it.allDay, it.busy, it.travelBefore, it.travelAfter, it.location)
+            CalendarEvent(it.title, it.span, it.allDay, it.busy, it.travelBefore, it.travelAfter, it.location, it.tags)
         }
 
     /** The Events row and the time the occurrence begins. */
@@ -221,6 +222,7 @@ object PhoneCalendar {
         if (row != null && !event.allDay) {
             EventNotes.setTravel(context, EventNotes.rowKey(row), event.travelBefore, event.travelAfter)
         }
+        if (row != null) EventNotes.setTags(context, EventNotes.rowKey(row), event.tags)
         true
     }
 
@@ -271,8 +273,9 @@ object PhoneCalendar {
             ?: return null
         if (!event.allDay) {
             EventNotes.setTravel(context, EventNotes.rowKey(row), event.travelBefore, event.travelAfter)
-        }
-        return row
+        }
+        EventNotes.setTags(context, EventNotes.rowKey(row), event.tags)
+        return row
     }
 
     private fun noteKey(syncId: String?, row: Long) =
@@ -318,6 +321,12 @@ object PhoneCalendar {
     /** Notes the travel time of [event] and its series; the calendar is not written. */
     fun setTravel(context: Context, event: CalEvent, before: Int, after: Int) {
         EventNotes.setTravel(context, event.noteKey.ifEmpty { EventNotes.rowKey(parts(event).first) }, before, after)
+        revision.value++
+    }
+
+    /** Notes the tags of [event] and its series; the calendar is not written. */
+    fun setTags(context: Context, event: CalEvent, tags: List<String>) {
+        EventNotes.setTags(context, event.noteKey.ifEmpty { EventNotes.rowKey(parts(event).first) }, tags)
         revision.value++
     }
 

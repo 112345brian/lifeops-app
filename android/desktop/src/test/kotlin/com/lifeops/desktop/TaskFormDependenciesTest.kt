@@ -98,7 +98,7 @@ class TaskFormDependenciesTest {
             val a = store.add("Buy paint", 30)
             val b = store.add("Paint fence", 30, waitsFor = listOf(a.id))
             val untouched = TaskExtras(waitsFor = listOf(a.id))
-            fun form(extras: TaskExtras) = TaskFormResult("Paint fence", 30, "", 0, "", null, null, "", extras)
+            fun form(extras: TaskExtras) = TaskFormResult("Paint fence", 30, "", 0, "", null, null, emptyList(), extras)
             fun saveB(now: TaskExtras) = store.edit(b.id, extras = now.copy(opened = form(untouched)))
             // Cleared elsewhere while the form was open: an untouched field leaves that.
             store.edit(b.id, waitsFor = emptyList())

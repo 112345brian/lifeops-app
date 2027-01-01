@@ -71,7 +71,7 @@ data class PastTask(
     /** The estimate is the user's own, so it can be compared with what happened. */
     val given: Boolean = true,
     /** What else a later task like it may be offered; see [suggestDetails]. */
-    val listName: String? = null,
+    val tags: List<String> = emptyList(),
     val location: String? = null,
     val hoursSpec: String? = null,
     val deadlineMillis: Long? = null,

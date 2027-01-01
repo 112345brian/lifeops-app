@@ -34,9 +34,9 @@ class TasksPageTest {
     private val tasks = listOf(
         SyncTask("local:1", "Submit essay", 90 * 60_000, earliestStartEpochMillis = 0,
             // Moves on by itself, so no "Missed" card shifts the rows the drags below aim at.
-            deadlineEpochMillis = millis - day, priority = 2, listName = "Course", dropIfMissed = true),
+            deadlineEpochMillis = millis - day, priority = 2, tags = listOf("Course"), dropIfMissed = true),
         SyncTask("local:2", "Read chapter 4", 60 * 60_000, earliestStartEpochMillis = 0,
-            deadlineEpochMillis = millis + 3 * day, priority = 1, listName = "Course", notes = "Pages 80 to 110"),
+            deadlineEpochMillis = millis + 3 * day, priority = 1, tags = listOf("Course"), notes = "Pages 80 to 110"),
         SyncTask("local:3", "Laundry", 30 * 60_000, earliestStartEpochMillis = 0),
         SyncTask("local:4", "Renew passport", 30 * 60_000, earliestStartEpochMillis = millis + 2 * day),
         SyncTask("local:5", "Call the bank", 15 * 60_000, earliestStartEpochMillis = 0, completed = true),
@@ -46,9 +46,9 @@ class TasksPageTest {
     private var changed = tasks
     private val commands = object : TaskCommands {
         override fun add(title: String, minutes: Long?, due: String, priority: Int, kind: String,
-            recurrenceJson: String?, availableFrom: String, listName: String, extras: TaskExtras) = Unit
+            recurrenceJson: String?, availableFrom: String, tags: List<String>, extras: TaskExtras) = Unit
         override fun edit(id: String, title: String, minutes: Long?, due: String, priority: Int, kind: String,
-            availableFrom: String?, listName: String, extras: TaskExtras) = Unit
+            availableFrom: String?, tags: List<String>, extras: TaskExtras) = Unit
         override fun setCompleted(id: String, completed: Boolean) { done += id to completed }
         override fun delete(id: String) = Unit
         override fun logTime(id: String, minutes: Long) = Unit
@@ -166,7 +166,7 @@ class TasksPageTest {
     @Test
     fun `saving an untouched task keeps what it had`() {
         val task = SyncTask("local:9", "Read", 45 * 60_000, earliestStartEpochMillis = 0,
-            deadlineEpochMillis = millis + day, priority = 1, kind = "reading", listName = "Course",
+            deadlineEpochMillis = millis + day, priority = 1, kind = "reading", tags = listOf("Course"),
             wholeBlock = false, minimumBlockMillis = 20 * 60_000L)
         var saved: TaskFormResult? = null
         Screen(560, 1500) { TaskForm(task, emptyList(), HourSets(), listOf("Course"), {}) { saved = it } }.use {
@@ -179,7 +179,7 @@ class TasksPageTest {
         assertEquals(dueText(millis + day), result.due)
         assertEquals(1, result.priority)
         assertEquals("reading", result.kind)
-        assertEquals("Course", result.listName)
+        assertEquals("Course", result.tags.firstOrNull())
         assertNull(result.availableFrom)
         assertNull(result.extras.repeat)
         // A shortest block from elsewhere is left alone.
@@ -224,22 +224,22 @@ class TasksPageTest {
     fun `saving the form keeps what synced in while it was open`() {
         val dir = File.createTempFile("form", "").also { it.delete(); it.mkdirs() }
         val store = TaskStore(dir)
-        val opened = store.add("Read", 45, dueText(millis + day), priority = 1, listName = "Course")
+        val opened = store.add("Read", 45, dueText(millis + day), priority = 1, tags = listOf("Course"))
         var saved: TaskFormResult? = null
         runComposeUiTest {
             setContent { LifeOpsTheme { TaskForm(opened, emptyList(), HourSets(), listOf("Course"), {}) { saved = it } } }
             waitForIdle()
             // The phone moves it while the form is open.
-            store.edit(opened.id, due = dueText(millis + 5 * day), priority = 2, listName = "Home")
+            store.edit(opened.id, due = dueText(millis + 5 * day), priority = 2, tags = listOf("Home"))
             onNodeWithText("Save").performClick()
         }
         val result = saved!!
         store.edit(opened.id, result.title, result.minutes, result.due, result.priority, result.kind,
-            result.availableFrom, result.listName, extras = result.extras)
+            result.availableFrom, result.tags, extras = result.extras)
         val now = store.list().tasks.single()
         dir.deleteRecursively()
         assertEquals(dueText(millis + 5 * day), dueText(now.deadlineEpochMillis!!))
         assertEquals(2, now.priority)
-        assertEquals("Home", now.listName)
+        assertEquals("Home", now.tags.firstOrNull())
     }
 }

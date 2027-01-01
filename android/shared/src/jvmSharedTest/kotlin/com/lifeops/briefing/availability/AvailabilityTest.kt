@@ -117,7 +117,7 @@ class AvailabilityTest {
     }
 
     @Test fun newFieldsSurviveSync() {
-        val full = task().copy(listName = "Home", hoursSpec = "daily 18:00-22:00", wholeBlock = true, dropIfMissed = true)
+        val full = task().copy(tags = listOf("Home"), hoursSpec = "daily 18:00-22:00", wholeBlock = true, dropIfMissed = true)
         val ops = changes(emptyList(), emptyList(), listOf(full), "phone", 5)
         assertEquals(full, materialize(ops).single())
     }

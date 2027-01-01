@@ -24,7 +24,7 @@ import java.util.Locale
  *
  *   default                 set id
  *   buffer                  minutes kept free before and after a new task
- *   list:<list name>        set id, several as "a,b", or "any"
+ *   list:<tag name>         set id, several as "a,b", or "any"
  *   off:<date>              "1": no time at all that day
  *   lockStarted             "1": a change leaves started time blocks in place
  *   buffer                  days before the due time that count as cutting it close
@@ -38,11 +38,11 @@ import java.util.Locale
  *
  * A blank value removes what the key says. A task's hoursSpec is "@<id>",
  * several as "@<id>,@<id>", "@any", weekly text such as "mon 09:00-17:00", or
- * null to follow its list and then the default. A routine's window takes the
+ * null to follow its tags and then the default. A routine's window takes the
  * same "@<id>" form. Several sets allow the union of their hours.
  *
  * A device from before several sets reads "@a,@b" as a set it does not know,
- * so it follows the list and default, and keeps the value when it saves.
+ * so it follows its tags and the default, and keeps the value when it saves.
  */
 
 const val ANY_TIME = "@any"
@@ -111,8 +111,8 @@ fun namesSets(spec: String?): Boolean = spec != null && spec.startsWith("@") && 
 data class HourSets(
     val sets: List<HourSet> = emptyList(),
     val defaultId: String? = null,
-    /** List name to set ids ("a" or "a,b"), or "any". */
-    val lists: Map<String, String> = emptyMap(),
+    /** Tag name to set ids ("a" or "a,b"), or "any". */
+    val tags: Map<String, String> = emptyMap(),
     val daysOff: Set<LocalDate> = emptySet(),
     /** The synced daily maximum; null keeps what the device holds. */
     val maxEveryDay: Duration? = null,
@@ -134,21 +134,22 @@ data class HourSets(
 
     fun named(name: String): HourSet? = sets.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }
 
-    /** The sets [value] names ("@a,@b" or a list's "a,b"); one that no longer exists is left out. */
+    /** The sets [value] names ("@a,@b" or a tag's "a,b"); one that no longer exists is left out. */
     fun picked(value: String?): List<HourSet> = value.orEmpty().split(",")
         .mapNotNull { byId(it.trim().removePrefix("@")) }.distinctBy { it.id }
 
-    /** Null for any time. With none of its sets left, a task follows its list and the default. */
-    fun windowsFor(spec: String?, list: String?): TaskWindows? {
+    /** Null for any time. With none of its sets left, a task follows its tags, the first
+     * added that has hours, and then the default. */
+    fun windowsFor(spec: String?, tagged: List<String>): TaskWindows? {
         if (spec == ANY_TIME) return null
         if (namesSets(spec)) {
             windows(picked(spec))?.let { return it }
         } else {
             inlineWindows(spec)?.let { return it }
         }
-        val forList = list?.let(lists::get)
-        if (forList == ANY) return null
-        return windows(picked(forList).ifEmpty { listOfNotNull(byId(defaultId)) })
+        val forTag = tagged.firstNotNullOfOrNull { name -> tags[name]?.takeIf { it == ANY || picked(it).isNotEmpty() } }
+        if (forTag == ANY) return null
+        return windows(picked(forTag).ifEmpty { listOfNotNull(byId(defaultId)) })
     }
 
     /** [spec] with [choice] (a set id) added or taken out; null and [ANY_TIME] stand alone. */
@@ -264,7 +265,7 @@ fun hourSets(values: Map<String, String>): HourSets {
     val names = mutableMapOf<String, String>()
     val week = mutableMapOf<String, MutableMap<DayOfWeek, List<DailyHours>>>()
     val dates = mutableMapOf<String, MutableMap<LocalDate, List<DailyHours>>>()
-    val lists = mutableMapOf<String, String>()
+    val tagged = mutableMapOf<String, String>()
     val scripts = mutableMapOf<String, String>()
     val daysOff = mutableSetOf<LocalDate>()
     var default: String? = null
@@ -293,7 +294,7 @@ fun hourSets(values: Map<String, String>): HourSets {
                 val day = key.removePrefix("max:").toIntOrNull()?.takeIf { it in 1..7 } ?: continue
                 minutes(value)?.let { maxByDay[DayOfWeek.of(day)] = it }
             }
-            key.startsWith("list:") -> lists[key.removePrefix("list:")] = value
+            key.startsWith("list:") -> tagged[key.removePrefix("list:")] = value
             key.startsWith("off:") -> date(key.removePrefix("off:"))?.let(daysOff::add)
             key.startsWith("set:") -> {
                 val parts = key.split(":")
@@ -320,7 +321,7 @@ fun hourSets(values: Map<String, String>): HourSets {
         HourSet(id, name, week[id].orEmpty(), dates[id].orEmpty(), scripts[id], files[id].takeIf { id in scripts })
     }
         .sortedWith(compareBy<HourSet> { it.name.lowercase() }.thenBy { it.id })
-    return HourSets(sets, default, lists, daysOff, maxEveryDay, maxByDay, estimateMinutes = estimate, prefer = prefer,
+    return HourSets(sets, default, tagged, daysOff, maxEveryDay, maxByDay, estimateMinutes = estimate, prefer = prefer,
         lockStarted = lockStarted, bufferDays = bufferDays, bufferMinutes = buffer)
 }
 
@@ -396,8 +397,8 @@ const val BUFFER_KEY = "buffer"
 fun bufferChange(minutes: Int) = mapOf(BUFFER_KEY to "$minutes")
 
 /** [id] is a set id or several ("@a,@b"); null or blank follows the default, [ANY_TIME] is any time. */
-fun listChange(list: String, id: String?) = mapOf(
-    "list:$list" to if (id == ANY_TIME) ANY else id.orEmpty().split(",").joinToString(",") { it.removePrefix("@") },
+fun tagHoursChange(tag: String, id: String?) = mapOf(
+    "list:$tag" to if (id == ANY_TIME) ANY else id.orEmpty().split(",").joinToString(",") { it.removePrefix("@") },
 )
 
 fun daysOffChanges(before: Set<LocalDate>, after: Set<LocalDate>): Map<String, String> =
@@ -437,13 +438,13 @@ fun maxSeed(values: Map<String, String>, local: WorkHours): Map<String, String> 
 
 val DEFAULT_MAX: Duration = Duration.ofHours(3)
 
-/** What names [id]: "Default", list names, then the given tasks and routines whose stored hours do. */
+/** What names [id]: "Default", tag names, then the given tasks and routines whose stored hours do. */
 fun HourSets.uses(
     id: String, tasks: List<Pair<String, String?>> = emptyList(), routines: List<Pair<String, String?>> = emptyList(),
 ): List<String> {
     fun names(value: String?) = value != null && value.split(",").any { it.trim().removePrefix("@") == id }
     return listOfNotNull("Default".takeIf { defaultId == id }) +
-        lists.filterValues(::names).keys.sorted() +
+        tags.filterValues(::names).keys.sorted().map { "#$it" } +
         (tasks + routines).filter { namesSets(it.second) && names(it.second) }.map { it.first }
 }
 

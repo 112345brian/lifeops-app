@@ -37,6 +37,7 @@ data class CalEvent(
     val location: String? = null,
     /** What the app's own notes on the event are filed under; the same for every occurrence. */
     val noteKey: String = "",
+    val tags: List<String> = emptyList(),
 )
 
 data class CalCalendar(val id: Long, val name: String, val writable: Boolean, val colour: Int? = null)
@@ -148,7 +149,7 @@ fun ignoredIds(
     tasks: List<SyncTask>, busy: List<TimeSpan>, hours: WorkHours, now: Instant, zone: ZoneId,
     kept: List<Pair<String, TimeSpan>> = emptyList(),
 ): Set<String> {
-    val can = tasks.filter { it.canBeAutoIgnored() && !isInbox(it.listName) }
+    val can = tasks.filter { it.canBeAutoIgnored() && !isInbox(it.tags) }
     val out = can.filter { it.deadlineEpochMillis!! < now.toEpochMilli() }.mapTo(mutableSetOf()) { it.id }
     val rest = can.filter { it.id !in out }
     if (rest.isEmpty()) return out
@@ -176,17 +177,17 @@ private fun layOut(
     val today = now.atZone(zone).toLocalDate()
     val open = tasks.filterNot { it.completed }
     val source = mutableMapOf<String, SyncTask>()
-    val later = open.filter { it.recurrenceJson != null && !isInbox(it.listName) }.flatMap { task ->
+    val later = open.filter { it.recurrenceJson != null && !isInbox(it.tags) }.flatMap { task ->
         previews(task, previewUntil, zone, now).onEach { source[it.id] = task }
     }
     val waitedFor = waitingOn(open).values.flatten().toSet()
     val since = now.minus(MISSED_FOR).toEpochMilli()
     val released = open.filter {
-        !isInbox(it.listName) && it.id !in ignored && it.id !in waitedFor && it.pinned.isEmpty() &&
+        !isInbox(it.tags) && it.id !in ignored && it.id !in waitedFor && it.pinned.isEmpty() &&
             it.deadlineEpochMillis?.let { due -> due < since } == true
     }
     val releasedIds = released.mapTo(mutableSetOf()) { it.id }
-    val planned = open.filter { !isInbox(it.listName) && it.id !in ignored && it.id !in releasedIds } + later
+    val planned = open.filter { !isInbox(it.tags) && it.id !in ignored && it.id !in releasedIds } + later
     // A kept block is planned around like a locked time.
     val held = kept.filter { (id, _) -> planned.any { it.id == id } }
     val heldBy = held.groupBy({ it.first }, { it.second })

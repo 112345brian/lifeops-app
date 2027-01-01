@@ -216,6 +216,8 @@ object TaskSync {
             if (newHours.isNotEmpty()) {
                 hourDao.put(newHours)
                 if (newHours.any { it.value != hours[it.key]?.value }) changed()
+                // A tag's settings that arrived reach the tasks here at once.
+                if (newHours.any { it.key.startsWith("tag") }) repository.applyLearned()
             }
             if (costs != null && costs.take(costValues(merged.log))) {
                 PhoneCosts.changed()
@@ -287,7 +289,8 @@ internal fun OwnedTaskEntity.toSync() = SyncTask(
     claudeMillis = claudeMillis,
     claudeWhy = claudeWhy,
     sheet = sheet,
-    listName = listName,
+    tags = tags,
+    prioritySource = prioritySource,
     hoursSpec = hoursSpec,
     wholeBlock = wholeBlock,
     dropIfMissed = dropIfMissed,
@@ -325,7 +328,8 @@ internal fun SyncTask.toEntity() = OwnedTaskEntity(
     claudeMillis = claudeMillis,
     claudeWhy = claudeWhy,
     sheet = sheet,
-    listName = listName,
+    tags = tags,
+    prioritySource = prioritySource,
     hoursSpec = hoursSpec,
     wholeBlock = wholeBlock,
     dropIfMissed = dropIfMissed,

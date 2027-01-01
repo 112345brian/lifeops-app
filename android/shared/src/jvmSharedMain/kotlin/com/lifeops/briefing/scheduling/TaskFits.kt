@@ -39,7 +39,7 @@ private const val LOOK_PAST_DAYS = 14L
 private fun agreeing(
     verdicts: Map<String, Fit>, tasks: List<SyncTask>, ignored: Set<String>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan>,
 ): Map<String, Fit> {
-    val open = tasks.filter { it.remainingDurationMillis > 0 && !isInbox(it.listName) }
+    val open = tasks.filter { it.remainingDurationMillis > 0 && !isInbox(it.tags) }
     val byId = open.associateBy { it.id }
     val followers = mutableMapOf<String, MutableList<String>>()
     waitingOn(tasks).forEach { (id, before) -> before.forEach { followers.getOrPut(it) { mutableListOf() } += id } }
@@ -104,7 +104,7 @@ fun syncDayLoads(
 /** Every open task that takes time; one without a deadline is owed at no time. */
 internal fun owedTasks(tasks: List<SyncTask>, ignored: Set<String>): List<Due> {
     val waiting = waitingOn(tasks)
-    val unplanned = tasks.filter { it.id in ignored || isInbox(it.listName) }.mapTo(mutableSetOf()) { it.id }
+    val unplanned = tasks.filter { it.id in ignored || isInbox(it.tags) }.mapTo(mutableSetOf()) { it.id }
     return tasks.filter { it.remainingDurationMillis > 0 && it.id !in unplanned }.map { task ->
         task.toDue(
             task.deadlineEpochMillis?.let(Instant::ofEpochMilli) ?: Instant.MAX, waiting[task.id].orEmpty() - unplanned,

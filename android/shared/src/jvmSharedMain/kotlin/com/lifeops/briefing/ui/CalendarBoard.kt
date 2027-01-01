@@ -52,6 +52,8 @@ class EventWrites(
     val travel: (CalEvent, before: Int, after: Int) -> Unit,
     /** Removes one occurrence; a repeating event's others are left alone. */
     val delete: ((CalEvent) -> Unit)? = null,
+    /** Sets the tags the app keeps beside an event, as it keeps travel. */
+    val tag: ((CalEvent, List<String>) -> Unit)? = null,
 )
 
 /** What the platform does for the calendar; anything null is not offered. */
@@ -139,7 +141,7 @@ fun CalendarBoard(
     val ignored = remember(plan, now) { ignoredByDay(plan.ignored, now, zone) }
     val open by computed(days, hours, initial = null) {
         if (hours.sets.byId(hours.sets.defaultId) == null) null else days.associateWith { day ->
-            if (day in hours.daysOff || day in hours.sets.daysOff) emptyList() else hours.sets.windowsFor(null, null)
+            if (day in hours.daysOff || day in hours.sets.daysOff) emptyList() else hours.sets.windowsFor(null, emptyList())
                 ?.spans(zone, day.atStartOfDay(zone).toInstant(), day.plusDays(1).atStartOfDay(zone).toInstant())
                 .orEmpty()
         }
@@ -280,10 +282,10 @@ private fun Header(
             onClick = { onSettings(settings.copy(filter = change(!shown))) },
         )
         row("Completed", filter.showDone) { filter.copy(showDone = it) }
-        val lists = (tasks.map { it.listName ?: "" }.distinct()).sorted()
-        if (lists.size > 1) lists.forEach { list ->
-            row(list.ifEmpty { "No list" }, list !in filter.lists) {
-                filter.copy(lists = if (it) filter.lists - list else filter.lists + list)
+        val tags = tasks.flatMap { it.tags.ifEmpty { listOf("") } }.distinct().sorted()
+        if (tags.size > 1) tags.forEach { tag ->
+            row(tag.ifEmpty { "Untagged" }, tag !in filter.tags) {
+                filter.copy(tags = if (it) filter.tags - tag else filter.tags + tag)
             }
         }
         calendars.forEach { calendar ->
@@ -429,7 +431,10 @@ private fun Details(
                     Text("Due " + DAY.format(Instant.ofEpochMilli(it).atZone(zone)),
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                task?.listName?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                task?.tags?.takeIf { it.isNotEmpty() }?.let {
+                    Text(it.joinToString(" ") { tag -> "#$tag" }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (event != null) EventTags(event, host.events)
                 if (event?.repeats == true || task?.recurrenceJson != null) Text("Repeats")
                 event?.location?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (event != null && !event.allDay) EventTravel(event, host.events)
@@ -519,6 +524,20 @@ private fun DropDialog(
 }
 
 /** The travel time of [event], and where it can be changed. */
+@Composable
+private fun EventTags(event: CalEvent, writes: EventWrites?) {
+    var chosen by remember(event) { mutableStateOf(event.tags) }
+    val tag = writes?.tag
+    if (tag == null) {
+        if (chosen.isNotEmpty()) Text(chosen.joinToString(" ") { "#$it" }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    TagChips(chosen, LocalTags.current.map { it.name }) { name, on ->
+        chosen = if (on) (chosen + name).distinct() else chosen - name
+        tag(event, chosen)
+    }
+}
+
 @Composable
 private fun EventTravel(event: CalEvent, writes: EventWrites?) {
     var before by remember(event) { mutableStateOf(event.travelBefore) }

@@ -1,0 +1,1 @@
+Android and desktop: lists are now tags. A task or event can have several ("#school" in the quick-add line adds one), and a tag can be given hours, a colour, a priority and a usual length that apply to everything tagged that has not set its own. Each old list became a tag with its colour and hours. The assistant tools list and change tags.

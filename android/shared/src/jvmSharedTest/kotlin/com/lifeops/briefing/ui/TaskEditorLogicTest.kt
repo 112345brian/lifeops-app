@@ -193,12 +193,12 @@ class TaskEditorLogicTest {
     fun aCopyStartsOverAsItsOwnTask() {
         val done = task.copy(
             completed = true, completedDurationMillis = 5 * min, spentJson = "{\"log:1\":60000}",
-            sourceProvider = "flowsavvy", sourceId = "7", placedAfter = "[]", listName = "Course",
+            sourceProvider = "flowsavvy", sourceId = "7", placedAfter = "[]", tags = listOf("Course"),
         )
         val copy = duplicated(done, "local:2")
         assertEquals("local:2", copy.id)
         assertEquals("Essay", copy.title)
-        assertEquals("Course", copy.listName)
+        assertEquals("Course", copy.tags.firstOrNull())
         assertFalse(copy.completed)
         assertEquals(0, copy.spentDurationMillis)
         assertNull(copy.sourceId)

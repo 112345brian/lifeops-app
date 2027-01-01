@@ -1,6 +1,6 @@
 package com.lifeops.briefing.ui
 
-import com.lifeops.briefing.lists.ListInfo
+import com.lifeops.briefing.tags.TagInfo
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -65,14 +65,15 @@ private val NOW_COLOUR = Urgency.LATE.fill
 internal fun hexColour(text: String?): Color? =
     text?.removePrefix("#")?.takeIf { it.length == 6 }?.toLongOrNull(16)?.let { Color(0xFF000000 or it) }
 
-internal fun itemColour(item: CalItem, lists: List<ListInfo> = emptyList()): Color {
+internal fun itemColour(item: CalItem, tags: List<TagInfo> = emptyList()): Color {
     val task = item.task
     return when {
         item.done -> DONE_COLOUR
         task != null -> hexColour(task.colour)
-            ?: lists.colourOf(task.listName)?.takeIf { item.urgency == Urgency.ON_TIME }?.let { Color(it) }
+            ?: tags.colourOf(task.tags)?.takeIf { item.urgency == Urgency.ON_TIME }?.let { Color(it) }
             ?: item.urgency.fill
-        else -> item.event?.colour?.let { Color(it) } ?: EVENT_COLOUR
+        else -> item.event?.let { tags.colourOf(it.tags) }?.let { Color(it) }
+            ?: item.event?.colour?.let { Color(it) } ?: EVENT_COLOUR
     }
 }
 
@@ -156,7 +157,7 @@ internal fun AllDayRow(
         val width = (maxWidth - GUTTER) / days.size
         Box(Modifier.fillMaxWidth().height(22.dp * (bars.maxOf { it.row } + 1).coerceAtMost(4))) {
             bars.filter { it.row < 4 }.forEach { bar ->
-                val colour = itemColour(bar.item, LocalTaskLists.current)
+                val colour = itemColour(bar.item, LocalTags.current)
                 Box(Modifier.offset(x = GUTTER + width * bar.first, y = 22.dp * bar.row)
                     .width(width * (bar.last - bar.first + 1)).height(21.dp).padding(horizontal = 1.dp)
                     .clip(RoundedCornerShape(4.dp)).background(colour.copy(alpha = 0.3f))
@@ -428,7 +429,7 @@ private fun Block(
     onEnd: (Boolean) -> Unit,
 ) {
     val item = piece.item
-    val colour = itemColour(item, LocalTaskLists.current)
+    val colour = itemColour(item, LocalTags.current)
     val move by rememberUpdatedState(onMove)
     val resize by rememberUpdatedState(onResize)
     val end by rememberUpdatedState(onEnd)

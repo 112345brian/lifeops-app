@@ -45,7 +45,7 @@ fun shortLimits(
     if (hours.daysOff.isNotEmpty()) without({ Limit.DayOff }) { lifted(Limit.DayOff) }
     if (busy.isNotEmpty()) without({ Limit.Events }) { lifted(Limit.Events) }
     without({ task ->
-        hours.sets.windowsFor(task.hours, task.list)?.let { windows ->
+        hours.sets.windowsFor(task.hours, task.tags)?.let { windows ->
             val sets = windows.pools.mapNotNull { hours.sets.byId(it.key.removePrefix("@")) }
             Limit.Hours(sets.map { it.id }, sets.joinToString(", ") { it.name }.ifEmpty { "its hours" })
         }

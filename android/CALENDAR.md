@@ -32,7 +32,7 @@ Status: `[x]` built, `[ ]` not built, `[~]` partly.
 - [x] Tasks with a checkbox; tick completes
 - [x] Smart colour: green on time, orange close to due, red past due : orange is fixed at the last 24 h; FlowSavvy makes it a setting
 - [x] A task's own colour overrides
-- [ ] List colour instead of smart colour (setting) : lists here have no colours
+- [~] Tag colour instead of smart colour (setting) : always, for tasks on time; no setting
 - [x] Completed tasks are grey and struck through
 - [~] Completed tasks stay on the calendar, with a show/hide setting : only tasks ticked on the calendar or locked have a time to show
 
@@ -69,7 +69,7 @@ Status: `[x]` built, `[ ]` not built, `[~]` partly.
 
 ## Filters and recurring
 - [~] Show / hide calendars : phone only; the computer gets the phone's events without calendar names
-- [x] Show / hide lists
+- [x] Show / hide tags
 - [x] Repeating events
 - [x] Repeating tasks show every coming occurrence
 - [~] Edit "this one" or "all" of a repeating event : this occurrence only

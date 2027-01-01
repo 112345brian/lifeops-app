@@ -18,7 +18,7 @@ class TaskListTest {
     private fun task(id: String, due: Long? = null, priority: Int = 0, list: String? = null, done: Boolean = false,
         notes: String? = null, location: String? = null, waits: String = "[]") =
         SyncTask(id, "Task $id", 60_000, earliestStartEpochMillis = 0, deadlineEpochMillis = due, priority = priority,
-            completed = done, listName = list, notes = notes, location = location, dependenciesJson = waits)
+            completed = done, tags = listOfNotNull(list), notes = notes, location = location, dependenciesJson = waits)
 
     private val mon = at("2027-01-04T17:00")
     private val wed = at("2027-01-06T17:00")
@@ -39,7 +39,7 @@ class TaskListTest {
             assertEquals(view, TaskView.of(view.key))
         }
         assertEquals(TaskView.All, TaskView.of(""))
-        assertEquals(listOf("Course"), listNames(all + task("4", list = " ")))
+        assertEquals(listOf("Course", "Home"), tagNames(all + task("4", list = "Home")))
     }
 
     @Test
@@ -67,8 +67,8 @@ class TaskListTest {
         val now = at("2027-01-01T09:00")
         val one = task("1", mon, priority = 1, list = "Course").copy(placedAfter = "[]", earliestStartEpochMillis = wed)
         fun Bulk.on(task: SyncTask) = edit(zone, now)!!(task)
-        assertNull(Bulk.MoveTo("  ").on(one).listName)
-        assertEquals("Home", Bulk.MoveTo(" Home ").on(one).listName)
+        assertEquals(emptyList<String>(), Bulk.Tag("  ").on(one).tags)
+        assertEquals(listOf("Course", "Home"), Bulk.Tag(" Home ").on(one).tags)
         assertNull(Bulk.Priority(2).on(one).placedAfter)
         assertEquals("[]", Bulk.Priority(1).on(one).placedAfter)
         // The time of day stays; an undated task is due at the end of the day.

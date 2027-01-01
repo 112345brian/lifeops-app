@@ -18,7 +18,7 @@ import com.lifeops.briefing.data.withOwnedTasks
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.scheduling.defaultChange
 import com.lifeops.briefing.scheduling.including
-import com.lifeops.briefing.scheduling.listChange
+import com.lifeops.briefing.scheduling.tagHoursChange
 import com.lifeops.briefing.scheduling.nameChange
 import com.lifeops.briefing.scheduling.weekChange
 import kotlinx.coroutines.runBlocking
@@ -55,11 +55,11 @@ class HourSettingsTest {
 
     @Test
     fun `a list's hours reach the verdicts and a set name can be typed on a task`() = runBlocking {
-        db.setHourSettings(nameChange("w", "Work") + weekChange("w", "mon 09:00-10:00") + listChange("Job", "w"))
+        db.setHourSettings(nameChange("w", "Work") + weekChange("w", "mon 09:00-10:00") + tagHoursChange("Job", "w"))
         val repository = OwnedTaskRepository(db)
         val now = Instant.parse("2027-01-04T08:00:00Z")
         val due = Instant.parse("2027-01-05T00:00:00Z").toEpochMilli()
-        val listed = repository.create("Report", 7_200_000, 0, due, options = TaskOptions(listName = "Job"))
+        val listed = repository.create("Report", 7_200_000, 0, due, options = TaskOptions(tags = listOf("Job")))
         val typed = repository.create("Mail", 60_000, 0, due, options = TaskOptions(hours = "work"))
         assertEquals("@w", typed.hoursSpec)
         val hours = WorkHours(Duration.ofHours(8)).including(db.hourSets())

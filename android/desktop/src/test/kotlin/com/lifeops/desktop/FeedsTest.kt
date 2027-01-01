@@ -51,7 +51,7 @@ class FeedsTest {
         assertEquals(listOf("updated"), upsert(essay("2027-01-12T23:59:00-01:00")))
         val task = tasks().single()
         assertEquals("Essay", task.title)
-        assertEquals("Stats", task.listName)
+        assertEquals("Stats", task.tags.firstOrNull())
         assertEquals(at("2027-01-13T00:59:00Z"), task.deadlineEpochMillis)
     }
 

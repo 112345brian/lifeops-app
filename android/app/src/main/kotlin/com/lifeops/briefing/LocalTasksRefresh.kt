@@ -98,5 +98,6 @@ fun rememberPlanningHours(): WorkHours {
 suspend fun saveHourSettings(context: Context, changes: Map<String, String>) {
     val db = LifeOpsDatabase.getInstance(context)
     db.setHourSettings(changes)
-    if (ESTIMATE_KEY in changes) OwnedTaskRepository(db).applyLearned()
+    // A default estimate or a tag's settings reach the tasks at once.
+    if (ESTIMATE_KEY in changes || changes.keys.any { it.startsWith("tag") }) OwnedTaskRepository(db).applyLearned()
 }

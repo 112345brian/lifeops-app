@@ -139,6 +139,7 @@ data class PhoneSnapshot(
                 .also { o -> if (it.travelBefore > 0) o.put("travelBefore", it.travelBefore) }
                 .also { o -> if (it.travelAfter > 0) o.put("travelAfter", it.travelAfter) }
                 .putOpt("location", it.location)
+                .also { o -> if (it.tags.isNotEmpty()) o.put("tags", JSONArray(it.tags)) }
         }))
         put("calendars", JSONArray(calendars.map { JSONObject().put("id", it.id).put("name", it.name) }))
         put("calendarOn", calendarOn)
@@ -194,6 +195,7 @@ data class PhoneSnapshot(
                             it.getBoolean("allDay"), it.getBoolean("busy"),
                             it.optInt("travelBefore"), it.optInt("travelAfter"),
                             it.optString("location").takeIf { v -> v.isNotBlank() },
+                            it.optJSONArray("tags")?.let { all -> (0 until all.length()).map { i -> all.getString(i) } }.orEmpty(),
                         )
                     }
                 }.orEmpty(),

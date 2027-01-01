@@ -53,11 +53,11 @@ class OwnedTaskRepositoryTest {
     }
 
     @Test fun aCopyStartsOverAndTheOriginalStays() = runBlocking {
-        val a = repository.create("Essay", 180 * 60_000L, 0, options = TaskOptions(listName = "Course"))
+        val a = repository.create("Essay", 180 * 60_000L, 0, options = TaskOptions(tags = listOf("Course")))
         repository.recordProgress(a.id, 60_000)
         val copy = repository.duplicate(a.id)
         assertNotEquals(a.id, copy.id)
-        assertEquals("Course", copy.listName)
+        assertEquals("Course", copy.tags.firstOrNull())
         assertEquals(0L, copy.spentDurationMillis)
         assertEquals(60_000L, db.ownedTaskDao().getById(a.id)!!.spentDurationMillis)
     }

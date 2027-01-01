@@ -267,7 +267,7 @@ class DataReviewTest {
         val opened = repository.create("Essay", 3_600_000, 0, 5_000_000_000_000, priority = 1)
         val untouched = openedForm(opened, ZoneId.systemDefault())
         // The computer moves it while the form is open.
-        db.ownedTaskDao().update(opened.copy(deadlineEpochMillis = 6_000_000_000_000, priority = 2, listName = "Home"))
+        db.ownedTaskDao().update(opened.copy(deadlineEpochMillis = 6_000_000_000_000, priority = 2, tags = listOf("Home")))
 
         // Only the title is typed into.
         val saved = repository.edit(opened.id, "Essay draft", untouched.durationMillis, untouched.deadlineEpochMillis,
@@ -277,6 +277,6 @@ class DataReviewTest {
         assertEquals("Essay draft", saved.title)
         assertEquals(6_000_000_000_000, saved.deadlineEpochMillis)
         assertEquals(2, saved.priority)
-        assertEquals("Home", saved.listName)
+        assertEquals("Home", saved.tags.firstOrNull())
     }
 }

@@ -115,13 +115,13 @@ fun PickBox(picked: Boolean, label: String, onToggle: () -> Unit) {
     ) { Checkbox(picked, onCheckedChange = null) }
 }
 
-private enum class Menu { NONE, MOVE, PRIORITY, DUE, START }
+private enum class Menu { NONE, TAG, PRIORITY, DUE, START }
 
 /** What can be done with the picked tasks. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SelectionBar(
-    count: Int, lists: List<String>, enabled: Boolean,
+    count: Int, tags: List<String>, enabled: Boolean,
     onSelectAll: () -> Unit, onBulk: (Bulk) -> Unit, onClose: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(Menu.NONE) }
@@ -140,10 +140,10 @@ fun SelectionBar(
         TextButton(onClick = onSelectAll) { Text("Select all") }
         TextButton(enabled = any, onClick = { pick(Bulk.Complete) }) { Text("Complete") }
         Box {
-            TextButton(enabled = any, onClick = { menu = Menu.MOVE }) { Text("Move") }
-            DropdownMenu(menu == Menu.MOVE, { menu = Menu.NONE }) {
-                DropdownMenuItem(text = { Text("Inbox") }, onClick = { pick(Bulk.MoveTo(null)) })
-                lists.forEach { name -> DropdownMenuItem(text = { Text(name) }, onClick = { pick(Bulk.MoveTo(name)) }) }
+            TextButton(enabled = any, onClick = { menu = Menu.TAG }) { Text("Tag") }
+            DropdownMenu(menu == Menu.TAG, { menu = Menu.NONE }) {
+                DropdownMenuItem(text = { Text("No tags") }, onClick = { pick(Bulk.Tag(null)) })
+                tags.forEach { name -> DropdownMenuItem(text = { Text(name) }, onClick = { pick(Bulk.Tag(name)) }) }
             }
         }
         Box {
@@ -259,7 +259,7 @@ fun SearchDialog(
                     found.take(SHOWN_RESULTS).forEach { task ->
                         Column(Modifier.fillMaxWidth().clickable { onPick(task.id) }.padding(vertical = 10.dp)) {
                             Text(task.title, style = MaterialTheme.typography.bodyLarge)
-                            val about = listOfNotNull(task.listName, "Completed".takeIf { task.completed })
+                            val about = task.tags.map { "#$it" } + listOfNotNull("Completed".takeIf { task.completed })
                             if (about.isNotEmpty()) Text(about.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }

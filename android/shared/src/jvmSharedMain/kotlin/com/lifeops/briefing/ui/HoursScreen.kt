@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
 import com.lifeops.briefing.scheduling.timesText
 import com.lifeops.briefing.scheduling.clockText
-import com.lifeops.briefing.scheduling.ANY_TIME
 import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.layout.ColumnScope
@@ -71,7 +70,6 @@ import com.lifeops.briefing.scheduling.daysChange
 import com.lifeops.briefing.scheduling.daysOffChanges
 import com.lifeops.briefing.scheduling.defaultChange
 import com.lifeops.briefing.scheduling.deleteChange
-import com.lifeops.briefing.scheduling.listChange
 import com.lifeops.briefing.scheduling.maxChanges
 import com.lifeops.briefing.scheduling.nameChange
 import com.lifeops.briefing.scheduling.nameProblem
@@ -110,7 +108,6 @@ typealias ScriptPicker = @Composable (onPicked: (name: String, bytes: ByteArray?
 @Composable
 fun HoursScreen(
     hours: WorkHours,
-    lists: List<String>,
     tasks: List<Pair<String, String?>>,
     routines: List<Pair<String, String?>>,
     today: LocalDate,
@@ -133,11 +130,11 @@ fun HoursScreen(
         }
         when {
             wide -> Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(Modifier.width(300.dp)) { SetList(hours, lists, today, set?.id, onOpen, onChange, show) }
+                Column(Modifier.width(300.dp)) { SetList(hours, today, set?.id, onOpen, onChange, show) }
                 Column(Modifier.weight(1f)) { set?.let { page(it) } }
             }
             set != null -> page(set)
-            else -> SetList(hours, lists, today, null, onOpen, onChange, show)
+            else -> SetList(hours, today, null, onOpen, onChange, show)
         }
     }
 }
@@ -172,7 +169,6 @@ private fun Remove(onClick: () -> Unit) {
 @Composable
 private fun SetList(
     hours: WorkHours,
-    lists: List<String>,
     today: LocalDate,
     selected: String?,
     onOpen: (String?) -> Unit,
@@ -217,12 +213,6 @@ private fun SetList(
                     }
                     FilterChip(selected = sets.byId(sets.defaultId) == null, onClick = { onChange(defaultChange(null)) },
                         label = { Text("Any time") })
-                }
-                lists.forEach { list ->
-                    val stored = sets.lists[list]
-                    val value = if (stored == "any") ANY_TIME else sets.picked(stored).joinToString(",") { "@${it.id}" }
-                    Text(list, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
-                    HourChips(sets, value, { onChange(listChange(list, it)) })
                 }
             }
         }

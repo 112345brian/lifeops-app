@@ -21,7 +21,7 @@ class UnbreakTest : PlatformTest() {
         "a", "Essay", 180 * min, earliestStartEpochMillis = 5, deadlineEpochMillis = 99_000_000,
         priority = 2, splittable = true, minimumBlockMillis = 20 * min, dependenciesJson = "[\"b\"]",
         pinnedBlocksJson = "[{\"start\":1,\"end\":2}]", sourceProvider = "flowsavvy", sourceId = "77",
-        listName = "Course", notes = "n", kind = "essay",
+        tags = listOf("Course"), notes = "n", kind = "essay",
     )
     private val steps = listOf(ProposedStep("Outline", 30), ProposedStep("Draft", 90), ProposedStep("Edit", 60))
 

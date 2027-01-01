@@ -45,7 +45,7 @@ private fun loadSettings(): CalendarSettings {
     return CalendarSettings(
         CalView.entries.firstOrNull { it.name == saved.get("view", null) } ?: CalView.SEVEN_DAYS,
         CalFilter(
-            lists = saved.get("hiddenLists", null)?.split("\n")?.toSet().orEmpty(),
+            tags = saved.get("hiddenLists", null)?.split("\n")?.toSet().orEmpty(),
             showDone = saved.getBoolean("showDone", true),
         ),
     )
@@ -53,7 +53,7 @@ private fun loadSettings(): CalendarSettings {
 
 private fun save(settings: CalendarSettings) = prefs().run {
     put("view", settings.view.name)
-    if (settings.filter.lists.isEmpty()) remove("hiddenLists") else put("hiddenLists", settings.filter.lists.joinToString("\n"))
+    if (settings.filter.tags.isEmpty()) remove("hiddenLists") else put("hiddenLists", settings.filter.tags.joinToString("\n"))
     putBoolean("showDone", settings.filter.showDone)
 }
 
@@ -61,7 +61,7 @@ private fun save(settings: CalendarSettings) = prefs().run {
 internal fun snapshotEvents(snapshot: PhoneSnapshot?): List<CalEvent> = snapshot?.calendar.orEmpty()
     .mapIndexed { i, event -> CalEvent(
         "phone$i", 0, event.title, event.span, event.allDay, event.busy,
-        travelBefore = event.travelBefore, travelAfter = event.travelAfter, location = event.location,
+        travelBefore = event.travelBefore, travelAfter = event.travelAfter, location = event.location, tags = event.tags,
     ) }
 
 /** Null [commands]: nothing can be changed, as in a preview. */

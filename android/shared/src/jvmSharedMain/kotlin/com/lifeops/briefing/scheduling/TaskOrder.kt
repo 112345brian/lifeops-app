@@ -33,6 +33,9 @@ private const val LINGERING_AFTER_MILLIS = 30L * 24 * 60 * 60 * 1000
 /** Tasks in this list are only noted down; they are never scheduled. */
 fun isInbox(list: String?): Boolean = list?.trim().equals("Inbox", ignoreCase = true)
 
+/** A task tagged Inbox is kept, not planned. */
+fun isInbox(tags: List<String>): Boolean = tags.any { isInbox(it) }
+
 /** Open work with no deadline that could have started over 30 days ago. It is
  * flagged, and still planned after dated work of its priority. */
 fun isLingering(deadline: Long?, earliestStart: Long, done: Boolean, now: Long): Boolean =

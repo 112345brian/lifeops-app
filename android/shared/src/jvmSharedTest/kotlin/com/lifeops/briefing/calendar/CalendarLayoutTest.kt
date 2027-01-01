@@ -171,7 +171,7 @@ class CalendarLayoutTest {
         val items = listOf(block, done, event)
         assertEquals(items, visible(items, CalFilter()))
         assertEquals(listOf(block, event), visible(items, CalFilter(showDone = false)))
-        assertEquals(listOf(event), visible(items, CalFilter(lists = setOf(""))))
+        assertEquals(listOf(event), visible(items, CalFilter(tags = setOf(""))))
         assertEquals(listOf(block, done), visible(items, CalFilter(calendars = setOf(7))))
     }
 }

@@ -90,14 +90,14 @@ class AvailabilityAppTest {
         val due = millis(monday)
         val task = repository.create(
             "Bins", 600_000, due - 3_600_000, due, 0, Recurrence(1, Recurrence.Unit.WEEK),
-            options = TaskOptions(listName = " Home ", hours = "daily 18:00-22:00", dropIfMissed = true),
+            options = TaskOptions(tags = listOf(" Home "), hours = "daily 18:00-22:00", dropIfMissed = true),
         )
-        assertEquals("Home", task.listName)
+        assertEquals("Home", task.tags.firstOrNull())
         assertEquals("daily 18:00-22:00", task.hoursSpec)
         assertEquals(1, repository.rollMissed(due + 1))
         val next = db.ownedTaskDao().getAll().single()
         assertEquals(millis(monday.plusWeeks(1)), next.deadlineEpochMillis)
-        assertEquals("Home", next.listName)
+        assertEquals("Home", next.tags.firstOrNull())
         assertEquals(0, repository.rollMissed(due + 1))
     }
 
@@ -161,7 +161,7 @@ class AvailabilityAppTest {
             listNames = names, hoursById = hours, listHours = flowSavvyListHours(lists))
         val task = db.ownedTaskDao().getAll().single()
         assertEquals(2, task.priority)
-        assertEquals("School", task.listName)
+        assertEquals("School", task.tags.firstOrNull())
         assertTrue(task.wholeBlock)
         assertEquals("mon 18:00-00:00", db.hourSets().label(task.hoursSpec))
         assertTrue(flowSavvyListNames(JSONObject("""{"unexpected":true}""")).isEmpty())

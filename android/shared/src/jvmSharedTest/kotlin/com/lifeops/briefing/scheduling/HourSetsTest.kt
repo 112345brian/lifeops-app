@@ -34,23 +34,23 @@ class HourSetsTest {
     private fun hours(sets: HourSets) = WorkHours(Duration.ofHours(8)).including(sets)
 
     private fun due(id: String, hours: Long, at: String, spec: String? = null, list: String? = null) =
-        Due(id, Duration.ofHours(hours), Instant.parse(at), hours = spec, list = list)
+        Due(id, Duration.ofHours(hours), Instant.parse(at), hours = spec, tags = listOfNotNull(list))
 
     private fun fit(sets: HourSets, vararg tasks: Due) = fits(tasks.toList(), now, hours(sets), ZoneOffset.UTC)
 
     @Test
     fun aTaskTakesItsOwnHoursThenItsListsThenTheDefault() {
-        val all = hourSets(values + defaultChange("w") + listChange("Home", "e") + listChange("Free", ANY_TIME))
-        assertEquals("@w", all.windowsFor(null, null)?.key)
-        assertEquals("@e", all.windowsFor(null, "Home")?.key)
-        assertNull(all.windowsFor(null, "Free"))
-        assertEquals("@w", all.windowsFor("@w", "Home")?.key)
-        assertNull(all.windowsFor(ANY_TIME, "Home"))
+        val all = hourSets(values + defaultChange("w") + tagHoursChange("Home", "e") + tagHoursChange("Free", ANY_TIME))
+        assertEquals("@w", all.windowsFor(null, emptyList())?.key)
+        assertEquals("@e", all.windowsFor(null, listOf("Home"))?.key)
+        assertNull(all.windowsFor(null, listOf("Free")))
+        assertEquals("@w", all.windowsFor("@w", listOf("Home"))?.key)
+        assertNull(all.windowsFor(ANY_TIME, listOf("Home")))
         // Weekly text kept on a task still works, and a deleted set falls back.
-        assertEquals("mon 09:00-10:00", all.windowsFor("mon 09:00-10:00", "Home")?.key)
-        assertEquals("@w", all.windowsFor("@gone", null)?.key)
+        assertEquals("mon 09:00-10:00", all.windowsFor("mon 09:00-10:00", listOf("Home"))?.key)
+        assertEquals("@w", all.windowsFor("@gone", emptyList())?.key)
         val deleted = hourSets(values + defaultChange("w") + deleteChange("w"))
-        assertNull(deleted.windowsFor(null, null))
+        assertNull(deleted.windowsFor(null, emptyList()))
     }
 
     @Test
@@ -81,7 +81,7 @@ class HourSetsTest {
         val at = "2027-01-05T00:00:00Z"
         val found = fit(sets, due("a", 1, at, "@w"), due("b", 2, at, list = "Job"))
         assertTrue(!found.getValue("b").short)
-        val shared = fit(hourSets(values + listChange("Job", "w")), due("a", 1, at, "@w"), due("b", 2, at, list = "Job"))
+        val shared = fit(hourSets(values + tagHoursChange("Job", "w")), due("a", 1, at, "@w"), due("b", 2, at, list = "Job"))
         assertTrue(shared.getValue("b").short)
     }
 
@@ -107,8 +107,8 @@ class HourSetsTest {
     @Test
     fun theDayScheduleKeepsTasksToTheirSets() {
         val day = TimeSpan(Instant.parse("2027-01-04T08:00:00Z"), Instant.parse("2027-01-04T22:00:00Z"))
-        val task = Due("a", Duration.ofHours(1), Instant.MAX, list = "Home")
-        val plan = dayPlan(listOf(task), day, now, zone = ZoneOffset.UTC, sets = hourSets(values + listChange("Home", "e")))
+        val task = Due("a", Duration.ofHours(1), Instant.MAX, tags = listOf("Home"))
+        val plan = dayPlan(listOf(task), day, now, zone = ZoneOffset.UTC, sets = hourSets(values + tagHoursChange("Home", "e")))
         assertEquals(Instant.parse("2027-01-04T18:00:00Z"), plan.single().second.start)
     }
 
@@ -130,7 +130,7 @@ class HourSetsTest {
 
     @Test
     fun severalSetsAllowTheUnionOfTheirHoursCountedOnce() {
-        val windows = three.windowsFor("@w,@s", null)!!
+        val windows = three.windowsFor("@w,@s", emptyList())!!
         val spans = windows.spans(ZoneOffset.UTC, now, Instant.parse(tuesday))
         assertEquals(listOf(TimeSpan(Instant.parse("2027-01-04T09:00:00Z"), Instant.parse("2027-01-04T12:00:00Z"))), spans)
         assertEquals(Duration.ZERO, fit(three, due("a", 3, tuesday, "@w,@s")).getValue("a").spare)
@@ -289,17 +289,17 @@ class HourSetsTest {
     @Test
     fun aDeletedSetIsDroppedFromTheSelection() {
         val without = hourSets(school + deleteChange("w") + defaultChange("e"))
-        assertEquals("@s", without.windowsFor("@w,@s", null)?.key)
+        assertEquals("@s", without.windowsFor("@w,@s", emptyList())?.key)
         assertEquals("School", without.label("@s,@w"))
-        assertEquals("@e", without.windowsFor("@w,@gone", null)?.key)
+        assertEquals("@e", without.windowsFor("@w,@gone", emptyList())?.key)
     }
 
     @Test
     fun aListTakesSeveralSets() {
-        val change = listChange("Job", "@s,@w")
+        val change = tagHoursChange("Job", "@s,@w")
         assertEquals(mapOf("list:Job" to "s,w"), change)
-        assertEquals("@s|@w", hourSets(school + change).windowsFor(null, "Job")?.key)
-        assertEquals("@w", hourSets(school + listChange("Job", "w")).windowsFor(null, "Job")?.key)
+        assertEquals("@s|@w", hourSets(school + change).windowsFor(null, listOf("Job"))?.key)
+        assertEquals("@w", hourSets(school + tagHoursChange("Job", "w")).windowsFor(null, listOf("Job"))?.key)
     }
 
     @Test

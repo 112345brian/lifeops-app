@@ -14,6 +14,11 @@ import com.lifeops.briefing.data.isUntouchedSuccessor
 import com.lifeops.briefing.data.previousInstanceId
 import com.lifeops.briefing.remainingMillis
 import com.lifeops.briefing.spentMillis
+import com.lifeops.briefing.tags.PRIORITY_AUTO
+import com.lifeops.briefing.tags.PRIORITY_FROM_TAG
+import com.lifeops.briefing.tags.PRIORITY_PICKED
+import com.lifeops.briefing.tags.decodeTags
+import com.lifeops.briefing.tags.encodeTags
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -63,8 +68,10 @@ data class SyncTask(
     val claudeWhy: String? = null,
     /** Path or link to the worksheet. */
     val sheet: String? = null,
-    /** The list it is filed in, or null. */
-    val listName: String? = null,
+    /** Its tags, in the order they were added; see [com.lifeops.briefing.tags]. */
+    val tags: List<String> = emptyList(),
+    /** Whether [priority] is the user's or a tag's; see [com.lifeops.briefing.tags.PRIORITY_AUTO]. */
+    val prioritySource: Int = PRIORITY_AUTO,
     /** Weekly scheduling hours ("mon-fri 09:00-17:00"); null for any time. */
     val hoursSpec: String? = null,
     /** To be done in one sitting, never split. */
@@ -110,7 +117,10 @@ data class SyncTask(
         "claudeMillis" to claudeMillis,
         "claudeWhy" to claudeWhy,
         "sheet" to sheet,
-        "listName" to listName,
+        "tags" to encodeTags(tags),
+        // What a device that still has lists reads: the first tag.
+        "listName" to tags.firstOrNull(),
+        "prioritySource" to prioritySource.toLong(),
         "hoursSpec" to hoursSpec,
         "wholeBlock" to wholeBlock,
         "dropIfMissed" to dropIfMissed,
@@ -206,10 +216,11 @@ data class TaskOp(
                 "priority" -> number(Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong())
                 "completed", "splittable", "estimateGuessed", "wholeBlock", "dropIfMissed", REVIVE -> flag()
                 "dependenciesJson", "pinnedBlocksJson" -> text()
-                "recurrenceJson", "sourceProvider", "sourceId", "sourceJson", "kind", "shape", "claudeWhy", "sheet", "listName", "hoursSpec",
+                "recurrenceJson", "sourceProvider", "sourceId", "sourceJson", "kind", "shape", "claudeWhy", "sheet", "tags", "listName", "hoursSpec",
                 "notes", "location", "colour", "placedAfter" -> optionalText()
                 "bufferBeforeMinutes", "bufferAfterMinutes" -> number(0..1440L)
                 "claudeMillis" -> number(0..Long.MAX_VALUE / 1000)
+                "prioritySource" -> number(PRIORITY_AUTO.toLong()..PRIORITY_PICKED.toLong())
                 else -> when {
                     key.startsWith(SPENT) && key.length > SPENT.length -> number(0..MAX_LOG_MILLIS)
                     key.startsWith(PART) && key.length > PART.length -> text()
@@ -236,8 +247,22 @@ fun materialize(ops: Collection<TaskOp>): List<SyncTask> =
     ops.groupBy { it.id }.toSortedMap().mapNotNull { (id, forTask) ->
         if (isDeleted(forTask)) return@mapNotNull null
         val fields = mutableMapOf<String, Any?>()
+        var tags = emptyList<String>()
         forTask.filter { it.set != null }.sortedWith(compareBy<TaskOp> { it.at }.thenBy { it.device }.thenBy { it.set.toSortedString() })
-            .forEach { fields.putAll(it.set!!) }
+            .forEach { op ->
+                val set = op.set!!
+                // A device that still has lists says only which list it is in.
+                if ("tags" in set) tags = decodeTags(set["tags"] as? String)
+                else if ("listName" in set) {
+                    tags = relisted(tags, fields["listName"] as? String, set["listName"] as? String)
+                }
+                // Nor does it say whose a priority is: one it changes is the user's.
+                val priority = set["priority"]
+                if (priority != null && "prioritySource" !in set && "priority" in fields && fields["priority"] != priority) {
+                    fields["prioritySource"] = if (priority == 0L) PRIORITY_PICKED.toLong() else PRIORITY_AUTO.toLong()
+                }
+                fields.putAll(set)
+            }
         val title = fields["title"] as? String ?: return@mapNotNull null
         val estimate = fields["estimatedDurationMillis"] as? Long ?: return@mapNotNull null
         val earliest = fields["earliestStartEpochMillis"] as? Long ?: return@mapNotNull null
@@ -275,7 +300,8 @@ fun materialize(ops: Collection<TaskOp>): List<SyncTask> =
             claudeMillis = fields["claudeMillis"] as? Long ?: 0,
             claudeWhy = fields["claudeWhy"] as? String,
             sheet = fields["sheet"] as? String,
-            listName = fields["listName"] as? String,
+            tags = tags,
+            prioritySource = (fields["prioritySource"] as? Long)?.toInt() ?: PRIORITY_AUTO,
             hoursSpec = fields["hoursSpec"] as? String,
             wholeBlock = fields["wholeBlock"] as? Boolean ?: false,
             dropIfMissed = fields["dropIfMissed"] as? Boolean ?: false,
@@ -292,6 +318,18 @@ fun materialize(ops: Collection<TaskOp>): List<SyncTask> =
             ),
         )
     }
+
+/** [tags] once a device with lists moved the task from the list [was] to [now]:
+ * the new one takes the old one's place, and the other tags stay. */
+private fun relisted(tags: List<String>, was: String?, now: String?): List<String> {
+    val name = now?.takeIf { it.isNotBlank() }
+    val at = tags.indexOf(was)
+    val rest = if (at < 0) tags else tags.filterIndexed { i, _ -> i != at }
+    return when {
+        name == null || name in rest -> rest
+        else -> rest.toMutableList().apply { add(maxOf(at, 0), name) }
+    }
+}
 
 /** The estimate [id] had when it was last broken down, as far as [log] tells. */
 fun estimateBeforeBreakdown(log: Collection<TaskOp>, id: String): Long? {
@@ -421,11 +459,23 @@ fun changes(
         // The total of steps already there is the app's figure too: a device that has
         // not heard they were undone must not put it back over the restored number.
         val workedOut = task.estimateGuessed || (task.shape != null && previous?.get("shape") != null)
-        val own = if (previous != null && workedOut && estimate in set && "estimateGuessed" !in set) {
-            derived += TaskOp(device, latest + 1, task.id, mapOf(estimate to set[estimate]))
-            set - estimate
-        } else {
-            set
+        var own = set
+        if (previous != null && workedOut && estimate in own && "estimateGuessed" !in own) {
+            derived += TaskOp(device, latest + 1, task.id, mapOf(estimate to own[estimate]))
+            own = own - estimate
+        }
+        // The two halves of each of these are read together, so they are said together.
+        val all = task.fields()
+        if ("priority" in own || "prioritySource" in own) {
+            own = own + ("priority" to all["priority"]) + ("prioritySource" to all["prioritySource"])
+        }
+        if ("listName" in own) own = own + ("tags" to all["tags"])
+        // A priority a tag gave is the app's figure as well.
+        val given = task.prioritySource == PRIORITY_FROM_TAG ||
+            previous?.get("prioritySource") == PRIORITY_FROM_TAG.toLong() && task.prioritySource == PRIORITY_AUTO
+        if (previous != null && given && "priority" in own) {
+            derived += TaskOp(device, latest + 1, task.id, own.filterKeys { it == "priority" || it == "prioritySource" })
+            own = own - "priority" - "prioritySource"
         }
         if (own.isEmpty()) null else TaskOp(device, seed ?: ++clock, task.id, own)
     }

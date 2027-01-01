@@ -2,7 +2,7 @@ package com.lifeops.desktop
 
 import com.lifeops.briefing.ui.Way
 import com.lifeops.briefing.ui.Planned
-import com.lifeops.briefing.ui.allListNames
+import com.lifeops.briefing.ui.allTagNames
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,8 +61,8 @@ internal fun TaskEditorHost(
     follows: SyncTask? = null,
     /** For a new item: the time picked on the calendar. */
     at: TimeSpan? = null,
-    /** The list a new task goes in when none is picked. */
-    inList: String? = null,
+    /** The tag a new task gets when none is picked. */
+    inTag: String? = null,
     onAddNext: (String) -> Unit,
     onOpenLimit: (Limit) -> Unit,
     onClose: () -> Unit,
@@ -92,7 +92,7 @@ internal fun TaskEditorHost(
             val spark = edited?.takeIf { !it.completed }?.let { task -> breakdowns?.let { host -> { host.actions(task.id).askTotal() } } }
             // Keyed, so a form opened from a task does not keep that task's fields.
             key(edited?.id, follows?.id, at) {
-                TaskForm(edited, past, hours.sets, allListNames(tasks), onClose = onClose, panel = panel, spark = spark,
+                TaskForm(edited, past, hours.sets, allTagNames(tasks), onClose = onClose, panel = panel, spark = spark,
                     scheduled = scheduled, canBreakDown = breakdowns != null, follows = follows,
                     tasks = tasks, events = events, at = at,
                     deleteLater = if (edited == null || onDelete == null) null else ({ onClose(); onDelete(Way.Delete(edited.id)) }),
@@ -100,10 +100,10 @@ internal fun TaskEditorHost(
                     onClose()
                     if (edited == null) {
                         commands?.add(saved.title, saved.minutes, saved.due, saved.priority, saved.kind, saved.recurrenceJson,
-                            saved.availableFrom.orEmpty(), saved.listName.ifBlank { inList.orEmpty() }, saved.extras)
+                            saved.availableFrom.orEmpty(), saved.tags.ifEmpty { listOfNotNull(inTag) }, saved.extras)
                     } else {
                         commands?.edit(edited.id, saved.title, saved.minutes, saved.due, saved.priority, saved.kind,
-                            saved.availableFrom, saved.listName, saved.extras)
+                            saved.availableFrom, saved.tags, saved.extras)
                     }
                 }
             }

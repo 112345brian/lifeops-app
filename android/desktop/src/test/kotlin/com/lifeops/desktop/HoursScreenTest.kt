@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.scheduling.hourSets
 import com.lifeops.briefing.scheduling.including
-import com.lifeops.briefing.scheduling.listChange
+import com.lifeops.briefing.scheduling.tagHoursChange
 import com.lifeops.briefing.scheduling.nameChange
 import com.lifeops.briefing.scheduling.scriptChange
 import com.lifeops.briefing.scheduling.weekChange
@@ -52,7 +52,7 @@ class HoursScreenTest {
         .first { File(it, "settings.gradle.kts").isFile }.resolve("samples/third-friday-hours.js").readText()
     private val start = nameChange("w", "Work") + weekChange("w", "weekdays 09:00-17:00") +
         nameChange("e", "Evenings") + weekChange("e", "daily 18:00-22:00") +
-        ("default" to "w") + listChange("Chores", "@e") + ("max" to "240") + ("max:6" to "60") +
+        ("default" to "w") + tagHoursChange("Chores", "@e") + ("max" to "240") + ("max:6" to "60") +
         ("off:2027-01-18" to "1") + ("set:w:date:2027-01-11" to "off")
     private val written = mutableListOf<Map<String, String>>()
 
@@ -64,7 +64,7 @@ class HoursScreenTest {
             Column(Modifier.width(width.dp).verticalScroll(rememberScrollState()).padding(16.dp)) {
                 HoursScreen(
                     hours = WorkHours(Duration.ofHours(3)).including(hourSets(stored.toMap())),
-                    lists = listOf("Chores"), tasks = listOf("Laundry" to "@w"), routines = listOf("Gym" to "@w,@e"),
+                    tasks = listOf("Laundry" to "@w"), routines = listOf("Gym" to "@w,@e"),
                     today = today, open = open, onOpen = { open = it },
                     onChange = { written += it; stored.putAll(it) },
                     pickScript = { ScriptButton(it) },

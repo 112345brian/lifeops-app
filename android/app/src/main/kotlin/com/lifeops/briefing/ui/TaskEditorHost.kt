@@ -48,8 +48,8 @@ internal fun TaskEditorHost(
     follows: OwnedTaskEntity? = null,
     /** For a new item: the time picked on the calendar. */
     at: TimeSpan? = null,
-    /** The list a new task goes in when none is picked. */
-    inList: String? = null,
+    /** The tag a new task gets when none is picked. */
+    inTag: String? = null,
     onAddNext: (String) -> Unit,
     onOpenLimit: (Limit) -> Unit,
     onClose: () -> Unit,
@@ -117,7 +117,7 @@ internal fun TaskEditorHost(
             spark = live?.takeIf { !it.completed && PhoneCloud.isOn(context) }?.let { current ->
                 { scope.launch { PhoneAsks.send(context, current.id, breakdown = true, estimate = true) }; Unit }
             },
-            lists = allListNames(tasks.map { it.toSync() }),
+            tagNames = allTagNames(tasks.map { it.toSync() }),
             canBreakDown = PhoneCloud.isOn(context),
             panel = live?.let { current -> @Composable {
                 TaskPanel(current, tasks, now, verdicts[current.id], timers[current.id], block, busy,
@@ -131,7 +131,7 @@ internal fun TaskEditorHost(
             }) { draft ->
             // The form stays, with what was typed, until the save has worked.
             command {
-                if (task == null) announceAdded(context, createTask(context, repository, draft, inList).id)
+                if (task == null) announceAdded(context, createTask(context, repository, draft, inTag).id)
                 else saveEdit(db, repository, task, draft, zone)
                 onClose()
             }
@@ -168,11 +168,10 @@ internal fun TaskEditorHost(
 
 /** Makes what the editor holds; every screen that adds a task from it comes through here. */
 internal suspend fun createTask(
-    context: Context, repository: OwnedTaskRepository, draft: TaskDraft, inList: String? = null,
+    context: Context, repository: OwnedTaskRepository, draft: TaskDraft, inTag: String? = null,
 ): OwnedTaskEntity {
-    val given = draft.options ?: TaskOptions()
-    val options = if (inList == null) draft.options
-        else given.copy(listName = given.listName?.takeIf(String::isNotBlank) ?: inList)
+    val given = draft.options
+    val options = if (inTag == null || given.tags.isNotEmpty()) given else given.copy(tags = listOf(inTag))
     val made = repository.create(draft.title, draft.minutes * 60_000, System.currentTimeMillis(),
         draft.deadlineEpochMillis, draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, options)
     // One deleted while the form was open is left out.

@@ -18,13 +18,13 @@ import java.util.Locale
  * without good evidence there is none.
  */
 
-enum class Field { LIST, PLACE, HOURS, DUE, BREAKDOWN }
+enum class Field { TAG, PLACE, HOURS, DUE, BREAKDOWN }
 
 /** [value] is what the field takes; a due date is a [LocalDateTime] in ISO form. */
 data class Suggestion(val field: Field, val value: String, val label: String)
 
 /** What the form already holds; nothing is offered for a field that is filled. */
-data class Filled(val list: String = "", val place: String = "", val hours: String = "", val due: Boolean = false)
+data class Filled(val tags: List<String> = emptyList(), val place: String = "", val hours: String = "", val due: Boolean = false)
 
 /** A task this long, or this long with several pages or problems, is worth steps. */
 private const val LARGE_MINUTES = 240L
@@ -63,8 +63,9 @@ fun suggestDetails(
         (dueInTitle(title, now) ?: usualDue(similar, now, zone))
             ?.let { out += Suggestion(Field.DUE, it.toString(), "Due ${DAY.format(it)}") }
     }
-    if (filled.list.isBlank()) {
-        (usual { it.listName } ?: named { it.listName })?.let { out += Suggestion(Field.LIST, it, "List: $it") }
+    if (filled.tags.isEmpty()) {
+        (usual { it.tags.firstOrNull() } ?: named { it.tags.firstOrNull() })
+            ?.let { out += Suggestion(Field.TAG, it, "#$it") }
     }
     if (filled.place.isBlank()) {
         (usual { it.location } ?: named { it.location })?.let { out += Suggestion(Field.PLACE, it, "At $it") }

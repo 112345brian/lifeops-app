@@ -14,14 +14,14 @@ data class Due(
     val deadline: Instant,
     val earliest: Instant = Instant.MIN,
     val priority: Int = 0,
-    /** The task's scheduling hours as stored (see [HourSets]); null follows [list] and the default. */
+    /** The task's scheduling hours as stored (see [HourSets]); null follows [tags] and the default. */
     val hours: String? = null,
     /** The shortest piece worth placing in a day schedule. */
     val minBlock: Duration = Duration.ofMinutes(15),
     /** Placed in one piece or not at all. */
     val whole: Boolean = false,
-    /** The list it is filed in, which may have its own scheduling hours. */
-    val list: String? = null,
+    /** Its tags, any of which may have scheduling hours; the first that has wins. */
+    val tags: List<String> = emptyList(),
     /** Time kept free before and after the work. */
     val bufferBefore: Duration = Duration.ZERO,
     val bufferAfter: Duration = Duration.ZERO,
@@ -95,7 +95,7 @@ fun fits(
     val starts = ordered.map { maxOf(it.earliest, now) }
     // Work that has to happen at or after each possible start, counted in deadline order.
     val needed = starts.toSortedSet().plus(now).associateWith { Duration.ZERO }.toMutableMap()
-    val windows = ordered.map { hours.sets.windowsFor(it.hours, it.list) }
+    val windows = ordered.map { hours.sets.windowsFor(it.hours, it.tags) }
     val unions = unionsOf(windows.filterNotNull())
     calendar.anyHours = windows.filterNotNull().reduceOrNull { all, next -> all + next }
     val verdicts = ordered.withIndex().associate { (index, task) ->
@@ -202,7 +202,7 @@ fun dayLoads(
     tasks: List<Due>, now: Instant, hours: WorkHours, zone: ZoneId, busy: List<TimeSpan> = emptyList(), days: Int = 7,
 ): List<DayLoad> {
     val calendar = Capacity(now, hours, zone, busy)
-    calendar.anyHours = tasks.mapNotNull { hours.sets.windowsFor(it.hours, it.list) }.reduceOrNull { all, next -> all + next }
+    calendar.anyHours = tasks.mapNotNull { hours.sets.windowsFor(it.hours, it.tags) }.reduceOrNull { all, next -> all + next }
     val work = counted(tasks, now)
     val chain = Chain(work)
     val today = now.atZone(zone).toLocalDate()

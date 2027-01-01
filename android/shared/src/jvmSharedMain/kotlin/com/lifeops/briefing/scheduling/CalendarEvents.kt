@@ -19,6 +19,7 @@ data class CalendarEvent(
     val travelBefore: Int = 0,
     val travelAfter: Int = 0,
     val location: String? = null,
+    val tags: List<String> = emptyList(),
 ) {
     /** The time it takes up: the event and the travel to and from it. */
     val taken: TimeSpan

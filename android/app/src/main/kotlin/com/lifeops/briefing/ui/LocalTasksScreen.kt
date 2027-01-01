@@ -1,7 +1,7 @@
 package com.lifeops.briefing.ui
 
-import com.lifeops.briefing.ui.LocalTaskLists
-import com.lifeops.briefing.ui.allListNames
+import com.lifeops.briefing.ui.LocalTags
+import com.lifeops.briefing.ui.allTagNames
 import com.lifeops.briefing.ui.colourOf
 import java.time.temporal.ChronoUnit
 import com.lifeops.briefing.calendar.CalEvent
@@ -100,12 +100,12 @@ fun LocalTasksScreen(
     open: String? = null,
     onOpenLimit: (Limit) -> Unit = {},
     view: TaskView = TaskView.All,
-    /** Shows another view: the lists and filters are chosen here. */
+    /** Shows another view: the tags and filters are chosen here. */
     onView: (TaskView) -> Unit = {},
-    onEditLists: () -> Unit = {},
+    onEditTags: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val taskLists = LocalTaskLists.current
+    val knownTags = LocalTags.current
     val db = remember(context) { LifeOpsDatabase.getInstance(context) }
     val repository = remember(db) { OwnedTaskRepository(db) }
     val stored by db.ownedTaskDao().observeAll().collectAsState(initial = emptyList())
@@ -175,7 +175,7 @@ fun LocalTasksScreen(
         }
     }
 
-    fun here(task: OwnedTaskEntity) = view.holds(task.listName, task.completed)
+    fun here(task: OwnedTaskEntity) = view.holds(task.tags, task.completed)
 
     /** Deleting is offered back; every other way out shows what it would do first. */
     fun choose(chosen: Way) {
@@ -331,7 +331,8 @@ fun LocalTasksScreen(
                         opens?.let { "Later: opens " + shortStamp(Instant.ofEpochMilli(it), zone) },
                         waiting[task.id]?.takeIf { later }
                             ?.let { ids -> "Blocked: " + waitingWords(ids) { id -> tasks.find { it.id == id }?.title }.replaceFirstChar(Char::lowercase) },
-                        task.listName.takeIf { view !is TaskView.Named },
+                        task.tags.filter { it != (view as? TaskView.Named)?.name }
+                            .joinToString(" ") { "#$it" }.takeIf { it.isNotEmpty() },
                         "Timing".takeIf { task.id in timers },
                         "Lingering".takeIf { lingering(task) },
                     ).joinToString(" · "),
@@ -340,7 +341,7 @@ fun LocalTasksScreen(
                     enabled = !busy && !later,
                     onToggle = { setDone(task.id, !task.completed) },
                     onOpen = { editing = task },
-                    colour = colourArgb(task.colour) ?: taskLists.colourOf(task.listName),
+                    colour = colourArgb(task.colour) ?: knownTags.colourOf(task.tags),
                     selecting = selecting,
                     selected = task.id in picked,
                     onSelect = { pick(task.id) },
@@ -353,8 +354,8 @@ fun LocalTasksScreen(
         (listed.filter(::here) + upcomingHere.takeIf { showUpcoming }.orEmpty() +
             finished.takeIf { showDone || allDone }.orEmpty()).forEach { order += it.id }
         Column(Modifier.fillMaxSize().padding(padding)) {
-        ViewChips(view, allListNames(synced), onView, onEditLists)
-        if (selecting) SelectionBar(picked.count { id -> tasks.any { it.id == id } }, allListNames(synced), !busy,
+        ViewChips(view, allTagNames(synced), onView, onEditTags)
+        if (selecting) SelectionBar(picked.count { id -> tasks.any { it.id == id } }, allTagNames(synced), !busy,
             onSelectAll = { picked = onPage.mapTo(HashSet()) { it.id } }, onBulk = { bulk(it) },
             onClose = { selecting = false; picked = emptySet() })
         // The list ends above the add button, so the button never covers a row.
@@ -438,7 +439,7 @@ fun LocalTasksScreen(
                     command {
                         val result = withContext(Dispatchers.IO) {
                             val client = FlowSavvyClient(url, token)
-                            // Without lists or hours the tasks still come over.
+                            // Without lists (tags here) or hours the tasks still come over.
                             val lists = runCatching { client.listLists() }.getOrDefault(org.json.JSONObject())
                             val hoursAnswer = runCatching { client.listSchedulingHours() }.getOrDefault(org.json.JSONObject())
                             val hourSets = runCatching { flowSavvyHours(hoursAnswer) }.getOrDefault(emptyMap())
@@ -460,7 +461,7 @@ fun LocalTasksScreen(
     if (adding || editing != null) {
         TaskEditorHost(editing, tasks, now, verdicts, limits,
             onDelete = { deletion.offer(it.id, deletedWords(it.toSync())) },
-            follows = tasks.find { it.id == after }, inList = view.newList,
+            follows = tasks.find { it.id == after }, inTag = view.newTag,
             onAddNext = { after = it; editing = null; adding = true },
             onOpenLimit = { adding = false; editing = null; onOpenLimit(it) },
             onClose = { adding = false; editing = null; after = null })
@@ -507,23 +508,23 @@ fun LocalTasksScreen(
     }
 }
 
-/** The task views and one chip for each list. */
+/** The task views and one chip for each tag. */
 @Composable
-private fun ViewChips(view: TaskView, lists: List<String>, onView: (TaskView) -> Unit, onEditLists: () -> Unit) {
-    val colours = LocalTaskLists.current
-    // The list being shown stays, even once it is empty.
-    val named = (lists + listOfNotNull((view as? TaskView.Named)?.name)).distinct()
+private fun ViewChips(view: TaskView, tags: List<String>, onView: (TaskView) -> Unit, onEditTags: () -> Unit) {
+    val colours = LocalTags.current
+    // The tag being shown stays, even once nothing carries it.
+    val named = (tags + listOfNotNull((view as? TaskView.Named)?.name)).distinct()
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         (listOf(TaskView.All, TaskView.Inbox) + named.map { TaskView.Named(it) } + TaskView.Completed).forEach { shown ->
             FilterChip(selected = view == shown, onClick = { onView(shown) }, label = { Text(shown.title) },
-                leadingIcon = (shown as? TaskView.Named)?.let { list ->
-                    { Box(Modifier.size(10.dp).background(androidx.compose.ui.graphics.Color(colours.colourOf(list.name) ?: 0xFF9E9E9EL), CircleShape)) }
+                leadingIcon = (shown as? TaskView.Named)?.let { tag ->
+                    { Box(Modifier.size(10.dp).background(androidx.compose.ui.graphics.Color(colours.colourOf(listOf(tag.name)) ?: 0xFF9E9E9EL), CircleShape)) }
                 })
         }
-        FilterChip(selected = false, onClick = onEditLists, label = { Text("Edit lists") })
+        FilterChip(selected = false, onClick = onEditTags, label = { Text("Edit tags") })
     }
 }
 

@@ -1,5 +1,8 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.tags.cleanTags
+import com.lifeops.briefing.tags.decodeTags
+import com.lifeops.briefing.tags.encodeTags
 import com.lifeops.briefing.calendar.CalCalendar
 import com.lifeops.briefing.calendar.MAX_TRAVEL
 import com.lifeops.briefing.calendar.NewEvent
@@ -53,7 +56,9 @@ private val TASK_FIELDS = listOf(
         { t, v -> t.copy(estimatedDurationMillis = (v as Long) * 60_000, estimateGuessed = false) }),
     TaskField("priority", { it.priority.toLong() }, { t, _ -> t.priority == 0 },
         { t, v -> t.copy(priority = (v as Long).toInt()) }),
-    TaskField("list", { it.listName }, { t, _ -> t.listName == null }, { t, v -> t.copy(listName = v as String?) }),
+    // Named as when a task had one list: what sources wrote before still compares.
+    TaskField("list", { encodeTags(it.tags) }, { t, _ -> t.tags.isEmpty() },
+        { t, v -> t.copy(tags = decodeTags(v as String?)) }),
     TaskField("notes", { it.notes }, { t, _ -> t.notes == null }, { t, v -> t.copy(notes = v as String?) }),
 )
 
@@ -185,7 +190,7 @@ class Feeds(
             require(it in 0..2) { "Priority is 0 (normal), 1 (high) or 2 (ASAP)" }
             put("priority", it)
         }
-        json.text("list")?.let { put("list", cleanList(it)) }
+        if (json.has("list") || json.has("tags")) encodeTags(tagsIn(json))?.let { put("list", it) }
         json.text("notes")?.let { put("notes", cleanNotes(it)) }
     }
 
@@ -245,12 +250,18 @@ class Feeds(
         return if (moved) "updated" else "unchanged"
     }
 
+    /** "tags", a list of names, and "list", one name, which some sources still send. */
+    private fun tagsIn(json: JSONObject): List<String> {
+        val many = json.optJSONArray("tags")
+        return cleanTags((0 until (many?.length() ?: 0)).map { many!!.optString(it) } + json.text("list"))
+    }
+
     private fun add(id: String, values: Map<String, Any?>) {
         fun text(at: Any?) = (at as Long?)?.let { dueText(it, zone) }
         store.add(
             values.getValue("title") as String, values["minutes"] as Long?, text(values["due"]),
             (values["priority"] as Long?)?.toInt() ?: 0,
-            availableFrom = text(values["available_from"]), listName = values["list"] as String?,
+            availableFrom = text(values["available_from"]), tags = decodeTags(values["list"] as String?),
             id = id, notes = values["notes"] as String?,
         )
     }
@@ -297,7 +308,7 @@ class Feeds(
         }
         val event = NewEvent(
             title, span, allDay, json.text("location")?.trim().orEmpty(), repeat,
-            travel("travel_before_minutes"), travel("travel_after_minutes"), json.flag("busy") ?: true,
+            travel("travel_before_minutes"), travel("travel_after_minutes"), json.flag("busy") ?: true, tagsIn(json),
         )
         val named = json.text("calendar")
         val writable = calendars()

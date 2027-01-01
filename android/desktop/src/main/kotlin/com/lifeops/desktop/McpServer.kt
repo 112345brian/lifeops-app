@@ -1,9 +1,10 @@
 package com.lifeops.desktop
 
-import com.lifeops.briefing.lists.ListAction
-import com.lifeops.briefing.lists.ListFate
-import com.lifeops.briefing.lists.cleanListName
-import com.lifeops.briefing.lists.taskLists
+import com.lifeops.briefing.tags.NO_PRIORITY
+import com.lifeops.briefing.tags.TagAction
+import com.lifeops.briefing.tags.allTags
+import com.lifeops.briefing.tags.cleanTag
+import com.lifeops.briefing.tags.cleanTags
 import com.lifeops.briefing.scheduling.ANY_TIME
 import com.lifeops.briefing.ui.savedIgnore
 import com.lifeops.briefing.data.Recurrence
@@ -53,7 +54,7 @@ import com.lifeops.briefing.scheduling.dateChange
 import com.lifeops.briefing.scheduling.daysOffChanges
 import com.lifeops.briefing.scheduling.defaultChange
 import com.lifeops.briefing.scheduling.deleteChange
-import com.lifeops.briefing.scheduling.listChange
+import com.lifeops.briefing.scheduling.tagHoursChange
 import com.lifeops.briefing.scheduling.nameChange
 import com.lifeops.briefing.scheduling.rangesText
 import com.lifeops.briefing.scheduling.weekChange
@@ -162,12 +163,12 @@ class McpServer(
             val all = args.optBoolean("include_done", false)
             val at = now().toEpochMilli()
             val upcoming = args.optBoolean("include_upcoming", false)
-            val wanted = args.text("list")
+            val wanted = cleanTag(args.text("tag") ?: args.text("list"))
             val waiting = waitingOn(list.tasks)
             val tasks = inTaskOrder(list.tasks, hours().sets.prefer)
                 .filter { all || it.remainingDurationMillis > 0 }
                 .filter { upcoming || it.completed || it.isAvailable(at, waiting) }
-                .filter { wanted == null || it.listName.equals(wanted, ignoreCase = true) }
+                .filter { task -> wanted == null || task.tags.any { it.equals(wanted, ignoreCase = true) } }
             val learning = Learning(list.tasks)
             JSONObject().put("tasks", JSONArray(tasks.map { json(it, list.tasks, learning, list.hourSets) })).putOpt("sync_problem", problem).toString()
         }
@@ -212,7 +213,7 @@ class McpServer(
                 priority = args.whole("priority")?.toInt(),
                 kind = args.text("kind"),
                 availableFrom = args.text("available_from"),
-                listName = args.text("list"),
+                tags = args.tags(),
                 hours = args.text("hours"),
                 waitsFor = args.ids("waits_for"),
             ).let { edited -> options?.let { store.update(edited.id, it) } ?: edited }.let { edited -> args.text("sheet")?.let { sheet -> store.update(edited.id) { it.copy(sheet = sheet.take(2000).ifBlank { null }) } } ?: edited } },
@@ -223,11 +224,11 @@ class McpServer(
             hoursJson().putOpt("sync_problem", problem).toString()
         }
         "set_hours" -> setHours(args)
-        "list_lists" -> {
+        "list_tags" -> {
             val problem = sync()
-            listsJson().putOpt("sync_problem", problem).toString()
+            tagsJson().putOpt("sync_problem", problem).toString()
         }
-        "set_list" -> setList(args)
+        "set_tag" -> setTag(args)
         "feed_upsert" -> feed { it.upsert(args.source(), args.objects("items")) }
         "feed_remove" -> feed { it.remove(args.source(), args.text("kind"), args.ids("ids")) }
         "feed_list" -> {
@@ -270,7 +271,9 @@ class McpServer(
         }
         val options = options(args)
         val plain = store.add(title, minutes, due, priority, args.text("kind"), read?.repeat?.toJson(read.deadline),
-            from, args.text("list"), args.text("hours"), waitsFor = args.ids("waits_for").orEmpty())
+            from, cleanTags(read?.tags.orEmpty() + args.tags().orEmpty()), args.text("hours"),
+            TaskExtras(priorityPicked = (args.whole("priority")?.toInt() ?: read?.priority) == 0),
+            waitsFor = args.ids("waits_for").orEmpty())
         var added = options?.let { store.update(plain.id, it) } ?: plain
         // A missed occurrence of a fixed-schedule repeat is let go unless asked otherwise; a habit stays owed.
         val ignore = savedIgnore(args.flag("drop_if_missed"), Recurrence.parse(added.recurrenceJson), null, false)
@@ -431,9 +434,9 @@ class McpServer(
                     })
             }))
             .putOpt("default", all.byId(all.defaultId)?.name)
-            .put("lists", JSONObject().also { json ->
-                all.lists.forEach { (list, ids) ->
-                    json.put(list, all.picked(ids).joinToString(", ") { it.name }.ifEmpty { "Any time" })
+            .put("tags", JSONObject().also { json ->
+                all.tags.forEach { (tag, ids) ->
+                    json.put(tag, all.picked(ids).joinToString(", ") { it.name }.ifEmpty { "Any time" })
                 }
             })
             .put("days_off", JSONArray(all.daysOff.sorted().map { it.toString() }))
@@ -472,7 +475,7 @@ class McpServer(
             args.flag("default")?.let {
                 if (it) changes += defaultChange(id) else if (all.defaultId == id) changes += defaultChange(null)
             }
-            args.text("for_list")?.let { changes += listChange(it, id) }
+            (args.text("for_tag") ?: args.text("for_list"))?.let(::cleanTag)?.let { changes += tagHoursChange(it, id) }
             if (args.flag("delete") == true) changes += deleteChange(id)
         }
         store.changeHours(changes)
@@ -480,23 +483,25 @@ class McpServer(
         return hoursJson().putOpt("sync_problem", problem).toString()
     }
 
-    private fun listsJson(): JSONObject {
+    private fun tagsJson(): JSONObject {
         val tasks = store.list().tasks
         val sets = store.hourSets()
-        return JSONObject().put("lists", JSONArray(taskLists(store.storedHours(), tasks.map { it.listName }).map { list ->
-            val chosen = sets.lists[list.name].orEmpty()
-            JSONObject().put("name", list.name).put("colour", list.colour)
-                .put("open_tasks", tasks.count { it.listName == list.name && !it.completed })
+        val tags = allTags(store.storedHours(), tasks.flatMap { it.tags })
+        return JSONObject().put("tags", JSONArray(tags.map { tag ->
+            val chosen = sets.tags[tag.name].orEmpty()
+            JSONObject().put("name", tag.name).put("colour", tag.colour)
+                .put("open_tasks", tasks.count { tag.name in it.tags && !it.completed })
                 .put("hours", when {
                     chosen == "any" -> "Any time"
                     else -> sets.picked(chosen).joinToString(", ") { it.name }.ifEmpty { "Default" }
                 })
+                .putOpt("priority", tag.priority).putOpt("minutes", tag.minutes)
         }))
     }
 
-    private fun setList(args: JSONObject): String {
+    private fun setTag(args: JSONObject): String {
         sync()
-        val name = requireNotNull(cleanListName(args.text("name"))) { "name is required" }
+        val name = requireNotNull(cleanTag(args.text("name"))) { "name is required" }
         val sets = store.hourSets()
         val hours = args.text("hours")?.let { typed ->
             when {
@@ -507,25 +512,21 @@ class McpServer(
                 }
             }
         }
-        val tasks = store.list().tasks
-        val existing = taskLists(store.storedHours(), tasks.map { it.listName })
-            .let { all -> all.firstOrNull { it.name == name } ?: all.singleOrNull { it.name.equals(name, true) } }
+        val priority = if (args.flag("no_priority") == true) NO_PRIORITY else args.whole("priority")?.toInt()
+        val minutes = args.whole("minutes")
+        val tags = allTags(store.storedHours(), store.list().tasks.flatMap { it.tags })
+        val existing = tags.firstOrNull { it.name == name } ?: tags.singleOrNull { it.name.equals(name, true) }
         val action = if (args.flag("delete") == true) {
-            val list = requireNotNull(existing) { "No list called $name" }
-            val to = args.text("move_tasks_to")?.let(::cleanListName)
-            if (args.flag("delete_tasks") == true) {
-                require(to == null) { "Give move_tasks_to or delete_tasks, not both" }
-                ListAction.Delete(list.name, ListFate.DeleteOpen)
-            } else ListAction.Delete(list.name, ListFate.Move(to))
+            TagAction.Delete(requireNotNull(existing) { "No tag called $name" }.name)
         } else if (existing == null) {
-            require(args.text("rename") == null) { "No list called $name" }
-            ListAction.Create(name, args.text("colour"), hours.orEmpty())
+            require(args.text("rename") == null) { "No tag called $name" }
+            TagAction.Create(name, args.text("colour"), hours.orEmpty(), priority.takeIf { it != NO_PRIORITY }, minutes)
         } else {
-            ListAction.Change(existing.name, args.text("rename"), args.text("colour"), hours)
+            TagAction.Change(existing.name, args.text("rename"), args.text("colour"), hours, priority, minutes)
         }
-        store.applyList(action)
+        store.applyTag(action)
         val problem = sync()
-        return listsJson().putOpt("sync_problem", problem).toString()
+        return tagsJson().putOpt("sync_problem", problem).toString()
     }
 
     private fun listEvents(days: Int): String {
@@ -545,6 +546,7 @@ class McpServer(
                     // An all-day event ends at the next midnight; name its last day.
                     .put("end", text(if (it.allDay) it.span.end.minusMillis(1) else it.span.end, it.allDay))
                     .put("all_day", it.allDay).put("busy", it.busy)
+                    .putOpt("tags", it.tags.takeIf { tags -> tags.isNotEmpty() }?.let { names -> JSONArray(names) })
             }))
             .putOpt("phone_data_from", snapshot?.let { dueText(it.exportedAtEpochMillis, zone) })
             .putOpt("sync_problem", problem)
@@ -589,7 +591,7 @@ class McpServer(
         .put("done", task.completed)
         .putOpt("available_from", task.earliestStartEpochMillis.takeIf { !isAvailable(it, now().toEpochMilli()) }
             ?.let { dueText(it, zone) })
-        .putOpt("list", task.listName)
+        .putOpt("tags", task.tags.takeIf { it.isNotEmpty() }?.let { names -> JSONArray(names) })
         .putOpt("notes", task.notes)
         .putOpt("location", task.location)
         .putOpt("colour", task.colour)
@@ -605,6 +607,15 @@ class McpServer(
         if (!has(name) || isNull(name)) return null
         val array = requireNotNull(optJSONArray(name)) { "$name must be a list" }
         return (0 until array.length()).map { requireNotNull(array.opt(it) as? String) { "$name must be task ids" } }
+    }
+
+    /** "tags", or the one "list" an older caller names; null leaves them as they are. */
+    private fun JSONObject.tags(): List<String>? {
+        if (has("tags") && !isNull("tags")) {
+            val array = requireNotNull(optJSONArray("tags")) { "tags must be a list" }
+            return cleanTags((0 until array.length()).map { requireNotNull(array.opt(it) as? String) { "tags must be names" } })
+        }
+        return text("list")?.let { cleanTags(listOf(it)) }
     }
 
     private fun JSONObject.id(): String = text("id") ?: throw IllegalArgumentException("A task id is needed")
@@ -650,10 +661,11 @@ class McpServer(
         val sheet = "sheet" to field("string", "Path or link to the worksheet")
         val from = "available_from" to field("string",
             "Hidden and cannot be finished before this: 2027-01-04 or 2027-01-04 18:00. Empty removes it")
-        val inList = "list" to field("string", "List name; empty removes it")
+        val tags = "tags" to JSONObject().put("type", "array").put("items", JSONObject().put("type", "string"))
+            .put("description", "Tag names, replacing those there; a new name makes a tag; empty removes them")
         val hours = "hours" to field("string",
             "Set names from list_hours (several separated by commas allow any of their hours), any, or weekly hours " +
-                "such as mon-fri 09:00-17:00; empty follows the list and default")
+                "such as mon-fri 09:00-17:00; empty follows the tags and default")
         val oneSitting = "one_sitting" to field("boolean", "Never split in a day schedule")
         val shortest = "shortest_block_minutes" to field("integer", "Shortest piece in a day schedule")
         val dropMissed = "drop_if_missed" to field("boolean", "A missed repeat moves to the next one")
@@ -695,10 +707,10 @@ class McpServer(
                 tool("list_tasks", "Tasks shared with the phone, with their steps or items. Read a task's sheet and use rate_items when items are unrated", emptyList(),
                     "include_done" to field("boolean", "Also list finished tasks"),
                     "include_upcoming" to field("boolean", "Also list tasks not yet available or waiting"),
-                    "list" to field("string", "Only this list")),
+                    "tag" to field("string", "Only tasks with this tag")),
                 tool("add_task", "Add a task: a title, or one typed line", emptyList(),
                     "line" to field("string", "Instead of title, e.g. essay 2h @friday !high every week from monday"),
-                    title, minutes, due, priority, kind, sheet, from, inList, hours, oneSitting, shortest, dropMissed,
+                    title, minutes, due, priority, kind, sheet, from, tags, hours, oneSitting, shortest, dropMissed,
                     notes, location, colour, before, after, waitsFor,
                     "preview" to field("boolean", "Only show what would be saved")),
                 tool("start_task", "Start timing a task, when the user says they are starting it", listOf("id"), id),
@@ -713,11 +725,11 @@ class McpServer(
                 tool("complete_task", "Mark a task done, or reopen it", listOf("id"), id,
                     "done" to field("boolean", "False reopens; default true")),
                 tool("edit_task", "Change a task; only the fields given. An empty due removes the deadline", listOf("id"),
-                    id, title, minutes, due, priority, kind, sheet, from, inList, hours, oneSitting, shortest, dropMissed,
+                    id, title, minutes, due, priority, kind, sheet, from, tags, hours, oneSitting, shortest, dropMissed,
                     notes, location, colour, before, after, waitsFor),
                 tool("deadline_fit", "Whether there is enough time before each deadline", emptyList(),
                     "hours_per_day" to field("integer", "The same hours every working day; default is the desktop's hours by weekday")),
-                tool("list_hours", "Named scheduling hours, the default, each list's, and days off", emptyList()),
+                tool("list_hours", "Named scheduling hours, the default, each tag's, and days off", emptyList()),
                 tool("set_hours", "Create or change named scheduling hours, or with only date and day_off, a day off", emptyList(),
                     "name" to field("string", "The set; made if there is none"),
                     "rename" to field("string", "New name"),
@@ -728,18 +740,20 @@ class McpServer(
                     "date" to field("string", "2027-01-04, for a one-off change"),
                     "date_hours" to field("string", "That date's hours such as 13:00-17:00, off, or empty to remove the change"),
                     "day_off" to field("boolean", "No time at all on the date; false takes it back"),
-                    "default" to field("boolean", "Use for tasks and lists with no hours of their own"),
-                    "for_list" to field("string", "List that uses this set"),
+                    "default" to field("boolean", "Use for tasks and tags with no hours of their own"),
+                    "for_tag" to field("string", "Tag that uses this set"),
                     "delete" to field("boolean", "Remove the set")),
-                tool("list_lists", "The task lists: colour, default scheduling hours and open tasks", emptyList()),
-                tool("set_list", "Create a list, or change, rename or delete one", listOf("name"),
-                    "name" to field("string", "The list; made if there is none"),
+                tool("list_tags", "Tags: colour, scheduling hours, priority, usual length and open tasks", emptyList()),
+                tool("set_tag", "Create a tag, or change, rename or delete one. Its hours, priority and length apply to " +
+                    "everything tagged that has not set its own", listOf("name"),
+                    "name" to field("string", "The tag; made if there is none"),
                     "rename" to field("string", "New name"),
                     "colour" to field("string", "#RRGGBB"),
-                    "hours" to field("string", "Named scheduling hours for its tasks, several with commas; any; or empty for the default"),
-                    "delete" to field("boolean", "Remove the list; its tasks are kept unless delete_tasks"),
-                    "move_tasks_to" to field("string", "With delete: the list that takes its tasks; default none"),
-                    "delete_tasks" to field("boolean", "With delete: also delete its open tasks. Ask the user first")),
+                    "hours" to field("string", "Named scheduling hours, several with commas; any; or empty for the default"),
+                    "priority" to field("integer", "-1 low, 0 normal, 1 high, 2 ASAP"),
+                    "no_priority" to field("boolean", "The tag gives no priority"),
+                    "minutes" to field("integer", "Usual length, 1 to 1440; 0 removes it"),
+                    "delete" to field("boolean", "Take the tag off everything; nothing else is deleted")),
                 tool("list_events", "Events from the phone's calendar, read only", emptyList(),
                     "days" to field("integer", "From today, 1 to 14; default 7")),
                 tool("feed_upsert", "For an outside program that keeps its own tasks and calendar events here: " +
@@ -749,7 +763,7 @@ class McpServer(
                     "items" to list("Tasks and events", listOf("id"),
                         "kind" to field("string", "task (default) or event"),
                         "id" to field("string", "The program's own id; the same work keeps the same id"),
-                        title, due, minutes, priority, from, inList, notes,
+                        title, due, minutes, priority, from, tags, notes,
                         "start" to field("string", "Event: 2027-01-04 17:00, or a date with all_day"),
                         "end" to field("string", "Event end; or give minutes"),
                         "all_day" to field("boolean", "Event lasts whole days"),
@@ -774,7 +788,7 @@ class McpServer(
     private companion object {
         val TOOL_NAMES = setOf("list_tasks", "add_task", "complete_task", "edit_task", "deadline_fit", "list_events",
             "start_task", "stop_task", "task_stats",
-            "set_steps", "set_items", "rate_items", "finish_item", "set_estimate", "list_hours", "set_hours", "list_lists", "set_list",
+            "set_steps", "set_items", "rate_items", "finish_item", "set_estimate", "list_hours", "set_hours", "list_tags", "set_tag",
             "feed_upsert", "feed_list", "feed_remove")
     }
 }

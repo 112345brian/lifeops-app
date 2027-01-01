@@ -29,18 +29,18 @@ class TaskViewsTest {
     private val now = Instant.parse("2027-01-04T12:00:00Z")
     private val tasks = listOf(
         SyncTask("local:1", "Laundry", 30 * 60_000, earliestStartEpochMillis = 0),
-        SyncTask("local:2", "Essay", 90 * 60_000, earliestStartEpochMillis = 0, listName = "Course",
+        SyncTask("local:2", "Essay", 90 * 60_000, earliestStartEpochMillis = 0, tags = listOf("Course"),
             notes = "Cite the atlas", dependenciesJson = """["local:3"]"""),
-        SyncTask("local:3", "Read", 30 * 60_000, earliestStartEpochMillis = 0, listName = "Course"),
+        SyncTask("local:3", "Read", 30 * 60_000, earliestStartEpochMillis = 0, tags = listOf("Course")),
         SyncTask("local:4", "Old chore", 30 * 60_000, earliestStartEpochMillis = 0, completed = true),
     )
 
     private val calls = mutableListOf<String>()
     private val commands = object : TaskCommands {
         override fun add(title: String, minutes: Long?, due: String, priority: Int, kind: String,
-            recurrenceJson: String?, availableFrom: String, listName: String, extras: TaskExtras) = Unit
+            recurrenceJson: String?, availableFrom: String, tags: List<String>, extras: TaskExtras) = Unit
         override fun edit(id: String, title: String, minutes: Long?, due: String, priority: Int, kind: String,
-            availableFrom: String?, listName: String, extras: TaskExtras) = Unit
+            availableFrom: String?, tags: List<String>, extras: TaskExtras) = Unit
         override fun setCompleted(id: String, completed: Boolean) { calls += "completed $id" }
         override fun delete(id: String) { calls += "delete $id" }
         override fun logTime(id: String, minutes: Long) = Unit
@@ -48,7 +48,7 @@ class TaskViewsTest {
         override fun stopTimer(id: String, part: String?, minutes: Long?) = Unit
         override fun fixLast(id: String, minutes: Long) = Unit
         override fun change(id: String, edit: (SyncTask) -> SyncTask) {
-            calls += "change $id ${edit(tasks.first { it.id == id }).listName}"
+            calls += "change $id ${edit(tasks.first { it.id == id }).tags.firstOrNull()}"
         }
         override fun finishItem(id: String, item: String) = Unit
         override fun remember(made: List<com.lifeops.briefing.taste.Choice>) = Unit
@@ -141,11 +141,11 @@ class TaskViewsTest {
     }
 
     @Test
-    fun `picked tasks move to another list`() = runComposeUiTest {
+    fun `picked tasks are given a tag`() = runComposeUiTest {
         setContent { Page(TaskView.Inbox) }
         press("Select")
         press("Laundry")
-        press("Move")
+        press("Tag")
         onAllNodesWithText("Course")[0].performClick()
         waitForIdle()
         assertEquals(listOf("change local:1 Course"), calls)

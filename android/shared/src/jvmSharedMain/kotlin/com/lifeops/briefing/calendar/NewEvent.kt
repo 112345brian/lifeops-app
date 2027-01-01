@@ -31,6 +31,7 @@ data class NewEvent(
     val travelBefore: Int = 0,
     val travelAfter: Int = 0,
     val busy: Boolean = true,
+    val tags: List<String> = emptyList(),
 )
 
 /** [days] whole days from [first]. */

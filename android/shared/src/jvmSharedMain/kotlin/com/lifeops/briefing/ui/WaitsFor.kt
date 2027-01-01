@@ -98,7 +98,7 @@ fun DependencyField(id: String?, tasks: List<SyncTask>, chosen: List<String>, on
             found.take(SHOWN).forEach { task ->
                 TextButton(onClick = { onChange(chosen + task.id); adding = false; query = "" },
                     modifier = Modifier.fillMaxWidth()) {
-                    Text(listOfNotNull(task.title, task.listName).joinToString(" \u00B7 "), Modifier.fillMaxWidth())
+                    Text((listOf(task.title) + task.tags).joinToString(" \u00B7 "), Modifier.fillMaxWidth())
                 }
             }
             if (found.isEmpty()) Text("No match", style = MaterialTheme.typography.bodySmall)

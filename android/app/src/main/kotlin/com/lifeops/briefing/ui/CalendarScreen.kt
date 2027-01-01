@@ -53,7 +53,7 @@ private fun loadSettings(context: Context): CalendarSettings {
     return CalendarSettings(
         CalView.entries.firstOrNull { it.name == saved.getString("view", null) } ?: CalView.THREE_DAYS,
         CalFilter(
-            lists = saved.getStringSet("hiddenLists", emptySet()).orEmpty().toSet(),
+            tags = saved.getStringSet("hiddenLists", emptySet()).orEmpty().toSet(),
             calendars = saved.getStringSet("hiddenCalendars", emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet(),
             showDone = saved.getBoolean("showDone", true),
         ),
@@ -62,7 +62,7 @@ private fun loadSettings(context: Context): CalendarSettings {
 
 private fun save(context: Context, settings: CalendarSettings) = prefs(context).edit()
     .putString("view", settings.view.name)
-    .putStringSet("hiddenLists", settings.filter.lists)
+    .putStringSet("hiddenLists", settings.filter.tags)
     .putStringSet("hiddenCalendars", settings.filter.calendars.map { it.toString() }.toSet())
     .putBoolean("showDone", settings.filter.showDone)
     .apply()
@@ -176,6 +176,11 @@ fun CalendarScreen(onOpenLimit: (Limit) -> Unit = {}) {
                 scope.launch { localTasksChanged(context) }
             },
             delete = { event: CalEvent -> deviceWrite { PhoneCalendar.delete(context, event) } },
+            tag = { event: CalEvent, tags: List<String> ->
+                PhoneCalendar.setTags(context, event, tags)
+                changed++
+                scope.launch { localTasksChanged(context) }
+            },
         ).takeIf { on },
         deleteTask = { id -> tasks.find { it.id == id }?.let { deletion.offer(id, deletedWords(it)) } },
         showDeviceCalendar = if (on) null else ({

@@ -33,7 +33,7 @@ fun ownedWaiting(tasks: List<OwnedTaskEntity>): Map<String, List<String>> =
 
 fun OwnedTaskEntity.toDue(deadline: Instant, after: List<String>) = Due(
     id, Duration.ofMillis(remainingDurationMillis), deadline, Instant.ofEpochMilli(earliestStartEpochMillis), priority,
-    hoursSpec, Duration.ofMillis(minimumBlockMillis), wholeBlock, listName,
+    hoursSpec, Duration.ofMillis(minimumBlockMillis), wholeBlock, tags,
     Duration.ofMinutes(bufferBeforeMinutes.toLong()), Duration.ofMinutes(bufferAfterMinutes.toLong()), after,
 )
 

@@ -437,7 +437,7 @@ fun replan(tasks: List<SyncTask>): List<SyncTask> {
 fun SyncTask.toPastTask() = PastTask(
     title, kind, estimatedDurationMillis, spentDurationMillis, completed, spentJson, partsJson,
     given = !estimateGuessed && shape == null,
-    listName = listName, location = location, hoursSpec = hoursSpec, deadlineMillis = deadlineEpochMillis,
+    tags = tags, location = location, hoursSpec = hoursSpec, deadlineMillis = deadlineEpochMillis,
 )
 
 /** "about 40 min, up to 55 min (suggested)". */

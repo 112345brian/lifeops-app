@@ -27,7 +27,7 @@ data class TaskFacts(
 )
 
 fun SyncTask.facts(now: Long) = TaskFacts(
-    id, kind, listName, remainingDurationMillis / 60_000,
+    id, kind, tags.firstOrNull(), remainingDurationMillis / 60_000,
     deadlineEpochMillis?.let { Math.floorDiv(it - now, DAY) }, priority,
 )
 

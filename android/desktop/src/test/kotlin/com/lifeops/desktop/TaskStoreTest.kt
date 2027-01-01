@@ -200,18 +200,33 @@ class TaskStoreTest {
     }
 
     @Test
-    fun `the assistant makes, renames and deletes lists`() {
-        tool("set_list", JSONObject("""{"name":"Home","colour":"#123456"}"""))
-        tool("add_task", JSONObject("""{"title":"Sweep","minutes":10,"list":"Home"}"""))
-        val renamed = tool("set_list", JSONObject("""{"name":"home","rename":"House"}""")).first.getJSONArray("lists")
+    fun `the assistant makes, renames and deletes tags`() {
+        tool("set_tag", JSONObject("""{"name":"Home","colour":"#123456","priority":1,"minutes":25}"""))
+        val added = tool("add_task", JSONObject("""{"title":"Sweep","list":"home"}""")).first
+        assertEquals("Home", added.getJSONArray("tags").getString(0))
+        assertEquals(1, added.getInt("priority"))
+        assertEquals(25, added.getInt("minutes"))
+        val renamed = tool("set_tag", JSONObject("""{"name":"home","rename":"House"}""")).first.getJSONArray("tags")
         assertEquals("House", renamed.getJSONObject(0).getString("name"))
         assertEquals("#123456", renamed.getJSONObject(0).getString("colour"))
         assertEquals(1, renamed.getJSONObject(0).getInt("open_tasks"))
-        val left = tool("set_list", JSONObject("""{"name":"House","delete":true}""")).first.getJSONArray("lists")
+        assertEquals(25, renamed.getJSONObject(0).getInt("minutes"))
+        val left = tool("set_tag", JSONObject("""{"name":"House","delete":true}""")).first.getJSONArray("tags")
         assertEquals(0, left.length())
         assertEquals("Sweep", tool("list_tasks", JSONObject("""{"include_upcoming":true}""")).first.getJSONArray("tasks").getJSONObject(0).getString("title"))
-        assertTrue(tool("set_list", JSONObject("""{"name":"Nowhere","delete":true}""")).second)
-        assertEquals(0, tool("list_lists").first.getJSONArray("lists").length())
+        assertTrue(tool("set_tag", JSONObject("""{"name":"Nowhere","delete":true}""")).second)
+        assertEquals(0, tool("list_tags").first.getJSONArray("tags").length())
+    }
+
+    @Test
+    fun `a priority chosen here is not a tag's to give`() {
+        tool("set_tag", JSONObject("""{"name":"Home","priority":2}"""))
+        val normal = tool("add_task", JSONObject("""{"title":"Sweep","priority":0,"tags":["Home"]}""")).first
+        assertEquals(0, normal.getInt("priority"))
+        val filled = tool("add_task", JSONObject("""{"line":"Mop #home"}""")).first
+        assertEquals(2, filled.getInt("priority"))
+        val lowered = tool("edit_task", JSONObject("""{"id":"${filled.getString("id")}","priority":-1}""")).first
+        assertEquals(-1, lowered.getInt("priority"))
     }
 
     @Test
@@ -308,9 +323,9 @@ class TaskStoreTest {
         val ticked = mutableListOf<String>()
         val commands = object : TaskCommands {
             override fun add(title: String, minutes: Long?, due: String, priority: Int, kind: String, recurrenceJson: String?,
-                availableFrom: String, listName: String, extras: TaskExtras) = Unit
+                availableFrom: String, tags: List<String>, extras: TaskExtras) = Unit
             override fun edit(id: String, title: String, minutes: Long?, due: String, priority: Int, kind: String,
-                availableFrom: String?, listName: String, extras: TaskExtras) = Unit
+                availableFrom: String?, tags: List<String>, extras: TaskExtras) = Unit
             override fun setCompleted(id: String, completed: Boolean) {
                 ticked.add("shared:$id")
             }
@@ -458,7 +473,7 @@ class TaskStoreTest {
             .getJSONObject(0).getBoolean("short"))
         val sets = desk.list().hourSets
         assertEquals("@${sets.named("Work")!!.id}", desk.list().tasks.single { it.id == id }.hoursSpec)
-        assertEquals(sets.defaultId, sets.lists["Job"])
+        assertEquals(sets.defaultId, sets.tags["Job"])
         assertEquals(1, sets.daysOff.size)
         // A script is stored and listed with the set; one that does not work is refused.
         val scripted = call("set_hours", """{"name":"Work","script":"function hours(day) { return day.normal; }"}""")
@@ -522,7 +537,7 @@ class TaskStoreTest {
                 .put("params", JSONObject().put("name", name).put("arguments", JSONObject(args))).toString()
             return JSONObject(server.handle(line)!!).getJSONObject("result")
         }
-        val id = desk.add("Later", 30, availableFrom = "2027-02-01", listName = "Home").id
+        val id = desk.add("Later", 30, availableFrom = "2027-02-01", tags = listOf("Home")).id
         assertTrue(runCatching { desk.setCompleted(id, true) }.exceptionOrNull() is IllegalArgumentException)
         assertTrue(call("complete_task", """{"id":"$id"}""").getBoolean("isError"))
         assertFalse(desk.list().tasks.single().completed)

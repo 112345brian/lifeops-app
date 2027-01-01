@@ -58,6 +58,10 @@ import com.lifeops.briefing.calendar.Repeat
 import com.lifeops.briefing.calendar.allDaySpan
 import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.scheduling.TimeSpan
+import com.lifeops.briefing.tags.TagInfo
+import com.lifeops.briefing.tags.cleanTags
+import com.lifeops.briefing.tags.tagMinutes
+import com.lifeops.briefing.tasks.takeTags
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -92,7 +96,12 @@ data class EventDraft(
     val busy: Boolean? = null,
     val travelBefore: Int = 0,
     val travelAfter: Int = 0,
+    val tags: List<String> = emptyList(),
 ) {
+    /** A tag's usual length, while the event still lasts the hour a new one does. */
+    fun lasting(minutes: Long?): EventDraft =
+        if (minutes == null || allDay || end != start.plusHours(1)) this else copy(end = start.plusMinutes(minutes))
+
     /** Null when the end is not after the start. */
     fun toEvent(title: String, location: String, zone: ZoneId): NewEvent? {
         val span = if (allDay) {
@@ -103,8 +112,11 @@ data class EventDraft(
             if (end <= start) return null
             TimeSpan(start.atZone(zone).toInstant(), end.atZone(zone).toInstant())
         }
-        return NewEvent(title.trim(), span, allDay, location.trim(), repeat,
-            if (allDay) 0 else travelBefore, if (allDay) 0 else travelAfter, busy ?: !allDay)
+        // "#school" typed in the name is a tag of the event too.
+        val (name, typed) = takeTags(title)
+        return NewEvent(name, span, allDay, location.trim(), repeat,
+            if (allDay) 0 else travelBefore, if (allDay) 0 else travelAfter, busy ?: !allDay,
+            cleanTags(tags + typed))
     }
 
     companion object {
@@ -140,6 +152,7 @@ fun EventFields(
                 }
             }
         }
+        EventTagChips(draft, onChange)
         SwitchRow("All day", draft.allDay) { onChange(draft.copy(allDay = it)) }
         // A new start keeps the length.
         fun move(to: LocalDateTime) = onChange(draft.copy(start = to, end = to.plus(Duration.between(draft.start, draft.end))))
@@ -171,6 +184,15 @@ fun EventFields(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EventTagChips(draft: EventDraft, onChange: (EventDraft) -> Unit) {
+    val known = LocalTags.current
+    TagChips(draft.tags, known.map { it.name }) { name, on ->
+        val tags = if (on) (draft.tags + name).distinct() else draft.tags - name
+        onChange(draft.copy(tags = tags).lasting(tagMinutes(tags, known)))
     }
 }
 
@@ -317,4 +339,10 @@ fun FloatingPanel(onDismiss: () -> Unit, content: @Composable () -> Unit) {
         }
         if (guard.asking) DiscardDialog(onDiscard = { guard.asking = false; latest() }) { guard.asking = false }
     }
+}
+
+/** An event made from what a task form holds: its tags, and a tag's usual length. */
+fun EventDraft.tagged(chosen: List<String>, known: List<TagInfo>): EventDraft {
+    val all = (tags + chosen).distinct()
+    return copy(tags = all).lasting(tagMinutes(all, known))
 }

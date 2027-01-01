@@ -436,11 +436,11 @@ class LifeOpsDatabaseTest {
             assertEquals("A", task.title)
             assertEquals(20_000L, task.completedDurationMillis)
             assertEquals(2, task.priority)
-            assertNull(task.listName)
+            assertNull(task.tags.firstOrNull())
             assertNull(task.hoursSpec)
             assertEquals(false, task.wholeBlock)
             assertEquals(false, task.dropIfMissed)
-            val set = task.copy(listName = "Home", hoursSpec = "mon-fri 09:00-17:00", wholeBlock = true,
+            val set = task.copy(tags = listOf("Home"), hoursSpec = "mon-fri 09:00-17:00", wholeBlock = true,
                 dropIfMissed = true)
             upgraded.ownedTaskDao().update(set)
             assertEquals(set, upgraded.ownedTaskDao().getById("a"))

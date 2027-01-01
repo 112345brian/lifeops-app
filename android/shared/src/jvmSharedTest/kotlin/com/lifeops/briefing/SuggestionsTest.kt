@@ -12,7 +12,7 @@ class SuggestionsTest : PlatformTest() {
     private val now = LocalDateTime.parse("2027-01-04T09:00")
 
     private fun task(title: String, list: String? = null, place: String? = null, due: String? = null) = PastTask(
-        title, null, 1, 0, completed = false, listName = list, location = place,
+        title, null, 1, 0, completed = false, tags = listOfNotNull(list), location = place,
         deadlineMillis = due?.let { LocalDateTime.parse(it).toInstant(zone).toEpochMilli() },
     )
 
@@ -29,13 +29,13 @@ class SuggestionsTest : PlatformTest() {
     @Test
     fun `list and place come from similar tasks that mostly agree`() {
         val past = listOf(task("calculus homework", "Course", "Library"), task("calculus homework", "Course"))
-        assertEquals(mapOf(Field.LIST to "Course"), offers("calculus homework", past))
+        assertEquals(mapOf(Field.TAG to "Course"), offers("calculus homework", past))
         assertEquals(
             mapOf(Field.PLACE to "Luigi's"),
             offers("dinner at Luigi's", listOf(task("birthday", place = "Luigi's"))),
         )
         // What is already filled is left alone.
-        assertEquals(emptyMap<Field, String>(), offers("calculus homework", past, filled = Filled(list = "Home")))
+        assertEquals(emptyMap<Field, String>(), offers("calculus homework", past, filled = Filled(tags = listOf("Home"))))
     }
 
     @Test

@@ -122,7 +122,6 @@ internal fun SettingsPage(
                     Pane.EVENTS -> TasteSettings(shared.stored, onHours)
                     Pane.HOURS -> HoursScreen(
                         hours = config.workHours.including(shared.hourSets),
-                        lists = shared.tasks.mapNotNull { it.listName }.distinct().sorted(),
                         tasks = shared.tasks.filter { !it.completed }.map { it.title to it.hoursSpec },
                         routines = routines,
                         today = LocalDate.now(),

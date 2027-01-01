@@ -150,18 +150,18 @@ fun main() = application {
                     scope.launch { tasksAfter({ kept(change) }, change); syncNow() }
                 }
                 override fun add(title: String, minutes: Long?, due: String, priority: Int, kind: String, recurrenceJson: String?,
-                    availableFrom: String, listName: String, extras: TaskExtras) {
+                    availableFrom: String, tags: List<String>, extras: TaskExtras) {
                     // Kept across tries, so one that failed after adding does not add twice.
                     var made: String? = null
                     kept {
-                        val id = made ?: add(title, minutes, due, priority, kind, recurrenceJson, availableFrom, listName,
+                        val id = made ?: add(title, minutes, due, priority, kind, recurrenceJson, availableFrom, tags,
                             extras = extras).id.also { made = it }
                         if (extras.breakDown) ask(id, System.currentTimeMillis(), breakdown = true)
                     }
                 }
                 override fun edit(id: String, title: String, minutes: Long?, due: String, priority: Int, kind: String,
-                    availableFrom: String?, listName: String, extras: TaskExtras) =
-                    kept { edit(id, title, minutes, due, priority, kind, availableFrom, listName, extras = extras) }
+                    availableFrom: String?, tags: List<String>, extras: TaskExtras) =
+                    kept { edit(id, title, minutes, due, priority, kind, availableFrom, tags, extras = extras) }
                 override fun setCompleted(id: String, completed: Boolean) = run { setCompleted(id, completed) }
                 override fun delete(id: String) = run { delete(id) }
                 override fun logTime(id: String, minutes: Long) = run { logTime(id, minutes) }
@@ -323,9 +323,9 @@ fun main() = application {
                 shared = shared,
                 unsaved = unsaved,
                 onDismissUnsaved = { unsaved.remove(it) },
-                onList = { action ->
+                onTag = { action ->
                     scope.launch {
-                        tasksAfter { applyList(action) }
+                        tasksAfter { applyTag(action) }
                         syncNow()
                     }
                 },

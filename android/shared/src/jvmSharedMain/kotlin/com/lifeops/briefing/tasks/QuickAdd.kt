@@ -29,9 +29,12 @@ data class QuickAdd(
     val repeat: QuickRepeat? = null,
     /** When it can be started, from "from friday"; midnight when no time was typed. */
     val startAt: LocalDateTime? = null,
+    /** From "#school", in the order typed. */
+    val tags: List<String> = emptyList(),
 ) {
     val understoodSomething: Boolean
-        get() = minutes != null || deadline != null || priority != null || repeat != null || startAt != null
+        get() = minutes != null || deadline != null || priority != null || repeat != null || startAt != null ||
+            tags.isNotEmpty()
 
     /** "2 h · From Mon Dec 28 · Due Fri Jan 1, 11:59 PM · High · Every week"; empty when there is nothing to say. */
     fun summary(): String = listOfNotNull(
@@ -43,9 +46,11 @@ data class QuickAdd(
             (if (it.every == 1) "Every ${it.unit}" else "Every ${it.every} ${it.unit}s") +
                 (if (it.afterDone) " after done" else "")
         },
+        tags.takeIf { it.isNotEmpty() }?.joinToString(" ") { "#$it" },
     ).joinToString(" · ")
 }
 
+private val TAG = Regex("#\\p{L}[\\p{L}\\p{N}_-]{0,59}")
 private val DUE = DateTimeFormatter.ofPattern("EEE MMM d, h:mm a", Locale.US)
 private val START = DateTimeFormatter.ofPattern("EEE MMM d", Locale.US)
 private val END_OF_DAY = LocalTime.of(23, 59)
@@ -63,8 +68,8 @@ private fun durationLabel(minutes: Long): String = when {
 
 /**
  * Reads "essay 2h @friday !high every week from monday". Plain words count only at the end of
- * the line, so "Buy 2 tickets for Friday Night Lights" stays a title; "@..." and
- * "!high" count anywhere. Text in double quotes is never read, and whatever is
+ * the line, so "Buy 2 tickets for Friday Night Lights" stays a title; "@...",
+ * "!high" and "#school" count anywhere. Text in double quotes is never read, and whatever is
  * not understood stays in the title. A line that would leave no title is all title.
  */
 fun parseQuickAdd(line: String, now: LocalDateTime): QuickAdd {
@@ -84,8 +89,18 @@ fun parseQuickAdd(line: String, now: LocalDateTime): QuickAdd {
         return true
     }
 
+    // A tag starts with a letter, so "problem set #3" stays as it is.
+    val tags = mutableListOf<String>()
+    words.forEachIndexed { i, word ->
+        if (TAG.matches(word)) {
+            tags += tokens[i].value.drop(1)
+            used[i] = true
+        }
+    }
+
     var end = tokens.size
     while (end > 0) {
+        if (used[end - 1]) { end--; continue }
         val start = (maxOf(0, end - LONGEST_PHRASE) until end).firstOrNull { take(it, end) } ?: break
         end = start
     }
@@ -108,7 +123,16 @@ fun parseQuickAdd(line: String, now: LocalDateTime): QuickAdd {
         previous = i
     }
     val deadline = found.deadline()
-    return QuickAdd(title.toString(), found.minutes, deadline, found.priority, found.repeat, found.startAt)
+    return QuickAdd(title.toString(), found.minutes, deadline, found.priority, found.repeat, found.startAt,
+        tags.distinctBy { it.lowercase() })
+}
+
+/** [line] without its "#tags", and those tags; for a name that is read no further. */
+fun takeTags(line: String): Pair<String, List<String>> {
+    val words = line.trim().split(' ')
+    val (tags, rest) = words.partition { TAG.matches(it) }
+    val name = rest.filter { it.isNotEmpty() }.joinToString(" ")
+    return if (tags.isEmpty() || name.isEmpty()) line.trim() to emptyList() else name to tags.map { it.drop(1) }
 }
 
 private class Day(val date: LocalDate, val weekday: Boolean = false)

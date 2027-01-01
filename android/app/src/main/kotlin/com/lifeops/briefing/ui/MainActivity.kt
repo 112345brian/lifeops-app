@@ -1,9 +1,9 @@
 package com.lifeops.briefing.ui
 
-import com.lifeops.briefing.lists.ListAction
-import com.lifeops.briefing.lists.cleanListName
+import com.lifeops.briefing.tags.TagAction
+import com.lifeops.briefing.tags.cleanTag
 import androidx.compose.runtime.CompositionLocalProvider
-import com.lifeops.briefing.ui.LocalTaskLists
+import com.lifeops.briefing.ui.LocalTags
 import com.lifeops.briefing.scheduling.Limit
 import com.lifeops.briefing.LifeOpsComputeWorker
 import kotlinx.coroutines.withContext
@@ -176,17 +176,17 @@ private fun LifeOpsApp(open: String?) {
     val view = TaskView.of(viewKey)
     val onView = { chosen: TaskView -> viewKey = chosen.key }
 
-    val lists = rememberPhoneLists()
-    var editingLists by rememberSaveable { mutableStateOf(false) }
-    CompositionLocalProvider(LocalTaskLists provides lists.lists) {
-    if (editingLists) lists.Dialog({ action ->
-        // The page on show follows its list.
+    val tags = rememberPhoneTags()
+    var editingTags by rememberSaveable { mutableStateOf(false) }
+    CompositionLocalProvider(LocalTags provides tags.tags) {
+    if (editingTags) tags.Dialog({ action ->
+        // The page on show follows its tag.
         val shown = (view as? TaskView.Named)?.name
-        if (action is ListAction.Change && action.name == shown) {
-            viewKey = TaskView.Named(cleanListName(action.newName) ?: action.name).key
+        if (action is TagAction.Change && action.name == shown) {
+            viewKey = TaskView.Named(cleanTag(action.newName) ?: action.name).key
         }
-        if (action is ListAction.Delete && action.name == shown) viewKey = TaskView.All.key
-    }) { editingLists = false }
+        if (action is TagAction.Delete && action.name == shown) viewKey = TaskView.All.key
+    }) { editingTags = false }
     Scaffold(
         bottomBar = { LifeOpsBottomBar(navController) { viewKey = TaskView.All.key } },
         snackbarHost = { AddedBar() },
@@ -220,12 +220,12 @@ private fun LifeOpsApp(open: String?) {
             }
             composable("task/{taskId}", arguments = listOf(navArgument("taskId") { type = NavType.StringType })) { entry ->
                 LocalTasksScreen(open = entry.arguments?.getString("taskId"), onOpenLimit = openLimit, view = view, onView = onView,
-                    onEditLists = { editingLists = true })
+                    onEditTags = { editingTags = true })
             }
             composable(TopLevelDestination.TASKS.route) {
                 Box(Modifier.fillMaxSize()) {
                     LocalTasksScreen(onOpenLimit = openLimit, view = view, onView = onView,
-                        onEditLists = { editingLists = true })
+                        onEditTags = { editingTags = true })
                     // Centred above the screen's own add button.
                     MicButton(Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 84.dp))
                 }

@@ -1,5 +1,12 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.tags.decodeTags
+import com.lifeops.briefing.tags.encodeTags
+import com.lifeops.briefing.tags.tagMinutes
+import com.lifeops.briefing.tags.tagPriority
+import com.lifeops.briefing.ui.LocalTags
+import com.lifeops.briefing.ui.TagChips
+import com.lifeops.briefing.ui.TagPick
 import android.content.Context
 import androidx.compose.foundation.horizontalScroll
 import com.lifeops.briefing.availability.dependencyIds
@@ -107,8 +114,8 @@ fun TaskEditor(
     /** Earlier tasks, to suggest a kind and fill in an estimate the user has not typed. */
     past: List<PastTask> = emptyList(),
     onBadInput: (String) -> Unit,
-    /** Lists already in use, to pick from. */
-    lists: List<String> = emptyList(),
+    /** Tags already in use, to pick from. */
+    tagNames: List<String> = emptyList(),
     /** Set when the form is a screen of its own: it gets a close button, and its
      * fields scroll between that and the button that saves. */
     onClose: (() -> Unit)? = null,
@@ -118,7 +125,7 @@ fun TaskEditor(
     spark: (() -> Unit)? = null,
     /** Whether a new task can be sent to be broken down. */
     canBreakDown: Boolean = false,
-    /** For a new task: the one it waits for. It starts in the same list and hours. */
+    /** For a new task: the one it waits for. It starts with the same tags and hours. */
     follows: OwnedTaskEntity? = null,
     /** Every task, to choose what this one waits for. */
     tasks: List<OwnedTaskEntity> = emptyList(),
@@ -158,7 +165,6 @@ fun TaskEditor(
     var ignorePicked by rememberSaveable(taskId) { mutableStateOf<Boolean?>(null) }
     var startPicked by rememberSaveable(taskId) { mutableStateOf<NextStart?>(null) }
     var dueCleared by rememberSaveable(taskId) { mutableStateOf(false) }
-    var newList by rememberSaveable(taskId) { mutableStateOf(false) }
     var pickingDuration by rememberSaveable { mutableStateOf(false) }
     var title by rememberSaveable(taskId) { mutableStateOf(task?.title ?: initialText.orEmpty()) }
     var asTyped by rememberSaveable(taskId) { mutableStateOf(false) }
@@ -182,7 +188,9 @@ fun TaskEditor(
         }?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it.earliestStartEpochMillis), zone) })
     }
     var fromCleared by rememberSaveable(taskId) { mutableStateOf(false) }
-    var listName by rememberSaveable(taskId) { mutableStateOf((task ?: follows)?.listName.orEmpty()) }
+    var tagPick by rememberSaveable(taskId, stateSaver = TagPickSaver) { mutableStateOf(TagPick()) }
+    val heldTags = remember(taskId) { startingTags(task, follows) }
+    val knownTags = LocalTags.current
     val planning = rememberPlanningHours()
     val sets = planning.sets
     // Null until picked: the named hours may arrive after the form does.
@@ -208,15 +216,21 @@ fun TaskEditor(
         null
     }
     val read = found.takeUnless { asTyped }
+    val tags = tagPick.applied(heldTags, read?.tags.orEmpty(), tagNames)
+    // What the tags would give a new task, shown until something is picked.
+    val tagLength = if (task == null) tagMinutes(tags, knownTags) else null
     val guess = if (typedKind == null) suggestKind(read?.title ?: title, past) else null
     val kind = typedKind ?: guess?.kind.orEmpty()
     val wanted = read?.title ?: title
     val learned = remember(wanted, kind, past) {
         if (task == null) suggestDuration(wanted, kind, past) else learnedEstimate(kind, past)
     }
-    val minutes = pickedMinutes ?: read?.minutes?.toString() ?: "${startingMinutes(task, kind, learned.millis)}"
+    val minutes = pickedMinutes ?: read?.minutes?.toString()
+        ?: "${tagLength ?: startingMinutes(task, kind, learned.millis)}"
     val opens = from ?: read?.startAt?.takeUnless { fromCleared }
     val priority = pickedPriority ?: read?.priority ?: 0
+    val shownPriority = pickedPriority ?: read?.priority
+        ?: (if (task == null) tagPriority(tags, knownTags) else null) ?: 0
     val repeat = if (repeatPicked) pickedRepeat else {
         read?.repeat?.let { Recurrence.parse(it.toJson(read.deadline)) }
     }
@@ -255,14 +269,14 @@ fun TaskEditor(
     // Everything that can be typed or picked, as text, to tell whether closing would lose anything.
     val entered = listOf(
         title, pickedMinutes, typedKind, pickedDeadline, dueCleared, pickedPriority, pickedRepeat?.toJson(), from,
-        fromCleared, listName, pickedHours, block, details, pickedBefore, pickedAfter, waitsPicked, autoPicked,
+        fromCleared, tagPick, pickedHours, block, details, pickedBefore, pickedAfter, waitsPicked, autoPicked,
         fixedPins, ignorePicked, startPicked, asEvent, event,
     ).joinToString("\u0001")
     val untouched = rememberSaveable(taskId) { entered }
     val guard = LocalCloseGuard.current
     SideEffect { guard?.dirty = entered != untouched }
     val offers = if (task != null) emptyList() else {
-        val filled = Filled(listName, details.location.orEmpty(), hours, deadline != null)
+        val filled = Filled(tags, details.location.orEmpty(), hours, deadline != null)
         val length = minutes.toLongOrNull() ?: 0
         remember(wanted, past, length, filled, sets) {
             suggestDetails(wanted, past, length, filled, sets, LocalDateTime.now(), zone)
@@ -298,10 +312,11 @@ fun TaskEditor(
             is Opens.At -> choice.time
         }
         val options = TaskOptions(
-            availableFrom = starts?.atZone(zone)?.toInstant()?.toEpochMilli(), listName = listName, hours = hours,
+            availableFrom = starts?.atZone(zone)?.toInstant()?.toEpochMilli(), tags = tags, hours = hours,
             wholeBlock = block == 0L, dropIfMissed = draft.dropIfMissed, pins = lockTo,
             minimumBlockMillis = minimumBlockMillis(block, task),
             details = buffered,
+            priorityPicked = task == null && (pickedPriority ?: read?.priority) == 0,
         )
         // Nothing is cleared here: the caller closes the form once the save has worked.
         return TaskDraft(read?.title ?: title, estimate, due, priority, rule, kind, guessed, options,
@@ -383,6 +398,7 @@ fun TaskEditor(
                         val start = LocalDateTime.ofInstant(it.start, zone)
                         event = EventDraft(start, start.plusMinutes(minutes.toLongOrNull()?.coerceAtLeast(1) ?: 60))
                     }
+                    event = event.copy(tags = tags)
                     asEvent = true
                 }.takeIf { writable.isNotEmpty() },
                 autoIgnore = ignored.takeIf { repeat != null || task.dropIfMissed },
@@ -418,7 +434,10 @@ fun TaskEditor(
         }
         Column(if (onClose == null) Modifier else Modifier.weight(1f).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (writable.isNotEmpty() && (task == null || asEvent)) KindSwitch(asEvent) { asEvent = it }
+        if (writable.isNotEmpty() && (task == null || asEvent)) KindSwitch(asEvent) {
+            asEvent = it
+            if (it) event = event.tagged(tags, knownTags)
+        }
         if (asEvent) {
             FormCard {
                 EventFields(event, writable,
@@ -428,17 +447,7 @@ fun TaskEditor(
                     label = { Text("Location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
         } else {
-        FormCard {
-            FieldRow("List") {
-                Pick(listName.ifBlank { "None" },
-                    listOf("" to "None") + lists.map { it to it } + (NEW to "New list")) {
-                    newList = it == NEW
-                    listName = if (it == NEW) "" else it
-                }
-            }
-            if (newList) OutlinedTextField(listName, { listName = it }, label = { Text("New list") },
-                singleLine = true, modifier = Modifier.fillMaxWidth())
-        }
+        FormCard { TagChips(tags, tagNames) { tag, on -> tagPick = tagPick.toggled(tag, on) } }
 
         FormCard {
             SwitchRow("Auto-schedule", auto, ::toggleAuto)
@@ -473,12 +482,12 @@ fun TaskEditor(
                 }
                 spark?.let { AskTotal(it) }
             }
-            learned.why?.takeIf { pickedMinutes == null && read?.minutes == null && (task == null || kind != task.kind.orEmpty()) }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            learned.why?.takeIf { pickedMinutes == null && read?.minutes == null && tagLength == null && (task == null || kind != task.kind.orEmpty()) }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             FieldRow("during") { HourWheel(sets, hours, { pickedHours = it }) }
             }
             FieldRow("Priority") {
                 ReadTint(pickedPriority == null && read?.priority != null) {
-                    Pick(PRIORITIES.firstOrNull { it.first == priority }?.second ?: "Normal", PRIORITIES) { pickedPriority = it }
+                    Pick(PRIORITIES.firstOrNull { it.first == shownPriority }?.second ?: "Normal", PRIORITIES) { pickedPriority = it }
                 }
             }
             FieldRow("Due by") {
@@ -497,7 +506,7 @@ fun TaskEditor(
         }
         SuggestionChips(offers, breakDown, { breakDown = it }) { offer ->
             when (offer.field) {
-                Field.LIST -> listName = offer.value
+                Field.TAG -> tagPick = tagPick.toggled(offer.value, true)
                 Field.PLACE -> details = details.copy(location = offer.value)
                 Field.HOURS -> pickedHours = offer.value
                 Field.DUE -> pickedDeadline = LocalDateTime.parse(offer.value)
@@ -699,7 +708,13 @@ private suspend fun saveAndMark(
     TaskCompletion.set(context, db, task.id, !task.completed)
 }
 
-private const val NEW = "\u0001new"
+/** The tags a form opens with: the task's, or those of the one a new task follows. */
+private fun startingTags(task: OwnedTaskEntity?, follows: OwnedTaskEntity?): List<String> = (task ?: follows)?.tags.orEmpty()
+
+private val TagPickSaver = listSaver<TagPick, String>(
+    save = { listOf(it.added, it.removed) },
+    restore = { TagPick(it[0], it[1]) },
+)
 
 /** The phone's own calendars, once the Calendar tab may use them. */
 @Composable
@@ -716,12 +731,12 @@ private fun phoneEvents(): EventSink? {
 private val EventSaver = listSaver<EventDraft, Any>(
     save = {
         listOf(it.start.toString(), it.end.toString(), it.allDay, it.repeat.name, it.calendarId ?: -1L,
-            it.busy?.toString().orEmpty(), it.travelBefore, it.travelAfter)
+            it.busy?.toString().orEmpty(), it.travelBefore, it.travelAfter, encodeTags(it.tags).orEmpty())
     },
     restore = {
         EventDraft(LocalDateTime.parse(it[0] as String), LocalDateTime.parse(it[1] as String), it[2] as Boolean,
             Repeat.valueOf(it[3] as String), (it[4] as Long).takeIf { id -> id >= 0 },
-            (it[5] as String).toBooleanStrictOrNull(), it[6] as Int, it[7] as Int)
+            (it[5] as String).toBooleanStrictOrNull(), it[6] as Int, it[7] as Int, decodeTags(it[8] as String))
     },
 )
 
@@ -762,7 +777,7 @@ internal fun openedForm(task: OwnedTaskEntity, zone: ZoneId): OpenedForm {
         task, task.title, startingMinutes(task, kind, 0) * 60_000,
         deadline?.atZone(zone)?.toInstant()?.toEpochMilli(), task.priority, rule, kind, task.estimateGuessed,
         TaskOptions(
-            availableFrom = from, listName = task.listName.orEmpty(), hours = task.hoursSpec.orEmpty(),
+            availableFrom = from, tags = task.tags, hours = task.hoursSpec.orEmpty(),
             wholeBlock = task.wholeBlock, dropIfMissed = savedIgnore(null, rule, task.recurrenceJson, task.dropIfMissed),
             minimumBlockMillis = minimumBlockMillis(if (task.wholeBlock) 0 else blockMinutes(task), task),
             details = TaskDetails(task.notes, task.location, task.colour, task.bufferBeforeMinutes, task.bufferAfterMinutes),

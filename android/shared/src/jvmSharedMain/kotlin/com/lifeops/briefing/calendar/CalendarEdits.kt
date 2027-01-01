@@ -149,9 +149,9 @@ fun unlocked(task: SyncTask): SyncTask = task.copy(pinnedBlocksJson = "[]")
 fun keptWhereDone(task: SyncTask, span: TimeSpan): SyncTask =
     if (task.pinned.isNotEmpty()) task else task.copy(pinnedBlocksJson = encodePins(listOf(span), done = true))
 
-/** What the calendar leaves out: lists by name ("" for none), calendars by id, finished tasks. */
+/** What the calendar leaves out: tags by name ("" for untagged), calendars by id, finished tasks. */
 data class CalFilter(
-    val lists: Set<String> = emptySet(),
+    val tags: Set<String> = emptySet(),
     val calendars: Set<Long> = emptySet(),
     val showDone: Boolean = true,
 )
@@ -161,8 +161,8 @@ fun visible(items: List<CalItem>, filter: CalFilter): List<CalItem> = items.filt
     val task = item.task
     val event = item.event
     when {
-        task != null -> (task.listName ?: "") !in filter.lists && (filter.showDone || !item.done)
-        event != null -> event.calendarId !in filter.calendars
+        task != null -> task.tags.ifEmpty { listOf("") }.none { it in filter.tags } && (filter.showDone || !item.done)
+        event != null -> event.calendarId !in filter.calendars && event.tags.none { it in filter.tags }
         else -> true
     }
 }

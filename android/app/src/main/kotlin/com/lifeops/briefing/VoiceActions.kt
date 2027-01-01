@@ -1,5 +1,7 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.tags.matchTags
+import com.lifeops.briefing.data.tasteSettings
 import com.lifeops.briefing.ai.pressedTasks
 import com.lifeops.briefing.data.ownedFits
 import android.content.Context
@@ -103,7 +105,12 @@ internal class VoiceActions(
         val created = repository.create(
             task.title, minutes * 60_000, clock(), task.deadline?.atZone(zone)?.toInstant()?.toEpochMilli(),
             task.priority ?: 0, savedRule(rule, task.deadline, null, zone), kind, task.minutes == null,
-            task.startAt?.let { TaskOptions(availableFrom = it.atZone(zone).toInstant().toEpochMilli()) },
+            if (task.startAt == null && task.tags.isEmpty()) null else TaskOptions(
+                availableFrom = task.startAt?.atZone(zone)?.toInstant()?.toEpochMilli(),
+                tags = matchTags(task.tags, db.tasteSettings().keys.mapNotNull { key ->
+                    key.removePrefix("listcolour:").takeIf { it != key }
+                }),
+            ),
         )
         journal(JSONObject().put("type", "add").put("id", created.id).put("label", created.title))
         prefs().edit().putString("added", created.id).putLong("addedAt", clock()).commit()

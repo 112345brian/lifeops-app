@@ -1,6 +1,10 @@
 package com.lifeops.briefing.data
 
-import com.lifeops.briefing.lists.listsFromNames
+import com.lifeops.briefing.tags.decodeTags
+import com.lifeops.briefing.tags.encodeTags
+import com.lifeops.briefing.tags.tagsFromNames
+import androidx.room.TypeConverter
+import androidx.room.TypeConverters
 import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
@@ -57,6 +61,7 @@ import com.lifeops.briefing.scheduling.weekChange
  *   one.
  * - v10: adds a task's notes, location, colour and buffers.
  * - v13: gives every list a task names its own colour, see [MIGRATION_12_13].
+ * - v14: turns a task's list into its first tag, see [MIGRATION_13_14].
  */
 @Database(
     entities = [
@@ -64,9 +69,10 @@ import com.lifeops.briefing.scheduling.weekChange
         BlockedDayEntity::class, ChoreCycleStateEntity::class, OwnedTaskEntity::class,
         HourSettingEntity::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = false,
 )
+@TypeConverters(TagConverter::class)
 abstract class LifeOpsDatabase : RoomDatabase() {
     abstract fun routineDao(): RoutineDao
     abstract fun historyEventDao(): HistoryEventDao
@@ -214,7 +220,7 @@ abstract class LifeOpsDatabase : RoomDatabase() {
 
         /** v12 -> v13: lists become things of their own. Every name a task is filed
          * under, or that has default hours, gets a colour among the synced settings;
-         * see [com.lifeops.briefing.lists]. No table changes and nothing is removed. */
+         * see [com.lifeops.briefing.tags]. No table changes and nothing is removed. */
         val MIGRATION_12_13: Migration = object : Migration(12, 13) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 val stored = mutableMapOf<String, String>()
@@ -226,7 +232,7 @@ abstract class LifeOpsDatabase : RoomDatabase() {
                     while (it.moveToNext()) names += it.getString(0)
                 }
                 // Stamped as old as can be, so that a choice made on any device wins.
-                listsFromNames(stored, names).forEach { (key, value) ->
+                tagsFromNames(stored, names).forEach { (key, value) ->
                     db.execSQL(
                         "INSERT OR IGNORE INTO `hour_settings` (`key`, `value`, `changedAt`) VALUES (?, ?, 1)",
                         arrayOf<Any>(key, value),
@@ -235,10 +241,52 @@ abstract class LifeOpsDatabase : RoomDatabase() {
             }
         }
 
+        /** v13 -> v14: a task has tags instead of one list. Its list is its first
+         * tag; the list's colour and hours are the settings the tag reads, so they
+         * stay as they are. The table is made again, SQLite here having no way to
+         * rename or drop a column. */
+        val MIGRATION_13_14: Migration = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val kept = listOf(
+                    "id", "title", "estimatedDurationMillis", "completedDurationMillis", "earliestStartEpochMillis",
+                    "deadlineEpochMillis", "priority", "completed", "splittable", "minimumBlockMillis",
+                    "dependenciesJson", "pinnedBlocksJson", "recurrenceJson", "sourceProvider", "sourceId", "sourceJson",
+                    "spentJson", "partsJson", "kind", "estimateGuessed", "shape", "itemsJson", "claudeMillis",
+                    "claudeWhy", "sheet", "hoursSpec", "wholeBlock", "dropIfMissed", "notes", "location", "colour",
+                    "bufferBeforeMinutes", "bufferAfterMinutes", "placedAfter",
+                ).joinToString(", ") { "`$it`" }
+                db.execSQL(
+                    "CREATE TABLE `owned_tasks_new` (" +
+                        "`id` TEXT NOT NULL, `title` TEXT NOT NULL, `estimatedDurationMillis` INTEGER NOT NULL, " +
+                        "`completedDurationMillis` INTEGER NOT NULL, `earliestStartEpochMillis` INTEGER NOT NULL, " +
+                        "`deadlineEpochMillis` INTEGER, `priority` INTEGER NOT NULL, `completed` INTEGER NOT NULL, " +
+                        "`splittable` INTEGER NOT NULL, `minimumBlockMillis` INTEGER NOT NULL, " +
+                        "`dependenciesJson` TEXT NOT NULL, `pinnedBlocksJson` TEXT NOT NULL, `recurrenceJson` TEXT, " +
+                        "`sourceProvider` TEXT, `sourceId` TEXT, `sourceJson` TEXT, " +
+                        "`spentJson` TEXT NOT NULL DEFAULT '{}', `partsJson` TEXT NOT NULL DEFAULT '{}', `kind` TEXT, " +
+                        "`estimateGuessed` INTEGER NOT NULL DEFAULT 0, `shape` TEXT, " +
+                        "`itemsJson` TEXT NOT NULL DEFAULT '{}', `claudeMillis` INTEGER NOT NULL DEFAULT 0, " +
+                        "`claudeWhy` TEXT, `sheet` TEXT, `tags` TEXT NOT NULL DEFAULT '', " +
+                        "`prioritySource` INTEGER NOT NULL DEFAULT 0, `hoursSpec` TEXT, " +
+                        "`wholeBlock` INTEGER NOT NULL DEFAULT 0, `dropIfMissed` INTEGER NOT NULL DEFAULT 0, " +
+                        "`notes` TEXT, `location` TEXT, `colour` TEXT, " +
+                        "`bufferBeforeMinutes` INTEGER NOT NULL DEFAULT 0, " +
+                        "`bufferAfterMinutes` INTEGER NOT NULL DEFAULT 0, `placedAfter` TEXT, PRIMARY KEY(`id`))"
+                )
+                db.execSQL(
+                    "INSERT INTO `owned_tasks_new` ($kept, `tags`) " +
+                        "SELECT $kept, trim(replace(replace(ifnull(`listName`, ''), char(10), ' '), char(13), ' ')) " +
+                        "FROM `owned_tasks`"
+                )
+                db.execSQL("DROP TABLE `owned_tasks`")
+                db.execSQL("ALTER TABLE `owned_tasks_new` RENAME TO `owned_tasks`")
+            }
+        }
+
         /** Every step, oldest first; the upgrade tests open with this same list. */
         val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
             MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
-            MIGRATION_11_12, MIGRATION_12_13)
+            MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
 
         @Volatile
         private var instance: LifeOpsDatabase? = null
@@ -260,4 +308,13 @@ abstract class LifeOpsDatabase : RoomDatabase() {
             }
         }
     }
+}
+
+/** [OwnedTaskEntity.tags] as its column holds them, one to a line. */
+class TagConverter {
+    @TypeConverter
+    fun toText(tags: List<String>): String = encodeTags(tags).orEmpty()
+
+    @TypeConverter
+    fun fromText(text: String): List<String> = decodeTags(text)
 }

@@ -8,6 +8,6 @@ import java.time.Instant
  * [after] the open tasks it waits for. */
 fun SyncTask.toDue(deadline: Instant, after: List<String>) = Due(
     id, Duration.ofMillis(remainingDurationMillis), deadline, Instant.ofEpochMilli(earliestStartEpochMillis), priority,
-    hoursSpec, Duration.ofMillis(minimumBlockMillis), wholeBlock, listName,
+    hoursSpec, Duration.ofMillis(minimumBlockMillis), wholeBlock, tags,
     Duration.ofMinutes(bufferBeforeMinutes.toLong()), Duration.ofMinutes(bufferAfterMinutes.toLong()), after,
 )

@@ -1,5 +1,12 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.tags.TagInfo
+import com.lifeops.briefing.tags.tagMinutes
+import com.lifeops.briefing.tags.tagPriority
+import com.lifeops.briefing.ui.LocalTags
+import com.lifeops.briefing.ui.tagged
+import com.lifeops.briefing.ui.TagChips
+import com.lifeops.briefing.ui.TagPick
 import com.lifeops.briefing.availability.dependencyIds
 import com.lifeops.briefing.ui.AskTotal
 import com.lifeops.briefing.ui.CloseButton
@@ -136,7 +143,7 @@ data class TaskFormResult(
     val recurrenceJson: String?,
     /** Null: left alone. */
     val availableFrom: String?,
-    val listName: String,
+    val tags: List<String>,
     val extras: TaskExtras,
 )
 
@@ -147,8 +154,8 @@ internal fun TaskForm(
     task: SyncTask?,
     past: List<PastTask>,
     sets: HourSets,
-    /** Lists already in use, to pick from. */
-    lists: List<String>,
+    /** Tags already in use, to pick from. */
+    tagNames: List<String>,
     onClose: () -> Unit,
     /** An existing task's state and actions, above its fields. */
     panel: (@Composable () -> Unit)? = null,
@@ -158,7 +165,7 @@ internal fun TaskForm(
     scheduled: (String) -> List<TimeSpan> = { emptyList() },
     /** Whether a new task can be sent to be broken down. */
     canBreakDown: Boolean = false,
-    /** For a new task: the one it waits for. It starts in the same list and hours. */
+    /** For a new task: the one it waits for. It starts with the same tags and hours. */
     follows: SyncTask? = null,
     /** Every task, to choose what this one waits for. */
     tasks: List<SyncTask> = emptyList(),
@@ -188,7 +195,6 @@ internal fun TaskForm(
     var fixedPins by remember { mutableStateOf(at?.let { encodePins(listOf(it)) }) }
     var ignorePicked by remember { mutableStateOf<Boolean?>(null) }
     var startPicked by remember { mutableStateOf<NextStart?>(null) }
-    var newList by remember { mutableStateOf(false) }
     var pickingDuration by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf(task?.title.orEmpty()) }
     var asTyped by remember { mutableStateOf(false) }
@@ -209,7 +215,9 @@ internal fun TaskForm(
     }
     var from by remember { mutableStateOf(task?.earliestStartEpochMillis?.takeIf { shownFrom.isNotEmpty() }?.let(::local)) }
     var fromCleared by remember { mutableStateOf(false) }
-    var listName by remember { mutableStateOf((task ?: follows)?.listName.orEmpty()) }
+    var tagPick by remember { mutableStateOf(TagPick()) }
+    val heldTags = remember { (task ?: follows)?.tags.orEmpty() }
+    val knownTags = LocalTags.current
     // The stored form, so that several sets keep apart.
     var hours by remember { mutableStateOf((task ?: follows)?.hoursSpec.orEmpty()) }
     var block by remember {
@@ -227,6 +235,9 @@ internal fun TaskForm(
     // A new task's line is read; a picked field wins over it.
     val found = if (task == null) parseQuickAdd(title, LocalDateTime.now()).takeIf { it.understoodSomething } else null
     val read = found.takeUnless { asTyped }
+    val tags = tagPick.applied(heldTags, read?.tags.orEmpty(), tagNames)
+    // What the tags would give a new task, shown until something is picked.
+    val tagLength = if (task == null) tagMinutes(tags, knownTags) else null
     val guess = if (typedKind == null) suggestKind(read?.title ?: title, past) else null
     val kind = typedKind ?: guess?.kind.orEmpty()
     val wanted = read?.title ?: title
@@ -235,6 +246,8 @@ internal fun TaskForm(
     }
     val minutes = pickedMinutes ?: read?.minutes
     val priority = pickedPriority ?: read?.priority ?: 0
+    val shownPriority = pickedPriority ?: read?.priority
+        ?: (if (task == null) tagPriority(tags, knownTags) else null) ?: 0
     val opens = from ?: read?.startAt?.takeUnless { fromCleared }
     val readRepeat = read?.repeat?.toJson(read.deadline)
     val repeat = if (repeatPicked) pickedRepeat else pickedRepeat ?: Recurrence.parse(readRepeat)
@@ -266,15 +279,15 @@ internal fun TaskForm(
     // Everything that can be typed or picked, to tell whether closing would lose anything.
     val entered = listOf(
         title, pickedMinutes, typedKind, pickedDeadline, deadlineCleared, pickedPriority, pickedRepeat, from, fromCleared,
-        listName, hours, block, details, pickedBefore, pickedAfter, waits, autoPicked, fixedPins, ignorePicked,
+        tagPick, hours, block, details, pickedBefore, pickedAfter, waits, autoPicked, fixedPins, ignorePicked,
         startPicked, asEvent, event,
     )
     val untouched = remember { entered }
     val guard = LocalCloseGuard.current
     SideEffect { guard?.dirty = entered != untouched }
     val offers = if (task != null) emptyList() else {
-        val filled = Filled(listName, details.location.orEmpty(), hours, deadline != null || deadlineCleared)
-        val length = minutes ?: (learned.millis / 60_000)
+        val filled = Filled(tags, details.location.orEmpty(), hours, deadline != null || deadlineCleared)
+        val length = minutes ?: tagLength ?: (learned.millis / 60_000)
         remember(wanted, past, length, filled, sets) {
             suggestDetails(wanted, past, length, filled, sets, LocalDateTime.now(), zone)
         }.filter { canBreakDown || it.field != Field.BREAKDOWN }
@@ -299,10 +312,11 @@ internal fun TaskForm(
             details = buffered,
             waitsFor = waits,
             breakDown = breakDown && offers.any { it.field == Field.BREAKDOWN },
+            priorityPicked = task == null && (pickedPriority ?: read?.priority) == 0,
         )
         return TaskFormResult(
             read?.title ?: title, draft.minutes, deadline?.let(::dueInput).orEmpty(), priority, kind, readRepeat,
-            fromText.takeIf { !unchanged && !(task == null && it.isEmpty()) }, listName, extras,
+            fromText.takeIf { !unchanged && !(task == null && it.isEmpty()) }, tags, extras,
         )
     }
 
@@ -368,6 +382,7 @@ internal fun TaskForm(
                         val start = LocalDateTime.ofInstant(it.start, zone)
                         event = EventDraft(start, start.plusMinutes(minutes?.coerceAtLeast(1) ?: 60))
                     }
+                    event = event.copy(tags = tags)
                     asEvent = true
                 }.takeIf { writable.isNotEmpty() },
                 autoIgnore = ignored.takeIf { repeat != null || task.dropIfMissed },
@@ -392,7 +407,10 @@ internal fun TaskForm(
                 modifier = Modifier.weight(1f).focusRequester(titleFocus))
         }
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (writable.isNotEmpty() && (task == null || asEvent)) KindSwitch(asEvent) { asEvent = it }
+            if (writable.isNotEmpty() && (task == null || asEvent)) KindSwitch(asEvent) {
+                asEvent = it
+                if (it) event = event.tagged(tags, knownTags)
+            }
             if (asEvent) {
                 FormCard {
                     EventFields(event, writable,
@@ -403,17 +421,7 @@ internal fun TaskForm(
                 }
             } else {
             val basics: @Composable () -> Unit = {
-            FormCard {
-                FieldRow("List") {
-                    Pick(listName.ifBlank { "None" },
-                        listOf("" to "None") + lists.map { it to it } + (NEW to "New list")) {
-                        newList = it == NEW
-                        listName = if (it == NEW) "" else it
-                    }
-                }
-                if (newList) OutlinedTextField(listName, { listName = it }, label = { Text("New list") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth())
-            }
+            FormCard { TagChips(tags, tagNames) { tag, on -> tagPick = tagPick.toggled(tag, on) } }
 
             FormCard {
                 SwitchRow("Auto-schedule", auto, ::toggleAuto)
@@ -446,17 +454,17 @@ internal fun TaskForm(
                 FieldRow("I need") {
                     ReadTint(pickedMinutes == null && read?.minutes != null) {
                         TextButton(onClick = { pickingDuration = true }) {
-                            Text(durationWords((minutes?.takeIf { it > 0 } ?: (learned.millis / 60_000)) * 60_000))
+                            Text(durationWords((minutes?.takeIf { it > 0 } ?: tagLength ?: (learned.millis / 60_000)) * 60_000))
                         }
                     }
                     spark?.let { AskTotal(it) }
                 }
-                learned.why?.takeIf { pickedMinutes == null && read?.minutes == null }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                learned.why?.takeIf { pickedMinutes == null && read?.minutes == null && tagLength == null }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 FieldRow("during") { HourWheel(sets, hours, { hours = it }) }
                 }
                 FieldRow("Priority") {
                     ReadTint(pickedPriority == null && read?.priority != null) {
-                        Pick(PRIORITIES.first { it.first == priority.coerceIn(-1, 2) }.second, PRIORITIES) { pickedPriority = it }
+                        Pick(PRIORITIES.first { it.first == shownPriority.coerceIn(-1, 2) }.second, PRIORITIES) { pickedPriority = it }
                     }
                 }
                 FieldRow("Due by") {
@@ -477,7 +485,7 @@ internal fun TaskForm(
             }
             SuggestionChips(offers, breakDown, { breakDown = it }) { offer ->
                 when (offer.field) {
-                    Field.LIST -> listName = offer.value
+                    Field.TAG -> tagPick = tagPick.toggled(offer.value, true)
                     Field.PLACE -> details = details.copy(location = offer.value)
                     Field.HOURS -> hours = offer.value
                     Field.DUE -> pickedDeadline = LocalDateTime.parse(offer.value)
@@ -612,7 +620,6 @@ internal fun TaskForm(
     }
 }
 
-private const val NEW = "\u0001new"
 
 @Composable
 private fun FormCard(content: @Composable ColumnScope.() -> Unit) {

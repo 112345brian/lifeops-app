@@ -1,5 +1,6 @@
 package com.lifeops.briefing.data
 
+import com.lifeops.briefing.tags.cleanTag
 import com.lifeops.briefing.tasks.parseDueAt
 import com.lifeops.briefing.tasks.flowSavvyOrigin
 import androidx.room.withTransaction
@@ -130,7 +131,7 @@ suspend fun importFromFlowSavvy(
                 } * 60_000L,
                 wholeBlock = there.fixed != null || there.block >= minutes,
                 pinnedBlocksJson = there.fixed?.let { encodePins(listOf(it)) } ?: "[]",
-                listName = there.listName,
+                tags = listOfNotNull(there.listName),
                 hoursSpec = there.hours,
                 id = "$FLOWSAVVY_SOURCE:$id", title = title,
                 estimatedDurationMillis = minutes * 60_000L,
@@ -281,7 +282,7 @@ private fun OwnedTaskEntity.filledFrom(there: RemoteTask, source: JSONObject, no
                 val minutes = (task.estimatedDurationMillis / 60_000).toInt().coerceAtLeast(1)
                 task.copy(minimumBlockMillis = minOf(there.block, minutes) * 60_000L, wholeBlock = there.block >= minutes)
             }
-            field == "list" && task.listName == null -> task.copy(listName = there.listName)
+            field == "list" && task.tags.isEmpty() -> task.copy(tags = listOfNotNull(there.listName))
             field == "hours" && task.hoursSpec == null -> task.copy(hoursSpec = there.hours)
             field == "from" && task.earliestStartEpochMillis <= now -> task.copy(earliestStartEpochMillis = there.from!!)
             field == "due" && task.deadlineEpochMillis == null -> task.copy(deadlineEpochMillis = there.due)
@@ -434,7 +435,7 @@ fun flowSavvyListNames(answer: JSONObject): Map<String, String> {
     return (0 until array.length()).mapNotNull { array.optJSONObject(it) }.mapNotNull {
         val id = it.text("id") ?: return@mapNotNull null
         val name = it.text("title") ?: it.text("name") ?: return@mapNotNull null
-        id to name.take(60)
+        id to (cleanTag(name) ?: return@mapNotNull null)
     }.toMap()
 }
 

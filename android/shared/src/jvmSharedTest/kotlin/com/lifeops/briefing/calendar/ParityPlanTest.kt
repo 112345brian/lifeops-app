@@ -38,7 +38,7 @@ class ParityPlanTest {
     ) = SyncTask(
         id, id, minutes * 60_000, earliestStartEpochMillis = earliest.toEpochMilli(),
         deadlineEpochMillis = deadline?.toEpochMilli(), recurrenceJson = recurrence, priority = priority,
-        listName = list, dependenciesJson = dependencies,
+        tags = listOfNotNull(list), dependenciesJson = dependencies,
     )
 
     private fun plan(tasks: List<SyncTask>, at: Instant = now, h: WorkHours = hours) =

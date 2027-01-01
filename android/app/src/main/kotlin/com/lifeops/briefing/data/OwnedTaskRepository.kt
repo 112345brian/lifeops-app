@@ -23,6 +23,10 @@ import com.lifeops.briefing.logJson
 import com.lifeops.briefing.partMarks
 import com.lifeops.briefing.partsJson
 import com.lifeops.briefing.unbreak
+import com.lifeops.briefing.tags.PRIORITY_PICKED
+import com.lifeops.briefing.tags.cleanTags
+import com.lifeops.briefing.tags.ownPriority
+import com.lifeops.briefing.tags.withTagDefaults
 import java.util.UUID
 import org.json.JSONArray
 
@@ -45,6 +49,8 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
             val buffer = database.hourSets().bufferMinutes
             task = task.copy(bufferBeforeMinutes = buffer, bufferAfterMinutes = buffer)
         }
+        // Normal picked outright is not for a tag to replace.
+        if (options?.priorityPicked == true) task = task.copy(prioritySource = PRIORITY_PICKED)
         database.ownedTaskDao().insert(task)
         applyLearned()
         return database.ownedTaskDao().getById(task.id) ?: task
@@ -97,23 +103,28 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
     }
 
     /** Puts what has been learned into open tasks: those whose estimate the user never
-     * gave, and those broken into steps or items. */
+     * gave, and those broken into steps or items. Then what their tags give them. */
     suspend fun applyLearned() = database.withTransaction {
         defaultEstimateMillis = database.hourSets().defaultEstimate
         val all = database.ownedTaskDao().getAll()
         val estimates = Learning(all.map { it.toSync() }).replan()
+        val stored = database.tasteSettings()
         all.forEach { task ->
-            val estimate = estimates[task.id] ?: return@forEach
-            if (estimate != task.estimatedDurationMillis) {
-                database.ownedTaskDao().update(task.copy(estimatedDurationMillis = estimate))
-            }
+            val learned = estimates[task.id]?.let { task.copy(estimatedDurationMillis = it) } ?: task
+            val given = learned.toSync().withTagDefaults(stored)
+            val next = learned.copy(
+                estimatedDurationMillis = given.estimatedDurationMillis,
+                priority = given.priority, prioritySource = given.prioritySource,
+            )
+            if (next != task) database.ownedTaskDao().update(next)
         }
     }
 
     /** A change to the steps, items or whose estimate counts, then the figures again. */
     suspend fun change(id: String, edit: (SyncTask) -> SyncTask): OwnedTaskEntity = database.withTransaction {
         val task = requireNotNull(database.ownedTaskDao().getById(id)) { "Unknown task: $id" }
-        database.ownedTaskDao().update(edit(task.toSync()).toEntity())
+        val before = task.toSync()
+        database.ownedTaskDao().update(ownPriority(before, edit(before)).toEntity())
         applyLearned()
         requireNotNull(database.ownedTaskDao().getById(id))
     }
@@ -169,12 +180,16 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
             val mine = was.saving(title, durationMillis, deadlineEpochMillis, priority, recurrence, kind, estimateGuessed, options)
             current.toSync().withChanges(untouched.toSync(), mine.toSync()).toEntity()
         }
-        database.ownedTaskDao().update(saved)
+        val owned = ownPriority(current.toSync(), saved.toSync()).toEntity()
+        database.ownedTaskDao().update(owned)
         // A total typed for a broken down task is shared out among its open items.
-        if (saved.shape == null || saved.estimatedDurationMillis == current.estimatedDurationMillis) return@withTransaction saved
+        if (saved.shape == null || saved.estimatedDurationMillis == current.estimatedDurationMillis) {
+            applyLearned()
+            return@withTransaction requireNotNull(database.ownedTaskDao().getById(id))
+        }
         val all = database.ownedTaskDao().getAll().map { it.toSync() }
         val before = current.toSync()
-        val shared = withTotal(saved.toSync(), saved.estimatedDurationMillis, Learning(all).plan(before))
+        val shared = withTotal(owned.toSync(), owned.estimatedDurationMillis, Learning(all).plan(before))
         database.ownedTaskDao().update(shared.toEntity())
         applyLearned()
         requireNotNull(database.ownedTaskDao().getById(id))
@@ -185,7 +200,7 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
         return copy(
             earliestStartEpochMillis = from ?: minOf(earliestStartEpochMillis, now),
             recurrenceJson = withLead(recurrenceJson, from, deadlineEpochMillis),
-            listName = options.listName?.trim()?.take(60)?.takeIf { it.isNotEmpty() },
+            tags = cleanTags(options.tags),
             hoursSpec = database.hourSets().spec(options.hours),
             wholeBlock = options.wholeBlock,
             dropIfMissed = options.dropIfMissed,
@@ -270,7 +285,7 @@ data class OpenedForm(
 data class TaskOptions(
     /** Null means available now. */
     val availableFrom: Long? = null,
-    val listName: String? = null,
+    val tags: List<String> = emptyList(),
     val hours: String? = null,
     val wholeBlock: Boolean = false,
     val dropIfMissed: Boolean = false,
@@ -279,4 +294,6 @@ data class TaskOptions(
     val details: TaskDetails? = null,
     /** Locked times, as SyncTask.pinnedBlocksJson; null leaves them. */
     val pins: String? = null,
+    /** The priority was chosen in the form, so no tag replaces it even when it is Normal. */
+    val priorityPicked: Boolean = false,
 )

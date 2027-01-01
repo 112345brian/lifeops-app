@@ -9,6 +9,8 @@ import com.lifeops.briefing.data.dueAt
 import com.lifeops.briefing.data.withLead
 import com.lifeops.briefing.scheduling.listGroup
 import com.lifeops.briefing.sync.SyncTask
+import com.lifeops.briefing.tags.PRIORITY_PICKED
+import com.lifeops.briefing.tags.cleanTag
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -23,17 +25,17 @@ sealed class TaskView(val key: String, val title: String) {
     data object Completed : TaskView("done", "Completed")
     data class Named(val name: String) : TaskView(LIST + name, name)
 
-    fun holds(task: SyncTask): Boolean = holds(task.listName, task.completed)
+    fun holds(task: SyncTask): Boolean = holds(task.tags, task.completed)
 
-    fun holds(listName: String?, completed: Boolean): Boolean = when (this) {
-        Inbox -> listName.isNullOrBlank()
+    fun holds(tags: List<String>, completed: Boolean): Boolean = when (this) {
+        Inbox -> tags.isEmpty()
         All -> true
         Completed -> completed
-        is Named -> listName == name
+        is Named -> name in tags
     }
 
-    /** The list a task added here goes in when none is chosen. */
-    val newList: String? get() = (this as? Named)?.name
+    /** The tag a task added here gets when none is chosen. */
+    val newTag: String? get() = (this as? Named)?.name
 
     companion object {
         private const val LIST = "list:"
@@ -46,8 +48,7 @@ sealed class TaskView(val key: String, val title: String) {
     }
 }
 
-fun listNames(tasks: List<SyncTask>): List<String> =
-    tasks.mapNotNull { it.listName?.takeIf(String::isNotBlank) }.distinct().sorted()
+fun tagNames(tasks: List<SyncTask>): List<String> = tasks.flatMap { it.tags }.distinct().sorted()
 
 /** The due date a dragged task would take; null [due] removes it. */
 data class DueChange(val due: Long?)
@@ -80,7 +81,8 @@ fun withDueChange(
 sealed interface Bulk {
     data object Complete : Bulk
     data object Delete : Bulk
-    data class MoveTo(val list: String?) : Bulk
+    /** Adds [name] to each; null takes all their tags off. */
+    data class Tag(val name: String?) : Bulk
     data class Priority(val priority: Int) : Bulk
     /** Null removes the due date. */
     data class DueOn(val date: LocalDate?) : Bulk
@@ -90,9 +92,15 @@ sealed interface Bulk {
     /** The change to one task, or null for finishing and deleting, which have their own commands. */
     fun edit(zone: ZoneId, now: Long): ((SyncTask) -> SyncTask)? = when (this) {
         Complete, Delete -> null
-        is MoveTo -> { task -> task.copy(listName = list?.trim()?.take(60)?.takeIf { it.isNotEmpty() }) }
+        is Tag -> { task ->
+            val tag = cleanTag(name)
+            task.copy(tags = if (tag == null) emptyList() else (task.tags + tag).distinct())
+        }
         is Priority -> { task ->
-            task.copy(priority = priority, placedAfter = task.placedAfter.takeIf { priority == task.priority })
+            task.copy(
+                priority = priority, prioritySource = PRIORITY_PICKED,
+                placedAfter = task.placedAfter.takeIf { priority == task.priority },
+            )
         }
         is DueOn -> { task ->
             val time = task.deadlineEpochMillis?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime() }
@@ -129,7 +137,7 @@ fun searchTasks(tasks: List<SyncTask>, query: String): List<SyncTask> {
     val words = query.replace("\u0000", "")
     if (words.isBlank()) return emptyList()
     return tasks.filter { task ->
-        matchesSearch(words, task.title, task.listName, listOfNotNull(task.notes, task.location).joinToString("\n"))
+        matchesSearch(words, task.title, task.tags.joinToString(" ") { "#$it" }, listOfNotNull(task.notes, task.location).joinToString("\n"))
     }.sortedBy { it.completed }
 }
 

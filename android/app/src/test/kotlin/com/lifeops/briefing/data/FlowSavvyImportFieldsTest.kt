@@ -47,7 +47,7 @@ class FlowSavvyImportFieldsTest {
         assertEquals(FlowSavvyImportResult(1, 0), import(bins))
         val task = all().single()
         assertEquals(1, task.priority)
-        assertEquals("Home", task.listName)
+        assertEquals("Home", task.tags.firstOrNull())
         assertEquals("daily 09:00-17:00", db.hourSets().label(task.hoursSpec))
         assertEquals(millis("2027-01-05T08:00:00"), task.earliestStartEpochMillis)
         assertTrue(task.wholeBlock && task.dropIfMissed)
@@ -63,7 +63,7 @@ class FlowSavvyImportFieldsTest {
         val source = JSONObject(snapshot)
         db.ownedTaskDao().insertIfAbsent(listOf(OwnedTaskEntity(
             id = "flowsavvy:1", title = "Mine", estimatedDurationMillis = 45 * 60_000L, earliestStartEpochMillis = 1,
-            deadlineEpochMillis = null, listName = listName, sourceProvider = FLOWSAVVY_SOURCE, sourceId = "1",
+            deadlineEpochMillis = null, tags = listOfNotNull(listName), sourceProvider = FLOWSAVVY_SOURCE, sourceId = "1",
             sourceJson = source.toString(),
         )))
     }
@@ -73,7 +73,7 @@ class FlowSavvyImportFieldsTest {
         assertEquals(FlowSavvyImportResult(0, 0, filled = 1), import(bins))
         val task = all().single()
         assertEquals("Mine", task.title)
-        assertEquals("Chosen here", task.listName)
+        assertEquals("Chosen here", task.tags.firstOrNull())
         assertEquals(1, task.priority)
         assertEquals("daily 09:00-17:00", db.hourSets().label(task.hoursSpec))
         assertNotNull(Recurrence.parse(task.recurrenceJson))

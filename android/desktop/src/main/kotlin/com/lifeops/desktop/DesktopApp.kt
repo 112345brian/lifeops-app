@@ -1,12 +1,12 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.tags.TagAction
+import com.lifeops.briefing.tags.allTags
+import com.lifeops.briefing.tags.cleanTag
+import com.lifeops.briefing.tags.tagEdit
+import com.lifeops.briefing.ui.LocalTags
+import com.lifeops.briefing.ui.TagsDialog
 import androidx.compose.runtime.CompositionLocalProvider
-import com.lifeops.briefing.lists.ListAction
-import com.lifeops.briefing.lists.cleanListName
-import com.lifeops.briefing.lists.listEdit
-import com.lifeops.briefing.lists.taskLists
-import com.lifeops.briefing.ui.ListsDialog
-import com.lifeops.briefing.ui.LocalTaskLists
 import com.lifeops.briefing.calendar.CalEvent
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.ui.TodayCosts
@@ -159,8 +159,8 @@ fun DesktopApp(
     onNewKey: () -> Unit = {},
     /** A change to the named scheduling hours or days off. */
     onHours: (Map<String, String>) -> Unit = {},
-    /** A list made, changed or deleted; see [ListAction]. */
-    onList: (ListAction) -> Unit = {},
+    /** A tag made, changed or deleted; see [TagAction]. */
+    onTag: (TagAction) -> Unit = {},
     /** The watcher's latest suggestion, the sign's first page on Today. Nothing acts on it. */
     suggestion: String? = null,
     /** Routine windows changed here, by routine; shown until the phone's data is newer. */
@@ -195,24 +195,24 @@ fun DesktopApp(
     // Counts searches answered, so that one shows its task even on the page already open.
     var found by remember { mutableStateOf(0) }
     var view by remember { mutableStateOf<TaskView>(TaskView.All) }
-    val lists = taskLists(shared.stored, shared.tasks.map { it.listName })
-    var editingLists by remember { mutableStateOf(false) }
-    LaunchedEffect(lists) {
-        if (listEdit(ListAction.Record, shared.stored, shared.tasks).settings.isNotEmpty()) onList(ListAction.Record)
+    val tags = allTags(shared.stored, shared.tasks.flatMap { it.tags })
+    var editingTags by remember { mutableStateOf(false) }
+    LaunchedEffect(tags) {
+        if (tagEdit(TagAction.Record, shared.stored, shared.tasks).settings.isNotEmpty()) onTag(TagAction.Record)
     }
     // The set being edited in Settings, and the limit a "short" verdict sent there.
     var openHours by remember { mutableStateOf<String?>(null) }
     var showLimit by remember { mutableStateOf<Limit?>(null) }
-    CompositionLocalProvider(LocalTaskLists provides lists) {
-    if (editingLists) ListsDialog(lists, shared.tasks, shared.hourSets, { action ->
-        // The page on show follows its list.
+    CompositionLocalProvider(LocalTags provides tags) {
+    if (editingTags) TagsDialog(tags, shared.tasks, shared.hourSets, { action ->
+        // The page on show follows its tag.
         val shown = (view as? TaskView.Named)?.name
-        if (action is ListAction.Change && action.name == shown) {
-            view = TaskView.Named(cleanListName(action.newName) ?: action.name)
+        if (action is TagAction.Change && action.name == shown) {
+            view = TaskView.Named(cleanTag(action.newName) ?: action.name)
         }
-        if (action is ListAction.Delete && action.name == shown) view = TaskView.All
-        onList(action)
-    }) { editingLists = false }
+        if (action is TagAction.Delete && action.name == shown) view = TaskView.All
+        onTag(action)
+    }) { editingTags = false }
     Surface(modifier = Modifier.fillMaxSize()) {
         BoxWithConstraints {
         // A narrow window starts with the sidebar put away; crossing the width asks again.
@@ -220,7 +220,7 @@ fun DesktopApp(
         var picked by remember(narrow) { mutableStateOf<Boolean?>(null) }
         val collapsed = picked ?: narrow
         Row {
-            Sidebar(page, view, collapsed, onEditLists = { editingLists = true }, onCollapse = { picked = !collapsed },
+            Sidebar(page, view, collapsed, onEditTags = { editingTags = true }, onCollapse = { picked = !collapsed },
                 onSearch = { searching.value = true },
                 onPage = { opened = null; openHours = null; showLimit = null; onPage(it) },
                 onView = { opened = null; view = it; onPage(Page.TASKS) })
@@ -320,10 +320,10 @@ internal fun TaskSearch(
 private val SIDEBAR = 240.dp
 private val NARROW = 900.dp
 
-/** Task views and lists among the other pages. Collapsed, only what opens it and Settings. */
+/** Task views and tags among the other pages. Collapsed, only what opens it and Settings. */
 @Composable
 private fun Sidebar(
-    page: Page, view: TaskView, collapsed: Boolean, onEditLists: () -> Unit, onCollapse: () -> Unit,
+    page: Page, view: TaskView, collapsed: Boolean, onEditTags: () -> Unit, onCollapse: () -> Unit,
     onSearch: () -> Unit, onPage: (Page) -> Unit, onView: (TaskView) -> Unit,
 ) {
     val board = Modifier.fillMaxHeight().background(Signboard.Charcoal)
@@ -361,11 +361,11 @@ private fun Sidebar(
         show(TaskView.All)
         show(TaskView.Completed)
         to(Page.CALENDAR)
-        val lists = LocalTaskLists.current
-        if (lists.isNotEmpty()) Text("Lists", Modifier.padding(start = 18.dp, top = 16.dp, bottom = 4.dp),
+        val tags = LocalTags.current
+        if (tags.isNotEmpty()) Text("Tags", Modifier.padding(start = 18.dp, top = 16.dp, bottom = 4.dp),
             color = Signboard.BoardMuted, style = MaterialTheme.typography.labelMedium)
-        lists.forEach { show(TaskView.Named(it.name), it.argb) }
-        SidebarRow("Edit lists", false, onClick = onEditLists)
+        tags.forEach { show(TaskView.Named(it.name), it.argb) }
+        SidebarRow("Edit tags", false, onClick = onEditTags)
         HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Signboard.BoardLine)
         to(Page.ROUTINES)
         }

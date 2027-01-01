@@ -90,7 +90,7 @@ class TaskEditorStateTest {
     fun `an untouched form saves what it is compared with`() {
         val task = OwnedTaskEntity(
             "local:t", "Essay", 90 * 60_000L, earliestStartEpochMillis = 0, deadlineEpochMillis = 5_000_000_000_000,
-            priority = 2, kind = "essay", listName = "Course", notes = "Draft",
+            priority = 2, kind = "essay", tags = listOf("Course"), notes = "Draft",
             recurrenceJson = Recurrence(2, Recurrence.Unit.MONTH, 31).toJson(),
         )
         var saved: TaskDraft? = null
@@ -120,7 +120,7 @@ class TaskEditorStateTest {
         val host = Robolectric.buildActivity(FormHost::class.java).setup().get()
         idle()
         assertEquals(true, host.field().config.getOrNull(SemanticsProperties.Focused))
-        for (shown in listOf("Task name", "List", "I need", "during", "Due by", "Priority", "Add")) {
+        for (shown in listOf("Task name", "I need", "during", "Due by", "Priority", "Add")) {
             assertTrue(shown, host.has(shown))
         }
         val folded = listOf("Repeat", "Splittable", "Buffer before", "Location", "Waits for")

@@ -130,9 +130,9 @@ class FlowSavvyImportFixedTest {
     @Test fun aListKeepsItsDefaultHoursUnlessChosenHere() = runBlocking {
         import(filing, hours = flowSavvyHours(answer), listHours = mapOf("7" to "3"))
         val sets = db.hourSets()
-        assertEquals(sets.sets.single().id, sets.lists["Home"])
+        assertEquals(sets.sets.single().id, sets.tags["Home"])
         db.setHourSettings(mapOf("list:Home" to "any"))
         import(filing, hours = flowSavvyHours(answer), listHours = mapOf("7" to "3"))
-        assertEquals("any", db.hourSets().lists["Home"])
+        assertEquals("any", db.hourSets().tags["Home"])
     }
 }

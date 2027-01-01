@@ -8,8 +8,8 @@ import com.lifeops.briefing.ui.rangePicked
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.rememberCoroutineScope
-import com.lifeops.briefing.ui.LocalTaskLists
-import com.lifeops.briefing.ui.allListNames
+import com.lifeops.briefing.ui.LocalTags
+import com.lifeops.briefing.ui.allTagNames
 import com.lifeops.briefing.ui.colourOf
 import com.lifeops.briefing.ui.LimitLine
 import com.lifeops.briefing.ui.TaskCostRow
@@ -124,9 +124,9 @@ import java.time.format.DateTimeFormatter
 interface TaskCommands {
     /** Null [minutes]: not given, so learned. Blank [kind]: none. */
     fun add(title: String, minutes: Long?, due: String, priority: Int, kind: String, recurrenceJson: String?,
-        availableFrom: String, listName: String, extras: TaskExtras = TaskExtras())
+        availableFrom: String, tags: List<String>, extras: TaskExtras = TaskExtras())
     fun edit(id: String, title: String, minutes: Long?, due: String, priority: Int, kind: String,
-        availableFrom: String?, listName: String, extras: TaskExtras = TaskExtras())
+        availableFrom: String?, tags: List<String>, extras: TaskExtras = TaskExtras())
     fun setCompleted(id: String, completed: Boolean)
     fun delete(id: String)
     fun logTime(id: String, minutes: Long)
@@ -203,8 +203,8 @@ fun TasksPage(
     val limits by computed(tasks, hours, busy, verdicts, initial = emptyMap()) {
         syncLimits(tasks, hours, now, zone, busy, verdicts)
     }
-    val taskLists = LocalTaskLists.current
-    val lists = allListNames(tasks)
+    val knownTags = LocalTags.current
+    val tagNames = allTagNames(tasks)
     fun pick(id: String) {
         selecting = true
         picked = if (id in picked) picked - id else picked + id
@@ -240,7 +240,8 @@ fun TasksPage(
                 tone = dueTone(task.completed, task.deadlineEpochMillis, now.toEpochMilli(), fit, hours.sets.bufferDays),
                 duration = durationWords(task.remainingDurationMillis).takeIf { !task.completed },
                 rest = listOfNotNull(
-                    task.listName.takeIf { view !is TaskView.Named },
+                    task.tags.filter { it != (view as? TaskView.Named)?.name }
+                        .joinToString(" ") { "#$it" }.takeIf { it.isNotEmpty() },
                     opens?.let { "Later: opens " + shortStamp(Instant.ofEpochMilli(it), zone) },
                     waiting[task.id]?.takeIf { later }
                         ?.let { ids -> "Blocked: " + waitingWords(ids) { id -> tasks.find { it.id == id }?.title }.replaceFirstChar(Char::lowercase) },
@@ -251,7 +252,7 @@ fun TasksPage(
                 enabled = !later,
                 onToggle = { commands?.setCompleted(task.id, !task.completed) },
                 onOpen = { editing = task.id },
-                colour = colourArgb(task.colour) ?: taskLists.colourOf(task.listName),
+                colour = colourArgb(task.colour) ?: knownTags.colourOf(task.tags),
                 selecting = selecting,
                 selected = task.id in picked,
                 onSelect = { pick(task.id) },
@@ -300,7 +301,7 @@ fun TasksPage(
         finished.takeIf { showDone || allDone }.orEmpty()).forEach { order += it.id }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-        if (selecting) SelectionBar(chosen.size, lists, commands != null,
+        if (selecting) SelectionBar(chosen.size, tagNames, commands != null,
             onSelectAll = { picked = onPage.mapTo(HashSet()) { it.id } }, onBulk = { bulk(it) },
             onClose = { selecting = false; picked = emptySet() })
         // The list ends above the add button, so the button never covers a row.
@@ -355,7 +356,7 @@ fun TasksPage(
     if (adding || edited != null) {
         TaskEditorHost(
             edited, tasks, commands, hours, now, busy, timers, verdicts, limits, breakdowns, scheduled, events,
-            follows = tasks.find { it.id == after }, inList = view.newList,
+            follows = tasks.find { it.id == after }, inTag = view.newTag,
             onAddNext = { after = it; editing = null; adding = true },
             onDelete = ::choose,
             onOpenLimit = onOpenLimit,
@@ -431,7 +432,7 @@ internal fun TaskPanel(
             if (later) {
                 if (opens != null) OutlinedButton(onClick = {
                     commands?.edit(task.id, task.title, null, task.deadlineEpochMillis?.let { dueText(it) }.orEmpty(),
-                        task.priority, task.kind.orEmpty(), "", task.listName.orEmpty())
+                        task.priority, task.kind.orEmpty(), "", task.tags)
                 }) { Text("Available now") }
             } else {
                 if (started != null) {

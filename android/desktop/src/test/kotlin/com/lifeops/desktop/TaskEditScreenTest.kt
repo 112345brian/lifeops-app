@@ -33,9 +33,9 @@ class TaskEditScreenTest {
     private val calls = mutableListOf<String>()
     private val commands = object : TaskCommands {
         override fun add(title: String, minutes: Long?, due: String, priority: Int, kind: String,
-            recurrenceJson: String?, availableFrom: String, listName: String, extras: TaskExtras) = Unit
+            recurrenceJson: String?, availableFrom: String, tags: List<String>, extras: TaskExtras) = Unit
         override fun edit(id: String, title: String, minutes: Long?, due: String, priority: Int, kind: String,
-            availableFrom: String?, listName: String, extras: TaskExtras) {
+            availableFrom: String?, tags: List<String>, extras: TaskExtras) {
             calls += if (extras.action == com.lifeops.desktop.FormAction.DELETE) "delete $id" else "edit $id from=$availableFrom"
         }
         override fun setCompleted(id: String, completed: Boolean) { calls += "completed $id $completed" }

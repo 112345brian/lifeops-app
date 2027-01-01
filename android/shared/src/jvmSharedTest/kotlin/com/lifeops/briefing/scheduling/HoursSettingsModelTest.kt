@@ -30,9 +30,9 @@ class HoursSettingsModelTest {
     fun theOldDefaultSetIsAnOrdinarySetAndKeepsEverything() {
         val sets = hourSets(old)
         assertEquals(listOf("main"), sets.sets.map { it.id })
-        assertEquals("@main", sets.windowsFor(null, null)?.key)
-        assertEquals("@main", sets.windowsFor("@main", null)?.key)
-        assertEquals("@main", sets.windowsFor(null, "Home")?.key)
+        assertEquals("@main", sets.windowsFor(null, emptyList())?.key)
+        assertEquals("@main", sets.windowsFor("@main", emptyList())?.key)
+        assertEquals("@main", sets.windowsFor(null, listOf("Home"))?.key)
         assertEquals("Mon 9 AM-5 PM", sets.byId("main")!!.summary())
         assertEquals(emptyList<DailyHours>(), sets.byId("main")!!.dates[LocalDate.parse("2027-01-11")])
         assertEquals("@main", sets.toggled("", "main"))
@@ -137,7 +137,7 @@ class HoursSettingsModelTest {
 
     @Test
     fun deletingSaysWhatNamesTheSet() {
-        val sets = hourSets(old + listChange("Chores", "@main,@x") + nameChange("x", "X"))
+        val sets = hourSets(old + tagHoursChange("Chores", "@main,@x") + nameChange("x", "X"))
         assertEquals(
             listOf("Default", "Chores", "Home", "Task", "Routine"),
             sets.uses("main", listOf("Task" to "@x,@main", "Other" to "@x", "Typed" to "mon 09:00-10:00"),

@@ -32,7 +32,7 @@ fun withOwnedTasks(remote: List<RawTaskItem>, owned: List<OwnedTaskEntity>, zone
             earliestDateTime = LocalDateTime.ofInstant(Instant.ofEpochMilli(it.earliestStartEpochMillis), zone).toString(),
             priority = it.priority,
             hours = it.hoursSpec,
-            list = it.listName,
+            list = it.tags.firstOrNull(),
             bufferMinutes = it.bufferBeforeMinutes + it.bufferAfterMinutes,
             after = waiting[it.id].orEmpty(),
         )
@@ -62,7 +62,7 @@ fun shortOfTime(
                 it.id ?: "#$index", it.title ?: "", minutes * 60_000,
                 earliestStartEpochMillis = it.startsInHours?.let(::after) ?: start.toEpochMilli(),
                 deadlineEpochMillis = it.dueInHours?.let(::after), priority = it.priority, hoursSpec = it.hours,
-                listName = it.list, bufferBeforeMinutes = it.bufferMinutes,
+                tags = listOfNotNull(it.list), bufferBeforeMinutes = it.bufferMinutes,
             )
         }
     val tasks = owned.map { it.toSync() } + elsewhere

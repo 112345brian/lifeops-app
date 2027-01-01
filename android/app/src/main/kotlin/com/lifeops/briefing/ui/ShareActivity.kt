@@ -83,9 +83,9 @@ class ShareActivity : ComponentActivity() {
                 var attaching by remember { mutableStateOf(files.isNotEmpty()) }
                 // What was typed is kept while the task list is looked at.
                 val form = rememberSaveableStateHolder()
-                val lists = rememberPhoneLists()
+                val tags = rememberPhoneTags()
                 // The same drawer as in the app: a swipe or Back asks before dropping what was typed.
-                CompositionLocalProvider(LocalTaskLists provides lists.lists) {
+                CompositionLocalProvider(LocalTags provides tags.tags) {
                     TaskDrawer(::finish) {
                         if (link != null && PhoneCloud.isOn(applicationContext)) {
                             TextButton(onClick = { attaching = !attaching }, Modifier.padding(horizontal = 16.dp)) {
@@ -131,7 +131,7 @@ class ShareActivity : ComponentActivity() {
                             form.SaveableStateProvider("form") {
                                 TaskEditor(null, busy, initialText = shared.name, past = tasks.map { it.toPast() },
                                     onBadInput = {}, onClose = ::finish,
-                                    lists = allListNames(tasks.map { it.toSync() }),
+                                    tagNames = allTagNames(tasks.map { it.toSync() }),
                                     canBreakDown = PhoneCloud.isOn(applicationContext), tasks = tasks,
                                     onEventAdded = {
                                         Toast.makeText(applicationContext, "Added", Toast.LENGTH_SHORT).show()

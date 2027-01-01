@@ -25,7 +25,7 @@ class TasteTest {
     private val day = 86_400_000L
 
     private fun task(id: String, list: String? = null, minutes: Long = 60, due: Int? = null, priority: Int = 0) =
-        SyncTask(id, "Secret $id", minutes * 60_000, earliestStartEpochMillis = 0, listName = list,
+        SyncTask(id, "Secret $id", minutes * 60_000, earliestStartEpochMillis = 0, tags = listOfNotNull(list),
             deadlineEpochMillis = due?.let { at + it * day }, priority = priority)
 
     /** The user drags the course task over the home one, [times] on different tasks. */

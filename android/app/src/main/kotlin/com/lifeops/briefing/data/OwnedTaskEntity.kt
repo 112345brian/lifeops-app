@@ -39,7 +39,10 @@ data class OwnedTaskEntity(
     @ColumnInfo(defaultValue = "0") val claudeMillis: Long = 0,
     val claudeWhy: String? = null,
     val sheet: String? = null,
-    val listName: String? = null,
+    /** In the order they were added. */
+    @ColumnInfo(defaultValue = "''") val tags: List<String> = emptyList(),
+    /** Whether [priority] is the user's or a tag's. */
+    @ColumnInfo(defaultValue = "0") val prioritySource: Int = 0,
     /** Scheduling hours such as "mon-fri 09:00-17:00"; null for any time. */
     val hoursSpec: String? = null,
     @ColumnInfo(defaultValue = "0") val wholeBlock: Boolean = false,
@@ -78,5 +81,5 @@ data class OwnedTaskEntity(
 fun OwnedTaskEntity.toPast() = PastTask(
     title, kind, estimatedDurationMillis, spentDurationMillis, completed, spentJson, partsJson,
     given = !estimateGuessed && shape == null,
-    listName = listName, location = location, hoursSpec = hoursSpec, deadlineMillis = deadlineEpochMillis,
+    tags = tags, location = location, hoursSpec = hoursSpec, deadlineMillis = deadlineEpochMillis,
 )

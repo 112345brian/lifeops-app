@@ -17,7 +17,7 @@ fun planningDay(
     fun at(day: LocalDate, time: LocalTime) = day.atTime(time).atZone(zone).toInstant()
     if (sets.byId(sets.defaultId) == null) return tasks to TimeSpan(at(date, from), at(date, until))
     val kept = tasks.map {
-        if (sets.windowsFor(it.hours, it.list) == null) it.copy(hours = "daily $from-$until") else it
+        if (sets.windowsFor(it.hours, it.tags) == null) it.copy(hours = "daily $from-$until") else it
     }
     return kept to TimeSpan(at(date, LocalTime.MIDNIGHT), at(date.plusDays(1), LocalTime.MIDNIGHT))
 }
@@ -50,7 +50,7 @@ fun dayPlan(
     if (free < window.end) gaps += TimeSpan(free, window.end)
     // Each task's own hours, within this window.
     val open = tasks.map { task ->
-        sets.windowsFor(task.hours, task.list)?.spans(zone, window.start, window.end)?.map { it.start to it.end }
+        sets.windowsFor(task.hours, task.tags)?.spans(zone, window.start, window.end)?.map { it.start to it.end }
     }
     // Where each stretch of free time really ends, before it is cut below.
     val stretches = gaps.toList()

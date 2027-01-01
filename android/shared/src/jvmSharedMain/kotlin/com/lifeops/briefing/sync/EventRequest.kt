@@ -7,6 +7,8 @@ import com.lifeops.briefing.calendar.allDaySpan
 import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.scheduling.CalendarEvent
 import com.lifeops.briefing.scheduling.TimeSpan
+import com.lifeops.briefing.tags.cleanTags
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -43,13 +45,14 @@ data class EventRequest(
     val key: String? = null,
     /** Takes away the event [key] made. */
     val remove: Boolean = false,
+    val tags: List<String> = emptyList(),
 ) {
     /** The event to add, as [zone] sees it. */
     fun event(zone: ZoneId = ZoneId.systemDefault()): NewEvent = NewEvent(
         title,
         day?.let { allDaySpan(LocalDate.parse(it), days, zone) }
             ?: TimeSpan(Instant.ofEpochMilli(start), Instant.ofEpochMilli(end)),
-        day != null, location, repeat, travelBefore, travelAfter, busy,
+        day != null, location, repeat, travelBefore, travelAfter, busy, tags,
     )
 
     // A keyed one has its own kind, so a phone too old to know it does not add it blindly.
@@ -57,7 +60,8 @@ data class EventRequest(
         .putOpt("key", key).putOpt("remove", true.takeIf { remove }).put("id", id).put("t", at).put("title", title)
         .put("start", start).put("end", end).put("calendar", calendar).putOpt("day", day).put("days", days)
         .put("location", location).put("repeat", repeat.name).put("before", travelBefore).put("after", travelAfter)
-        .put("busy", busy).put("travel", travelOnly).toString()
+        .put("busy", busy).put("travel", travelOnly)
+        .putOpt("tags", JSONArray(tags).takeIf { tags.isNotEmpty() }).toString()
 
     companion object {
         private const val MAX_TEXT = 1000
@@ -74,6 +78,7 @@ data class EventRequest(
                 location = event.location.take(MAX_TEXT), repeat = event.repeat,
                 travelBefore = event.travelBefore.coerceIn(0, MAX_TRAVEL),
                 travelAfter = event.travelAfter.coerceIn(0, MAX_TRAVEL), busy = event.busy,
+                tags = cleanTags(event.tags),
             )
 
         fun travel(title: String, span: TimeSpan, before: Int, after: Int, at: Long = System.currentTimeMillis()) =
@@ -92,6 +97,8 @@ data class EventRequest(
                     it.optString("location"), Repeat.entries.first { r -> r.name == it.optString("repeat", "NEVER") },
                     it.optInt("before"), it.optInt("after"), it.optBoolean("busy", true), it.optBoolean("travel"),
                     it.optString("key").takeIf { k -> k.isNotEmpty() }, it.optBoolean("remove"),
+                    it.optJSONArray("tags")?.let { all -> cleanTags((0 until all.length()).map { i -> all.getString(i) }) }
+                        .orEmpty(),
                 )
             }?.takeIf {
                 it.id.length in 1..64 && it.at > 0 && it.title.isNotBlank() && it.title.length <= MAX_TEXT &&
@@ -127,7 +134,7 @@ fun PhoneSnapshot.withEventRequests(requests: List<EventRequest>, zone: ZoneId =
             val new = request.event(zone)
             events += CalendarEvent(
                 new.title, new.span, new.allDay, new.busy, new.travelBefore, new.travelAfter,
-                new.location.takeIf { it.isNotBlank() },
+                new.location.takeIf { it.isNotBlank() }, new.tags,
             )
         }
     }
