@@ -8,6 +8,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
@@ -119,10 +122,20 @@ class CalendarLateTest {
         tasks = listOf(task("Essay", 60))
         show()
         click("Essay")
+        onNodeWithContentDescription("More options").performClick()
+        waitForIdle()
         click("Delete")
         assertEquals(emptyList<String>(), deleted)
         click("Delete task")
         assertEquals(listOf("Essay"), deleted)
+    }
+
+    @Test
+    fun `a short block's tick keeps a full touch area`() = runComposeUiTest {
+        tasks = listOf(task("Essay", 15))
+        show()
+        val tick = onNodeWithContentDescription("Done: Essay").getUnclippedBoundsInRoot()
+        assertTrue("$tick", tick.bottom - tick.top >= 48.dp && tick.right - tick.left >= 48.dp)
     }
 
     @Test
@@ -154,6 +167,8 @@ class CalendarLateTest {
         val lunch = CalEvent("7@0", 1, "Lunch", TimeSpan(at("09:00"), at("10:00")), editable = true)
         show(listOf(lunch))
         click("Lunch")
+        onNodeWithContentDescription("More options").performClick()
+        waitForIdle()
         click("Delete")
         assertEquals(emptyList<CalEvent>(), removed)
         click("Delete event")

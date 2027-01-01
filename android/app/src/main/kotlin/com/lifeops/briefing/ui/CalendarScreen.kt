@@ -170,14 +170,14 @@ fun CalendarScreen(onOpenLimit: (Limit) -> Unit = {}) {
                 TaskDeletion.delete(context, db, id)
             }
         },
+        showDeviceCalendar = if (on) null else ({
+            ask.launch(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR))
+        }),
     )
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         message?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
-        if (!on) TextButton(onClick = {
-            ask.launch(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR))
-        }) { Text("Show phone calendar") }
         CalendarBoard(
             tasks, events, hours, calendars, host, settings,
             onSettings = { settings = it; save(context, it) },

@@ -1,5 +1,8 @@
 package com.lifeops.briefing.ui
 
+import java.time.temporal.ChronoUnit
+import com.lifeops.briefing.calendar.CalEvent
+import android.content.Intent
 import com.lifeops.briefing.dayFrom
 import com.lifeops.briefing.dayUntil
 import com.lifeops.briefing.calendar.StandingPlan
@@ -436,10 +439,23 @@ fun LocalTasksScreen(
             onOpenLimit = { adding = false; editing = null; onOpenLimit(it) },
             onClose = { adding = false; editing = null; after = null })
     }
-    if (searching) SearchDialog(tasks.map { it.toSync() }, onDismiss = { searching = false }, onPick = { id ->
-        searching = false
-        editing = tasks.find { it.id == id }
-    })
+    if (searching) {
+        // A month back and a year ahead of the phone's calendars; empty until they are shown.
+        val events by produceState(emptyList<CalEvent>()) {
+            value = withContext(Dispatchers.IO) {
+                val today = Instant.now()
+                PhoneCalendar.occurrences(context, today.minus(30, ChronoUnit.DAYS), today.plus(365, ChronoUnit.DAYS))
+            }
+        }
+        SearchDialog(tasks.map { it.toSync() }, onDismiss = { searching = false }, events = events, onEvent = { event ->
+            searching = false
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, PhoneCalendar.viewUri(event))) }
+                .onFailure { message = "No app to open the event." }
+        }, onPick = { id ->
+            searching = false
+            editing = tasks.find { it.id == id }
+        })
+    }
     crossing?.let { change ->
         val due = change.due ?: return@let
         CrossDueDialog(tasks.find { it.id == change.moved }?.title.orEmpty(), due,

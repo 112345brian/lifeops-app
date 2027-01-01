@@ -323,7 +323,6 @@ internal fun HourGrid(
                                 onOpen = { act.open(piece.item) },
                                 onPoint = { act.point(piece.item, it) },
                                 onDelete = if (act.canDelete(piece.item)) ({ act.delete(piece.item) }) else null,
-                                onTick = { act.tick(piece.item) },
                                 onMove = { total ->
                                     val across = (total.x / widthPx).roundToInt()
                                     dragging = Dragging(piece.item, moved(piece.item.span, across, minuteAt(total.y), zone))
@@ -334,6 +333,26 @@ internal fun HourGrid(
                                     dragging = null
                                 },
                             )
+                        }
+                    }
+                }
+
+                // The ticks are drawn over all the blocks: inside one, a short block would
+                // squash the touch area, and the next block would cover it.
+                days.forEachIndexed { column, day ->
+                    val placed = remember(timed, day) { dayLayout(timed, day, zone) }
+                    placed.forEach { piece ->
+                        val item = piece.item
+                        if (item.task != null && !item.preview && dragging?.item?.key != item.key) key(item.key, day) {
+                            val slot = width / piece.columns
+                            val short = dp(piece.end - piece.start) < SHORT_BLOCK
+                            // Centred on the mark's place inside the block.
+                            val x = GUTTER + width * column + slot * piece.column + TICK_X
+                            val y = dp(piece.start) + if (short) TICK_Y_SHORT else TICK_Y
+                            Box(Modifier.offset(x = x - TICK_TARGET / 2, y = y - TICK_TARGET / 2)) {
+                                RoundCheck(item.done, itemColour(item), "Done: ${item.title}", enabled = true,
+                                    compact = true, target = TICK_TARGET) { act.tick(item) }
+                            }
                         }
                     }
                 }
@@ -382,6 +401,13 @@ internal fun HourGrid(
     }
 }
 
+private val SHORT_BLOCK = 34.dp
+private val TICK_TARGET = 48.dp
+/** The centre of a block's tick, from the block's own top left. */
+private val TICK_X = 20.dp
+private val TICK_Y = 15.dp
+private val TICK_Y_SHORT = 12.dp
+
 @Composable
 private fun Block(
     piece: Placed,
@@ -394,7 +420,6 @@ private fun Block(
     onOpen: () -> Unit,
     onPoint: (Boolean) -> Unit,
     onDelete: (() -> Unit)?,
-    onTick: () -> Unit,
     onMove: (Offset) -> Unit,
     onResize: (Float) -> Unit,
     onEnd: (Boolean) -> Unit,
@@ -439,11 +464,14 @@ private fun Block(
             DropdownMenuItem(text = { Text("Details") }, onClick = { menu = false; onOpen() })
             onDelete?.let { delete -> DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; delete() }) }
         }
-        val short = height < 34.dp
+        val short = height < SHORT_BLOCK
         Column(Modifier.padding(start = 7.dp, end = 3.dp, top = if (short) 0.dp else 3.dp)) {
             Row(verticalAlignment = Alignment.Top) {
-                if (item.task != null) {
-                    RoundCheck(item.done, colour, "Done: ${item.title}", enabled = !item.preview, compact = true, onClick = onTick)
+                // A later occurrence cannot be ticked; the others' ticks are drawn by the grid.
+                if (item.preview && item.task != null) {
+                    RoundCheck(item.done, colour, "Done: ${item.title}", enabled = false, compact = true) {}
+                } else if (item.task != null) {
+                    Spacer(Modifier.size(24.dp))
                 }
                 Text(item.title, style = MaterialTheme.typography.labelMedium, lineHeight = 15.sp,
                     maxLines = if (short) 1 else ((height - 20.dp) / 15.dp).toInt().coerceAtLeast(1),
