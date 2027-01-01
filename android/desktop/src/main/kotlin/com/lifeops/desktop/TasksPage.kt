@@ -130,8 +130,6 @@ interface TaskCommands {
     /** Keeps what the user put ahead of what. */
     fun remember(made: List<Choice>)
     fun undoBreakdown(id: String)
-    /** From the calendar: locked to [locked], or finding its own time when null. */
-    fun addAt(title: String, minutes: Long, locked: TimeSpan?)
 
     /* Several at once. The window overrides these to make each one save and one sync. */
 
@@ -177,7 +175,6 @@ fun TasksPage(
     var crossing by remember { mutableStateOf<Crossing?>(null) }
     var putBack by remember { mutableStateOf(0) }
     val latest by rememberUpdatedState(tasks)
-    var session by remember { mutableStateOf<Pair<SyncTask, Boolean>?>(null) }
     var way by remember { mutableStateOf<Way?>(null) }
     var sweeping by remember { mutableStateOf(false) }
     val zone = ZoneId.systemDefault()
@@ -333,39 +330,13 @@ fun TasksPage(
 
     val edited = editing?.let { id -> tasks.find { it.id == id } }
     if (adding || edited != null) {
-        val close = { adding = false; editing = null; after = null }
-        FloatingPanel(onDismiss = close) {
-            // Files dropped anywhere on a task's screen are attached to it.
-            val drop = edited?.let { task -> breakdowns?.let { attachmentDrop(task.id, it) } } ?: Modifier
-            val panel: (@Composable () -> Unit)? = edited?.let { task -> @Composable {
-                TaskPanel(
-                    task, tasks, commands, now, verdicts[task.id], timers[task.id], breakdowns,
-                    onSession = { running -> session = task to running },
-                    onAddNext = { after = task.id; editing = null; adding = true },
-                    waysOut = {
-                        verdicts[task.id]?.takeIf { !task.completed && it.short }?.let {
-                            WaysOutButtons(task.id, limits[task.id], onWay = { way = it }, onBreakDown = { editing = task.id })
-                        }
-                    },
-                )
-            } }
-            Box(drop) {
-                val spark = edited?.takeIf { !it.completed }?.let { task -> breakdowns?.let { host -> { host.actions(task.id).askTotal() } } }
-                // Keyed, so a form opened from a task does not keep that task's fields.
-                key(edited?.id, after) { TaskForm(edited, past, hours.sets, lists, onClose = close, panel = panel, spark = spark,
-                    scheduled = scheduled, canBreakDown = breakdowns != null, follows = tasks.find { it.id == after },
-                    tasks = tasks, events = events) { saved ->
-                    close()
-                    if (edited == null) {
-                        commands?.add(saved.title, saved.minutes, saved.due, saved.priority, saved.kind, saved.recurrenceJson,
-                            saved.availableFrom.orEmpty(), saved.listName.ifBlank { view.newList.orEmpty() }, saved.extras)
-                    } else {
-                        commands?.edit(edited.id, saved.title, saved.minutes, saved.due, saved.priority, saved.kind,
-                            saved.availableFrom, saved.listName, saved.extras)
-                    }
-                } }
-            }
-        }
+        TaskEditorHost(
+            edited, tasks, commands, hours, now, busy, timers, verdicts, limits, breakdowns, scheduled, events,
+            follows = tasks.find { it.id == after }, inList = view.newList,
+            onAddNext = { after = it; editing = null; adding = true },
+            onOpenLimit = onOpenLimit,
+            onClose = { adding = false; editing = null; after = null },
+        )
     }
     crossing?.let { move ->
         val change = move.due ?: return@let
@@ -373,37 +344,6 @@ fun TasksPage(
             onChange = { move.apply(commands, move.withDue(zone)); crossing = null },
             onKeep = { move.apply(commands, move.changes); crossing = null },
             onCancel = { crossing = null; putBack++ })
-    }
-    session?.let { (task, running) ->
-        val initial = if (running) {
-            (now.toEpochMilli() - (timers[task.id] ?: now.toEpochMilli())).coerceAtLeast(0) / 60_000
-        } else {
-            (lastSession(task.spentJson)?.second ?: 0) / 60_000
-        }
-        var name by remember(task.id, running) { mutableStateOf("") }
-        var minutes by remember(task.id, running) { mutableStateOf("$initial") }
-        val value = minutes.trim().toLongOrNull()?.takeIf { it in 0..1440 }
-        AlertDialog(
-            onDismissRequest = { session = null },
-            title = { Text(if (running) "Part done" else "Last session") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (running) OutlinedTextField(name, { name = it }, label = { Text("Part") }, singleLine = true)
-                    OutlinedTextField(minutes, { minutes = it }, label = { Text("Minutes") }, singleLine = true)
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = value != null, onClick = {
-                    if (running) {
-                        commands?.stopTimer(task.id, name, value?.takeIf { minutes != "$initial" })
-                    } else {
-                        commands?.fixLast(task.id, value!!)
-                    }
-                    session = null
-                }) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { session = null }) { Text("Cancel") } },
-        )
     }
 }
 

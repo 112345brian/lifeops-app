@@ -48,7 +48,6 @@ class TaskEditScreenTest {
         override fun finishItem(id: String, item: String) { calls += "item $id" }
         override fun remember(made: List<com.lifeops.briefing.taste.Choice>) = Unit
         override fun undoBreakdown(id: String) { calls += "unbreak $id" }
-        override fun addAt(title: String, minutes: Long, locked: TimeSpan?) { calls += "add $title" }
     }
 
     @Composable

@@ -1,0 +1,210 @@
+package com.lifeops.briefing.ui
+
+import android.content.Context
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.room.withTransaction
+import com.lifeops.briefing.MAX_LOG_MILLIS
+import com.lifeops.briefing.PhoneAsks
+import com.lifeops.briefing.PhoneCloud
+import com.lifeops.briefing.Pomodoro
+import com.lifeops.briefing.TaskCompletion
+import com.lifeops.briefing.TaskSync
+import com.lifeops.briefing.TaskTimers
+import com.lifeops.briefing.data.LifeOpsDatabase
+import com.lifeops.briefing.data.OwnedTaskEntity
+import com.lifeops.briefing.data.OwnedTaskRepository
+import com.lifeops.briefing.data.TaskOptions
+import com.lifeops.briefing.data.toPast
+import com.lifeops.briefing.lastSession
+import com.lifeops.briefing.localTasksChanged
+import com.lifeops.briefing.scheduling.Fit
+import com.lifeops.briefing.scheduling.Limit
+import com.lifeops.briefing.scheduling.TimeSpan
+import com.lifeops.briefing.sync.SyncTask
+import com.lifeops.briefing.toSync
+import com.lifeops.briefing.withItem
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+/** The phone's one task editor, for a new item or an existing one, wherever it is opened from. */
+@Composable
+internal fun TaskEditorHost(
+    /** The task as it was opened; null for a new item. */
+    task: OwnedTaskEntity?,
+    tasks: List<OwnedTaskEntity>,
+    now: Instant,
+    verdicts: Map<String, Fit>,
+    limits: Map<String, Limit>,
+    /** For a new task: the one it waits for. */
+    follows: OwnedTaskEntity? = null,
+    /** For a new item: the time picked on the calendar. */
+    at: TimeSpan? = null,
+    /** The list a new task goes in when none is picked. */
+    inList: String? = null,
+    onAddNext: (String) -> Unit,
+    onOpenLimit: (Limit) -> Unit,
+    onClose: () -> Unit,
+) {
+    val context = LocalContext.current
+    val db = remember(context) { LifeOpsDatabase.getInstance(context) }
+    val repository = remember(db) { OwnedTaskRepository(db) }
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var portion by remember { mutableStateOf<OwnedTaskEntity?>(null) }
+    var fixing by remember { mutableStateOf<OwnedTaskEntity?>(null) }
+    val tick = rememberTimerTick(context)
+    val timers = remember(tick, busy) { TaskTimers.all(context) }
+    val block = remember(tick, busy) { Pomodoro.current(context) }
+    val zone = ZoneId.systemDefault()
+    val past = remember(tasks) { tasks.map { it.toPast() } }
+    // The panel shows the task as it is now; the form keeps it as opened.
+    val live = tasks.find { it.id == task?.id }
+
+    fun command(work: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try { work(); message = null; localTasksChanged(context) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { message = e.message ?: "Couldn't save the task." }
+            finally { busy = false }
+        }
+    }
+
+    fun actions(current: OwnedTaskEntity) = object : TaskPanelActions {
+        override fun start() = command {
+            TaskTimers.start(context, current.id)
+            Pomodoro.started(context, repository, current.id)
+        }
+        override fun stop() = command {
+            TaskTimers.stop(context, repository, current.id)
+            Pomodoro.stopped(context, current.id)
+        }
+        override fun partDone() { portion = current }
+        override fun fixTime() { fixing = current }
+        override fun log15() = command { repository.recordProgress(current.id, Duration.ofMinutes(15).toMillis()) }
+        override fun nextBlock() = command { Pomodoro.next(context, repository) }
+        override fun addNext() = onAddNext(current.id)
+        override fun change(edit: (SyncTask) -> SyncTask) = command { repository.change(current.id, edit) }
+        override fun undoBreakdown() = command {
+            repository.unbreak(current.id, TaskSync.estimateBeforeBreakdown(context, current.id))
+        }
+        override fun finishItem(item: String) = command {
+            // A running timer closes on this item and carries on with the next.
+            if (current.id in TaskTimers.all(context)) {
+                TaskTimers.stop(context, repository, current.id, part = "#$item")
+                TaskTimers.start(context, current.id)
+            }
+            // Said outright: an undone or remade item carries "not done".
+            repository.change(current.id) { it.withItem(item, "done" to true) }
+        }
+    }
+
+    TaskDrawer(onClose) {
+        TaskEditor(task, busy, past = past, onBadInput = {}, onClose = onClose,
+            spark = live?.takeIf { !it.completed && PhoneCloud.isOn(context) }?.let { current ->
+                { scope.launch { PhoneAsks.send(context, current.id, breakdown = true, estimate = true) }; Unit }
+            },
+            lists = tasks.mapNotNull { it.listName }.distinct().sorted(),
+            canBreakDown = PhoneCloud.isOn(context),
+            panel = live?.let { current -> @Composable {
+                TaskPanel(current, tasks, now, verdicts[current.id], timers[current.id], block, busy,
+                    limit = limits[current.id], onLimit = onOpenLimit, actions = actions(current),
+                    extras = { PhoneBreakdown(current.toSync(), repository) })
+            } }, follows = follows, tasks = tasks, at = at) { draft ->
+            // The form stays, with what was typed, until the save has worked.
+            command {
+                if (task == null) createTask(context, repository, draft, inList)
+                else saveEdit(db, repository, task, draft, zone)
+                onClose()
+            }
+        }
+    }
+    portion?.let { shown ->
+        val started = timers[shown.id]
+        SessionDialog("Part done", started?.let { (System.currentTimeMillis() - it) / 60_000 } ?: 0, askName = true,
+            onDismiss = { portion = null }) { name, minutes ->
+            portion = null
+            command {
+                TaskTimers.stop(context, repository, shown.id, part = name, millis = minutes?.let { it * 60_000 })
+                Pomodoro.stopped(context, shown.id)
+            }
+        }
+    }
+    fixing?.let { shown ->
+        lastSession(shown.spentJson)?.let { (entry, millis) ->
+            SessionDialog("Last session", millis / 60_000, askName = false, onDismiss = { fixing = null }) { _, minutes ->
+                fixing = null
+                if (minutes != null) command { repository.fixSession(shown.id, entry, minutes * 60_000) }
+            }
+        }
+    }
+    // A window of its own: an error cannot end up behind the sheet.
+    message?.let { text ->
+        AlertDialog(
+            onDismissRequest = { message = null },
+            text = { Text(text, color = MaterialTheme.colorScheme.error) },
+            confirmButton = { TextButton(onClick = { message = null }) { Text("OK") } },
+        )
+    }
+}
+
+/** Makes what the editor holds; every screen that adds a task from it comes through here. */
+internal suspend fun createTask(
+    context: Context, repository: OwnedTaskRepository, draft: TaskDraft, inList: String? = null,
+): OwnedTaskEntity {
+    val given = draft.options ?: TaskOptions()
+    val options = if (inList == null) draft.options
+        else given.copy(listName = given.listName?.takeIf(String::isNotBlank) ?: inList)
+    val made = repository.create(draft.title, draft.minutes * 60_000, System.currentTimeMillis(),
+        draft.deadlineEpochMillis, draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, options)
+    // One deleted while the form was open is left out.
+    val waits = draft.waitsFor.orEmpty().filter { repository.exists(it) }
+    if (waits.isNotEmpty()) repository.setDependencies(made.id, waits)
+    if (draft.breakDown) PhoneAsks.send(context, made.id, breakdown = true)
+    return made
+}
+
+/** Together, so a refused dependency leaves nothing half saved. */
+internal suspend fun saveEdit(
+    db: LifeOpsDatabase, repository: OwnedTaskRepository, task: OwnedTaskEntity, draft: TaskDraft, zone: ZoneId,
+) {
+    db.withTransaction {
+        repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
+            draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, draft.options,
+            opened = openedForm(task, zone))
+        val waits = draft.waitsFor
+        if (waits != null) repository.setDependencies(task.id, waits)
+    }
+}
+/** Minutes start as what the clock says; change them if the timer was left running.
+ * [onSave] gets null minutes when they were not changed. */
+@Composable
+private fun SessionDialog(title: String, initial: Long, askName: Boolean, onDismiss: () -> Unit, onSave: (String, Long?) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var minutes by remember { mutableStateOf("$initial") }
+    val value = minutes.trim().toLongOrNull()?.takeIf { it in 0..MAX_LOG_MILLIS / 60_000 }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (askName) OutlinedTextField(name, { name = it }, label = { Text("Part") }, singleLine = true)
+                OutlinedTextField(minutes, { minutes = it }, label = { Text("Minutes") }, singleLine = true)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = value != null, onClick = { onSave(name, value.takeIf { minutes != "$initial" }) }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}

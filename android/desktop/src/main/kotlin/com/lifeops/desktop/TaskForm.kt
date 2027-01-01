@@ -74,6 +74,9 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import com.lifeops.briefing.ui.LocalCloseGuard
+import com.lifeops.briefing.ui.LocalPanelWide
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -155,6 +158,8 @@ internal fun TaskForm(
     tasks: List<SyncTask> = emptyList(),
     /** Where an event can be put; without a writable calendar there is no Event/Task switch. */
     events: EventSink? = null,
+    /** For a new item: the time picked on the calendar. A task is fixed there unless auto-scheduled. */
+    at: TimeSpan? = null,
     onSave: (TaskFormResult) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
@@ -164,13 +169,15 @@ internal fun TaskForm(
     var waits by remember { mutableStateOf(held) }
     val taskTitles = remember(tasks, follows) { (tasks + listOfNotNull(follows)).associate { it.id to it.title } }
     var asEvent by remember { mutableStateOf(false) }
-    var event by remember { mutableStateOf(EventDraft.at(LocalDateTime.now())) }
+    var event by remember {
+        mutableStateOf(at?.let { EventDraft.over(it, zone) } ?: EventDraft.at(LocalDateTime.now()))
+    }
     val writable = events?.calendars?.filter { it.writable }.orEmpty()
     // A repeating task, or one that waits, opens with that in view.
     var more by remember { mutableStateOf(task?.recurrenceJson != null || held.isNotEmpty()) }
-    var autoPicked by remember { mutableStateOf<Boolean?>(null) }
+    var autoPicked by remember { mutableStateOf(at?.let { false }) }
     // Null leaves the task's locked times.
-    var fixedPins by remember { mutableStateOf<String?>(null) }
+    var fixedPins by remember { mutableStateOf(at?.let { encodePins(listOf(it)) }) }
     var ignorePicked by remember { mutableStateOf<Boolean?>(null) }
     var startPicked by remember { mutableStateOf<NextStart?>(null) }
     var newList by remember { mutableStateOf(false) }
@@ -248,6 +255,15 @@ internal fun TaskForm(
     )
 
     var breakDown by remember { mutableStateOf(false) }
+    // Everything that can be typed or picked, to tell whether closing would lose anything.
+    val entered = listOf(
+        title, pickedMinutes, typedKind, pickedDeadline, deadlineCleared, pickedPriority, pickedRepeat, from, fromCleared,
+        listName, hours, block, details, pickedBefore, pickedAfter, waits, autoPicked, fixedPins, ignorePicked,
+        startPicked, asEvent, event,
+    )
+    val untouched = remember { entered }
+    val guard = LocalCloseGuard.current
+    SideEffect { guard?.dirty = entered != untouched }
     val offers = if (task != null) emptyList() else {
         val filled = Filled(listName, details.location.orEmpty(), hours, deadline != null || deadlineCleared)
         val length = minutes ?: (learned.millis / 60_000)
@@ -327,7 +343,9 @@ internal fun TaskForm(
 
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "Close") }
+            IconButton(onClick = { guard?.request() ?: onClose() }) {
+                Icon(Icons.Default.Close, contentDescription = "Close")
+            }
             Box(Modifier.weight(1f)) {
             if (task != null) StatusPill(when {
                 task.completed -> "Completed"
@@ -385,6 +403,7 @@ internal fun TaskForm(
                         label = { Text("Location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
             } else {
+            val basics: @Composable () -> Unit = {
             FormCard {
                 FieldRow("List") {
                     Pick(listName.ifBlank { "None" },
@@ -460,7 +479,8 @@ internal fun TaskForm(
                     Field.BREAKDOWN -> Unit
                 }
             }
-
+            }
+            val rest: @Composable () -> Unit = {
             TextButton(onClick = { more = !more }) {
                 val held = waits.mapNotNull { id -> taskTitles[id] }
                 Text((if (more) "Fewer options" else "More options") +
@@ -562,7 +582,15 @@ internal fun TaskForm(
                     label = { Text("Notes") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth())
             }
             }
-            panel?.invoke()
+            if (LocalPanelWide.current) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { basics(); panel?.invoke() }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { rest() }
+            } else {
+                basics()
+                rest()
+                panel?.invoke()
+            }
+            }
         }
         Button(enabled = title.isNotBlank(), onClick = { save() }, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
             Text(if (task == null) "Add" else "Save")

@@ -17,6 +17,8 @@ import androidx.compose.ui.test.runComposeUiTest
 import com.lifeops.briefing.availability.dependencyIds
 import com.lifeops.briefing.calendar.CalCalendar
 import com.lifeops.briefing.calendar.NewEvent
+import com.lifeops.briefing.calendar.encodePins
+import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.HourSets
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.ui.EventSink
@@ -25,6 +27,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.io.File
+import java.time.Instant
 
 /** Choosing what a task waits for in the computer's form, and its Event switch. */
 class TaskFormDependenciesTest {
@@ -122,6 +125,16 @@ class TaskFormDependenciesTest {
         onNodeWithText("Add").performClick()
         assertEquals(7L to "Dentist", made!!.first to made!!.second.title)
         assertNull(saved)
+    }
+
+    @Test
+    fun `a task opened from the calendar is fixed at the time picked`() = runComposeUiTest {
+        val at = TimeSpan(Instant.parse("2027-01-04T10:00:00Z"), Instant.parse("2027-01-04T11:30:00Z"))
+        setContent { MaterialTheme { TaskForm(null, emptyList(), HourSets(), emptyList(), {}, at = at) { saved = it } } }
+        onNode(hasSetTextAction() and hasText("essay 2h friday")).performTextInput("Call")
+        onNodeWithText("Add").performClick()
+        assertEquals(encodePins(listOf(at)), saved!!.extras.pins)
+        assertEquals(90L, saved!!.minutes)
     }
 
     @Test

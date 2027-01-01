@@ -131,10 +131,7 @@ class ShareActivity : ComponentActivity() {
                                 try {
                                     // Closing the sheet must not drop a save that has started.
                                     withContext(NonCancellable) {
-                                        val made = repository.create(draft.title, draft.minutes * 60_000,
-                                            System.currentTimeMillis(), draft.deadlineEpochMillis, draft.priority,
-                                            draft.recurrence, draft.kind, draft.estimateGuessed, draft.options)
-                                        draft.waitsFor?.takeIf { it.isNotEmpty() }?.let { repository.setDependencies(made.id, it) }
+                                        createTask(applicationContext, repository, draft)
                                         localTasksChanged(applicationContext)
                                     }
                                     finish()

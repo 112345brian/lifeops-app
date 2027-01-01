@@ -77,7 +77,6 @@ import java.time.ZoneId
 import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.sync.CompletionMove
 import com.lifeops.briefing.sync.EventRequest
-import com.lifeops.briefing.ui.EventSink
 import com.lifeops.briefing.sync.withEventRequests
 import com.lifeops.briefing.sync.withMoves
 import com.lifeops.briefing.data.cadenceLabel
@@ -198,6 +197,13 @@ fun DesktopApp(
                     // Tasks and Calendar offer the same Undo as Today, which draws its own.
                     val undoable = commands?.let { undoable(it, shared.tasks, ticks) }
                     if (page == Page.TASKS || page == Page.CALENDAR) UndoLine(ticks)
+                    fun openLimit(limit: Limit) {
+                        if (limit == Limit.Events) onPage(Page.CALENDAR) else {
+                            openHours = (limit as? Limit.Hours)?.ids?.firstOrNull()
+                            showLimit = limit
+                            onPage(Page.SETTINGS)
+                        }
+                    }
                     when (page) {
                         Page.TODAY -> TodayPage(state.copy(snapshot = phone), shared.tasks, config.workHours.including(shared.hourSets), completingTaskId,
                             ticks, commands, onComplete, now, suggestion,
@@ -205,11 +211,7 @@ fun DesktopApp(
                         Page.TASKS -> key(found) { TasksPage(shared.tasks, undoable, config.workHours.including(shared.hourSets),
                             Instant.ofEpochMilli(nowEpochMillis),
                             state.snapshot?.busyTime().orEmpty(), shared.timers, breakdowns = breakdowns, shortcuts = shortcuts,
-                            events = onEventRequest?.let { ask ->
-                                val calendars = state.snapshot?.calendars.orEmpty()
-                                EventSink(calendars) { calendar, event -> ask(EventRequest.add(calendar, event)); true }
-                                    .takeIf { calendars.isNotEmpty() }
-                            },
+                            events = eventSink(state.snapshot, onEventRequest),
                             // A key asking for something else must not reopen the last task from Today.
                             open = opened.takeUnless { shortcuts?.newWanted == true },
                             view = view, scheduled = { scheduled(it, config.workHours.including(shared.hourSets)) },
@@ -222,15 +224,12 @@ fun DesktopApp(
                                 proposeOrder(answer, shared.tasks, listed, state.snapshot?.busyTime().orEmpty(),
                                     config.workHours.including(shared.hourSets), at, zone, note.isNotEmpty())
                             }),
-                            onOpenLimit = { limit ->
-                                if (limit == Limit.Events) onPage(Page.CALENDAR) else {
-                                    openHours = (limit as? Limit.Hours)?.ids?.firstOrNull()
-                                    showLimit = limit
-                                    onPage(Page.SETTINGS)
-                                }
-                            }) }
+                            onOpenLimit = ::openLimit) }
                         Page.CALENDAR -> CalendarPage(shared.tasks, state.snapshot, config.workHours.including(shared.hourSets),
-                            undoable, onOpenTask = { opened = it; onPage(Page.TASKS) }, onEventRequest = onEventRequest)
+                            undoable, onEventRequest = onEventRequest, now = Instant.ofEpochMilli(nowEpochMillis),
+                            timers = shared.timers, breakdowns = breakdowns,
+                            scheduled = { scheduled(it, config.workHours.including(shared.hourSets)) },
+                            onOpenLimit = ::openLimit)
                         Page.ROUTINES -> phone?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit, onMoveDone, onRoutineDef, shortcuts) } ?: NothingYet()
                         Page.BRIEFING -> DailyBriefingPage(config, shared, phone)
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours,

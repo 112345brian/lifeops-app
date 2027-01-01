@@ -23,6 +23,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import com.lifeops.briefing.calendar.MAX_TRAVEL
+import kotlinx.coroutines.launch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -78,6 +88,10 @@ data class EventDraft(
     val repeat: Repeat = Repeat.NEVER,
     /** Null: the first that can be written. */
     val calendarId: Long? = null,
+    /** Null: busy unless it lasts all day, as calendars do it. */
+    val busy: Boolean? = null,
+    val travelBefore: Int = 0,
+    val travelAfter: Int = 0,
 ) {
     /** Null when the end is not after the start. */
     fun toEvent(title: String, location: String, zone: ZoneId): NewEvent? {
@@ -89,13 +103,18 @@ data class EventDraft(
             if (end <= start) return null
             TimeSpan(start.atZone(zone).toInstant(), end.atZone(zone).toInstant())
         }
-        return NewEvent(title.trim(), span, allDay, location.trim(), repeat, busy = !allDay)
+        return NewEvent(title.trim(), span, allDay, location.trim(), repeat,
+            if (allDay) 0 else travelBefore, if (allDay) 0 else travelAfter, busy ?: !allDay)
     }
 
     companion object {
         /** The next whole hour, for an hour. */
         fun at(now: LocalDateTime): EventDraft =
             now.truncatedTo(ChronoUnit.HOURS).plusHours(1).let { EventDraft(it, it.plusHours(1)) }
+
+        /** The time picked on the calendar. */
+        fun over(span: TimeSpan, zone: ZoneId): EventDraft =
+            EventDraft(LocalDateTime.ofInstant(span.start, zone), LocalDateTime.ofInstant(span.end, zone))
     }
 }
 
@@ -133,6 +152,16 @@ fun EventFields(
             Text("Ends", Modifier.weight(1f))
             date(draft.end.toLocalDate()) { onChange(draft.copy(end = it.atTime(draft.end.toLocalTime()))) }
             if (!draft.allDay) time(draft.end.toLocalTime()) { onChange(draft.copy(end = draft.end.toLocalDate().atTime(it))) }
+        }
+        SwitchRow("Busy", draft.busy ?: !draft.allDay) { onChange(draft.copy(busy = it)) }
+        if (!draft.allDay) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            fun minutes(text: String) = (text.filter(Char::isDigit).take(4).toIntOrNull() ?: 0).coerceIn(0, MAX_TRAVEL)
+            OutlinedTextField(draft.travelBefore.takeIf { it > 0 }?.toString().orEmpty(),
+                { onChange(draft.copy(travelBefore = minutes(it))) }, label = { Text("Travel before") },
+                singleLine = true, modifier = Modifier.weight(1f))
+            OutlinedTextField(draft.travelAfter.takeIf { it > 0 }?.toString().orEmpty(),
+                { onChange(draft.copy(travelAfter = minutes(it))) }, label = { Text("Travel after") },
+                singleLine = true, modifier = Modifier.weight(1f))
         }
         Box {
             TextButton(onClick = { repeating = true }) { Text("Repeat: " + draft.repeat.label) }
@@ -219,22 +248,61 @@ fun HabitChoices(
     }
 }
 
+/** Lets the panel ask before typed changes are thrown away. The editor inside says whether there are any. */
+class CloseGuard(private val close: () -> Unit) {
+    var dirty = false
+    var asking by mutableStateOf(false)
+    fun request() {
+        if (dirty) asking = true else close()
+    }
+}
+
+val LocalCloseGuard = staticCompositionLocalOf<CloseGuard?> { null }
+
+/** Whether the window has room for the editor in two columns. */
+val LocalPanelWide = staticCompositionLocalOf { false }
+
+@Composable
+private fun DiscardDialog(onDiscard: () -> Unit, onKeep: () -> Unit) = AlertDialog(
+    onDismissRequest = onKeep,
+    title = { Text("Discard changes?") },
+    text = { Text("What you changed has not been saved.") },
+    confirmButton = { TextButton(onClick = onDiscard) { Text("Discard") } },
+    dismissButton = { TextButton(onClick = onKeep) { Text("Keep editing") } },
+)
+
 /** The phone's panel: a drawer from the bottom. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TaskDrawer(onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        content()
+    val latest by rememberUpdatedState(onDismiss)
+    val guard = remember { CloseGuard { latest() } }
+    val scope = rememberCoroutineScope()
+    // A swipe or a tap outside must not drop what was typed.
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { value ->
+        (value != SheetValue.Hidden || !guard.dirty).also { if (!it) guard.asking = true }
+    })
+    ModalBottomSheet(onDismissRequest = guard::request, sheetState = sheet) {
+        CompositionLocalProvider(LocalCloseGuard provides guard) { content() }
+        if (guard.asking) DiscardDialog(onDiscard = { guard.asking = false; latest() }) {
+            guard.asking = false
+            // The back key hides the sheet before it asks.
+            scope.launch { sheet.show() }
+        }
     }
 }
 
-/** The computer's panel: 340 wide, over whatever is open, moved by its top edge. */
+/** The computer's panel: over whatever is open, moved by its top edge. 340 wide, or twice that for
+ * two columns in a wide window. */
 @Composable
 fun FloatingPanel(onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    val latest by rememberUpdatedState(onDismiss)
+    val guard = remember { CloseGuard { latest() } }
+    val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 900.dp
+    Dialog(onDismissRequest = guard::request, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         var moved by remember { mutableStateOf(Offset.Zero) }
         Surface(
-            Modifier.offset { IntOffset(moved.x.roundToInt(), moved.y.roundToInt()) }.width(340.dp).padding(vertical = 24.dp),
+            Modifier.offset { IntOffset(moved.x.roundToInt(), moved.y.roundToInt()) }.width(if (wide) 680.dp else 340.dp).padding(vertical = 24.dp),
             shape = MaterialTheme.shapes.large, shadowElevation = 8.dp,
         ) {
             Column {
@@ -244,8 +312,9 @@ fun FloatingPanel(onDismiss: () -> Unit, content: @Composable () -> Unit) {
                     Surface(Modifier.width(32.dp).height(4.dp), color = MaterialTheme.colorScheme.outlineVariant,
                         shape = MaterialTheme.shapes.extraSmall) {}
                 }
-                content()
+                CompositionLocalProvider(LocalCloseGuard provides guard, LocalPanelWide provides wide) { content() }
             }
         }
+        if (guard.asking) DiscardDialog(onDiscard = { guard.asking = false; latest() }) { guard.asking = false }
     }
 }

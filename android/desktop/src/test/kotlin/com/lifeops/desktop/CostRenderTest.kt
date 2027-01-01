@@ -61,7 +61,7 @@ class CostRenderTest {
                             Column(Modifier.height(380.dp)) {
                                 CalendarBoard(
                                     emptyList(), events, WorkHours(Duration.ofHours(8)), emptyList(),
-                                    CalendarHost({ _, _ -> }, { _, _ -> }, { _, _, _ -> }, {}),
+                                    CalendarHost({ _, _ -> }, { _, _ -> }, {}, {}),
                                     CalendarSettings(CalView.THREE_DAYS), {}, { _, _ -> },
                                     touch = true, zone = ZoneOffset.UTC, clock = { at("08:40") },
                                 )

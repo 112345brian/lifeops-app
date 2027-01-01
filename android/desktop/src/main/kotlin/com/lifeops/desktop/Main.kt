@@ -163,10 +163,6 @@ fun main() = application {
                     run { eachOf(edits.keys) { update(it, edits.getValue(it)) } }
                 override fun completeAll(ids: List<String>) = run { eachOf(ids) { setCompleted(it, true) } }
                 override fun deleteAll(ids: List<String>) = run { eachOf(ids) { delete(it) } }
-                override fun addAt(title: String, minutes: Long, locked: TimeSpan?) = run {
-                    val task = add(title, minutes)
-                    if (locked != null) update(task.id) { lockedTo(it, locked) }
-                }
             }
         }
         LaunchedEffect(store) {

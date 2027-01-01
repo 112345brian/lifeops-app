@@ -1,5 +1,8 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.computed
+import com.lifeops.briefing.scheduling.syncFits
+import com.lifeops.briefing.scheduling.syncLimits
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,6 +19,10 @@ import com.lifeops.briefing.ui.CalendarBoard
 import com.lifeops.briefing.ui.CalendarHost
 import com.lifeops.briefing.ui.CalendarSettings
 import com.lifeops.briefing.ui.EventWrites
+import com.lifeops.briefing.scheduling.Limit
+import com.lifeops.briefing.scheduling.TimeSpan
+import java.time.Instant
+import java.time.ZoneId
 import java.util.prefs.Preferences
 
 private fun prefs() = Preferences.userRoot().node("lifeops/calendar")
@@ -51,16 +58,24 @@ fun CalendarPage(
     snapshot: PhoneSnapshot?,
     hours: WorkHours,
     commands: TaskCommands?,
-    onOpenTask: (String) -> Unit,
     onEventRequest: ((EventRequest) -> Unit)? = null,
+    now: Instant = Instant.now(),
+    timers: Map<String, Long> = emptyMap(),
+    breakdowns: DesktopBreakdownHost? = null,
+    scheduled: (String) -> List<TimeSpan> = { emptyList() },
+    onOpenLimit: (Limit) -> Unit = {},
 ) {
+    // The editor opens over the calendar: a task, or a new item at the time picked.
+    var editing by remember { mutableStateOf<String?>(null) }
+    var newAt by remember { mutableStateOf<TimeSpan?>(null) }
+    var after by remember { mutableStateOf<String?>(null) }
     var settings by remember { mutableStateOf(loadSettings()) }
     val events = remember(snapshot) { snapshotEvents(snapshot) }
     val host = CalendarHost(
         changeTask = { id, edit -> commands?.change(id, edit) },
         setDone = { id, done -> commands?.setCompleted(id, done) },
-        addTask = { title, minutes, locked -> commands?.addAt(title, minutes, locked) },
-        openTask = onOpenTask,
+        newItem = { editing = null; after = null; newAt = it },
+        openTask = { editing = it },
         deleteTask = commands?.let { it::delete },
         // The phone does the writing; only once it has named calendars it may add to.
         events = onEventRequest?.takeIf { !snapshot?.calendars.isNullOrEmpty() }?.let { ask ->
@@ -78,4 +93,20 @@ fun CalendarPage(
         onShown = { _, _ -> },
         touch = false,
     )
+    val edited = editing?.let { id -> tasks.find { it.id == id } }
+    if (edited != null || newAt != null || after != null) {
+        val zone = ZoneId.systemDefault()
+        val busy = snapshot?.busyTime().orEmpty()
+        val verdicts by computed(tasks, hours, busy, now, initial = emptyMap()) { syncFits(tasks, hours, now, zone, busy) }
+        val limits by computed(tasks, hours, busy, verdicts, initial = emptyMap()) {
+            syncLimits(tasks, hours, now, zone, busy, verdicts)
+        }
+        val close = { editing = null; newAt = null; after = null }
+        TaskEditorHost(
+            edited, tasks, commands, hours, now, busy, timers, verdicts, limits, breakdowns, scheduled,
+            eventSink(snapshot, onEventRequest), follows = tasks.find { it.id == after }, at = newAt,
+            onAddNext = { after = it; editing = null; newAt = null },
+            onOpenLimit = { close(); onOpenLimit(it) }, onClose = close,
+        )
+    }
 }

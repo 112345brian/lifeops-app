@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import android.content.Context
 import androidx.compose.foundation.horizontalScroll
 import com.lifeops.briefing.availability.dependencyIds
 import androidx.compose.foundation.layout.*
@@ -123,6 +124,8 @@ fun TaskEditor(
     tasks: List<OwnedTaskEntity> = emptyList(),
     /** Where an event can be put; without a writable calendar there is no Event/Task switch. */
     events: EventSink? = phoneEvents(),
+    /** For a new item: the time picked on the calendar. A task is fixed there unless auto-scheduled. */
+    at: TimeSpan? = null,
     /** A new event went into the calendar. */
     onEventAdded: () -> Unit = { onClose?.invoke() },
     onSave: (TaskDraft) -> Unit,
@@ -139,14 +142,14 @@ fun TaskEditor(
     val taskTitles = remember(synced) { synced.associate { it.id to it.title } }
     var asEvent by rememberSaveable(task?.id) { mutableStateOf(false) }
     var event by rememberSaveable(task?.id, stateSaver = EventSaver) {
-        mutableStateOf(EventDraft.at(LocalDateTime.now()))
+        mutableStateOf(at?.let { EventDraft.over(it, zone) } ?: EventDraft.at(LocalDateTime.now()))
     }
     val writable = events?.calendars?.filter { it.writable }.orEmpty()
     // A repeating task, or one that waits, opens with that in view.
     var more by rememberSaveable(task?.id) { mutableStateOf(task?.recurrenceJson != null || held.isNotEmpty()) }
-    var autoPicked by rememberSaveable(task?.id) { mutableStateOf<Boolean?>(null) }
+    var autoPicked by rememberSaveable(task?.id) { mutableStateOf(at?.let { false }) }
     // Null leaves the task's locked times.
-    var fixedPins by rememberSaveable(task?.id) { mutableStateOf<String?>(null) }
+    var fixedPins by rememberSaveable(task?.id) { mutableStateOf(at?.let { encodePins(listOf(it)) }) }
     var ignorePicked by rememberSaveable(task?.id) { mutableStateOf<Boolean?>(null) }
     var startPicked by rememberSaveable(task?.id) { mutableStateOf<NextStart?>(null) }
     var dueCleared by rememberSaveable(task?.id) { mutableStateOf(false) }
@@ -244,6 +247,15 @@ fun TaskEditor(
     }
 
     var breakDown by rememberSaveable(task?.id) { mutableStateOf(false) }
+    // Everything that can be typed or picked, as text, to tell whether closing would lose anything.
+    val entered = listOf(
+        title, pickedMinutes, typedKind, pickedDeadline, dueCleared, pickedPriority, pickedRepeat?.toJson(), from,
+        fromCleared, listName, pickedHours, block, details, pickedBefore, pickedAfter, waitsPicked, autoPicked,
+        fixedPins, ignorePicked, startPicked, asEvent, event,
+    ).joinToString("\u0001")
+    val untouched = rememberSaveable(task?.id) { entered }
+    val guard = LocalCloseGuard.current
+    SideEffect { guard?.dirty = entered != untouched }
     val offers = if (task != null) emptyList() else {
         val filled = Filled(listName, details.location.orEmpty(), hours, deadline != null)
         val length = minutes.toLongOrNull() ?: 0
@@ -317,10 +329,11 @@ fun TaskEditor(
             return
         }
         if (title.isBlank()) return
-        val calendar = writable.find { it.id == event.calendarId } ?: writable.firstOrNull()
-            ?: return bad("No calendar can take an event.")
-        val made = event.toEvent(title, details.location.orEmpty(), zone) ?: return bad("The end must be after the start.")
-        if (events?.add?.invoke(calendar.id, made) != true) return bad("Couldn't add the event.")
+        val refused = putEvent(events, event, title, details.location.orEmpty(), zone)
+        if (refused != null) {
+            bad(refused)
+            return
+        }
         problem = null
         // A converted task is the event now.
         if (task == null) onEventAdded() else act { db, _ -> TaskDeletion.delete(context, db, task.id) }
@@ -348,7 +361,7 @@ fun TaskEditor(
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = if (onClose == null) 0.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            if (onClose != null) IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "Close") }
+            if (onClose != null) IconButton(onClick = { guard?.request() ?: onClose() }) { Icon(Icons.Default.Close, contentDescription = "Close") }
             Box(Modifier.weight(1f)) {
             if (task != null) StatusPill(when {
                 task.completed -> "Completed"
@@ -377,16 +390,10 @@ fun TaskEditor(
         Column(if (onClose == null) Modifier else Modifier.weight(1f).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-        if (task != null) RoundCheck(task.completed, MaterialTheme.colorScheme.onSurface, "Done") {
+        if (task != null) RoundCheck(task.completed, MaterialTheme.colorScheme.onSurface, "Done", enabled = !busy) {
             // What was typed is saved first; if it cannot be, nothing happens and the form stays.
-            val draft = if (busy) null else built()
-            if (draft != null) act { db, repository ->
-                repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
-                    draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, draft.options,
-                    opened = openedForm(task, zone))
-                draft.waitsFor?.let { repository.setDependencies(task.id, it) }
-                TaskCompletion.set(context, db, task.id, !task.completed)
-            }
+            val draft = built()
+            if (draft != null) act { db, _ -> saveAndMark(context, db, task, draft, zone) }
         }
         TextField(title, { title = it }, placeholder = { Text("essay 2h friday", style = MaterialTheme.typography.headlineSmall) },
             textStyle = MaterialTheme.typography.headlineSmall, singleLine = true,
@@ -516,82 +523,16 @@ fun TaskEditor(
             }
         }
 
-        FormCard {
-            FieldRow("Repeat") {
-                Pick(REPEAT_PRESETS.firstOrNull { it.first == repeat?.let { r -> r.unit to r.weekdays } }?.second ?: "Custom", REPEAT_PRESETS) { picked ->
-                    val after = repeat?.afterDone == true
-                    repeatPicked = true
-                    pickedRepeat = picked?.let { (unit, weekdays) ->
-                        // Picking what it already is keeps its days, end and count.
-                        repeat?.takeIf { it.unit == unit && it.weekdays == weekdays }
-                            ?: Recurrence(1, unit, afterDone = after, weekdays = weekdays)
-                    }
-                }
-            }
-        repeat?.let { rule ->
-            HabitChoices(rule, startPicked ?: storedStart, deadline != null,
-                offerNotBefore = deadline?.let(::canWaitForTheDay) == true,
-                onAfterDone = { repeatPicked = true; pickedRepeat = rule.copy(afterDone = it) },
-                onStart = {
-                    // Said on the rule too, so that the repeat is the one being saved.
-                    repeatPicked = true
-                    pickedRepeat = rule.copy(leadMinutes = null)
-                    startPicked = it
-                    if (it == NextStart.NEXT_DAY) from = null
-                })
-            SwitchRow("Auto-ignore", ignored) { ignorePicked = it }
-        }
-        repeat?.takeIf { !it.weekdays }?.let { rule ->
-            Choices(listOf(1, 2, 3, 4, 6).map { it to if (it == 1) "Every" else "Every $it" }, rule.every) {
+        RepeatSection(task?.id, repeat, deadline, startPicked ?: storedStart, ignored,
+            onPick = { repeatPicked = true; pickedRepeat = it },
+            onStart = {
+                // Said on the rule too, so that the repeat is the one being saved.
                 repeatPicked = true
-                pickedRepeat = rule.copy(every = it)
-            }
-            var typed by remember(task?.id, rule.every) { mutableStateOf("${rule.every}") }
-            OutlinedTextField(typed, { text ->
-                typed = text
-                text.toIntOrNull()?.takeIf { it in 1..1000 }?.let {
-                    repeatPicked = true
-                    pickedRepeat = rule.copy(every = it)
-                }
-            }, label = { Text("Every") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-        }
-        repeat?.takeIf { it.unit == Recurrence.Unit.MONTH }?.let { rule -> deadline?.toLocalDate()?.let { date ->
-            Choices(monthPatterns(date), Triple(rule.days, rule.positions, rule.monthDays)) { (days, positions, monthDays) ->
-                repeatPicked = true
-                pickedRepeat = rule.copy(days = days, positions = positions, monthDays = monthDays)
-            }
-        } }
-        repeat?.takeIf { it.unit == Recurrence.Unit.WEEK }?.let { rule ->
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DayOfWeek.values().forEach { day ->
-                    FilterChip(selected = day in rule.days, label = { Text(shortDay(day)) }, onClick = {
-                        repeatPicked = true
-                        pickedRepeat = rule.copy(days = if (day in rule.days) rule.days - day else rule.days + day)
-                    })
-                }
-            }
-        }
-        repeat?.let { rule ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DateButton(rule.until, "Ends") {
-                    repeatPicked = true
-                    pickedRepeat = rule.copy(until = it)
-                }
-                if (rule.until != null) {
-                    TextButton(onClick = {
-                        repeatPicked = true
-                        pickedRepeat = rule.copy(until = null)
-                    }) { Text("Clear") }
-                }
-            }
-            OutlinedTextField(rule.count?.toString().orEmpty(), { text ->
-                repeatPicked = true
-                pickedRepeat = rule.copy(count = text.toIntOrNull()?.takeIf { it in 1..100_000 })
-            }, label = { Text("Times left") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-        }
-        }
+                pickedRepeat = repeat?.copy(leadMinutes = null)
+                startPicked = it
+                if (it == NextStart.NEXT_DAY) from = null
+            },
+            onIgnore = { ignorePicked = it })
 
         FormCard {
             Row(Modifier.fillMaxWidth().toggleable(value = block != 0L, role = Role.Switch) { block = if (it) blockMinutes(task) else 0L },
@@ -666,6 +607,95 @@ fun TaskEditor(
     }
 }
 
+@Composable
+private fun RepeatSection(
+    taskId: String?, repeat: Recurrence?, deadline: LocalDateTime?, start: NextStart, ignored: Boolean,
+    onPick: (Recurrence?) -> Unit, onStart: (NextStart) -> Unit, onIgnore: (Boolean) -> Unit,
+) {
+        FormCard {
+            FieldRow("Repeat") {
+                Pick(REPEAT_PRESETS.firstOrNull { it.first == repeat?.let { r -> r.unit to r.weekdays } }?.second ?: "Custom", REPEAT_PRESETS) { picked ->
+                    val after = repeat?.afterDone == true
+                    onPick(picked?.let { (unit, weekdays) ->
+                        // Picking what it already is keeps its days, end and count.
+                        repeat?.takeIf { it.unit == unit && it.weekdays == weekdays }
+                            ?: Recurrence(1, unit, afterDone = after, weekdays = weekdays)
+                    })
+                }
+            }
+        repeat?.let { rule ->
+            HabitChoices(rule, start, deadline != null,
+                offerNotBefore = deadline?.let(::canWaitForTheDay) == true,
+                onAfterDone = { onPick(rule.copy(afterDone = it)) }, onStart = onStart)
+            SwitchRow("Auto-ignore", ignored, onIgnore)
+        }
+        repeat?.takeIf { !it.weekdays }?.let { rule ->
+            Choices(listOf(1, 2, 3, 4, 6).map { it to if (it == 1) "Every" else "Every $it" }, rule.every) {
+                onPick(rule.copy(every = it))
+            }
+            var typed by remember(taskId, rule.every) { mutableStateOf("${rule.every}") }
+            OutlinedTextField(typed, { text ->
+                typed = text
+                text.toIntOrNull()?.takeIf { it in 1..1000 }?.let {
+                    onPick(rule.copy(every = it))
+                }
+            }, label = { Text("Every") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+        }
+        repeat?.takeIf { it.unit == Recurrence.Unit.MONTH }?.let { rule -> deadline?.toLocalDate()?.let { date ->
+            Choices(monthPatterns(date), Triple(rule.days, rule.positions, rule.monthDays)) { (days, positions, monthDays) ->
+                onPick(rule.copy(days = days, positions = positions, monthDays = monthDays))
+            }
+        } }
+        repeat?.takeIf { it.unit == Recurrence.Unit.WEEK }?.let { rule ->
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DayOfWeek.values().forEach { day ->
+                    FilterChip(selected = day in rule.days, label = { Text(shortDay(day)) }, onClick = {
+                        onPick(rule.copy(days = if (day in rule.days) rule.days - day else rule.days + day))
+                    })
+                }
+            }
+        }
+        repeat?.let { rule ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DateButton(rule.until, "Ends") {
+                    onPick(rule.copy(until = it))
+                }
+                if (rule.until != null) {
+                    TextButton(onClick = {
+                        onPick(rule.copy(until = null))
+                    }) { Text("Clear") }
+                }
+            }
+            OutlinedTextField(rule.count?.toString().orEmpty(), { text ->
+                onPick(rule.copy(count = text.toIntOrNull()?.takeIf { it in 1..100_000 }))
+            }, label = { Text("Times left") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+        }
+        }
+}
+
+/** Puts the form's event in the chosen calendar; says why when it cannot. */
+private fun putEvent(events: EventSink?, draft: EventDraft, title: String, location: String, zone: ZoneId): String? {
+    val writable = events?.calendars?.filter { it.writable }.orEmpty()
+    val calendar = writable.find { it.id == draft.calendarId } ?: writable.firstOrNull()
+    val made = draft.toEvent(title, location, zone)
+    return when {
+        events == null || calendar == null -> "No calendar can take an event."
+        made == null -> "The end must be after the start."
+        !events.add(calendar.id, made) -> "Couldn't add the event."
+        else -> null
+    }
+}
+
+/** The editor's circle: what was typed is saved, then the task is finished or reopened. */
+private suspend fun saveAndMark(
+    context: Context, db: LifeOpsDatabase, task: OwnedTaskEntity, draft: TaskDraft, zone: ZoneId,
+) {
+    saveEdit(db, OwnedTaskRepository(db), task, draft, zone)
+    TaskCompletion.set(context, db, task.id, !task.completed)
+}
+
 private const val NEW = "\u0001new"
 
 /** The phone's own calendars, once the Calendar tab may use them. */
@@ -681,10 +711,14 @@ private fun phoneEvents(): EventSink? {
 }
 
 private val EventSaver = listSaver<EventDraft, Any>(
-    save = { listOf(it.start.toString(), it.end.toString(), it.allDay, it.repeat.name, it.calendarId ?: -1L) },
+    save = {
+        listOf(it.start.toString(), it.end.toString(), it.allDay, it.repeat.name, it.calendarId ?: -1L,
+            it.busy?.toString().orEmpty(), it.travelBefore, it.travelAfter)
+    },
     restore = {
         EventDraft(LocalDateTime.parse(it[0] as String), LocalDateTime.parse(it[1] as String), it[2] as Boolean,
-            Repeat.valueOf(it[3] as String), (it[4] as Long).takeIf { id -> id >= 0 })
+            Repeat.valueOf(it[3] as String), (it[4] as Long).takeIf { id -> id >= 0 },
+            (it[5] as String).toBooleanStrictOrNull(), it[6] as Int, it[7] as Int)
     },
 )
 

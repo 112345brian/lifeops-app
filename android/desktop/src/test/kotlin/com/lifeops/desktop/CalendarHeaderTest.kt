@@ -36,7 +36,7 @@ class CalendarHeaderTest {
                     Box(Modifier.size(320.dp, 600.dp)) {
                         CalendarBoard(
                             listOf(late), emptyList(), WorkHours(Duration.ofHours(8)), emptyList(),
-                            CalendarHost({ _, _ -> }, { _, _ -> }, { _, _, _ -> }, {}),
+                            CalendarHost({ _, _ -> }, { _, _ -> }, {}, {}),
                             CalendarSettings(CalView.FOUR_DAYS), {}, { _, _ -> },
                             touch = true, zone = ZoneOffset.UTC, clock = { Instant.parse("2026-12-28T08:00:00Z") },
                         )

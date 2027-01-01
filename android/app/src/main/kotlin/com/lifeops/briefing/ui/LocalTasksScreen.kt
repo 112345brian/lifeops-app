@@ -5,7 +5,6 @@ import com.lifeops.briefing.dayUntil
 import com.lifeops.briefing.calendar.StandingPlan
 import com.lifeops.briefing.data.ownedLimits
 import com.lifeops.briefing.scheduling.Limit
-import androidx.room.withTransaction
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.lifeops.briefing.rememberPlanningHours
@@ -140,8 +139,6 @@ fun LocalTasksScreen(
     val block = remember(tick, busy) { Pomodoro.current(context) }
     LaunchedEffect(timers) { TimerNotice.sync(context) }
     val past = remember(tasks) { tasks.map { it.toPast() } }
-    var portion by remember { mutableStateOf<OwnedTaskEntity?>(null) }
-    var fixing by remember { mutableStateOf<OwnedTaskEntity?>(null) }
     val zone = ZoneId.systemDefault()
     val stamp = DateTimeFormatter.ofPattern("EEE MMM d, h:mm a")
 
@@ -449,78 +446,11 @@ fun LocalTasksScreen(
         }
     }
     if (adding || editing != null) {
-        val task = editing
-        val close = { adding = false; editing = null; after = null }
-        val follows = tasks.find { it.id == after }
-        // The panel shows the task as it is now; the form keeps it as opened.
-        val live = tasks.find { it.id == task?.id }
-        TaskDrawer(close) {
-                TaskEditor(task, busy, past = past, onBadInput = {}, onClose = close,
-                    spark = live?.takeIf { !it.completed && PhoneCloud.isOn(context) }?.let { current ->
-                        { scope.launch { PhoneAsks.send(context, current.id, breakdown = true, estimate = true) }; Unit }
-                    },
-                    lists = tasks.mapNotNull { it.listName }.distinct().sorted(),
-                    canBreakDown = PhoneCloud.isOn(context),
-                    panel = live?.let { current -> @Composable {
-                        TaskPanel(current, tasks, now, verdicts[current.id], timers[current.id], block, busy,
-                            limit = limits[current.id], onLimit = { adding = false; editing = null; onOpenLimit(it) },
-                            actions = object : TaskPanelActions {
-                                override fun start() = command {
-                                    TaskTimers.start(context, current.id)
-                                    Pomodoro.started(context, repository, current.id)
-                                }
-                                override fun stop() = command {
-                                    TaskTimers.stop(context, repository, current.id)
-                                    Pomodoro.stopped(context, current.id)
-                                }
-                                override fun partDone() { portion = current }
-                                override fun fixTime() { fixing = current }
-                                override fun log15() = command {
-                                    repository.recordProgress(current.id, Duration.ofMinutes(15).toMillis())
-                                }
-                                override fun nextBlock() = command { Pomodoro.next(context, repository) }
-                                override fun addNext() { after = current.id; editing = null; adding = true }
-                                override fun change(edit: (SyncTask) -> SyncTask) = command {
-                                    repository.change(current.id, edit)
-                                }
-                                override fun undoBreakdown() = command {
-                                    repository.unbreak(current.id, TaskSync.estimateBeforeBreakdown(context, current.id))
-                                }
-                                override fun finishItem(item: String) = command {
-                                    // A running timer closes on this item and carries on with the next.
-                                    if (current.id in TaskTimers.all(context)) {
-                                        TaskTimers.stop(context, repository, current.id, part = "#$item")
-                                        TaskTimers.start(context, current.id)
-                                    }
-                                    // Said outright: an undone or remade item carries "not done".
-                                    repository.change(current.id) { it.withItem(item, "done" to true) }
-                                }
-                            },
-                            extras = {
-                                PhoneBreakdown(current.toSync(), repository)
-                            })
-                    } }, follows = follows, tasks = tasks) { draft ->
-                    // The form stays, with what was typed, until the save has worked.
-                    command {
-                        val inView = view.newList
-                        val options = if (task != null || inView == null) draft.options else {
-                            val given = draft.options ?: TaskOptions()
-                            given.copy(listName = given.listName?.takeIf(String::isNotBlank) ?: inView)
-                        }
-                        if (task == null) {
-                            val made = repository.create(draft.title, draft.minutes * 60_000, System.currentTimeMillis(),
-                                draft.deadlineEpochMillis, draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed,
-                                options)
-                            // It may have been deleted while the form was open.
-                            setWaits(repository, made.id, draft)
-                            if (draft.breakDown) PhoneAsks.send(context, made.id, breakdown = true)
-                        } else {
-                            saveEdit(db, repository, task, draft, zone)
-                        }
-                        close()
-                    }
-                }
-}
+        TaskEditorHost(editing, tasks, now, verdicts, limits,
+            follows = tasks.find { it.id == after }, inList = view.newList,
+            onAddNext = { after = it; editing = null; adding = true },
+            onOpenLimit = { adding = false; editing = null; onOpenLimit(it) },
+            onClose = { adding = false; editing = null; after = null })
     }
     if (searching) SearchDialog(tasks.map { it.toSync() }, onDismiss = { searching = false }, onPick = { id ->
         searching = false
@@ -546,25 +476,6 @@ fun LocalTasksScreen(
             } },
             onOpenLimit = { sweeping = false; onOpenLimit(it) })
     }
-    portion?.let { task ->
-        val started = timers[task.id]
-        SessionDialog("Part done", started?.let { (System.currentTimeMillis() - it) / 60_000 } ?: 0, askName = true,
-            onDismiss = { portion = null }) { name, minutes ->
-            portion = null
-            command {
-                TaskTimers.stop(context, repository, task.id, part = name, millis = minutes?.let { it * 60_000 })
-                Pomodoro.stopped(context, task.id)
-            }
-        }
-    }
-    fixing?.let { task ->
-        lastSession(task.spentJson)?.let { (entry, millis) ->
-            SessionDialog("Last session", millis / 60_000, askName = false, onDismiss = { fixing = null }) { _, minutes ->
-                fixing = null
-                if (minutes != null) command { repository.fixSession(task.id, entry, minutes * 60_000) }
-            }
-        }
-    }
     deleting?.let { task ->
         AlertDialog(
             onDismissRequest = { deleting = null },
@@ -589,58 +500,17 @@ fun LocalTasksScreen(
     }
 }
 
-private val TaskSaver = Saver<OwnedTaskEntity?, String>(
+internal val TaskSaver = Saver<OwnedTaskEntity?, String>(
     save = { it?.toSync()?.encode().orEmpty() },
     restore = { decodeTask(it)?.toEntity() },
 )
 
 /** "Dec 17, 10 PM". */
-/** What a new task waits for; one deleted while the form was open is left out. */
-private suspend fun setWaits(repository: OwnedTaskRepository, id: String, draft: TaskDraft) {
-    val waits = draft.waitsFor.orEmpty().filter { repository.exists(it) }
-    if (waits.isNotEmpty()) repository.setDependencies(id, waits)
-}
-
-/** Together, so a refused dependency leaves nothing half saved. */
-private suspend fun saveEdit(
-    db: LifeOpsDatabase, repository: OwnedTaskRepository, task: OwnedTaskEntity, draft: TaskDraft, zone: ZoneId,
-) {
-    db.withTransaction {
-        repository.edit(task.id, draft.title, draft.minutes * 60_000, draft.deadlineEpochMillis,
-            draft.priority, draft.recurrence, draft.kind, draft.estimateGuessed, draft.options,
-            opened = openedForm(task, zone))
-        val waits = draft.waitsFor
-        if (waits != null) repository.setDependencies(task.id, waits)
-    }
-}
-
 private fun shortStamp(at: Instant, zone: ZoneId): String {
     val local = at.atZone(zone)
     return DateTimeFormatter.ofPattern(if (local.minute == 0) "MMM d, h a" else "MMM d, h:mm a").format(local)
 }
 
-/** Minutes start as what the clock says; change them if the timer was left running.
- * [onSave] gets null minutes when they were not changed. */
-@Composable
-private fun SessionDialog(title: String, initial: Long, askName: Boolean, onDismiss: () -> Unit, onSave: (String, Long?) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var minutes by remember { mutableStateOf("$initial") }
-    val value = minutes.trim().toLongOrNull()?.takeIf { it in 0..MAX_LOG_MILLIS / 60_000 }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (askName) OutlinedTextField(name, { name = it }, label = { Text("Part") }, singleLine = true)
-                OutlinedTextField(minutes, { minutes = it }, label = { Text("Minutes") }, singleLine = true)
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = value != null, onClick = { onSave(name, value.takeIf { minutes != "$initial" }) }) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

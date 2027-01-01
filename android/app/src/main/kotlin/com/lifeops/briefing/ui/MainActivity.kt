@@ -242,7 +242,7 @@ private fun LifeOpsApp(open: String?) {
                 }
             }
             composable(TopLevelDestination.CALENDAR.route) {
-                CalendarScreen(onOpenTask = { id -> navController.navigate("task/${Uri.encode(id)}") })
+                CalendarScreen(onOpenLimit = openLimit)
             }
             composable("diagnostics") { SystemScreen() }
             composable(TopLevelDestination.ROUTINES.route) {

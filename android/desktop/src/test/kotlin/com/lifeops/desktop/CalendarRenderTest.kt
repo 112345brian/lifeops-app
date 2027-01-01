@@ -55,7 +55,7 @@ class CalendarRenderTest {
                     Surface {
                         CalendarBoard(
                             tasks, events, WorkHours(Duration.ofHours(8)), emptyList(),
-                            CalendarHost({ _, _ -> }, { _, _ -> }, { _, _, _ -> }, {}),
+                            CalendarHost({ _, _ -> }, { _, _ -> }, {}, {}),
                             CalendarSettings(view), {}, { _: LocalDate, _: LocalDate -> },
                             touch = width < 600, zone = ZoneOffset.UTC, clock = { at("08:40") },
                         )

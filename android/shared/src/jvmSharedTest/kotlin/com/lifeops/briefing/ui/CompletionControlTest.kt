@@ -26,9 +26,6 @@ class CompletionControlTest {
         "SettingsAlerts.kt" to 2,
         "DailyBriefingPage.kt" to 1,
         "BoardFields.kt" to 3,
-        // The task editors still tick with a box; lower these to nothing once they use RoundCheck.
-        "TaskEditor.kt" to 2,
-        "TaskForm.kt" to 1,
     )
 
     @Test fun noSquareBoxFinishesAnything() {

@@ -11,6 +11,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.lifeops.briefing.data.OwnedTaskEntity
+import com.lifeops.briefing.data.ownedFits
+import com.lifeops.briefing.data.ownedLimits
+import com.lifeops.briefing.scheduling.Limit
+import java.time.Instant
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,7 +29,6 @@ import com.lifeops.briefing.TaskDeletion
 import com.lifeops.briefing.calendar.CalEvent
 import com.lifeops.briefing.calendar.CalFilter
 import com.lifeops.briefing.calendar.CalView
-import com.lifeops.briefing.calendar.locked as lockedTo
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskRepository
 import com.lifeops.briefing.data.PhoneCalendar
@@ -62,7 +68,7 @@ private fun save(context: Context, settings: CalendarSettings) = prefs(context).
     .apply()
 
 @Composable
-fun CalendarScreen(onOpenTask: (String) -> Unit) {
+fun CalendarScreen(onOpenLimit: (Limit) -> Unit = {}) {
     val context = LocalContext.current
     val zone = ZoneId.systemDefault()
     val db = remember(context) { LifeOpsDatabase.getInstance(context) }
@@ -74,6 +80,10 @@ fun CalendarScreen(onOpenTask: (String) -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    // The editor opens over the calendar: a task as it was opened, or a new item at the time picked.
+    var editing by rememberSaveable(stateSaver = TaskSaver) { mutableStateOf<OwnedTaskEntity?>(null) }
+    var newAt by rememberSaveable(stateSaver = SpanSaver) { mutableStateOf<TimeSpan?>(null) }
+    var after by rememberSaveable { mutableStateOf<String?>(null) }
 
     var on by remember { mutableStateOf(PhoneCalendar.isOn(context) && PhoneCalendar.hasPermission(context)) }
     var changed by remember { mutableStateOf(0) }
@@ -138,13 +148,8 @@ fun CalendarScreen(onOpenTask: (String) -> Unit) {
                 }
             }
         },
-        addTask = { title, minutes, locked ->
-            command {
-                val task = repository.create(title, minutes * 60_000, System.currentTimeMillis())
-                if (locked != null) repository.change(task.id) { lockedTo(it, locked) }
-            }
-        },
-        openTask = onOpenTask,
+        newItem = { editing = null; after = null; newAt = it },
+        openTask = { id -> editing = rows.find { it.id == id } },
         openEvent = { event ->
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, PhoneCalendar.viewUri(event))) }
                 .onFailure { message = "No app to open the event." }
@@ -182,4 +187,34 @@ fun CalendarScreen(onOpenTask: (String) -> Unit) {
     }
     SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
+    if (editing != null || newAt != null || after != null) {
+        val close = { editing = null; newAt = null; after = null }
+        val now = Instant.now()
+        val lastDeadline = rows.filter { !it.completed }.mapNotNull { it.deadlineEpochMillis }.maxOrNull()
+        val busyTime by produceState(emptyList<TimeSpan>(), lastDeadline) {
+            value = withContext(Dispatchers.IO) {
+                val endOfToday = LocalDate.now().plusDays(1).atStartOfDay(zone).toInstant()
+                PhoneCalendar.busy(context, now, maxOf(endOfToday, lastDeadline?.let(Instant::ofEpochMilli) ?: endOfToday))
+            }
+        }
+        val minute = now.epochSecond / 60
+        val verdicts by computed(rows, hours, busyTime, minute, initial = emptyMap()) {
+            ownedFits(rows, hours, now, zone, busyTime)
+        }
+        val limits by computed(rows, hours, busyTime, verdicts, initial = emptyMap()) {
+            ownedLimits(rows, hours, now, zone, busyTime, verdicts)
+        }
+        TaskEditorHost(editing, rows, now, verdicts, limits, follows = rows.find { it.id == after }, at = newAt,
+            onAddNext = { after = it; editing = null; newAt = null },
+            onOpenLimit = { close(); onOpenLimit(it) }, onClose = close)
+    }
 }
+
+private val SpanSaver = Saver<TimeSpan?, String>(
+    save = { it?.let { span -> "${span.start.toEpochMilli()} ${span.end.toEpochMilli()}" }.orEmpty() },
+    restore = { text ->
+        text.split(" ").takeIf { it.size == 2 }?.let { (start, end) ->
+            TimeSpan(Instant.ofEpochMilli(start.toLong()), Instant.ofEpochMilli(end.toLong()))
+        }
+    },
+)

@@ -53,7 +53,6 @@ class TaskViewsTest {
         override fun finishItem(id: String, item: String) = Unit
         override fun remember(made: List<com.lifeops.briefing.taste.Choice>) = Unit
         override fun undoBreakdown(id: String) = Unit
-        override fun addAt(title: String, minutes: Long, locked: TimeSpan?) = Unit
     }
 
     @Composable

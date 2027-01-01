@@ -52,7 +52,7 @@ class CalendarLateTest {
                     tasks, events, WorkHours(Duration.ofHours(8)), emptyList(),
                     CalendarHost(
                         { id, edit -> tasks = tasks.map { if (it.id == id) edit(it) else it } },
-                        { id, _ -> done += id }, { _, _, _ -> }, {},
+                        { id, _ -> done += id }, {}, {},
                         events = EventWrites(
                             listOf(CalCalendar(1, "Home", true)), { _, _ -> }, { _, _ -> }, { _, _, _ -> }, delete = { removed += it },
                         ),
