@@ -667,19 +667,8 @@ class BriefingWidgetTest {
 
     @Test
     fun maxTasksForHeight_reservesRoomForTheFreshnessLine() = runGlanceAppWidgetUnitTest {
-        // 2026-07-13: maxTasksForHeight used to spend every extra dp on
-        // task rows with nothing held back for the "as of ..." freshness
-        // line below -- Glance/RemoteViews clips overflow rather than
-        // scrolling it, so on a real device that line was the first thing
-        // silently clipped off as a resized widget's task count grew to
-        // fill the space (not observable via this Robolectric harness,
-        // which doesn't simulate real pixel clipping -- see the file's own
-        // "Glance enforces a hard 10-child limit... NOT enforced by
-        // Robolectric" note for the same class of gap). What IS directly
-        // testable here: at 386dp tall, the unreserved calculation would
-        // fit a 7th task ((386-250)/34 + 3 = 7); reserving
-        // STALE_INDICATOR_RESERVED_DP first drops that to 6, trading one
-        // task row for headroom the freshness line actually needs.
+        // Glance clips what overflows, so rows are handed out from measured line heights with the
+        // "as of" line set aside first. Robolectric does not clip: this pins the count at 386dp.
         setAppWidgetSize(DpSize(250.dp, 386.dp))
         provideComposable {
             GlanceTheme {
@@ -687,8 +676,8 @@ class BriefingWidgetTest {
             }
         }
 
-        onNode(hasText("Task 6", true)).assertExists()
-        onNode(hasText("Task 7", true)).assertDoesNotExist()
+        onNode(hasText("Task 4", true)).assertExists()
+        onNode(hasText("Task 5", true)).assertDoesNotExist()
         onNode(hasText("just now", true)).assertExists()
     }
 
@@ -1143,7 +1132,8 @@ class BriefingWidgetTest {
         }
 
         onNode(hasText("64", true)).assertExists()
-        onNode(hasText("GYM", true)).assertExists()
+        // Too short for the word over the ring, so only the ring is drawn.
+        onNode(hasContentDescription("Gym health", true)).assertExists()
         onNode(hasText("Coming up", true)).assertExists()
         onNode(hasText("Notable 1", true)).assertExists()
         onNode(hasText("SPEND", true)).assertDoesNotExist()
@@ -1169,7 +1159,8 @@ class BriefingWidgetTest {
 
         onNode(hasText("Nothing scheduled", true)).assertDoesNotExist()
         onNode(hasText("64", true)).assertExists()
-        onNode(hasText("GYM", true)).assertExists()
+        // Too short for the word over the ring, so only the ring is drawn.
+        onNode(hasContentDescription("Gym health", true)).assertExists()
         onNode(hasText("SPEND", true)).assertExists()
     }
 
@@ -1196,7 +1187,8 @@ class BriefingWidgetTest {
         }
 
         onNode(hasText("64", true)).assertExists()
-        onNode(hasText("GYM", true)).assertExists()
+        // Too short for the word over the ring, so only the ring is drawn.
+        onNode(hasContentDescription("Gym health", true)).assertExists()
         onNode(hasText("Coming up", true)).assertExists()
         onNode(hasText("SPEND", true)).assertExists()
         onNode(hasText("PARTNER", true)).assertDoesNotExist()

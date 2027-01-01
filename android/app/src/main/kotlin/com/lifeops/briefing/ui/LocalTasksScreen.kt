@@ -520,7 +520,7 @@ private fun ViewChips(view: TaskView, lists: List<String>, onView: (TaskView) ->
         (listOf(TaskView.All, TaskView.Inbox) + named.map { TaskView.Named(it) } + TaskView.Completed).forEach { shown ->
             FilterChip(selected = view == shown, onClick = { onView(shown) }, label = { Text(shown.title) },
                 leadingIcon = (shown as? TaskView.Named)?.let { list ->
-                    { Box(Modifier.size(10.dp).background(androidx.compose.ui.graphics.Color(colours.colourOf(list.name) ?: listColour(list.name)), CircleShape)) }
+                    { Box(Modifier.size(10.dp).background(androidx.compose.ui.graphics.Color(colours.colourOf(list.name) ?: 0xFF9E9E9EL), CircleShape)) }
                 })
         }
         FilterChip(selected = false, onClick = onEditLists, label = { Text("Edit lists") })

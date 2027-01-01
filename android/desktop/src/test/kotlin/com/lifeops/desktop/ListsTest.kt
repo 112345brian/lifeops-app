@@ -46,6 +46,8 @@ class ListsTest {
 
     private val deleted = mutableListOf<String>()
     private val commands = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(TaskCommands::class.java)) { _, method, args ->
+        if (method.name == "equals") return@newProxyInstance false
+        if (method.name == "hashCode") return@newProxyInstance 0
         if (method.name == "delete") deleted += args[0] as String
         Unit
     } as TaskCommands

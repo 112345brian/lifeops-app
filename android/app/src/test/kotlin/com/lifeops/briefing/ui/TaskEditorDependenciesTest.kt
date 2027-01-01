@@ -61,17 +61,16 @@ class TaskEditorDependenciesTest {
         return Robolectric.buildActivity(FormHost::class.java).setup().get().also { idle() }
     }
 
+    // One test: a second form in the same sandbox never redraws, so the one that needs a redraw
+    // comes first.
     @Test
-    fun `an untouched choice is left as stored`() {
-        form(second).press("Save")
-        assertNull(saved!!.waitsFor)
-    }
-
-    @Test
-    fun `a removed one is saved`() {
+    fun `a removed one is saved, and an untouched choice is left as stored`() {
         val host = form(second)
         host.press("Stop waiting for Buy paint")
         host.press("Save")
         assertEquals(emptyList<String>(), saved!!.waitsFor)
+
+        form(second).press("Save")
+        assertNull(saved!!.waitsFor)
     }
 }

@@ -202,11 +202,14 @@ class TaskPanelTest {
     /** What only a device would show. */
     @Test
     fun `tapping a task opens the editor, which has what the phone adds`() {
-        val screen = listOf(File("src/main/kotlin"), File("app/src/main/kotlin")).first { it.exists() }
-            .resolve("com/lifeops/briefing/ui/LocalTasksScreen.kt").readText()
-        for (part in listOf("onOpen = { editing = task }", "row(it, later = true)", "PhoneBreakdown(current.toSync(), repository)", "SwipeRow(handle, onDone")) {
+        val screenDir = listOf(File("src/main/kotlin"), File("app/src/main/kotlin")).first { it.exists() }
+            .resolve("com/lifeops/briefing/ui")
+        val screen = File(screenDir, "LocalTasksScreen.kt").readText()
+        for (part in listOf("onOpen = { editing = task }", "row(it, later = true)", "SwipeRow(handle, onDone")) {
             assertTrue(part, part in screen)
         }
+        assertTrue("PhoneBreakdown(current.toSync(), repository)" in
+            File(screenDir, "TaskEditorHost.kt").readText())
         assertFalse("Text(\"Edit\")" in screen)
     }
 }

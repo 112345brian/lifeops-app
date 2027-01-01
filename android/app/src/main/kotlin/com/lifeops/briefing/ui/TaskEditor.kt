@@ -132,69 +132,72 @@ fun TaskEditor(
     deleteLater: (() -> Unit)? = null,
     onSave: (TaskDraft) -> Unit,
 ) {
+    // Read once: every safe call on [task] makes the compiler's flow analysis of this function far slower.
+    val taskId = task?.id
+    val storedJson = task?.recurrenceJson
     val zone = ZoneId.systemDefault()
     // Everything typed or picked is saveable, so rotating the phone keeps it.
     var problem by rememberSaveable { mutableStateOf<String?>(null) }
-    val held = remember(task?.id, task?.dependenciesJson) {
+    val held = remember(taskId, task?.dependenciesJson) {
         task?.let { dependencyIds(it.dependenciesJson) } ?: listOfNotNull(follows?.id)
     }
-    var waitsPicked by rememberSaveable(task?.id) { mutableStateOf<String?>(null) }
+    var waitsPicked by rememberSaveable(taskId) { mutableStateOf<String?>(null) }
     val waits = waitsPicked?.split("\n")?.filter { it.isNotEmpty() } ?: held
     val synced = remember(tasks, follows) { (tasks + listOfNotNull(follows)).distinctBy { it.id }.map { it.toSync() } }
     val taskTitles = remember(synced) { synced.associate { it.id to it.title } }
-    var asEvent by rememberSaveable(task?.id) { mutableStateOf(false) }
-    var event by rememberSaveable(task?.id, stateSaver = EventSaver) {
+    var asEvent by rememberSaveable(taskId) { mutableStateOf(false) }
+    var event by rememberSaveable(taskId, stateSaver = EventSaver) {
         mutableStateOf(at?.let { EventDraft.over(it, zone) } ?: EventDraft.at(LocalDateTime.now()))
     }
     val writable = events?.calendars?.filter { it.writable }.orEmpty()
     // A repeating task, or one that waits, opens with that in view.
-    var more by rememberSaveable(task?.id) { mutableStateOf(task?.recurrenceJson != null || held.isNotEmpty()) }
-    var autoPicked by rememberSaveable(task?.id) { mutableStateOf(at?.let { false }) }
+    var more by rememberSaveable(taskId) { mutableStateOf(storedJson != null || held.isNotEmpty()) }
+    var autoPicked by rememberSaveable(taskId) { mutableStateOf(at?.let { false }) }
     // Null leaves the task's locked times.
-    var fixedPins by rememberSaveable(task?.id) { mutableStateOf(at?.let { encodePins(listOf(it)) }) }
-    var ignorePicked by rememberSaveable(task?.id) { mutableStateOf<Boolean?>(null) }
-    var startPicked by rememberSaveable(task?.id) { mutableStateOf<NextStart?>(null) }
-    var dueCleared by rememberSaveable(task?.id) { mutableStateOf(false) }
-    var newList by rememberSaveable(task?.id) { mutableStateOf(false) }
+    var fixedPins by rememberSaveable(taskId) { mutableStateOf(at?.let { encodePins(listOf(it)) }) }
+    var ignorePicked by rememberSaveable(taskId) { mutableStateOf<Boolean?>(null) }
+    var startPicked by rememberSaveable(taskId) { mutableStateOf<NextStart?>(null) }
+    var dueCleared by rememberSaveable(taskId) { mutableStateOf(false) }
+    var newList by rememberSaveable(taskId) { mutableStateOf(false) }
     var pickingDuration by rememberSaveable { mutableStateOf(false) }
-    var title by rememberSaveable(task?.id) { mutableStateOf(task?.title ?: initialText.orEmpty()) }
-    var asTyped by rememberSaveable(task?.id) { mutableStateOf(false) }
+    var title by rememberSaveable(taskId) { mutableStateOf(task?.title ?: initialText.orEmpty()) }
+    var asTyped by rememberSaveable(taskId) { mutableStateOf(false) }
     // Null until the user gives one; what is shown meanwhile is learned.
-    var pickedMinutes by rememberSaveable(task?.id, task?.takeIf { !it.estimateGuessed }?.estimatedDurationMillis) {
+    var pickedMinutes by rememberSaveable(taskId, task?.takeIf { !it.estimateGuessed }?.estimatedDurationMillis) {
         mutableStateOf(task?.takeIf { !it.estimateGuessed }?.let { "${startingMinutes(it, it.kind.orEmpty(), 0)}" })
     }
-    var typedKind by rememberSaveable(task?.id) { mutableStateOf(task?.let { it.kind.orEmpty() }) }
-    var pickedDeadline by rememberSaveable(task?.id) {
+    var typedKind by rememberSaveable(taskId) { mutableStateOf(task?.let { it.kind.orEmpty() }) }
+    var pickedDeadline by rememberSaveable(taskId) {
         mutableStateOf(task?.deadlineEpochMillis?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it), zone) })
     }
-    var pickedPriority by rememberSaveable(task?.id) { mutableStateOf(task?.priority) }
-    var pickedRepeat by rememberSaveable(task?.id, stateSaver = RepeatSaver) {
-        mutableStateOf(Recurrence.parse(task?.recurrenceJson))
+    var pickedPriority by rememberSaveable(taskId) { mutableStateOf(task?.priority) }
+    var pickedRepeat by rememberSaveable(taskId, stateSaver = RepeatSaver) {
+        mutableStateOf(Recurrence.parse(storedJson))
     }
-    var repeatPicked by rememberSaveable(task?.id) { mutableStateOf(task != null) }
+    var repeatPicked by rememberSaveable(taskId) { mutableStateOf(task != null) }
     // Shown only while it means something: still ahead, or carried on to repeats.
-    var from by rememberSaveable(task?.id) {
+    var from by rememberSaveable(taskId) {
         mutableStateOf(task?.takeIf {
             it.earliestStartEpochMillis > System.currentTimeMillis() || Recurrence.parse(it.recurrenceJson)?.leadMinutes != null
         }?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it.earliestStartEpochMillis), zone) })
     }
-    var fromCleared by rememberSaveable(task?.id) { mutableStateOf(false) }
-    var listName by rememberSaveable(task?.id) { mutableStateOf((task ?: follows)?.listName.orEmpty()) }
+    var fromCleared by rememberSaveable(taskId) { mutableStateOf(false) }
+    var listName by rememberSaveable(taskId) { mutableStateOf((task ?: follows)?.listName.orEmpty()) }
     val planning = rememberPlanningHours()
     val sets = planning.sets
     // Null until picked: the named hours may arrive after the form does.
-    var pickedHours by rememberSaveable(task?.id) { mutableStateOf(if (task == null) follows?.hoursSpec else null) }
+    var pickedHours by rememberSaveable(taskId) { mutableStateOf(if (task == null) follows?.hoursSpec else null) }
     // The stored form, so that several sets keep apart.
     val hours = pickedHours ?: task?.hoursSpec.orEmpty()
-    var block by rememberSaveable(task?.id) { mutableStateOf(if (task?.wholeBlock == true) 0L else blockMinutes(task)) }
-    var details by rememberSaveable(task?.id, stateSaver = DetailsSaver) {
+    var block by rememberSaveable(taskId) { mutableStateOf(if (task?.wholeBlock == true) 0L else blockMinutes(task)) }
+    var details by rememberSaveable(taskId, stateSaver = DetailsSaver) {
         mutableStateOf(task?.let {
             TaskDetails(it.notes, it.location, it.colour, it.bufferBeforeMinutes, it.bufferAfterMinutes)
         } ?: TaskDetails())
     }
     // A new task shows the default buffer until one is picked.
-    var pickedBefore by rememberSaveable(task?.id) { mutableStateOf<Int?>(null) }
-    var pickedAfter by rememberSaveable(task?.id) { mutableStateOf<Int?>(null) }
+    var pickedBefore by rememberSaveable(taskId) { mutableStateOf<Int?>(null) }
+    var pickedAfter by rememberSaveable(taskId) { mutableStateOf<Int?>(null) }
     val buffered = if (task != null) details else details.copy(
         bufferBeforeMinutes = pickedBefore ?: sets.bufferMinutes, bufferAfterMinutes = pickedAfter ?: sets.bufferMinutes,
     )
@@ -217,13 +220,13 @@ fun TaskEditor(
     val repeat = if (repeatPicked) pickedRepeat else {
         read?.repeat?.let { Recurrence.parse(it.toJson(read.deadline)) }
     }
-    val wasAuto = remember(task?.id, task?.pinnedBlocksJson) { task?.let { isAutoScheduled(it.toSync()) } ?: true }
+    val wasAuto = remember(taskId, task?.pinnedBlocksJson) { task?.let { isAutoScheduled(it.toSync()) } ?: true }
     val auto = autoPicked ?: wasAuto
-    val needsDue = needsDue(auto, repeat, task?.recurrenceJson,
+    val needsDue = needsDue(auto, repeat, storedJson,
         task?.deadlineEpochMillis?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it), zone) })
     val deadline = pickedDeadline ?: read?.deadline
         ?: if (needsDue && !dueCleared) defaultRepeatDue(LocalDate.now()) else null
-    val storedRule = Recurrence.parse(task?.recurrenceJson)
+    val storedRule = Recurrence.parse(storedJson)
     val storedDue = task?.deadlineEpochMillis?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it), zone) }
     val storedStart = nextStart(storedRule, storedDue)
     val habitStart = repeat?.afterDone == true && (startPicked ?: storedStart) == NextStart.NOT_BEFORE && deadline != null
@@ -233,7 +236,7 @@ fun TaskEditor(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // Where the calendar has the task now, for turning auto-schedule off.
-    val planned by produceState<List<TimeSpan>>(emptyList(), task?.id, planning) {
+    val planned by produceState<List<TimeSpan>>(emptyList(), taskId, planning) {
         if (task != null) value = withContext(Dispatchers.IO) {
             runCatching {
                 val now = Instant.now()
@@ -248,14 +251,14 @@ fun TaskEditor(
         }
     }
 
-    var breakDown by rememberSaveable(task?.id) { mutableStateOf(false) }
+    var breakDown by rememberSaveable(taskId) { mutableStateOf(false) }
     // Everything that can be typed or picked, as text, to tell whether closing would lose anything.
     val entered = listOf(
         title, pickedMinutes, typedKind, pickedDeadline, dueCleared, pickedPriority, pickedRepeat?.toJson(), from,
         fromCleared, listName, pickedHours, block, details, pickedBefore, pickedAfter, waitsPicked, autoPicked,
         fixedPins, ignorePicked, startPicked, asEvent, event,
     ).joinToString("\u0001")
-    val untouched = rememberSaveable(task?.id) { entered }
+    val untouched = rememberSaveable(taskId) { entered }
     val guard = LocalCloseGuard.current
     SideEffect { guard?.dirty = entered != untouched }
     val offers = if (task != null) emptyList() else {
@@ -277,7 +280,7 @@ fun TaskEditor(
             FormFields(
                 read?.title ?: title, auto, wasAuto, fixedPins, spans, task?.spentDurationMillis ?: 0,
                 // Something is always shown here, so what does not read is wrong.
-                minutes.toLongOrNull() ?: 0, deadline, hours, repeat, task?.recurrenceJson, storedDue,
+                minutes.toLongOrNull() ?: 0, deadline, hours, repeat, storedJson, storedDue,
                 task?.dropIfMissed ?: false, ignorePicked, startPicked,
             ),
             sets,
@@ -531,7 +534,7 @@ fun TaskEditor(
             }
         }
 
-        RepeatSection(task?.id, repeat, deadline, startPicked ?: storedStart, ignored,
+        RepeatSection(taskId, repeat, deadline, startPicked ?: storedStart, ignored,
             onPick = { repeatPicked = true; pickedRepeat = it },
             onStart = {
                 // Said on the rule too, so that the repeat is the one being saved.
@@ -575,7 +578,7 @@ fun TaskEditor(
                     ?.let { "$it of ${durationWords(task.estimatedDurationMillis)} done" } ?: "Nothing logged yet")
             }
         }
-        FormCard { DependencyField(task?.id, synced, waits) { waitsPicked = it.joinToString("\n") } }
+        FormCard { DependencyField(taskId, synced, waits) { waitsPicked = it.joinToString("\n") } }
 
         FormCard {
             OutlinedTextField(kind, { typedKind = it }, label = { Text("Kind") }, singleLine = true,

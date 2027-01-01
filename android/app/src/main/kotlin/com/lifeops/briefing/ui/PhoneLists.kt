@@ -10,7 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.applyList
-import com.lifeops.briefing.data.toSync
+import com.lifeops.briefing.toSync
 import com.lifeops.briefing.lists.ListAction
 import com.lifeops.briefing.lists.ListInfo
 import com.lifeops.briefing.lists.taskLists

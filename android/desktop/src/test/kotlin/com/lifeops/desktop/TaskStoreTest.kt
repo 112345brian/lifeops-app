@@ -209,7 +209,7 @@ class TaskStoreTest {
         assertEquals(1, renamed.getJSONObject(0).getInt("open_tasks"))
         val left = tool("set_list", JSONObject("""{"name":"House","delete":true}""")).first.getJSONArray("lists")
         assertEquals(0, left.length())
-        assertEquals("Sweep", tool("list_tasks").first.getJSONArray("tasks").getJSONObject(0).getString("title"))
+        assertEquals("Sweep", tool("list_tasks", JSONObject("""{"include_upcoming":true}""")).first.getJSONArray("tasks").getJSONObject(0).getString("title"))
         assertTrue(tool("set_list", JSONObject("""{"name":"Nowhere","delete":true}""")).second)
         assertEquals(0, tool("list_lists").first.getJSONArray("lists").length())
     }

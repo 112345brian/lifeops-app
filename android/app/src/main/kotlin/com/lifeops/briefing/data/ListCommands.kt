@@ -2,6 +2,7 @@ package com.lifeops.briefing.data
 
 import android.content.Context
 import com.lifeops.briefing.TaskDeletion
+import com.lifeops.briefing.toSync
 import com.lifeops.briefing.lists.ListAction
 import com.lifeops.briefing.lists.listEdit
 
