@@ -307,6 +307,12 @@ internal suspend fun LifeOpsDatabase.tickRoutine(id: String, at: Long): Boolean 
     return true
 }
 
+/** Whether a routine's open task takes planned time itself, or something else books it. */
+internal suspend fun LifeOpsDatabase.bookRoutine(id: String, here: Boolean) {
+    val open = currentRoutineTask(id)?.takeIf { !it.completed } ?: return
+    if (open.noOwnWork == here) put(open.copy(noOwnWork = !here))
+}
+
 /** Marks [day] skipped. False when it is already done or skipped. */
 internal suspend fun LifeOpsDatabase.skipRoutine(id: String, day: LocalDate): Boolean {
     val current = ensureRoutineTask(id, day) ?: return false

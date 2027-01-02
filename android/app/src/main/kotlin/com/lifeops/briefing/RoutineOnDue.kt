@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.routines.bookRoutine
 import com.lifeops.briefing.routines.ensureRoutineTask
 import com.lifeops.briefing.routines.routineSkipTimes
 import com.lifeops.briefing.routines.routineDoneTimes
@@ -108,6 +109,10 @@ private suspend fun runOnDue(
     quiet: Boolean,
     gate: RoutineGate,
 ) {
+    if (entity.onDue == RoutineEntity.ON_DUE_SCHEDULE_TASK) {
+        // Booked by the gym planner, or as a task in FlowSavvy: the routine's own task takes no time.
+        db.bookRoutine(entity.id, here = flowSavvy == null && !(entity.id == "gym" && gymPlanned))
+    }
     val routine = entity.toRoutine()
     val done = db.routineDoneTimes(entity.id)
     val skips = db.routineSkipTimes(entity.id)
