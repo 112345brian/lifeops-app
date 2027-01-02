@@ -2,6 +2,7 @@ package com.lifeops.desktop
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
@@ -39,7 +40,9 @@ class PageReachTest {
         for (page in Page.entries.filter { it.shown }) {
             // The Tasks page is reached through its views.
             val row = if (page == Page.TASKS) TaskView.All.title else page.label
-            compose.onAllNodes(hasText(row) and hasClickAction()).onFirst().performClick()
+            // Settings is a gear, not a row of words.
+            val shown = if (page == Page.SETTINGS) hasContentDescription(row) else hasText(row)
+            compose.onAllNodes(shown and hasClickAction()).onFirst().performClick()
             compose.runOnIdle { assertEquals(page, opened.lastOrNull()) }
         }
     }

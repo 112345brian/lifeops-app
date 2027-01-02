@@ -321,8 +321,7 @@ fun LocalTasksScreen(
             })
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { adding = true }, containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary) { Icon(Icons.Default.Add, contentDescription = "Add a task") }
+            AddFab("Add a task", { adding = true })
         },
     ) { padding ->
         val listState = rememberLazyListState()

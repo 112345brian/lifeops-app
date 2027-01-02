@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
@@ -245,11 +244,7 @@ fun CalendarBoard(
         HorizontalDivider()
         Box(Modifier.weight(1f)) {
             HourGrid(days, items, now, zone, open, hourHeight, scroll, touch, actions, Modifier.fillMaxSize())
-            if (touch) FloatingActionButton(
-                onClick = { host.newItem(null) },
-                containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).semantics { contentDescription = "Add" },
-            ) { Icon(Icons.Default.Add, contentDescription = null) }
+            if (touch) AddFab("Add", { host.newItem(null) }, Modifier.align(Alignment.BottomEnd).padding(16.dp))
         }
     }
 
