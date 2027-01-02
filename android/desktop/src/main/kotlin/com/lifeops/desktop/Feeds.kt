@@ -19,7 +19,7 @@ import com.lifeops.briefing.sync.writeAtomically
 import com.lifeops.briefing.tasks.DefaultPartRules
 import com.lifeops.briefing.tasks.PartRules
 import com.lifeops.briefing.tasks.cleanTitle
-import com.lifeops.briefing.tasks.partIds
+import com.lifeops.briefing.tasks.linkIds
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -139,7 +139,8 @@ class Feeds(
                 val task = entry.text("task") ?: return@forEach
                 val here = store.list().tasks.find { it.id == task }
                 // One the user hung open parts under stays: a feed cannot ask them.
-                if (here != null && openPartsQuestion(listOf(task), store.list().tasks) != null) return@forEach
+                // What the source itself said it waits for does not hold it.
+                if (here != null && openPartsQuestion(listOf(task), withoutWaits(task, entry)) != null) return@forEach
                 if (here != null) {
                     store.delete(task)
                     tasks++
@@ -165,6 +166,16 @@ class Feeds(
             }
         }
         JSONObject().put("tasks_removed", tasks).put("events_removed", events)
+    }
+
+    /** Every task, [task] without the waits-for links its source wrote as such. */
+    private fun withoutWaits(task: String, entry: JSONObject): List<SyncTask> {
+        val array = entry.optJSONObject("written")?.optJSONArray("waits_for")
+        val given = (0 until (array?.length() ?: 0)).mapTo(mutableSetOf()) { array!!.getString(it) }
+        return store.list().tasks.map {
+            if (it.id != task || given.isEmpty()) it
+            else it.copy(dependenciesJson = JSONArray(dependencyIds(it.dependenciesJson) - given).toString())
+        }
     }
 
     /** What [source] has here; with no source, the names of those that have anything. */
@@ -275,15 +286,17 @@ class Feeds(
         link.parts?.let { externals ->
             val wanted = externals.mapNotNull(resolve)
             val before = given("parts")
-            val have = graph.first { it.id == whole }.partIds
-            before.filter { it !in wanted && it in have }.forEach { part ->
+            val have = graph.first { it.id == whole }.linkIds
+            // One the source still says it waits for stays linked.
+            val waited = link.waits.orEmpty().mapNotNull(resolve)
+            before.filter { it !in wanted && it in have && it !in waited }.forEach { part ->
                 if (graph.any { it.id == part }) graph = graph.applied(rules.removePart(whole, part, graph))
             }
             wanted.filter { it !in before && it !in have }.forEach {
                 graph = graph.applied(rules.addPart(whole, it, graph))
             }
             if (before != wanted) {
-                val order = graph.first { it.id == whole }.partIds
+                val order = graph.first { it.id == whole }.linkIds
                 val mine = wanted.filter { it in order }
                 if (order.filter { it in mine } != mine) graph = orderParts(rules, graph, whole, mine)
             }

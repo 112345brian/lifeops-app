@@ -5,21 +5,21 @@ import com.lifeops.briefing.availability.reaches
 import com.lifeops.briefing.availability.waitingOn
 import com.lifeops.briefing.sync.SyncTask
 import org.json.JSONArray
+import java.util.concurrent.ConcurrentHashMap
 
-/* Rules for parts, waits-for and waiting-on (issue #23). The stored links are in PartLinks.kt,
- * waits-for stays in [SyncTask.dependenciesJson].
+/* Rules for parts and waiting-on (issue #23). A task's parts are what it waits for; where the
+ * links are stored is in PartLinks.kt.
  *
  * Do a copy and a next repeat share their parts?
- * - A duplicate does not: it is new work, and a shared part would already be done or would be
- *   finished for both. It starts with no parts and with work of its own.
- * - A next repeat should treat a part as it treats what it waits for: one that is
- *   freshEachRepeat gets a new open copy, any other is the same task in both. Until
- *   freshSubtasks copies parts, every part is shared. isUntouchedSuccessor (Recurrence.kt)
- *   compares the stored parts, so it has to allow for the copies first. */
+ * - A duplicate keeps what it waits for, but not the order given to parts, and has work of
+ *   its own.
+ * - A next repeat gets a new open copy of each part that is freshEachRepeat; any other is
+ *   the same task in both (freshSubtasks). */
 
 /** One reason a task cannot be worked on or finished yet. */
 sealed interface Blocker {
-    /** A part of it that is still open. */
+    /** An open part of it that was put in order. One that is only waited for is a
+     * [WaitsFor]: each link is reported once. */
     data class OpenPart(val id: String) : Blocker
 
     /** An open task it waits for. */
@@ -65,7 +65,7 @@ interface PartRules {
     /** Takes [part] out of [whole]; the task itself stays. */
     fun removePart(whole: String, part: String, tasks: List<SyncTask>): LinkResult
 
-    /** Replaces what [id] waits for. */
+    /** Replaces what [id] waits for, as stored in dependenciesJson. */
     fun setWaitsFor(id: String, waitsFor: List<String>, tasks: List<SyncTask>): LinkResult
 
     /** The open parts to ask about before [id] is finished or deleted. Neither may finish or
@@ -74,30 +74,37 @@ interface PartRules {
 }
 
 object DefaultPartRules : PartRules {
-    override fun parts(id: String, tasks: List<SyncTask>): List<SyncTask> = Links(tasks).run { parts(id).mapNotNull(byId::get) }
+    /** The links of the list last asked about: lists and planners ask about every task of one. */
+    @Volatile private var last: Links? = null
 
-    override fun wholes(id: String, tasks: List<SyncTask>): List<SyncTask> = Links(tasks).run { wholes(id).mapNotNull(byId::get) }
+    private fun links(tasks: List<SyncTask>): Links = last?.takeIf { it.isOf(tasks) } ?: Links(tasks).also { last = it }
+
+    override fun parts(id: String, tasks: List<SyncTask>): List<SyncTask> = links(tasks).run { parts(id).mapNotNull(byId::get) }
+
+    override fun wholes(id: String, tasks: List<SyncTask>): List<SyncTask> = links(tasks).run { wholes(id).mapNotNull(byId::get) }
 
     override fun allParts(id: String, tasks: List<SyncTask>): List<SyncTask> =
-        Links(tasks).run { allParts(id).mapNotNull(byId::get) }
+        links(tasks).run { allParts(id).mapNotNull(byId::get) }
 
     /** A part of a part that has to wait its turn waits too. Of the parts before it, only the
      * nearest open one is named: that one waits for those before it. */
     override fun blockers(id: String, tasks: List<SyncTask>): List<Blocker> {
         val task = tasks.find { it.id == id }?.takeUnless { it.completed } ?: return emptyList()
         // A finished task holds nothing back, so only links between open ones count.
-        val open = Links(tasks.filterNot { it.completed })
+        val links = links(tasks)
+        val open = links.open
         val found = mutableListOf<Blocker>()
-        open.parts(id).forEach { found += Blocker.OpenPart(it) }
-        waitingOn(tasks)[id]?.forEach { found += Blocker.WaitsFor(it) }
+        val ordered = task.partIds.toSet()
+        val named = open.parts(id).filter { it in ordered }
+        named.forEach { found += Blocker.OpenPart(it) }
+        links.waiting[id]?.filter { it !in named }?.forEach { found += Blocker.WaitsFor(it) }
         val chain = open.selfAndAbove(id)
-        val all = open.withOrder()
         for (whole in chain.flatMap(open::wholes).distinct()) {
             if (open.byId.getValue(whole).partsInOrder != true) continue
             val siblings = open.parts(whole)
             for (turn in siblings.filter { it in chain }) {
                 siblings.subList(0, siblings.indexOf(turn))
-                    .lastOrNull { it != id && !reaches(it, id, all) }
+                    .lastOrNull { it != id && !reaches(it, id, open.withOrder) }
                     ?.let { found += Blocker.EarlierPart(it, whole) }
             }
         }
@@ -109,7 +116,7 @@ object DefaultPartRules : PartRules {
         val task = tasks.find { it.id == whole } ?: return LinkResult.Refused("No such task")
         if (part == whole) return LinkResult.Refused("A task can't be part of itself")
         if (tasks.none { it.id == part }) return LinkResult.Refused("No such task")
-        val had = task.partIds
+        val had = task.linkIds
         if (before == part && part in had) return LinkResult.Done(emptyList())
         val wanted = (had - part).toMutableList()
         val at = wanted.indexOf(before).takeIf { it >= 0 } ?: wanted.size
@@ -140,43 +147,64 @@ object DefaultPartRules : PartRules {
     override fun openParts(id: String, tasks: List<SyncTask>): List<SyncTask> = allParts(id, tasks).filter { !it.completed }
 
     /** [whole] with its parts in the order [wanted], of which the one at [at] is new or moved. As
-     * few numbers as can be are rewritten, so that a change made elsewhere still merges. */
+     * few numbers as can be are rewritten, so that a change made elsewhere still merges. One
+     * only waited for gets a number only if something must now follow it. */
     private fun placed(whole: SyncTask, wanted: List<String>, at: Int): SyncTask {
         val stored = partOrder(whole.partOrderJson)
+        val ordered = whole.partIds.toSet()
+        fun renumbered(ids: List<String>) = ids.foldIndexed(whole) { i, task, part -> task.withPart(part, i * ORDER_GAP) }
+        // Numbered ones come first, so all after an unnumbered one are unnumbered.
+        if (wanted.take(at).any { it !in ordered }) return renumbered(wanted.take(at + 1))
         val low = if (at == 0) -1L else stored.getValue(wanted[at - 1])
-        val high = wanted.getOrNull(at + 1)?.let(stored::getValue)
+        val high = wanted.getOrNull(at + 1)?.takeIf { it in ordered }?.let(stored::getValue)
         if (high == null) return whole.withPart(wanted[at], low + 1)
         if (high - low > 1) return whole.withPart(wanted[at], low + (high - low) / 2)
-        return wanted.foldIndexed(whole) { i, task, part -> task.withPart(part, i * ORDER_GAP) }
+        return renumbered(wanted.filter { it in ordered || it == wanted[at] })
     }
 
     /** [changed] saved, unless that puts a link into a loop that was in none. */
     private fun checked(tasks: List<SyncTask>, changed: SyncTask): LinkResult {
         val after = tasks.map { if (it.id == changed.id) changed else it }
-        return if ((Links(after).loops() - Links(tasks).loops()).isEmpty()) LinkResult.Done(listOf(changed))
+        return if ((Links(after).loops() - links(tasks).loops()).isEmpty()) LinkResult.Done(listOf(changed))
         else LinkResult.Refused("That would make a loop")
     }
 }
 
 private const val ORDER_GAP = 1024L
 
-/** The links between [tasks], "from cannot finish before to": parts and waits-for as stored, and
- * what parts in order add to them. */
-private class Links(tasks: List<SyncTask>) {
-    val byId = tasks.associateBy { it.id }
+/** The links between [tasks], "from cannot finish before to": parts as stored, and what parts
+ * in order add to them. */
+private class Links(private val tasks: List<SyncTask>) {
+    private val snapshot = tasks.toTypedArray()
 
-    private val stored: Map<String, List<String>> = byId.mapValues { (id, task) ->
-        (dependencyIds(task.dependenciesJson) + task.partIds).filter { it != id && it in byId }.distinct()
+    /** Whether these are still the links of [other]: the same list, holding the same tasks. */
+    fun isOf(other: List<SyncTask>): Boolean {
+        if (other !== tasks || other.size != snapshot.size) return false
+        var i = 0
+        return other.all { it === snapshot[i++] }
     }
 
-    private val partLinks = mutableMapOf<String, List<String>>()
+    val byId = snapshot.associateBy { it.id }
+
+    private val stored: Map<String, List<String>> = byId.mapValues { (_, task) -> task.linkIds.filter { it in byId } }
+
+    /** The links between the open tasks. */
+    val open: Links by lazy { Links(snapshot.filterNot { it.completed }) }
+
+    val waiting: Map<String, List<String>> by lazy { waitingOn(snapshot.asList()) }
+
+    private val partLinks = ConcurrentHashMap<String, List<String>>()
 
     /** Without those in a loop. */
     fun parts(id: String): List<String> = partLinks.getOrPut(id) {
-        byId[id]?.partIds.orEmpty().filter { it != id && it in byId && !reaches(it, id, stored) }
+        stored[id].orEmpty().filter { !reaches(it, id, stored) }
     }
 
-    fun wholes(id: String): List<String> = byId.keys.filter { id in parts(it) }
+    private val wholeLinks: Map<String, List<String>> by lazy {
+        byId.keys.flatMap { whole -> parts(whole).map { it to whole } }.groupBy({ it.first }, { it.second })
+    }
+
+    fun wholes(id: String): List<String> = wholeLinks[id].orEmpty()
 
     fun allParts(id: String): List<String> = walk(id, ::parts) - id
 
@@ -191,7 +219,7 @@ private class Links(tasks: List<SyncTask>) {
 
     /** The stored links, and for parts in order a wait from each later part, and from all its
      * parts, on each earlier one. */
-    fun withOrder(): Map<String, List<String>> {
+    val withOrder: Map<String, List<String>> by lazy {
         val all = stored.mapValues { it.value.toMutableSet() }
         byId.values.filter { it.partsInOrder }.forEach { whole ->
             val parts = parts(whole.id)
@@ -201,11 +229,11 @@ private class Links(tasks: List<SyncTask>) {
                 }
             }
         }
-        return all.mapValues { it.value.toList() }
+        all.mapValues { it.value.toList() }
     }
 
     fun loops(): Set<Pair<String, String>> {
-        val all = withOrder()
+        val all = withOrder
         return all.flatMap { (from, to) -> to.filter { reaches(it, from, all) }.map { from to it } }.toSet()
     }
 }

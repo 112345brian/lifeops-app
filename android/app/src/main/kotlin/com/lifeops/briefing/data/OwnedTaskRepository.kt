@@ -18,6 +18,9 @@ import com.lifeops.briefing.Learning
 import com.lifeops.briefing.TaskDetails
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.withChanges
+import com.lifeops.briefing.tasks.REMOVED_PART
+import com.lifeops.briefing.tasks.partOrder
+import com.lifeops.briefing.tasks.partOrderJson
 import com.lifeops.briefing.tasks.withPart
 import com.lifeops.briefing.toEntity
 import com.lifeops.briefing.toSync
@@ -260,9 +263,19 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
             // What waited for the missed one now waits for the one that replaced it.
             for (waiter in database.ownedTaskDao().getAll()) {
                 val before = dependencyIds(waiter.dependenciesJson)
-                if (task.id !in before) continue
-                val moved = JSONArray(before.map { if (it == task.id) next.id else it }).toString()
-                database.ownedTaskDao().update(waiter.copy(dependenciesJson = moved))
+                val order = partOrder(waiter.partOrderJson)
+                val place = order[task.id]?.takeIf { it >= 0 }
+                if (task.id !in before && place == null) continue
+                var moved = waiter
+                if (task.id in before) {
+                    moved = moved.copy(
+                        dependenciesJson = JSONArray(before.map { if (it == task.id) next.id else it }).toString())
+                }
+                if (place != null) {
+                    moved = moved.copy(
+                        partOrderJson = partOrderJson(order + (task.id to REMOVED_PART) + (next.id to place)))
+                }
+                database.ownedTaskDao().update(moved)
             }
             rolled++
         }

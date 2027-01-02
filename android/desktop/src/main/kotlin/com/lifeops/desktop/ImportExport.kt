@@ -37,6 +37,7 @@ import com.lifeops.briefing.io.previewLines
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.writeAtomically
 import com.lifeops.briefing.tags.PRIORITY_PICKED
+import com.lifeops.briefing.tasks.linkIds
 import com.lifeops.briefing.tasks.partIds
 import com.lifeops.briefing.tasks.withPart
 import kotlinx.coroutines.Dispatchers
@@ -248,7 +249,7 @@ internal fun ImportExportPane(tasks: List<SyncTask>, store: TaskStore = remember
             templateSearch, { templateSearch = it }, label = { Text("Find") }, singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        all.filter { it.partIds.isNotEmpty() && it.title.contains(templateSearch.trim(), true) }.take(CHOICES).forEach {
+        all.filter { it.linkIds.isNotEmpty() && it.title.contains(templateSearch.trim(), true) }.take(CHOICES).forEach {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(it.title, Modifier.weight(1f))
                 TextButton(enabled = !busy, onClick = {

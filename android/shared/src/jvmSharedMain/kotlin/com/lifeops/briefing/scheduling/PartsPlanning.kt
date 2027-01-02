@@ -5,6 +5,7 @@ import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.tasks.Blocker
 import com.lifeops.briefing.tasks.DefaultPartRules
 import com.lifeops.briefing.tasks.PartRules
+import com.lifeops.briefing.tasks.linkIds
 import com.lifeops.briefing.tasks.partIds
 
 /**
@@ -17,12 +18,12 @@ fun planParts(tasks: List<Due>): List<Due> = tasks
  * What parts and waiting-on change for the planner (issue #24), worked out from every task.
  * A whole is planned after its open parts, its own estimate on top of theirs; its parts are
  * owed by its due date unless theirs is earlier; and nothing waiting on something outside
- * the list, or on a task that is, is planned. With no parts and nothing waiting on, the
+ * the list, or on a task that is, is planned. With no links and nothing waiting on, the
  * planner gets what it always got. [rules] is only asked where some task has parts.
  */
 class PartsPlan(private val tasks: List<SyncTask>, private val rules: PartRules = DefaultPartRules) {
     private val open = tasks.filterNot { it.completed }
-    private val linked = tasks.any { it.partOrderJson != "{}" && it.partIds.isNotEmpty() }
+    private val linked = tasks.any { it.linkIds.isNotEmpty() }
     private val blockers: Map<String, List<Blocker>> =
         if (linked) open.associate { it.id to rules.blockers(it.id, tasks) } else emptyMap()
 
@@ -34,7 +35,7 @@ class PartsPlan(private val tasks: List<SyncTask>, private val rules: PartRules 
 
     private fun inherited(): Map<String, Long> {
         val byId = open.associateBy { it.id }
-        val parts = open.flatMapTo(mutableSetOf()) { it.partIds }
+        val parts = open.flatMapTo(mutableSetOf()) { it.linkIds }
         val found = HashMap<String, Long?>()
         // Remembered before it is worked out, so that a loop ends.
         fun due(task: SyncTask): Long? {

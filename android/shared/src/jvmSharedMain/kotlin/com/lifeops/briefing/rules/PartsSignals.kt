@@ -6,6 +6,7 @@ import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.tasks.Blocker
 import com.lifeops.briefing.tasks.DefaultPartRules
 import com.lifeops.briefing.tasks.PartRules
+import com.lifeops.briefing.tasks.linkIds
 import com.lifeops.briefing.tasks.partIds
 import org.json.JSONArray
 import org.json.JSONObject
@@ -27,8 +28,10 @@ const val STALLED_DAYS = 7L
 fun blockedTasks(tasks: List<SyncTask>, rules: PartRules = DefaultPartRules): Map<String, List<Blocker>> {
     // A finished task holds nothing back, and the rules cost less on fewer tasks.
     val open = tasks.filterNot { it.completed }
-    val linked = open.filter { it.partIds.isNotEmpty() }
-        .flatMapTo(mutableSetOf()) { it.partIds + it.id }
+    // Only the rules know about turns and ordered parts; anything else just waits.
+    val turns = open.any { it.partsInOrder }
+    val linked = open.filter { turns || it.partIds.isNotEmpty() }
+        .flatMapTo(mutableSetOf()) { it.linkIds + it.id }
     val waits = waitingOn(open)
     return open.associate { task ->
         task.id to if (task.id in linked) {
@@ -83,7 +86,7 @@ fun stalledWholes(tasks: List<SyncTask>, now: Long, rules: PartRules = DefaultPa
     val since = now - STALLED_DAYS * DAY_MILLIS
     val under = HashMap<String, Set<String>>()
     val stalled = tasks.filter { whole ->
-        if (whole.completed || whole.partIds.isEmpty()) return@filter false
+        if (whole.completed || whole.linkIds.isEmpty()) return@filter false
         if (!whole.waitingOn.isNullOrBlank() || whole.earliestStartEpochMillis > now) return@filter false
         val parts = rules.allParts(whole.id, tasks)
         under[whole.id] = parts.mapTo(mutableSetOf()) { it.id }
@@ -127,7 +130,7 @@ fun addPartsFacts(
             .put("by", JSONArray(by))
     }
     val stalled = stalledWholes(tasks, now).mapTo(mutableSetOf()) { it.id }
-    val wholes = tasks.filter { !it.completed && it.partIds.isNotEmpty() }.mapNotNull { whole ->
+    val wholes = tasks.filter { !it.completed && it.linkIds.isNotEmpty() }.mapNotNull { whole ->
         val parts = DefaultPartRules.parts(whole.id, tasks)
         if (parts.isEmpty()) return@mapNotNull null
         JSONObject().put("id", whole.id).put("title", whole.title).put("due", day(whole.deadlineEpochMillis))

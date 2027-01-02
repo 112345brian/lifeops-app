@@ -4,7 +4,7 @@ import com.lifeops.briefing.availability.isAvailable
 import com.lifeops.briefing.scheduling.Prefer
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.tasks.DefaultPartRules
-import com.lifeops.briefing.tasks.partIds
+import com.lifeops.briefing.tasks.linkIds
 import com.lifeops.briefing.views.BuiltInViews
 import com.lifeops.briefing.views.GroupBy
 import com.lifeops.briefing.views.PartTaskViews
@@ -25,7 +25,7 @@ private fun views(prefer: Prefer) = PartTaskViews(DefaultPartRules, prefer)
 
 /** The tasks with parts that are still open, by name. */
 internal fun wholesWithParts(tasks: List<SyncTask>): List<SyncTask> = tasks
-    .filter { !it.completed && it.partIds.isNotEmpty() && DefaultPartRules.parts(it.id, tasks).isNotEmpty() }
+    .filter { !it.completed && it.linkIds.isNotEmpty() && DefaultPartRules.parts(it.id, tasks).isNotEmpty() }
     .sortedWith(compareBy<SyncTask, String>(String.CASE_INSENSITIVE_ORDER) { it.title }.thenBy { it.id })
 
 /** Every column of the board, empty ones too, holding the parts of [whole] at any depth. */

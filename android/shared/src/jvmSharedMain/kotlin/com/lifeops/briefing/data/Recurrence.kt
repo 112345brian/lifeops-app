@@ -1,5 +1,6 @@
 package com.lifeops.briefing.data
 
+import com.lifeops.briefing.tasks.partsKept
 import com.lifeops.briefing.availability.WeeklyWindows
 import com.lifeops.briefing.calendar.encodePins
 import com.lifeops.briefing.calendar.pins
@@ -304,7 +305,7 @@ fun isUntouchedSuccessor(previous: SyncTask, successor: SyncTask): Boolean {
         successor.title == previous.title && successor.priority == previous.priority &&
         (successor.estimateGuessed || successor.estimatedDurationMillis == previous.estimatedDurationMillis) &&
         sameRule(previous.recurrenceJson, successor.recurrenceJson) && successor.details == previous.details &&
-        successor.waitingOn == null && successor.partOrderJson == previous.partOrderJson &&
+        successor.waitingOn == null && partsKept(previous, successor) &&
         (successor.deadlineEpochMillis ?: -1L) == made
 }
 

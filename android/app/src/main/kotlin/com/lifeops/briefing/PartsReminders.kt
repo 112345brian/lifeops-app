@@ -34,8 +34,12 @@ internal data class PartsDue(
     val stages: Set<PartsStage>,
 )
 
-private fun isWhole(task: SyncTask, tasks: List<SyncTask>) =
-    task.partIds.isNotEmpty() && DefaultPartRules.parts(task.id, tasks).isNotEmpty()
+/** One that only waits for others and has work of its own goes back to the deadline warnings
+ * when they are done, as its due date still needs saying. */
+private fun isWhole(task: SyncTask, tasks: List<SyncTask>): Boolean {
+    val parts = DefaultPartRules.parts(task.id, tasks)
+    return parts.isNotEmpty() && (task.noOwnWork || task.partIds.isNotEmpty() || parts.any { !it.completed })
+}
 
 /** The tasks whose due date is announced here, so that it is announced nowhere else; those
  * with all parts done too, which are not announced at all. */

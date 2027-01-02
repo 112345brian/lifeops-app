@@ -1,6 +1,5 @@
 package com.lifeops.briefing.views
 
-import com.lifeops.briefing.availability.dependencyIds
 import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.isDone
 import com.lifeops.briefing.items
@@ -9,6 +8,7 @@ import com.lifeops.briefing.scheduling.inTaskOrder
 import com.lifeops.briefing.scheduling.listGroup
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.tasks.PartRules
+import com.lifeops.briefing.tasks.linkIds
 import com.lifeops.briefing.ui.PRIORITIES
 import com.lifeops.briefing.ui.matchesSearch
 import java.time.Instant
@@ -90,7 +90,7 @@ class PartTaskViews(private val rules: PartRules, private val prefer: Prefer = P
                 asked(filter.repeats) { Recurrence.parse(task.recurrenceJson) != null } &&
                 // What it was set to wait for, met or not: a milestone stays one when it is ready.
                 asked(filter.waits) {
-                    !task.waitingOn.isNullOrBlank() || dependencyIds(task.dependenciesJson).any { it in ids }
+                    !task.waitingOn.isNullOrBlank() || task.linkIds.any { it in ids }
                 } &&
                 matchesSearch(words, task.title, null, null) &&
                 (under == null || task.id in under) &&

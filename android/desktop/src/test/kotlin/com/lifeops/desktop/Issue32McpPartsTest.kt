@@ -128,6 +128,20 @@ class Issue32McpPartsTest {
         assertEquals(emptyList<String>(), dependencyIds(named("Essay").dependenciesJson))
     }
 
+    @Test
+    fun `a task the source itself made wait can still be removed by it`() {
+        send("""{"id":"e","title":"Essay","waits_for":["r"]}""", """{"id":"r","title":"Read"}""")
+        assertEquals(1, feeds.remove("canvas", "task", listOf("e")).getInt("tasks_removed"))
+    }
+
+    @Test
+    fun `a wait the user added holds the task`() {
+        send("""{"id":"e","title":"Essay"}""")
+        val mine = store.add("Mine", 30).id
+        ok("edit_task", """{"id":"${named("Essay").id}","waits_for":["$mine"]}""")
+        assertEquals(0, feeds.remove("canvas", "task", listOf("e")).getInt("tasks_removed"))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun `a name never sent refuses the call`() {
         send("""{"id":"e","title":"Essay","parts":["nope"]}""")

@@ -128,6 +128,15 @@ class Issue31PartsRemindersTest {
         assertEquals(setOf("w"), coveredByPartsReminders(tasks.map { it.toSync() }))
     }
 
+    @Test fun `one only waited for is covered until the wait is over, and longer with no work of its own`() {
+        val waits = task("w").copy(deadlineEpochMillis = millis("2027-01-15T17:00:00"), dependenciesJson = "[\"a\"]")
+        fun covered(vararg tasks: OwnedTaskEntity) = coveredByPartsReminders(tasks.map { it.toSync() })
+        assertEquals(setOf("w"), covered(waits, task("a")))
+        assertEquals(emptySet<String>(), covered(waits, task("a").copy(completed = true)))
+        assertEquals(setOf("w"), covered(waits.copy(noOwnWork = true), task("a").copy(completed = true)))
+        assertEquals(emptySet<String>(), covered(waits))
+    }
+
     private fun deadlines(local: String, hoursPerDay: Long = 8) = runBlocking {
         DeadlineReminders.check(
             context, db.ownedTaskDao().getAll(), at(local), WorkHours(Duration.ofHours(hoursPerDay)), zone,

@@ -17,5 +17,8 @@ fun offeredViews(saved: List<SavedView>): List<SavedView> {
 /** The offered view with this id, else with this name in any case; null for none. */
 fun offeredView(idOrName: String, saved: List<SavedView>): SavedView? {
     val offered = offeredViews(saved)
-    return offered.find { it.id == idOrName } ?: offered.find { it.name.equals(idOrName, ignoreCase = true) }
+    return offered.find { it.id == idOrName }
+        // What "By status" was called, which agents and scripts still ask for.
+        ?: BuiltInViews.BOARD.takeIf { idOrName.equals("Board", ignoreCase = true) }
+        ?: offered.find { it.name.equals(idOrName, ignoreCase = true) }
 }

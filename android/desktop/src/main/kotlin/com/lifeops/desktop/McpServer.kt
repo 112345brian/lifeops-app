@@ -809,7 +809,7 @@ class McpServer(
                     "include_upcoming" to field("boolean", "Also list tasks not yet available or waiting"),
                     "tag" to field("string", "Only tasks with this tag"),
                     "view" to field("string", "Exactly what the apps show in a view, done and waiting tasks included: " +
-                        "inbox, all, done, list:<tag>, Projects, Milestones, Board or a saved view's name"),
+                        "inbox, all, done, list:<tag>, Projects, Milestones, By status or a saved view's name"),
                     *McpParts.listFields(::field)),
                 tool("add_task", "Add a task: a title, or one typed line", emptyList(),
                     "line" to field("string", "Instead of title, e.g. essay 2h @friday !high every week from monday"),

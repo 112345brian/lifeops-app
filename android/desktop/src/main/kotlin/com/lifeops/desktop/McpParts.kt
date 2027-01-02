@@ -1,12 +1,11 @@
 package com.lifeops.desktop
 
-import com.lifeops.briefing.availability.dependencyIds
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.withChanges
 import com.lifeops.briefing.tasks.Blocker
 import com.lifeops.briefing.tasks.LinkResult
 import com.lifeops.briefing.tasks.PartRules
-import com.lifeops.briefing.tasks.partIds
+import com.lifeops.briefing.tasks.linkIds
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.ZoneId
@@ -19,7 +18,8 @@ internal object McpParts {
     /** What add_task and edit_task also take; waits_for they already did. */
     fun fields(field: (String, String) -> JSONObject): Array<Pair<String, JSONObject>> = arrayOf(
         "parts" to ids("Ids of the tasks that are its parts, first to last, replacing those there; it cannot be " +
-            "finished before them. Empty takes them all out; the tasks stay"),
+            "finished before them. Parts and waits_for are one link: those named in waits_for stay. Empty takes " +
+            "the rest out; the tasks stay"),
         "parts_in_order" to field("boolean", "Each part waits for the one before it"),
         "waiting_on" to field("string", "Something outside the list it is waiting on, in the user's words; empty clears it"),
         "check_again" to field("string", "When to ask again about waiting_on: 2027-01-04 or 2027-01-04 18:00; empty removes it"),
@@ -39,7 +39,7 @@ internal object McpParts {
     /** [shown], narrowed by what [args] ask; [all] is every task. */
     fun filter(args: JSONObject, shown: List<SyncTask>, all: List<SyncTask>, rules: PartRules): List<SyncTask> {
         var out = shown
-        args.text("waits_for")?.let { id -> out = out.filter { id in dependencyIds(it.dependenciesJson) } }
+        args.text("waits_for")?.let { id -> out = out.filter { id in it.linkIds } }
         if (args.given("waiting_on") != null) {
             val only = requireNotNull(args.given("waiting_on") as? Boolean) { "waiting_on must be true or false" }
             if (only) out = out.filter { it.waitingOn != null }
@@ -62,13 +62,17 @@ internal object McpParts {
         private val checkAgain: Long?,
         private val rules: PartRules,
     ) {
+        /** What this same call says the task waits for, which [parts] does not take out. */
+        private var waits: List<String> = emptyList()
+
         /** Throws, before anything is written, for what cannot be done to [draft], the task as it
          * is or is about to be; [all] holds the others and [waits] what it is to wait for. */
         fun check(draft: SyncTask, all: List<SyncTask>, waits: List<String>?) {
             val waiting = if (waitingOn == null) draft.waitingOn else cleanWaiting(waitingOn)
             require(checkAgain == null || waiting != null) { "check_again needs waiting_on" }
+            this.waits = waits.orEmpty()
             // With no parts anywhere there is only waits-for, which the store itself checks.
-            if (parts == null && (waits == null || all.none { it.partOrderJson != "{}" })) return
+            if (parts == null && (waits == null || all.none { it.partOrderJson != "{}" || it.partsInOrder })) return
             var graph = all.filter { it.id != draft.id } +
                 if (waits == null) draft else draft.copy(dependenciesJson = "[]")
             parts?.let { graph = replaceParts(rules, graph, draft.id, it) }
@@ -79,7 +83,7 @@ internal object McpParts {
         fun apply(id: String, store: TaskStore): SyncTask {
             parts?.let {
                 val before = store.list().tasks
-                writeLinks(store, before, replaceParts(rules, before, id, it))
+                writeLinks(store, before, replaceParts(rules, before, id, it, waits))
             }
             return store.update(id) { task ->
                 val waiting = if (waitingOn == null) task.waitingOn else cleanWaiting(waitingOn)
@@ -114,7 +118,7 @@ internal object McpParts {
         task.waitingOn?.let { out.put("waiting_on", it) }
         task.checkAgainEpochMillis?.let { out.put("check_again", dueText(it, zone)) }
         // Most lists have no parts at all, and then there is nothing to ask the rules.
-        if (tasks.none { it.partOrderJson != "{}" }) return out
+        if (tasks.none { it.linkIds.isNotEmpty() }) return out
         val parts = rules.parts(task.id, tasks)
         if (parts.isNotEmpty()) {
             out.put("parts", JSONArray(parts.map { it.id }))
@@ -160,20 +164,22 @@ internal fun List<SyncTask>.applied(result: LinkResult): List<SyncTask> = when (
 
 /** [tasks] with those of [wanted] made parts of [whole] in that order. */
 internal fun orderParts(rules: PartRules, tasks: List<SyncTask>, whole: String, wanted: List<String>): List<SyncTask> {
-    val have = tasks.first { it.id == whole }.partIds.filter { it in wanted }
+    val have = tasks.first { it.id == whole }.linkIds.filter { it in wanted }
     // Adding one moves it last, so when those there already lead, only the rest are added.
     val add = if (have == wanted.take(have.size)) wanted.drop(have.size) else wanted
     return add.fold(tasks) { graph, part -> graph.applied(rules.addPart(whole, part, graph)) }
 }
 
-/** [tasks] with [wanted] as the parts of [whole]. */
-private fun replaceParts(rules: PartRules, tasks: List<SyncTask>, whole: String, wanted: List<String>): List<SyncTask> {
+/** [tasks] with [wanted] as the parts of [whole], those in [keep] left linked. */
+private fun replaceParts(
+    rules: PartRules, tasks: List<SyncTask>, whole: String, wanted: List<String>, keep: List<String> = emptyList(),
+): List<SyncTask> {
     val known = tasks.mapTo(mutableSetOf()) { it.id }
     wanted.forEach {
         require(it != whole) { "A task cannot be its own part" }
         require(it in known) { "No task $it" }
     }
-    val gone = tasks.first { it.id == whole }.partIds.filter { it in known && it !in wanted }
+    val gone = tasks.first { it.id == whole }.linkIds.filter { it in known && it !in wanted && it !in keep }
     val kept = gone.fold(tasks) { graph, part -> graph.applied(rules.removePart(whole, part, graph)) }
     return orderParts(rules, kept, whole, wanted)
 }

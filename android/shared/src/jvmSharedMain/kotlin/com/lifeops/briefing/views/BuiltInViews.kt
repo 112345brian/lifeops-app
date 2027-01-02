@@ -8,5 +8,5 @@ object BuiltInViews {
     )
 
     /** The Kanban columns. */
-    val BOARD = SavedView("builtin:board", "Board", group = GroupBy.STATUS)
+    val BOARD = SavedView("builtin:board", "By status", group = GroupBy.STATUS)
 }
