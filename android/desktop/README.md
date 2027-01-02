@@ -18,7 +18,7 @@ and catch up later. Push messages are unaffected.
   from the counted calendars. They show on Today, count in deadline fit and are
   listed by `list_events`. Turning it off removes them. Nothing writes to a
   calendar.
-- Gym logs and routines are not editable here.
+- Gym logs are not editable here.
 
 ### Set up once
 

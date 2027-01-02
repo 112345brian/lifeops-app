@@ -23,16 +23,17 @@ class DesktopKeysTest {
     private var page = Page.TODAY
 
     private fun press(key: Key, type: KeyEventType = KeyEventType.KeyUp, modified: Boolean = false) =
-        shortcuts.handle(key, type, modified, page) { page = it }
+        shortcuts.handle(key, type, modified) { page = it }
 
     @Test
     fun `n and slash go to tasks and ask for what they do`() {
         assertTrue(press(Key.N))
         assertEquals(Page.TASKS, page)
         assertTrue(shortcuts.newWanted)
-        page = Page.ROUTINES
+        page = Page.REPORTS
         press(Key.N)
-        assertEquals(Page.ROUTINES, page)
+        assertEquals(Page.TASKS, page)
+        page = Page.REPORTS
         press(Key.Slash)
         assertEquals(Page.TASKS, page)
         assertTrue(shortcuts.searchWanted)

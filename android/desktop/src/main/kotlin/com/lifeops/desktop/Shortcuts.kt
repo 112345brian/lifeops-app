@@ -32,10 +32,10 @@ class Shortcuts {
      * Acts on the release, so the key's own character cannot land in the field
      * it opens. False when the key is not one of these.
      */
-    fun handle(key: Key, type: KeyEventType, modified: Boolean, page: Page, onPage: (Page) -> Unit): Boolean {
+    fun handle(key: Key, type: KeyEventType, modified: Boolean, onPage: (Page) -> Unit): Boolean {
         if (typing || modified || type != KeyEventType.KeyUp) return false
         when (key) {
-            Key.N -> askNew(page, onPage)
+            Key.N -> askNew(onPage)
             // As in FlowSavvy: a task, wherever this is pressed.
             Key.C -> {
                 onPage(Page.TASKS)
@@ -51,15 +51,14 @@ class Shortcuts {
     }
 
     /** What N does, and the sidebar's button for it. */
-    fun askNew(page: Page, onPage: (Page) -> Unit) {
-        // Routines has its own new thing; every other page means a task.
-        if (page != Page.ROUTINES) onPage(Page.TASKS)
+    fun askNew(onPage: (Page) -> Unit) {
+        onPage(Page.TASKS)
         newWanted = true
     }
 
-    fun handle(event: KeyEvent, page: Page, onPage: (Page) -> Unit): Boolean = handle(
+    fun handle(event: KeyEvent, onPage: (Page) -> Unit): Boolean = handle(
         event.key, event.type,
-        event.isCtrlPressed || event.isAltPressed || event.isMetaPressed || event.isShiftPressed, page, onPage,
+        event.isCtrlPressed || event.isAltPressed || event.isMetaPressed || event.isShiftPressed, onPage,
     )
 }
 

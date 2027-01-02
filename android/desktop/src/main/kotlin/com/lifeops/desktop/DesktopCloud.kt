@@ -1,13 +1,10 @@
 package com.lifeops.desktop
 
 import com.lifeops.briefing.data.PhoneSnapshot
-import com.lifeops.briefing.sync.CompletionMove
 import com.lifeops.briefing.sync.EventRequest
 import com.lifeops.briefing.data.SNAPSHOT_FILE_NAME
 import com.lifeops.briefing.sync.FirebaseProject
 import com.lifeops.briefing.sync.Firestore
-import com.lifeops.briefing.sync.RoutineDef
-import com.lifeops.briefing.sync.RoutineEdit
 import com.lifeops.briefing.sync.SyncException
 import com.lifeops.briefing.sync.isEncryptedSyncKey
 import com.lifeops.briefing.sync.isSyncKey
@@ -82,44 +79,6 @@ class DesktopCloud(
         "not sent to the phone, as the sync key is not encrypted. Press New key and paste it into the phone."
     }
 
-    private val editsFile = File(dir, "routine-edits.jsonl")
-    private val editsSentFile = File(dir, "routine-edits-sent")
-
-    /** The newest change made here to each routine's window. */
-    fun routineEdits(): Map<String, RoutineEdit> = if (!editsFile.isFile) emptyMap() else
-        editsFile.readLines().mapNotNull(RoutineEdit::parse).associateBy { it.routine }
-
-    /** Kept on disk, so it still reaches the phone after being offline. */
-    @Synchronized
-    fun editRoutine(edit: RoutineEdit) {
-        val all = routineEdits() + (edit.routine to edit)
-        writeAtomically(editsFile, all.values.joinToString("") { it.toLine() + "\n" })
-    }
-
-    private val movesFile = File(dir, "completion-moves.jsonl")
-    private val movesSentFile = File(dir, "completion-moves-sent")
-
-    /** Completions moved here, oldest first. */
-    fun completionMoves(): List<CompletionMove> = if (!movesFile.isFile) emptyList() else
-        movesFile.readLines().mapNotNull(CompletionMove::parse)
-
-    @Synchronized
-    fun moveCompletion(move: CompletionMove) {
-        writeAtomically(movesFile, (completionMoves() + move).joinToString("") { it.toLine() + "\n" })
-    }
-
-    private fun sendMoves(remote: Firestore): Int {
-        val sent = if (movesSentFile.isFile) movesSentFile.readLines().toSet() else emptySet()
-        val waiting = completionMoves().filter { "${remote.id} ${it.id}" !in sent }
-        var done = sent
-        waiting.forEach {
-            remote.completionMove(it)
-            done = done + "${remote.id} ${it.id}"
-            writeAtomically(movesSentFile, done.joinToString("\n"))
-        }
-        return waiting.size
-    }
-
     private val eventsFile = File(dir, "event-requests.jsonl")
     private val eventsSentFile = File(dir, "event-requests-sent")
 
@@ -148,43 +107,6 @@ class DesktopCloud(
             remote.eventRequest(it)
             done = done + "${remote.id} ${it.id}"
             writeAtomically(eventsSentFile, done.joinToString("\n"))
-        }
-        return waiting.size
-    }
-
-    private val defsFile = File(dir, "routine-defs.jsonl")
-    private val defsSentFile = File(dir, "routine-defs-sent")
-
-    /** Routines added or changed here, oldest first. */
-    fun routineDefs(): List<RoutineDef> = if (!defsFile.isFile) emptyList() else
-        defsFile.readLines().mapNotNull(RoutineDef::parse)
-
-    /** All are kept, not only the newest: a change builds on the one before it. */
-    @Synchronized
-    fun defineRoutine(def: RoutineDef) {
-        writeAtomically(defsFile, (routineDefs() + def).joinToString("") { it.toLine() + "\n" })
-    }
-
-    private fun sendRoutineDefs(remote: Firestore): Int {
-        val sent = if (defsSentFile.isFile) defsSentFile.readLines().toSet() else emptySet()
-        val waiting = routineDefs().filter { "${remote.id} ${it.id}" !in sent }
-        var done = sent
-        waiting.forEach {
-            remote.routineDef(it)
-            done = done + "${remote.id} ${it.id}"
-            writeAtomically(defsSentFile, done.joinToString("\n"))
-        }
-        return waiting.size
-    }
-
-    private fun sendRoutineEdits(remote: Firestore): Int {
-        val sent = if (editsSentFile.isFile) editsSentFile.readLines().toSet() else emptySet()
-        val waiting = routineEdits().values.filter { "${remote.id} ${it.id}" !in sent }
-        var done = sent
-        waiting.forEach {
-            remote.routineEdit(it)
-            done = done + "${remote.id} ${it.id}"
-            writeAtomically(editsSentFile, done.joinToString("\n"))
         }
         return waiting.size
     }
@@ -232,7 +154,7 @@ class DesktopCloud(
                 announced = true
             }
             // Changes made here reach a closed app; quietly, as they need no answer.
-            if (store.sync(remote) + sendRoutineDefs(remote) + sendRoutineEdits(remote) + sendMoves(remote) + sendEventRequests(remote) > 0) push(urgent = false)
+            if (store.sync(remote) + sendEventRequests(remote) > 0) push(urgent = false)
             // Files from the phone; then tell it what is here now.
             AttachmentStore(dir).pull(remote)
             val current = told()

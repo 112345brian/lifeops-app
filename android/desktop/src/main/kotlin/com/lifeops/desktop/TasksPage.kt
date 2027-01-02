@@ -21,6 +21,15 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarVisuals
 import com.lifeops.briefing.tasks.cleanTitle
+import com.lifeops.briefing.tasks.SKIP_DAY
+import com.lifeops.briefing.tasks.marked
+import com.lifeops.briefing.tasks.routine
+import com.lifeops.briefing.tasks.routineTaskId
+import com.lifeops.briefing.tasks.skippedDays
+import com.lifeops.briefing.data.Recurrence
+import com.lifeops.briefing.data.doneDays
+import com.lifeops.briefing.data.isRepeating
+import com.lifeops.briefing.data.previousInstanceId
 import com.lifeops.briefing.pins.chainOf
 import androidx.compose.runtime.compositionLocalOf
 import kotlinx.coroutines.launch
@@ -241,8 +250,11 @@ fun TasksPage(
     val order = remember { mutableListOf<String>() }
     var anchor by remember(view, chosenView) { mutableStateOf<String?>(null) }
     val zone = ZoneId.systemDefault()
+    val today = now.atZone(zone).toLocalDate()
     // A task being deleted is gone from the page while Undo is offered.
-    val tasks = all.filter { it.id !in deletion.hidden }
+    val present = all.filter { it.id !in deletion.hidden }
+    // Switched-off routines and repeats skipped today are only under Repeats.
+    val tasks = present.filterNot { it.setAside(today) }
     // Work not yet available or waiting is listed apart, but a deadline it cannot meet is still counted.
     val waiting = waitingOn(tasks)
     val verdicts by computed(tasks, hours, busy, now, initial = emptyMap()) { syncFits(tasks, hours, now, zone, busy) }
@@ -265,15 +277,17 @@ fun TasksPage(
     /** Deleting is offered back; every other way out shows what it would do first. */
     fun choose(chosen: Way) {
         if (chosen !is Way.Delete) way = chosen
-        else tasks.find { it.id == chosen.id }?.let { deletion.offer(it.id, deletedWords(it)) }
+        else present.find { it.id == chosen.id }?.let { deletion.offer(it.id, deletedWords(it)) }
     }
 
     @Composable
-    fun row(task: SyncTask, later: Boolean = false, handle: Modifier = Modifier) = key(task.id) {
+    fun row(task: SyncTask, later: Boolean = false, handle: Modifier = Modifier, repeat: Boolean = false) = key(task.id) {
+        val off = task.routine?.off == true
+        val skipped = today in task.skippedDays()
         val fit = verdicts[task.id]
         val due = task.deadlineEpochMillis?.let(Instant::ofEpochMilli)
         val late = !task.completed && (fit?.short == true || due?.isBefore(now) == true)
-        val opens = task.earliestStartEpochMillis.takeIf { later && it > now.toEpochMilli() }
+        val opens = task.earliestStartEpochMillis.takeIf { later && !off && it > now.toEpochMilli() }
         val drop = breakdowns?.let { attachmentDrop(task.id, it) } ?: Modifier
         // Work that cannot be started yet cannot be finished either.
         val finish: (() -> Unit)? = if (task.completed || later) null else ({ commands?.setCompleted(task.id, true) })
@@ -287,6 +301,9 @@ fun TasksPage(
                 tone = dueTone(task.completed, task.deadlineEpochMillis, now.toEpochMilli(), fit, hours.sets.bufferDays),
                 duration = rowDuration(task),
                 rest = listOfNotNull(
+                    "Off".takeIf { repeat && off },
+                    "Skipped today".takeIf { repeat && skipped },
+                    repeatProgress(task, today).takeIf { repeat },
                     task.tags.filter { chosenView != null || it != (view as? TaskView.Named)?.name }
                         .joinToString(" ") { "#$it" }.takeIf { it.isNotEmpty() },
                     opens?.let { "Later: opens " + shortStamp(Instant.ofEpochMilli(it), zone) },
@@ -303,7 +320,8 @@ fun TasksPage(
                 selected = task.id in picked,
                 onSelect = { pick(task.id) },
                 onRange = { pickTo(task.id) },
-                fix = rowFix(task, fit, limits[task.id], status, ::choose, { editing = task.id }, onOpenLimit),
+                fix = if (!repeat) rowFix(task, fit, limits[task.id], status, ::choose, { editing = task.id }, onOpenLimit)
+                    else commands?.let { to -> repeatControl(task, off, skipped, later, today, to) },
             )
         }
     }
@@ -323,13 +341,14 @@ fun TasksPage(
     }
     val offered = offeredViews(saved)
     val custom = offered.find { it.id == chosenView }
+    val repeats = if (chosenView == REPEATS) repeatRows(present) else null
     // The view's own groups and order, the same here as on the phone and in MCP.
     val groups = custom?.let { PartTaskViews(DefaultPartRules, hours.sets.prefer).apply(it, tasks, now, zone) }
-    val inCustom = groups?.flatMap { it.tasks }?.distinctBy { it.id }
+    val inCustom = repeats ?: groups?.flatMap { it.tasks }?.distinctBy { it.id }
     val onPage = inCustom ?: (listed.filter(::here) + upcomingHere + finished.takeIf { showDone || allDone }.orEmpty())
     val anyHere = inCustom?.isNotEmpty() ?: tasks.any(::here)
     // Tasks gone since they were picked are not counted.
-    val chosen = picked.intersect(tasks.mapTo(HashSet()) { it.id })
+    val chosen = picked.intersect(present.mapTo(HashSet()) { it.id })
     fun bulk(action: Bulk) {
         val ids = latest.map { it.id }.filter { it in picked }
         when (action) {
@@ -376,17 +395,22 @@ fun TasksPage(
                     if (!selecting && anyHere) TextButton(onClick = { selecting = true }) { Text("Select") }
                     if (!selecting) onBulkEdit?.let { TextButton(onClick = it) { Text("Bulk edit") } }
                 }
-                ViewChips(offered, custom?.id, view.takeIf { onView != null && it !is TaskView.Named },
+                ViewChips(offered, custom?.id ?: chosenView.takeIf { repeats != null }, view.takeIf { onView != null && it !is TaskView.Named },
                     { chosenView = null; onView?.invoke(it) }) { chosenView = it }
                 RiskBanner(Planned(tasks, hours, now, zone, busy), verdicts, null, onWay = ::choose,
                     onDone = { commands?.setCompleted(it, true) }, listed = rowIds.toSet())
-                if (if (custom == null) tasks.none(::here) else !anyHere) Text(if (tasks.isEmpty()) "No tasks yet." else "Nothing here.")
-                if (custom == null && propose != null) ProposeOrder(listed, ask = propose, decide = { offered, accepted ->
+                if (if (inCustom == null) tasks.none(::here) else !anyHere) Text(if (tasks.isEmpty()) "No tasks yet." else "Nothing here.")
+                if (custom == null && repeats == null && propose != null) ProposeOrder(listed, ask = propose, decide = { offered, accepted ->
                     if (accepted) offered.changes.forEach { (id, edit) -> commands?.change(id, edit) }
                     commands?.remember(offered.choices(accepted))
                 })
             } }
-            if (custom == null) {
+            if (repeats != null) {
+                items(repeats, key = { it.id }) { task ->
+                    val later = task.routine?.off == true || !task.isAvailable(now.toEpochMilli(), waiting)
+                    row(task, later = later, repeat = true)
+                }
+            } else if (custom == null) {
                 movableRows(movable, heading = { heading ->
                     Column {
                         Text(heading.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
@@ -436,10 +460,10 @@ fun TasksPage(
             onOpenLimit = { sweeping = false; onOpenLimit(it) })
     }
 
-    val edited = editing?.let { id -> tasks.find { it.id == id } }
+    val edited = editing?.let { id -> present.find { it.id == id } }
     if (adding || edited != null) {
         TaskEditorHost(
-            edited, tasks, announcing, hours, now, busy, timers, verdicts, limits, breakdowns, scheduled, events,
+            edited, if (edited?.setAside(today) == true) tasks + edited else tasks, announcing, hours, now, busy, timers, verdicts, limits, breakdowns, scheduled, events,
             follows = tasks.find { it.id == after }, inTag = view.newTag,
             // The next one waits for this one, so it lands in Upcoming.
             onAddNext = { after = it; editing = null; adding = true; showUpcoming = true },
@@ -470,12 +494,58 @@ private fun ViewChips(
             listOf(TaskView.All to "Open", TaskView.Inbox to "Inbox", TaskView.Completed to "Done").forEach { (of, name) ->
                 FilterChip(selected = chosen == null && list == of, onClick = { onList(of) }, label = { Text(name) })
             }
+            FilterChip(selected = chosen == REPEATS, onClick = { onChoose(REPEATS.takeIf { it != chosen }) },
+                label = { Text("Repeats") })
         }
         views.forEach { view ->
             FilterChip(selected = view.id == chosen, onClick = { onChoose(view.id.takeIf { it != chosen }) },
                 label = { Text(view.name) })
         }
     }
+}
+
+/** The Repeats chip, kept where a view's id is. */
+private const val REPEATS = "repeats"
+
+/** Not asked of the user now: a switched-off routine, or a repeat skipped [today]. */
+internal fun SyncTask.setAside(today: LocalDate): Boolean =
+    !completed && (routine?.off == true || today in skippedDays())
+
+/** One row per repeating series, its unfinished instance; switched-off ones last. */
+internal fun repeatRows(tasks: List<SyncTask>): List<SyncTask> {
+    fun number(id: String) = if (previousInstanceId(id) == null) 0 else id.substringAfterLast('~').toInt()
+    fun series(task: SyncTask) = task.routine?.let { routineTaskId(it.id) }
+        ?: if (previousInstanceId(task.id) == null) task.id else task.id.substringBeforeLast('~')
+    return tasks.filter { !it.completed && it.isRepeating }.groupBy(::series).values
+        .map { open -> open.maxBy { number(it.id) } }
+        .sortedWith(compareBy<SyncTask> { it.routine?.off == true }.thenBy { it.title.lowercase() })
+}
+
+/** "3 of 4 in 7 days", counting today. Null where the days done are not kept, as
+ * for a fixed schedule, or the period is not a count of days. */
+internal fun repeatProgress(task: SyncTask, today: LocalDate): String? {
+    val rule = Recurrence.parse(task.recurrenceJson) ?: return null
+    if (!rule.afterDone && rule.times == 1) return null
+    val days = when {
+        rule.unit == Recurrence.Unit.DAY && !rule.weekdays -> rule.every
+        rule.unit == Recurrence.Unit.WEEK && rule.days.isEmpty() -> rule.every * 7
+        else -> return null
+    }
+    val done = task.doneDays().count { it > today.minusDays(days.toLong()) && it <= today }
+    return "$done of ${rule.times} in $days ${if (days == 1) "day" else "days"}"
+}
+
+/** The one control of a row under Repeats; none where there is nothing to do. */
+private fun repeatControl(
+    task: SyncTask, off: Boolean, skipped: Boolean, later: Boolean, today: LocalDate, commands: TaskCommands,
+): (@Composable () -> Unit)? {
+    val (label, edit) = when {
+        off -> "Switch on" to { it: SyncTask -> it.copy(routineJson = it.routine?.copy(off = false)?.toJson()) }
+        skipped -> "Undo skip" to { it: SyncTask -> it.marked(today, "") }
+        !later -> "Skip today" to { it: SyncTask -> it.marked(today, SKIP_DAY) }
+        else -> return null
+    }
+    return { TextButton(onClick = { commands.change(task.id, edit) }) { Text(label) } }
 }
 
 /** A task the form has asked for: its [title], and the ids there were before it. */

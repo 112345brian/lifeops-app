@@ -3,10 +3,6 @@ package com.lifeops.desktop
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import com.lifeops.briefing.ui.LocalCosts
-import com.lifeops.briefing.calendar.locked as lockedTo
-import com.lifeops.briefing.sync.moveOf
-import com.lifeops.briefing.sync.withMoves
-import com.lifeops.briefing.scheduling.TimeSpan
 import androidx.compose.runtime.collectAsState
 import com.lifeops.briefing.ai.Refresher
 import com.lifeops.briefing.taste.Choice
@@ -20,9 +16,6 @@ import com.lifeops.briefing.ai.provider
 import java.time.Instant
 import java.time.ZoneId
 import com.lifeops.briefing.sync.SyncTask
-import com.lifeops.briefing.sync.RoutineEdit
-import com.lifeops.briefing.sync.RoutineDef
-import com.lifeops.briefing.sync.newRoutineId
 import com.lifeops.briefing.attach.Proposal
 import com.lifeops.briefing.attach.ProposalState
 import com.lifeops.briefing.attach.ProposedStep
@@ -83,7 +76,7 @@ fun main() = application {
             search
         },
         // Only what nothing on screen took.
-        onKeyEvent = { shortcuts.handle(it, page) { to -> page = to } },
+        onKeyEvent = { shortcuts.handle(it) { to -> page = to } },
     ) {
         LaunchedEffect(Unit) {
             window.iconImages = windowIcons()
@@ -109,10 +102,7 @@ fun main() = application {
         val refresher = remember { Refresher() }
         val refreshState by refresher.state.collectAsState()
 
-        var routineEdits by remember { mutableStateOf(cloud.routineEdits()) }
-        var completionMoves by remember { mutableStateOf(cloud.completionMoves()) }
         var eventRequests by remember { mutableStateOf(cloud.eventRequests()) }
-        var routineDefs by remember { mutableStateOf(cloud.routineDefs()) }
 
         var breakdowns by remember { mutableStateOf(DesktopBreakdowns()) }
         var attachProblem by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -342,8 +332,6 @@ fun main() = application {
                 searching = searching,
                 breakdowns = DesktopBreakdownHost(breakdowns, ::actions, ::addFiles, attachProblem),
                 completingTaskId = completing,
-                routineEdits = routineEdits,
-                completionMoves = completionMoves,
                 eventRequests = eventRequests,
                 onEventRequest = { request ->
                     scope.launch {
@@ -355,39 +343,6 @@ fun main() = application {
                     }
                 },
                 shortcuts = shortcuts,
-                routineDefs = routineDefs,
-                onRoutineDef = { routine, was, shape ->
-                    scope.launch {
-                        routineDefs = withContext(Dispatchers.IO) {
-                            runCatching {
-                                cloud.defineRoutine(RoutineDef.new(routine ?: newRoutineId(shape.title), was, shape))
-                            }
-                            cloud.routineDefs()
-                        }
-                        syncNow()
-                    }
-                },
-                onMoveDone = { routine, from, to ->
-                    scope.launch {
-                        completionMoves = withContext(Dispatchers.IO) {
-                            runCatching {
-                                cloud.snapshot()?.withMoves(cloud.completionMoves())?.moveOf(routine, from, to)
-                                    ?.let(cloud::moveCompletion)
-                            }
-                            cloud.completionMoves()
-                        }
-                        syncNow()
-                    }
-                },
-                onRoutineEdit = { routine, window, notBefore ->
-                    scope.launch {
-                        routineEdits = withContext(Dispatchers.IO) {
-                            runCatching { cloud.editRoutine(RoutineEdit.new(routine, window, notBefore)) }
-                            cloud.routineEdits()
-                        }
-                        syncNow()
-                    }
-                },
                 onComplete = tasks?.takeIf { state.live }?.let { live ->
                     { taskId ->
                         if (completing == null) {

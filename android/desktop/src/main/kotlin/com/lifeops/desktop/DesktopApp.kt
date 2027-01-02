@@ -40,11 +40,8 @@ import com.lifeops.briefing.ui.RefreshControl
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
@@ -73,13 +70,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -90,7 +84,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
@@ -109,31 +102,17 @@ import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.scheduling.WorkHours
-import com.lifeops.briefing.scheduling.daysOffChanges
 import com.lifeops.briefing.scheduling.including
 import com.lifeops.briefing.scheduling.mergeTodayEvents
 import com.lifeops.briefing.scheduling.todayEvents
 import java.time.ZoneId
 import com.lifeops.briefing.data.PhoneSnapshot
-import com.lifeops.briefing.sync.CompletionMove
 import com.lifeops.briefing.sync.EventRequest
 import com.lifeops.briefing.sync.withEventRequests
-import com.lifeops.briefing.sync.withMoves
-import com.lifeops.briefing.data.cadenceLabel
-import com.lifeops.briefing.data.isoLocalDateTime
 import com.lifeops.briefing.sync.SyncTask
 import java.time.Instant
-import com.lifeops.briefing.withDue
-import java.time.LocalDate
-import com.lifeops.briefing.ui.RoutineCard
-import com.lifeops.briefing.sync.RoutineEdit
-import com.lifeops.briefing.sync.RoutineDef
-import com.lifeops.briefing.sync.RoutineShape
 import com.lifeops.briefing.sync.shape
-import com.lifeops.briefing.sync.withRoutineDefs
-import com.lifeops.briefing.data.SnapshotRoutine
 import androidx.compose.runtime.LaunchedEffect
-import com.lifeops.briefing.scheduling.HourSets
 import com.lifeops.briefing.ui.TodaySummary
 import com.lifeops.briefing.ui.laterTasks
 import com.lifeops.briefing.ui.plannedToday
@@ -160,7 +139,6 @@ enum class Page(
     TODAY("Today", Icons.Default.Home),
     TASKS("Tasks", Icons.Default.CheckCircle),
     CALENDAR("Calendar", Icons.Default.DateRange),
-    ROUTINES("Routines", Icons.Default.Refresh),
     BRIEFING("Daily briefing", Icons.Default.Notifications),
     SETTINGS("Settings", Icons.Default.Settings),
     REPORTS("Reports", Icons.Default.Info),
@@ -201,21 +179,11 @@ fun DesktopApp(
     onTag: (TagAction) -> Unit = {},
     /** The watcher's latest suggestion, the sign's first page on Today. Nothing acts on it. */
     suggestion: String? = null,
-    /** Routine windows changed here, by routine; shown until the phone's data is newer. */
-    routineEdits: Map<String, RoutineEdit> = emptyMap(),
-    onRoutineEdit: ((String, String, String) -> Unit)? = null,
-    /** Completions moved to another day here; shown until the phone's data is newer. */
-    completionMoves: List<CompletionMove> = emptyList(),
-    onMoveDone: ((routine: String, from: LocalDate, to: LocalDate) -> Unit)? = null,
     breakdowns: DesktopBreakdownHost? = null,
     refreshState: RefreshState = RefreshState.Idle,
     /** True while the search box is open. */
     searching: MutableState<Boolean> = remember { mutableStateOf(false) },
     shortcuts: Shortcuts? = null,
-    /** Routines added or changed here; shown until the phone's data is newer. */
-    routineDefs: List<RoutineDef> = emptyList(),
-    /** A null routine is a new one. */
-    onRoutineDef: ((routine: String?, was: RoutineShape?, shape: RoutineShape) -> Unit)? = null,
     /** Calendar changes asked for here; shown until the phone's data is newer. */
     eventRequests: List<EventRequest> = emptyList(),
     /** Null when the phone cannot be asked, as in a preview. */
@@ -229,7 +197,9 @@ fun DesktopApp(
     // One holder even where no window passes one, so the sidebar's new button always works.
     val keys = remember(shortcuts) { shortcuts ?: Shortcuts() }
     val ticks = remember { Ticks(scope) }
-    val phone = state.snapshot?.withMoves(completionMoves)?.withRoutineDefs(routineDefs)
+    val today = now.toLocalDate()
+    // Switched-off routines and repeats skipped today are only under Repeats.
+    val asked = remember(shared.tasks, today) { shared.tasks.filterNot { it.setAside(today) } }
     // The task tapped on Today, shown when the Tasks page opens.
     var opened by remember { mutableStateOf<String?>(null) }
     // Counts searches answered, so that one shows its task even on the page already open.
@@ -279,10 +249,10 @@ fun DesktopApp(
         var picked by remember(narrow) { mutableStateOf<Boolean?>(null) }
         val collapsed = picked ?: narrow
         // Only where there is something that could be made.
-        val canAdd = if (page == Page.ROUTINES) onRoutineDef != null && phone != null else commands != null
+        val canAdd = commands != null
         val add = {
             opened = null; openHours = null; showLimit = null; bulk = false
-            keys.askNew(page, onPage)
+            keys.askNew(onPage)
         }
         Row {
             Sidebar(page, view, collapsed, onNew = add.takeIf { canAdd },
@@ -321,7 +291,7 @@ fun DesktopApp(
                         }
                     }
                     when (page) {
-                        Page.TODAY -> TodayPage(state.copy(snapshot = phone), shared.tasks, config.workHours.including(shared.hourSets), completingTaskId,
+                        Page.TODAY -> TodayPage(state, asked, config.workHours.including(shared.hourSets), completingTaskId,
                             ticks, asking, onComplete, now, suggestion,
                             onOpenTask = { opened = it; onPage(Page.TASKS) }, flowSavvy = config.canReachFlowSavvy,
                             breakdowns = breakdowns, events = eventSink(state.snapshot, onEventRequest),
@@ -354,7 +324,7 @@ fun DesktopApp(
                             }),
                             onOpenLimit = ::openLimit, saved = savedViews(shared.stored),
                             onBulkEdit = { opened = null; bulk = true }) }
-                        Page.CALENDAR -> CalendarPage(shared.tasks, state.snapshot, config.workHours.including(shared.hourSets),
+                        Page.CALENDAR -> CalendarPage(asked, state.snapshot, config.workHours.including(shared.hourSets),
                             undoable, onEventRequest = onEventRequest, now = Instant.ofEpochMilli(nowEpochMillis),
                             timers = shared.timers, breakdowns = breakdowns,
                             scheduled = { scheduled(it, config.workHours.including(shared.hourSets)) },
@@ -365,10 +335,7 @@ fun DesktopApp(
                                 Instant.ofEpochMilli(nowEpochMillis), onOpenTask = { opened = it; onPage(Page.TASKS) },
                                 busy = state.snapshot?.busyTime().orEmpty())
                         }
-                        Page.ROUTINES -> phone?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit, onMoveDone, onRoutineDef, keys) }
-                            // Settings opens on Connections, where the phone is added.
-                            ?: NoRoutines { openHours = null; showLimit = null; onPage(Page.SETTINGS) }
-                        Page.BRIEFING -> DailyBriefingPage(config, shared, phone)
+                        Page.BRIEFING -> DailyBriefingPage(config, shared, state.snapshot)
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours,
                             routines = state.snapshot?.routines.orEmpty().map { it.title to it.window },
                             snapshot = state.snapshot, syncStatus = syncStatus,
@@ -427,7 +394,7 @@ private val SIDEBAR = 240.dp
 private val NARROW = 900.dp
 
 /** The pages listed after the task views. */
-private val MORE_PAGES = listOf(Page.ROUTINES, Page.REPORTS)
+private val MORE_PAGES = listOf(Page.REPORTS)
 
 /** A pinned task in the sidebar, with "done/all" of what it waits for when it waits for anything. */
 private data class PinRow(val id: String, val title: String, val progress: String?)
@@ -451,7 +418,7 @@ private fun Sidebar(
             }
             onNew?.let {
                 IconButton(onClick = it) {
-                    Icon(Icons.Default.Add, contentDescription = newLabel(page), tint = Signboard.BoardInk)
+                    Icon(Icons.Default.Add, contentDescription = NEW_LABEL, tint = Signboard.BoardInk)
                 }
             }
             // The icons scroll; Settings stays put under them.
@@ -507,7 +474,7 @@ private fun Sidebar(
         val scroll = rememberScrollState()
         Box(Modifier.weight(1f)) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
-        onNew?.let { SidebarRow(newLabel(page), false, onClick = it) }
+        onNew?.let { SidebarRow(NEW_LABEL, false, onClick = it) }
         SidebarRow("Search  / or Ctrl+K", false, onClick = onSearch)
         to(Page.TODAY)
         to(Page.BRIEFING)
@@ -577,7 +544,7 @@ internal fun initials(title: String): String {
 }
 
 /** The button's name, with the key that does the same. */
-private fun newLabel(page: Page) = if (page == Page.ROUTINES) "New routine  N" else "New task  N"
+private const val NEW_LABEL = "New task  N"
 
 @Composable
 private fun SidebarRow(
@@ -630,15 +597,6 @@ private fun SyncLine(
     val unread = state.snapshotProblem?.takeUnless { snapshot == null && it.startsWith("No phone data yet") }
     listOfNotNull(unread, state.tasksProblem).forEach {
         Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-    }
-}
-
-@Composable
-private fun NoRoutines(onConnect: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(Page.ROUTINES.label, style = MaterialTheme.typography.titleLarge)
-        Text("No phone data yet")
-        Button(onClick = onConnect) { Text("Connect phone") }
     }
 }
 
@@ -864,75 +822,5 @@ internal fun completer(
     if (commands == null || shared.isEmpty()) return remote
     return { id ->
         if (shared.any { it.id == id }) commands.setCompleted(id, true) else remote?.invoke(id)
-    }
-}
-
-@Composable
-private fun RoutinesPage(
-    snapshot: PhoneSnapshot, now: LocalDateTime, hours: HourSets,
-    edits: Map<String, RoutineEdit>, onEdit: ((String, String, String) -> Unit)?,
-    onMove: ((String, LocalDate, LocalDate) -> Unit)?,
-    onDefine: ((String?, RoutineShape?, RoutineShape) -> Unit)?, shortcuts: Shortcuts?,
-) {
-    // The routine in the form; a null one inside is a new routine.
-    var form by remember { mutableStateOf<Pair<String?, RoutineShape?>?>(null) }
-    fun edit(routine: SnapshotRoutine) { form = routine.id to routine.shape() }
-    LaunchedEffect(shortcuts?.newWanted) {
-        if (shortcuts?.newWanted == true) {
-            shortcuts.newWanted = false
-            if (onDefine != null && form == null) form = null to null
-        }
-    }
-    form?.let { (id, was) ->
-        RoutineForm(was, onDismiss = { form = null }) { shape ->
-            form = null
-            if (shape != was) onDefine?.invoke(id, was, shape)
-        }
-    }
-    // The rule script runs on the phone; its answer only holds for the day it was given.
-    val rules = snapshot.rules.takeIf {
-        isoLocalDateTime(snapshot.exportedAtEpochMillis).take(10) == now.toLocalDate().toString()
-    }.orEmpty()
-    LazyColumn {
-        item("title") {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(Page.ROUTINES.label, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                if (onDefine != null) Button(onClick = { form = null to null }) { Text("New routine") }
-            }
-        }
-        if (snapshot.routines.isEmpty()) item("none") { Text("No routines") }
-        items(snapshot.openRoutines(now, hours).sortedByDescending { rules[it.id]?.priority ?: 0 }, key = { it.id }) { routine ->
-            val rule = rules[routine.id]
-            val day = snapshot.routineDay(routine, now, hours)
-            RoutineCard(
-                title = routine.title,
-                cadence = cadenceLabel(routine.anchor, routine.timesPerWindow, routine.perDays),
-                timesPerWindow = routine.timesPerWindow,
-                perDays = routine.perDays,
-                status = if (rule == null) day.status else day.status.withDue(rule.due || (rule.skipped && day.status.due)),
-                skipped = rule?.skipped ?: (day.skippedOn != null),
-                doneDays = day.doneDays,
-                skippedOn = day.skippedOn.takeIf { rule?.skipped != false },
-                today = now.toLocalDate(),
-                label = rule?.label,
-                next = rule?.next?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
-                onEdit = if (onDefine == null) null else ({ edit(routine) }),
-                onMove = onMove?.let { move -> { from, to -> move(routine.id, from, to) } },
-            )
-        }
-        if (onEdit != null && snapshot.routines.isNotEmpty()) {
-            item { Text("Windows", style = MaterialTheme.typography.titleMedium) }
-            // Every routine, closed ones included.
-            items(snapshot.routines, key = { "window:${it.id}" }) { routine ->
-                val edit = edits[routine.id]?.takeIf { it.at > snapshot.exportedAtEpochMillis }
-                RoutineWindowRow(
-                    routine.title, hours,
-                    edit?.window ?: routine.window.orEmpty(),
-                    edit?.notBefore ?: routine.notBefore.orEmpty(),
-                    // Also the way to one whose window is shut.
-                    onOpen = if (onDefine == null) null else ({ edit(routine) }),
-                ) { window, notBefore -> onEdit(routine.id, window, notBefore) }
-            }
-        }
     }
 }

@@ -83,12 +83,4 @@ class PageReachTest {
             }
         }
     }
-
-    @Test
-    fun `Routines without a phone has a title and leads to Settings`() {
-        show(Page.ROUTINES)
-        compose.onNodeWithText("No phone data yet").assertExists()
-        compose.onNodeWithText("Connect phone").performClick()
-        compose.runOnIdle { assertEquals(Page.SETTINGS, opened.lastOrNull()) }
-    }
 }

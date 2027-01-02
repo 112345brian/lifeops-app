@@ -322,14 +322,10 @@ class CloudSyncTest {
     }
 
     @Test
-    fun `routines made on the computer reach the phone's sync in order`() {
+    fun `routine changes reach the phone's sync in order`() {
         val shape = com.lifeops.briefing.sync.RoutineShape("Water", 1, 3, "window", "notify")
         val made = com.lifeops.briefing.sync.RoutineDef.new("water-1", null, shape, at = 5)
         val changed = com.lifeops.briefing.sync.RoutineDef.new("water-1", shape, shape.copy(times = 2), at = 6)
-        val computer = DesktopCloud(File(root, "desk"), project = project)
-        computer.defineRoutine(made)
-        computer.defineRoutine(changed)
-        assertEquals(listOf(made, changed), computer.routineDefs())
         remote().routineDef(made)
         // Sent again after a lost answer.
         remote().routineDef(made)

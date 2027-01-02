@@ -1,0 +1,1 @@
+The computer app's Routines page is gone: a routine is a repeating task, made and edited on the Tasks page without a phone, where a Repeats filter shows progress, skips a day and switches a switched-off routine back on.
