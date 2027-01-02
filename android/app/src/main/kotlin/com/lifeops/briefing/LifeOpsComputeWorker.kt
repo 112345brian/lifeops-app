@@ -1,5 +1,7 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.news.refreshHeadlinesIfDue
+import kotlinx.coroutines.CancellationException
 import com.lifeops.briefing.data.offIds
 import com.lifeops.briefing.data.isOff
 import com.lifeops.briefing.scheduling.TimeSpan
@@ -677,6 +679,8 @@ class LifeOpsComputeWorker(
         // established for their own zero-FlowSavvy-dependency pieces.
         runWeeklyDigestIfDue(applicationContext, db, now)
         runDailyBriefingIfDue(applicationContext, now)
+        runCatching { refreshHeadlinesIfDue(applicationContext) }
+            .onFailure { if (it is CancellationException) throw it else Log.w("News", "headlines: ${it.javaClass.simpleName}") }
 
         // YNAB categorize/approve/hold/cover write tick (YnabWrite.kt's port
         // of runner.py's run_ynab) -- self-gated once/day same as the digest

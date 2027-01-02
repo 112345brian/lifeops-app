@@ -185,6 +185,7 @@ fun NewsSettingsView(
                 onChange(settings.copy(widgetSources = if (on) shared + source.id else shared - source.id))
             }
         }
+        Note("Kagi News: AI-written summaries, CC BY-NC 4.0")
         var key by remember(guardianKey) { mutableStateOf(guardianKey) }
         OutlinedTextField(
             key, { key = it; onGuardianKey(it.trim()) }, Modifier.fillMaxWidth(),

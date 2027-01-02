@@ -12,17 +12,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.lifeops.briefing.DailyBriefingStore
+import com.lifeops.briefing.LifeOpsComputeWorker
+import com.lifeops.briefing.news.redrawNews
+import kotlinx.coroutines.launch
 import com.lifeops.briefing.WidgetConfigStore
 import com.lifeops.briefing.daily.NewsSettingsView
 
 @Composable
 internal fun DailyBriefingPage(context: Context) {
     var settings by remember { mutableStateOf(DailyBriefingStore.settings(context)) }
+    val scope = rememberCoroutineScope()
     val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     // A sync may have changed them while this page was away.
     LifecycleResumeEffect(Unit) {
@@ -42,6 +47,9 @@ internal fun DailyBriefingPage(context: Context) {
             }
             DailyBriefingStore.edit(context, settings, next)
             settings = DailyBriefingStore.settings(context)
+            // Muting shows at once; a new source is read by the tick.
+            scope.launch { redrawNews(context) }
+            LifeOpsComputeWorker.enqueueOnce(context)
         },
         guardianKey = remember { WidgetConfigStore.getGuardianKey(context) },
         onGuardianKey = { WidgetConfigStore.saveGuardianKey(context, it) },
