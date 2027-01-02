@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.daily.NewsItem
 import androidx.compose.ui.unit.DpSize
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.GymRing
@@ -46,13 +47,14 @@ internal data class ComboCell(
     val gymTarget: Int? = null,
     val appPackage: String = "",
     val compact: Boolean = false,
+    val headline: NewsItem? = null,
 )
 
 /** The cells with something to show, in the configured order. [temperatureF]
  * is null when there is no weather. */
 internal fun comboCells(
     state: BriefingState, nextTasks: NextTasksState, config: WidgetDisplayConfig, layout: ComboLayout,
-    ruleLabels: Map<String, String>, cadence: SocialCadence, temperatureF: Int?,
+    ruleLabels: Map<String, String>, cadence: SocialCadence, temperatureF: Int?, headline: NewsItem? = null,
 ): List<ComboCell> {
     val compactCells = layout != ComboLayout.TALL_4X3
     val socialItems = socialItems(state, ruleLabels, cadence)
@@ -96,6 +98,7 @@ internal fun comboCells(
                     (layout == ComboLayout.TALL_4X3 && !config.stripLayout && state.nudges.isNotEmpty() &&
                         sections.size <= 5)
                 ) add(ComboCell(section))
+                WidgetSection.NEWS -> headline?.let { add(ComboCell(section, headline = it)) }
                 else -> Unit
             }
         }

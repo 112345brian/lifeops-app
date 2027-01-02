@@ -19,6 +19,8 @@ enum class WidgetSection {
     // distinct from TODAY_EVENTS, which is every timed event happening TODAY
     // regardless of how often it recurs.
     NOTABLE_EVENTS,
+    // The top news headline; a Combo and Strip cell only.
+    NEWS,
 }
 
 enum class MoneyDisplayMode {
@@ -53,8 +55,10 @@ data class WidgetDisplayConfig(
         WidgetSection.SOCIAL,
         WidgetSection.TODAY_EVENTS,
         WidgetSection.NOTABLE_EVENTS,
+        WidgetSection.NEWS,
     ),
-    val hiddenSections: Set<WidgetSection> = emptySet(),
+    // News is off until asked for, so that no placed widget changes.
+    val hiddenSections: Set<WidgetSection> = setOf(WidgetSection.NEWS),
     val scale: Float = 1.0f,
     val maxTasksOverride: Int? = null,
     val moneyAppPackage: String = DEFAULT_MONEY_APP_PACKAGE,
@@ -145,7 +149,7 @@ data class WidgetDisplayConfig(
         val COMBO_GRID_SUPPORTED_SECTIONS = setOf(
             WidgetSection.GYM_RING,
             WidgetSection.MONEY_TILE, WidgetSection.SOCIAL, WidgetSection.COURSEWORK_TILE,
-            WidgetSection.SLEEP_TILE, WidgetSection.WEATHER, WidgetSection.NOTABLE_EVENTS,
+            WidgetSection.SLEEP_TILE, WidgetSection.WEATHER, WidgetSection.NOTABLE_EVENTS, WidgetSection.NEWS,
         )
 
         /** Starting config for the "LifeOps Combo" preset. Order is the
@@ -226,7 +230,9 @@ data class WidgetDisplayConfig(
                 // saved) still gets appended at the end rather than
                 // vanishing silently.
                 sectionOrder = order + WidgetSection.entries.filter { it !in order },
-                hiddenSections = parseSections(o.optJSONArray("hiddenSections")).toSet(),
+                // A config saved before news existed names it nowhere.
+                hiddenSections = parseSections(o.optJSONArray("hiddenSections")).toSet() +
+                    if (WidgetSection.NEWS in order) emptySet() else setOf(WidgetSection.NEWS),
                 scale = o.optDouble("scale", 1.0).toFloat().coerceIn(MIN_SCALE, MAX_SCALE),
                 maxTasksOverride = if (o.isNull("maxTasksOverride") || !o.has("maxTasksOverride")) {
                     null

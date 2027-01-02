@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.daily.NewsItem
 import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -140,6 +141,7 @@ internal fun WidgetPreview(
                 continue
             }
             when (group.first()) {
+                WidgetSection.NEWS -> Unit // a Combo and Strip cell only
                 WidgetSection.SEVERITY_DOTS -> if (previewState.reasons.isNotEmpty()) {
                     PreviewSeverityDots(previewState.reasons, scale)
                 }
@@ -194,6 +196,8 @@ internal enum class ComboShape(
     STRIP_TALL(DpSize(250.dp, 150.dp), 250f / 110f),
 }
 
+private val SAMPLE_HEADLINE = NewsItem("sample", "Kagi News", "Harbour bridge reopens after repairs", "", null)
+
 /** The combo and strip presets, drawn from the widget's own [comboBoard]. */
 @Composable
 internal fun ComboGridPreview(
@@ -210,7 +214,7 @@ internal fun ComboGridPreview(
     val scale = config.scale
     val weather = widgetWeather(null, previewTasks, previewState)
     val cells = comboCells(previewState, previewTasks, config, comboLayoutFor(shape.placed), ruleLabels, cadence,
-        weather.temperatureF)
+        weather.temperatureF, SAMPLE_HEADLINE)
     val board = comboBoard(cells, shape.placed, config.stripLayout, previewState.nudges.isNotEmpty())
     val content = PreviewCombo(weather, ruleLabels, scale)
     Column(verticalArrangement = Arrangement.spacedBy((6 * scale).dp)) {
@@ -307,6 +311,17 @@ private fun PreviewCell(cell: ComboCell, content: PreviewCombo, modifier: Modifi
             Text(text = "${content.weather.temperatureF}°F", color = Color.White, fontWeight = FontWeight.Bold,
                 fontSize = (COMBO_TILE_VALUE_SP * scale).sp)
             Text(text = weatherEmoji(content.weather.condition), fontSize = (COMBO_TILE_VALUE_SP * scale).sp)
+        }
+        return
+    }
+    cell.headline?.let { story ->
+        Column(
+            modifier = modifier.background(MONEY_SOLO_BG).padding((6 * scale).dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(text = story.title, color = PREVIEW_ON_BG, fontWeight = FontWeight.Bold,
+                fontSize = (12 * scale).sp, maxLines = 2)
+            Text(text = story.outlet, color = PREVIEW_ON_BG_DIM, fontSize = (9 * scale).sp, maxLines = 1)
         }
         return
     }

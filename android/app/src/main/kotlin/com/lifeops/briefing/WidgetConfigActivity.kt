@@ -205,6 +205,8 @@ class WidgetConfigActivity : ComponentActivity() {
         if (config.moneyDisplayMode == MoneyDisplayMode.YNAB_CURRENT || config.ynabCategoryName.isNotBlank()) {
             enqueueForcedYnabRefresh(this)
         }
+        // Read the headlines now if the news cell was just turned on.
+        if (WidgetSection.NEWS !in config.hiddenSections) LifeOpsComputeWorker.enqueueOnce(this)
         BriefingWidget().update(this, glanceId)
         setResult(Activity.RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
         finish()
@@ -235,6 +237,7 @@ private fun sectionLabel(section: WidgetSection): String = when (section) {
     WidgetSection.SLEEP_TILE -> "Sleep tile"
     WidgetSection.SOCIAL -> "Social (partner/friends)"
     WidgetSection.NOTABLE_EVENTS -> "Notable events"
+    WidgetSection.NEWS -> "Top headline"
 }
 
 private fun <T> List<T>.moved(from: Int, to: Int): List<T> {
@@ -417,6 +420,7 @@ private fun WidgetConfigScreen(
                             return@forEachIndexed
                         }
                         if (!hasMoney && section == WidgetSection.MONEY_TILE) return@forEachIndexed
+                        if (!loaded.config.comboGrid && section == WidgetSection.NEWS) return@forEachIndexed
                         if (index > 0) HorizontalDivider()
                         SectionRow(
                             label = sectionLabel(section),

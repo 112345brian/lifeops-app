@@ -1,5 +1,12 @@
 package com.lifeops.briefing.news
 
+import com.lifeops.briefing.data.WidgetSection
+import com.lifeops.briefing.data.WidgetDisplayConfig
+import com.lifeops.briefing.WidgetKeys
+import com.lifeops.briefing.BriefingWidget
+import androidx.glance.state.PreferencesGlanceStateDefinition
+import androidx.glance.appwidget.state.getAppWidgetState
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
@@ -30,21 +37,30 @@ internal object HeadlineStore {
     fun write(context: Context, cache: HeadlineCache) = prefs(context).edit().putString("cache", cache.toJson()).apply()
 }
 
-internal fun newsPlaced(context: Context): Boolean = AppWidgetManager.getInstance(context)
-    ?.getAppWidgetIds(ComponentName(context, NewsWidgetReceiver::class.java))?.isNotEmpty() == true
+/** Whether anything on a home screen shows headlines: the News widget, or a news cell. */
+internal suspend fun newsPlaced(context: Context): Boolean {
+    val own = AppWidgetManager.getInstance(context)
+        ?.getAppWidgetIds(ComponentName(context, NewsWidgetReceiver::class.java))?.isNotEmpty() == true
+    return own || GlanceAppWidgetManager(context).getGlanceIds(BriefingWidget::class.java).any { id ->
+        val saved = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)[WidgetKeys.DISPLAY_CONFIG_JSON]
+        val config = saved?.let { runCatching { WidgetDisplayConfig.fromJson(it) }.getOrNull() }
+        config?.comboGrid == true && WidgetSection.NEWS !in config.hiddenSections
+    }
+}
 
 internal suspend fun redrawNews(context: Context) {
     HeadlineStore.version.update { it + 1 }
     NewsWidget().updateAll(context)
+    BriefingWidget().updateAll(context)
 }
 
 internal suspend fun refreshHeadlinesIfDue(
     context: Context,
-    placed: Boolean = newsPlaced(context),
+    placed: Boolean? = null,
     reader: NewsReader? = null,
     now: Instant = Instant.now(),
 ) {
-    if (!placed) return
+    if (!(placed ?: newsPlaced(context))) return
     withContext(Dispatchers.IO) {
         val settings = DailyBriefingStore.settings(context)
         val cache = HeadlineStore.read(context)

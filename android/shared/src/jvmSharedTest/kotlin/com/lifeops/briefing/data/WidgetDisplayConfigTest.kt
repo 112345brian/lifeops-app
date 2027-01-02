@@ -1,6 +1,7 @@
 package com.lifeops.briefing.data
 
 import org.json.JSONException
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import com.lifeops.briefing.PlatformTest
@@ -22,12 +23,12 @@ class WidgetDisplayConfigTest : PlatformTest() {
                 WidgetSection.SEVERITY_DOTS, WidgetSection.UP_NEXT, WidgetSection.BRIEFING_PARAGRAPH,
                 WidgetSection.GYM_RING, WidgetSection.MONEY_TILE, WidgetSection.COURSEWORK_TILE,
                 WidgetSection.SLEEP_TILE, WidgetSection.WEATHER, WidgetSection.SOCIAL,
-                WidgetSection.TODAY_EVENTS, WidgetSection.NOTABLE_EVENTS,
+                WidgetSection.TODAY_EVENTS, WidgetSection.NOTABLE_EVENTS, WidgetSection.NEWS,
             ),
             config.sectionOrder,
         )
         assertEquals(WidgetSection.entries.toSet(), config.sectionOrder.toSet())
-        assertEquals(emptySet<WidgetSection>(), config.hiddenSections)
+        assertEquals(setOf(WidgetSection.NEWS), config.hiddenSections)
         assertEquals(1.0f, config.scale)
         assertEquals(null, config.maxTasksOverride)
         assertEquals(MoneyDisplayMode.YNAB_CURRENT, config.moneyDisplayMode)
@@ -43,6 +44,7 @@ class WidgetDisplayConfigTest : PlatformTest() {
                 WidgetSection.MONEY_TILE, WidgetSection.COURSEWORK_TILE, WidgetSection.WEATHER,
                 WidgetSection.SLEEP_TILE, WidgetSection.SOCIAL,
                 WidgetSection.BRIEFING_PARAGRAPH, WidgetSection.TODAY_EVENTS, WidgetSection.NOTABLE_EVENTS,
+                WidgetSection.NEWS,
             ),
             hiddenSections = setOf(WidgetSection.SEVERITY_DOTS, WidgetSection.TODAY_EVENTS),
             scale = 1.2f,
@@ -150,5 +152,24 @@ class WidgetDisplayConfigTest : PlatformTest() {
         assertEquals(true, WidgetSection.SLEEP_TILE in config.hiddenSections)
         assertEquals(true, WidgetSection.GYM_RING in WidgetDisplayConfig.COMBO_GRID_SUPPORTED_SECTIONS)
         assertEquals(true, WidgetSection.SLEEP_TILE in WidgetDisplayConfig.COMBO_GRID_SUPPORTED_SECTIONS)
+    }
+
+    @Test
+    fun newsIsHiddenInEveryDefault() {
+        val defaults = listOf(WidgetDisplayConfig.default(), WidgetDisplayConfig.comboGrid(), WidgetDisplayConfig.strip(),
+            WidgetDisplayConfig.singleStat(WidgetSection.WEATHER))
+        defaults.forEach { assertTrue(WidgetSection.NEWS in it.hiddenSections) }
+    }
+
+    @Test
+    fun savedConfigFromBeforeNewsKeepsItHidden() {
+        val old = """{"sectionOrder":["WEATHER","GYM_RING"],"hiddenSections":[],"comboGrid":true}"""
+        assertTrue(WidgetSection.NEWS in WidgetDisplayConfig.fromJson(old).hiddenSections)
+    }
+
+    @Test
+    fun turnedOnNewsStaysOnAfterSaving() {
+        val on = WidgetDisplayConfig.comboGrid().let { it.copy(hiddenSections = it.hiddenSections - WidgetSection.NEWS) }
+        assertTrue(WidgetSection.NEWS !in WidgetDisplayConfig.fromJson(on.toJson()).hiddenSections)
     }
 }
