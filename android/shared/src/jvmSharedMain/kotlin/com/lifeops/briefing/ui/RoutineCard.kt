@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import com.lifeops.briefing.RoutineFlag
 import com.lifeops.briefing.RoutineStatus
 import com.lifeops.briefing.doneText
+import com.lifeops.briefing.dueHeading
 import com.lifeops.briefing.routineSummary
 import com.lifeops.briefing.withRule
 import java.time.LocalDate
@@ -75,6 +79,7 @@ fun RoutineCard(
         Modifier.clickable(onClickLabel = "Move to another day") { moving = lastDone }
     } else Modifier
     val headed = status != null && done != null && summary.label == done
+    val heading = if (label == null && summary.flag == RoutineFlag.DUE) dueHeading(status, perDays) else summary.label
     val colors = MaterialTheme.colorScheme
     val (strip, ink) = when (summary.flag) {
         RoutineFlag.LATE -> Signboard.Yellow to Signboard.Charcoal
@@ -97,7 +102,7 @@ fun RoutineCard(
                     Modifier.fillMaxWidth().background(strip).padding(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(if (status == null) "Loading" else summary.label, if (headed) move else Modifier,
+                    Text(if (status == null) "Loading" else heading, if (headed) move else Modifier,
                         color = ink, fontWeight = FontWeight.Black, fontSize = 13.sp,
                         textDecoration = TextDecoration.Underline.takeIf { headed && onMove != null })
                     Text(summary.aside, color = ink, fontWeight = FontWeight.Black, fontSize = 13.sp)
@@ -116,6 +121,8 @@ fun RoutineCard(
                             // Already done today: a second tap would log it twice.
                             RoundCheck(doneToday, colors.onSurface, "Done: $title", enabled = !doneToday, onClick = onDone)
                         }
+                        // The swipe, where it can be seen. Done for the day has nothing left to skip.
+                        if (onSkip != null && !skipped && summary.flag != RoutineFlag.DONE) CardMenu(title, onSkip)
                     }
                     if (done != null && !headed) {
                         Text(done, move.padding(vertical = 4.dp), style = MaterialTheme.typography.bodySmall,
@@ -156,6 +163,19 @@ fun RoutineCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CardMenu(title: String, onSkip: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, Modifier.semantics { contentDescription = "More options: $title" }) {
+            Text("⋮")
+        }
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("Skip") }, onClick = { open = false; onSkip() })
         }
     }
 }

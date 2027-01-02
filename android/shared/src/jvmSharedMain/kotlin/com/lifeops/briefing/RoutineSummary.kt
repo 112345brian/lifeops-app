@@ -87,6 +87,14 @@ fun routineSummary(
     }
 }
 
+/** A card's heading while it is due and not yet late: the stretch there is still
+ * time in. A since-last routine in that state is due on the day itself. */
+fun dueHeading(status: RoutineStatus?, perDays: Int): String = when {
+    status is RoutineStatus.SinceLast || perDays <= 1 -> "Today"
+    perDays == 7 -> "This week"
+    else -> "This period"
+}
+
 /** A rule script's own word for the state, and its own date for the next time. */
 fun RoutineSummary.withRule(label: String?, next: LocalDate?, today: LocalDate = LocalDate.now()): RoutineSummary {
     val dated = if (next == null) this else copy(line = "Next " + dayName(maxOf(today, next), today))
