@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.Item
+import com.lifeops.briefing.Estimate
 import com.lifeops.briefing.ItemPlan
 import com.lifeops.briefing.Plan
 import com.lifeops.briefing.STEPS
@@ -43,6 +45,16 @@ import com.lifeops.briefing.withItem
 
 private const val SHOWN = 3
 
+/** The task whose "Break down" was just picked, so that its screen opens the steps editor. */
+private var breakDownAsked by mutableStateOf<String?>(null)
+
+internal fun askBreakDown(id: String) {
+    breakDownAsked = id
+}
+
+/** The user's own figure needs no note saying whose it is. */
+private fun Estimate.shown(): String = if (source == Source.YOURS && why == null) durationWords(upper) else label()
+
 /** The estimate in use, the steps or items, and how to change them. The same on
  * phone and computer. [change] applies to the task; [finish] records an item;
  * [unbreak] makes it one plain task again. */
@@ -50,10 +62,18 @@ private const val SHOWN = 3
 @Composable
 fun TaskBreakdown(
     task: SyncTask, plan: Plan, change: ((SyncTask) -> SyncTask) -> Unit, finish: (String) -> Unit, unbreak: () -> Unit,
+    /** Asks Claude for steps, from the steps editor; null where it cannot run. */
+    ask: (() -> Unit)? = null,
 ) {
     var setting by remember(task.id) { mutableStateOf(false) }
     var editing by remember(task.id) { mutableStateOf<ItemPlan?>(null) }
     var all by remember(task.id) { mutableStateOf(false) }
+    LaunchedEffect(task.id, breakDownAsked) {
+        if (breakDownAsked == task.id) {
+            breakDownAsked = null
+            setting = !task.completed
+        }
+    }
     val parts = namedParts(task.spentJson, task.partsJson)
     if (parts.isNotEmpty()) {
         Text("Parts: " + parts.joinToString(", ") { "${it.first} ${durationWords(it.second)}" },
@@ -64,7 +84,7 @@ fun TaskBreakdown(
         return
     }
     Column {
-        Text(plan.estimate.label(), style = MaterialTheme.typography.bodySmall)
+        Text(plan.estimate.shown(), style = MaterialTheme.typography.bodySmall)
         val open = plan.items.filter { !it.done }
         if (plan.items.isNotEmpty()) {
             Text("${plan.items.size - open.size} of ${plan.items.size} done", style = MaterialTheme.typography.bodySmall)
@@ -77,7 +97,7 @@ fun TaskBreakdown(
                 }
                 TextButton(onClick = { editing = row }, modifier = Modifier.weight(1f)) {
                     Text("${itemLabel(task.shape, row.item)}: ${durationWords(row.estimate.upper)}" +
-                        if (row.estimate.source == Source.APP) "" else " (${row.estimate.source.label})")
+                        if (row.estimate.source == Source.APP || row.estimate.source == Source.YOURS) "" else " (${row.estimate.source.label})")
                 }
             }
         }
@@ -95,12 +115,12 @@ fun TaskBreakdown(
             }
             IconButton(onClick = { setting = true }) { Icon(FormIcons.Subtasks, contentDescription = "Subtasks") }
             if (task.shape == null && plan.estimate.source != Source.APP) {
-                TextButton(onClick = { change(::useSuggestion) }) { Text("Use suggestion") }
+                TextButton(onClick = { change(::useSuggestion) }) { Text("Use app estimate") }
             }
             if (task.shape != null) UndoBreakdown(task, unbreak)
         }
     }
-    if (setting) BreakdownDialog(task, plan, { setting = false }, change)
+    if (setting) BreakdownDialog(task, plan, { setting = false }, change, ask)
     editing?.let { row -> ItemDialog(task, row, { editing = null }, change) }
 }
 
@@ -119,7 +139,9 @@ private fun UndoBreakdown(task: SyncTask, unbreak: () -> Unit) {
 }
 
 @Composable
-private fun BreakdownDialog(task: SyncTask, plan: Plan, close: () -> Unit, change: ((SyncTask) -> SyncTask) -> Unit) {
+private fun BreakdownDialog(
+    task: SyncTask, plan: Plan, close: () -> Unit, change: ((SyncTask) -> SyncTask) -> Unit, ask: (() -> Unit)?,
+) {
     // Open on the list, ready to type.
     var shape by remember { mutableStateOf<String?>(task.shape ?: STEPS) }
     var count by remember { mutableStateOf(if (task.shape == UNITS) "${plan.items.size}" else "") }
@@ -141,6 +163,7 @@ private fun BreakdownDialog(task: SyncTask, plan: Plan, close: () -> Unit, chang
                 if (shape == UNITS) OutlinedTextField(count, { count = it }, label = { Text("How many") }, singleLine = true)
                 if (shape == STEPS) OutlinedTextField(steps, { steps = it }, label = { Text("One per line, minutes optional") })
                 OutlinedTextField(sheet, { sheet = it }, label = { Text("Sheet (path or link)") }, singleLine = true)
+                ask?.let { TextButton(onClick = { it(); close() }) { Text("Ask Claude") } }
             }
         },
         confirmButton = {
@@ -178,7 +201,7 @@ private fun ItemDialog(task: SyncTask, row: ItemPlan, close: () -> Unit, change:
         title = { Text(itemLabel(task.shape, item)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(row.estimate.label(), style = MaterialTheme.typography.bodySmall)
+                Text(row.estimate.shown(), style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(minutes, { minutes = it }, label = { Text("Your minutes") }, singleLine = true)
             }
         },
@@ -192,7 +215,7 @@ private fun ItemDialog(task: SyncTask, row: ItemPlan, close: () -> Unit, change:
             TextButton(onClick = {
                 change { it.withItem(item.id, "user" to 0L, "claude" to 0L, "effort" to 0, "why" to "") }
                 close()
-            }) { Text("Use suggestion") }
+            }) { Text("Use suggested time") }
         },
     )
 }

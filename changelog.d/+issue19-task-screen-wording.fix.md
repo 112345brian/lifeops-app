@@ -1,0 +1,1 @@
+Task screen wording: "(yours)" is gone, "Use suggestion" says what it uses, the sweep closes with "Close", and the warning banner no longer shows spare weekly hours beside "Not enough time" until opened.
