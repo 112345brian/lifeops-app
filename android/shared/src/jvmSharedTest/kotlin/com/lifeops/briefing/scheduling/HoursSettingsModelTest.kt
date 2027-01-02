@@ -124,7 +124,8 @@ class HoursSettingsModelTest {
         assertEquals("22:00-03:00", saved("22:00-02:00, 23:00-03:00"))
         // The small hours of the day itself are not the night that follows it.
         assertEquals("01:00-03:00, 22:00-02:00", saved("22:00-02:00, 01:00-03:00"))
-        assertEquals("08:00-07:59", saved("08:00-20:00, 19:00-09:00"))
+        // Over a day in all: the overnight range keeps its next morning.
+        assertEquals("08:00-19:00, 19:00-09:00", saved("08:00-20:00, 19:00-09:00"))
         assertEquals("", saved(" "))
     }
 
