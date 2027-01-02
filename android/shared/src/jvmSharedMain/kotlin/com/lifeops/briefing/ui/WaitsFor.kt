@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -79,7 +80,7 @@ internal fun WaitsList(
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(header, Modifier.weight(1f))
             when {
-                !offered -> if (held.isEmpty()) Text("None")
+                !offered -> if (held.isEmpty()) Text("None", Modifier.padding(end = 4.dp))
                 !adding -> IconButton(onClick = { adding = true }) {
                     Icon(Icons.Default.Add, contentDescription = "Add a task to wait for")
                 }

@@ -467,7 +467,7 @@ fun TaskEditor(
             struck = task?.completed == true,
             leading = task?.let { held ->
                 {
-                    RoundCheck(held.completed, MaterialTheme.colorScheme.primary, "Done", enabled = !busy) {
+                    RoundCheck(held.completed, MaterialTheme.colorScheme.onSurface, "Done", enabled = !busy) {
                         // What was typed is saved first; if it cannot be, nothing happens and the form stays.
                         val draft = built()
                         if (draft != null) {

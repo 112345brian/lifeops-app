@@ -254,7 +254,7 @@ private fun AttentionSign(
                     if (paged) {
                         listOf("Suggestion", "To do").forEachIndexed { index, name ->
                             Box(
-                                Modifier.size(32.dp)
+                                Modifier.size(width = 32.dp, height = 48.dp)
                                     .clickable(role = Role.Tab) { turnTo(index) }
                                     .semantics { contentDescription = name; selected = shown == index },
                                 contentAlignment = Alignment.Center,
@@ -320,7 +320,9 @@ private fun Mechanical(
                         val actions = actionsFor(reason)
                         val title = reason.title ?: reason.domain.replaceFirstChar { it.uppercase() }
                         val done = actions.onDone?.takeIf { reason.isTask() }
-                        Row(Modifier.fillMaxWidth().opens(title, actions.onOpen).padding(vertical = if (done == null) 4.dp else 0.dp),
+                        Row(Modifier.fillMaxWidth().opens(title, actions.onOpen)
+                            .heightIn(min = if (actions.onOpen == null) 0.dp else 48.dp)
+                            .padding(vertical = if (done == null) 4.dp else 0.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(title, fontWeight = FontWeight.Bold)
@@ -446,7 +448,7 @@ private fun Departures(
     // With no times to show, the titles start at the edge.
     val timed = rows.any { it.first != null || it.third == null }
     val board = if (darkTheme()) MaterialTheme.colorScheme.surfaceContainer else Signboard.Charcoal
-    Surface(Modifier.padding(horizontal = 10.dp), color = board, contentColor = Signboard.BoardInk, shape = RoundedCornerShape(6.dp)) {
+    Surface(Modifier.padding(horizontal = 16.dp), color = board, contentColor = Signboard.BoardInk, shape = RoundedCornerShape(6.dp)) {
         Column(Modifier.fillMaxWidth()) {
             rows.sortedBy { it.first ?: "~" }.forEachIndexed { index, (start, title, taskId) ->
                 key(taskId ?: "$start $title") {
@@ -513,7 +515,7 @@ private fun Departures(
 @Composable
 private fun MissingRow(source: MissingSource) {
     Surface(
-        Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
         color = Signboard.Blue,
         contentColor = Color.White,
         shape = RoundedCornerShape(6.dp),
@@ -555,7 +557,7 @@ private fun Gates(tiles: List<TodayTile>, briefing: BriefingState, gymActions: R
     }
     if (shown.isEmpty()) return
     Row(
-        Modifier.padding(start = 10.dp, end = 10.dp, top = 12.dp).height(IntrinsicSize.Max),
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).height(IntrinsicSize.Max),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         val half = Modifier.weight(1f).fillMaxHeight()
@@ -650,7 +652,7 @@ private fun Lane(
     var moving by remember { mutableStateOf<LocalDate?>(null) }
     moving?.let { from -> MoveDayDialog(from, today, { onMove?.invoke(from, it) }) { moving = null } }
     val move = Modifier.clickable(onClickLabel = "Move to another day") { moving = done }
-        .padding(horizontal = 8.dp, vertical = 9.dp)
+        .padding(horizontal = 8.dp, vertical = 14.dp)
     Column(Modifier.background(MaterialTheme.colorScheme.background)) {
         Row(
             Modifier.fillMaxWidth().opens(title, actions.onOpen).heightIn(min = 48.dp)

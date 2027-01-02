@@ -40,7 +40,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -230,11 +229,17 @@ internal fun EventTagChips(draft: EventDraft, onChange: (EventDraft) -> Unit) {
     }
 }
 
-/** The state of the task, above its title. */
+/** The state of the task, above its title, as a block of the sign. */
 @Composable
 fun StatusPill(text: String) {
-    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.extraLarge) {
-        Text(text, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
+    val asks = text == "Not scheduled"
+    Surface(
+        color = if (asks) Signboard.Yellow else MaterialTheme.colorScheme.surfaceContainerHighest,
+        contentColor = if (asks) Signboard.Charcoal else MaterialTheme.colorScheme.onSurface,
+        shape = RoundedCornerShape(3.dp),
+    ) {
+        Text(text, Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Black)
     }
 }
 
@@ -274,7 +279,7 @@ fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = null, colors = SwitchDefaults.colors(checkedThumbColor = Color.White))
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
@@ -345,7 +350,8 @@ fun TaskDrawer(onDismiss: () -> Unit, content: @Composable () -> Unit) {
         (value != SheetValue.Hidden || !guard.dirty).also { if (!it) guard.asking = true }
     })
     EditorTheme {
-        ModalBottomSheet(onDismissRequest = guard::request, sheetState = sheet) {
+        ModalBottomSheet(onDismissRequest = guard::request, sheetState = sheet,
+            containerColor = MaterialTheme.colorScheme.surface) {
             CompositionLocalProvider(LocalCloseGuard provides guard) { content() }
             if (guard.asking) DiscardDialog(onDiscard = { guard.asking = false; latest() }) {
                 guard.asking = false
@@ -370,8 +376,8 @@ fun FloatingPanel(onDismiss: () -> Unit, content: @Composable () -> Unit) {
             Surface(
                 Modifier.offset { IntOffset(moved.x.roundToInt(), moved.y.roundToInt()) }
                     .width(if (wide && second.value) 760.dp else 380.dp).padding(vertical = 24.dp),
-                shape = RoundedCornerShape(14.dp), shadowElevation = 8.dp,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = MaterialTheme.shapes.extraLarge, shadowElevation = 8.dp,
+                color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column {
@@ -411,34 +417,23 @@ fun EventExtras(
     }
 }
 
-/* The editor's look: filled cards, each behind its icon, under a header that closes and saves. */
+/* The editor's look: flat boards, each behind its icon, under a header that closes and saves. */
 
 /** How far the title and the Event/Task choice stand in, to line up with the words in the cards. */
 val EDITOR_INDENT = 32.dp
 
-/** The app's theme, made compact and accented in blue for the editor, its menus and its pickers.
- * Applying it twice changes nothing. */
+/** The app's own theme, set a size for the editor's title and rows. Colours and shapes stay the
+ * app's. Applying it twice changes nothing. */
 @Composable
 fun EditorTheme(content: @Composable () -> Unit) {
-    val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
-    // Blue in both themes, where the app's own primary is yellow or charcoal.
-    val accent = colors.secondary
-    val filled = lerp(colors.surfaceContainerHigh, accent, 0.22f)
     MaterialTheme(
-        colorScheme = colors.copy(
-            primary = accent, onPrimary = colors.onSecondary,
-            primaryContainer = filled, onPrimaryContainer = colors.onSurface,
-            secondaryContainer = filled, onSecondaryContainer = colors.onSurface,
-            tertiary = accent, onTertiary = colors.onSecondary,
-            tertiaryContainer = filled, onTertiaryContainer = colors.onSurface,
-        ),
+        colorScheme = MaterialTheme.colorScheme,
         typography = type.copy(
-            headlineSmall = type.bodyLarge.copy(fontSize = 22.sp, lineHeight = 29.sp, fontWeight = FontWeight.SemiBold),
-            bodyLarge = type.bodyLarge.copy(fontSize = 15.sp, lineHeight = 21.sp),
+            headlineSmall = type.bodyLarge.copy(fontSize = 24.sp, lineHeight = 29.sp, fontWeight = FontWeight.Black),
+            bodyLarge = type.bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp),
         ),
-        shapes = Shapes(extraSmall = RoundedCornerShape(8.dp), small = RoundedCornerShape(8.dp),
-            medium = RoundedCornerShape(8.dp), large = RoundedCornerShape(14.dp), extraLarge = RoundedCornerShape(16.dp)),
+        shapes = MaterialTheme.shapes,
         content = content,
     )
 }
@@ -475,17 +470,18 @@ fun EditorTitle(
     val large = MaterialTheme.typography.headlineSmall.copy(color = colors.onSurface)
     val style = if (!struck) large else large.copy(textDecoration = TextDecoration.LineThrough,
         color = colors.onSurfaceVariant)
-    // The card's edge and padding, then its icon.
-    val indent = EDITOR_INDENT + 11.dp
+    // The card's padding, then its icon.
+    val indent = EDITOR_INDENT + 10.dp
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (leading == null) Spacer(Modifier.width(indent))
-        else Box(Modifier.widthIn(min = indent)) { leading() }
+        // The circle's target is wider than its column, and reaches into the margin.
+        else Box(Modifier.width(indent).wrapContentWidth(Alignment.Start, unbounded = true).offset(x = (-6).dp)) { leading() }
         BasicTextField(
             value, { onChange(it.replace('\n', ' ')) }, textStyle = style, singleLine = !saved, maxLines = 4,
             cursorBrush = SolidColor(colors.primary),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { onDone() }),
-            modifier = Modifier.weight(1f).padding(end = 11.dp).focusRequester(focus)
+            modifier = Modifier.weight(1f).padding(end = 10.dp).focusRequester(focus)
                 .semantics { contentDescription = name }
                 // A name that wraps still saves on Enter.
                 .onPreviewKeyEvent {
@@ -512,13 +508,13 @@ fun EditorTitle(
     }
 }
 
-/** One group of fields. */
+/** One group of fields, on a flat board like Today's. */
 @Composable
 fun FormCard(content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
-        color = if (colors.surface.luminance() < 0.5f) colors.surfaceContainerHigh else colors.surfaceContainerLowest,
-        shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, colors.outlineVariant),
+        color = if (colors.surface.luminance() < 0.5f) colors.surfaceContainer else colors.surfaceContainerLowest,
+        shape = MaterialTheme.shapes.medium,
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), content = content)
     }
@@ -651,7 +647,7 @@ fun ColourCard(colour: String?, onPick: (String?) -> Unit) {
             Box {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     colourArgb(colour)?.let { Box(Modifier.size(12.dp).background(Color(it), CircleShape)) }
-                    Text(name, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(name, Modifier.padding(end = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 EditorMenu(open, { open = false }) {
                     (listOf("Automatic" to null) + TASK_COLOURS).forEach { (label, hex) ->
@@ -667,9 +663,9 @@ fun ColourCard(colour: String?, onPick: (String?) -> Unit) {
 @Composable
 fun EditorMenu(open: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     DropdownMenu(
-        open, onDismissRequest = onDismiss, shape = RoundedCornerShape(12.dp),
+        open, onDismissRequest = onDismiss, shape = MaterialTheme.shapes.medium,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)), content = content,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), content = content,
     )
 }
 
@@ -680,7 +676,7 @@ fun MenuChoice(label: String, chosen: Boolean = false, dot: Long? = null, onClic
     DropdownMenuItem(
         text = { Text(label) }, onClick = onClick,
         leadingIcon = dot?.let { { Box(Modifier.size(12.dp).background(Color(it), CircleShape)) } },
-        modifier = Modifier.padding(horizontal = 6.dp).clip(RoundedCornerShape(8.dp)).background(shade),
+        modifier = Modifier.padding(horizontal = 6.dp).clip(MaterialTheme.shapes.small).background(shade),
     )
 }
 
@@ -706,18 +702,16 @@ fun FieldRow(label: String, value: @Composable RowScope.() -> Unit) {
     }
 }
 
-/** A value that is tapped to change it, in the accent; [dotted] for a date or a time. */
+/** A value that is tapped to change it: heavy, and underlined as Today underlines what can be. */
 @Composable
-fun ValueButton(text: String, dotted: Boolean = false, onClick: () -> Unit) {
+fun ValueButton(text: String, onClick: () -> Unit) {
     val colour = MaterialTheme.colorScheme.primary
     // Not a TextButton, which centres a short value in a wide button and breaks the sentence.
     Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clip(MaterialTheme.shapes.medium)
         .clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.CenterStart) {
-        Text(text, Modifier.padding(horizontal = 4.dp).then(if (!dotted) Modifier else Modifier.drawBehind {
-            val dash = 2.dp.toPx()
-            drawLine(colour.copy(alpha = 0.7f), Offset(0f, size.height), Offset(size.width, size.height),
-                strokeWidth = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash)))
-        }), color = colour)
+        Text(text, Modifier.padding(horizontal = 4.dp).drawBehind {
+            drawLine(colour, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 2.dp.toPx())
+        }, color = colour, fontWeight = FontWeight.ExtraBold)
     }
 }
 
@@ -743,7 +737,7 @@ fun DateValue(
     onPick: (LocalDate) -> Unit,
 ) {
     var open by opened
-    ValueButton(value?.format(DateTimeFormatter.ofPattern("EEE, MMM d")) ?: empty, dotted = true) { open = true }
+    ValueButton(value?.format(DateTimeFormatter.ofPattern("EEE, MMM d")) ?: empty) { open = true }
     if (!open) return
     // The picker works in UTC midnights, so convert both ways in UTC.
     val state = rememberDatePickerState((value ?: LocalDate.now()).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
@@ -782,7 +776,7 @@ fun DateValue(
 @Composable
 fun TimeValue(value: LocalTime?, dial: Boolean, onPick: (LocalTime) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    ValueButton(value?.format(DateTimeFormatter.ofPattern("h:mm a")) ?: "Time", dotted = true) { open = true }
+    ValueButton(value?.format(DateTimeFormatter.ofPattern("h:mm a")) ?: "Time") { open = true }
     if (!open) return
     val state = rememberTimePickerState(value?.hour ?: 17, value?.minute ?: 0)
     AlertDialog(
