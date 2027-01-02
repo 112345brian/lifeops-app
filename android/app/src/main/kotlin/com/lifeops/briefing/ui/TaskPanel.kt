@@ -66,6 +66,8 @@ internal fun TaskPanel(
     waysOut: @Composable () -> Unit = {},
     /** Null where the parts of a task cannot be changed. */
     parts: PartsActions? = null,
+    /** Asks Claude for steps; null where it cannot run. */
+    askSteps: (() -> Unit)? = null,
     extras: @Composable () -> Unit = {},
 ) {
     val zone = ZoneId.systemDefault()
@@ -122,7 +124,7 @@ internal fun TaskPanel(
         }
         parts?.let { PartsSection(shared, synced, it) }
         TaskBreakdown(shared, learning.plan(shared), change = actions::change, finish = actions::finishItem,
-            unbreak = actions::undoBreakdown)
+            unbreak = actions::undoBreakdown, ask = askSteps)
         // Files and notes can be added before the task can be started.
         if (!done) extras()
     }

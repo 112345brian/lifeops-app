@@ -178,6 +178,10 @@ private fun HostedTask(
             panel = live?.let { current -> @Composable {
                 TaskPanel(current, tasks, now, verdicts[current.id], timers[current.id], block, busy,
                     limit = limits[current.id], onLimit = onOpenLimit, actions = actions(current), parts = parts,
+                    askSteps = if (!PhoneCloud.isOn(context)) null else ({
+                        scope.launch { PhoneAsks.send(context, current.id, breakdown = true) }
+                        Unit
+                    }),
                     extras = { PhoneBreakdown(current.toSync(), repository) })
             } }, follows = follows.takeIf { round == 0 }, inTag = inTag, tasks = tasks, at = at.takeIf { round == 0 },
             deleteLater = if (task == null || onDelete == null) null else ({ onDelete(task) }),

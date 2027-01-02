@@ -98,7 +98,7 @@ fun WaysOutButtons(id: String, limit: Limit?, onWay: (Way) -> Unit, onBreakDown:
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         TextButton(onClick = { onWay(Way.Later(id)) }) { Text("Later date") }
         limit?.let { TextButton(onClick = { onWay(Way.More(id, it)) }) { Text("More hours") } }
-        TextButton(onClick = onBreakDown) { Text("Break down") }
+        TextButton(onClick = { askBreakDown(id); onBreakDown() }) { Text("Break down") }
         TextButton(onClick = { onWay(Way.Delete(id)) }) { Text("Delete") }
     }
 }
@@ -130,7 +130,7 @@ fun rowFix(
     val choices: List<Pair<String, () -> Unit>> = if (fit?.short == true) listOfNotNull(
         "Later date" to { onWay(Way.Later(task.id)) },
         limit?.let { "More hours" to { onWay(Way.More(task.id, it)) } },
-        "Break down" to onBreakDown,
+        "Break down" to { askBreakDown(task.id); onBreakDown() },
         "Delete" to { onWay(Way.Delete(task.id)) },
     ) else listOfNotNull(limit?.let { it.words to { onOpenLimit(it) } })
     if (choices.isEmpty()) return null
@@ -295,7 +295,9 @@ fun RiskBanner(
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     val line = week.takeIf { it.isNotEmpty() }?.let(::weekLine)
     val head = task?.let { "Missed: ${it.title}" + if (missed.size > 1) " (+${missed.size - 1})" else "" } ?: fits ?: line.orEmpty()
-    val under = listOfNotNull(fits.takeIf { task != null }, line.takeIf { it != head }, note)
+    // Totals with room to spare would seem to deny "not enough time": they wait for the tap.
+    val denies = short > 0 && over.none { it }
+    val under = listOfNotNull(fits.takeIf { task != null }, line.takeIf { it != head && (open || !denies) }, note)
     Surface(
         Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(6.dp),
     ) {
@@ -342,7 +344,7 @@ fun SweepScreen(
             Column(Modifier.padding(16.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Sweep", style = MaterialTheme.typography.titleLarge)
-                    TextButton(onClick = onClose) { Text("Done") }
+                    TextButton(onClick = onClose) { Text("Close") }
                 }
                 if (left.isEmpty()) Text("Nothing left")
                 LazyColumn(Modifier.weight(1f)) {
