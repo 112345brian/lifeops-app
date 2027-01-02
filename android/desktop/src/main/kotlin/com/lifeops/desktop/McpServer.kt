@@ -66,6 +66,9 @@ import com.lifeops.briefing.scheduling.label
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.tasks.parseQuickAdd
 import com.lifeops.briefing.tasks.wholesIn
+import com.lifeops.briefing.tasks.withPart
+import com.lifeops.briefing.tasks.DefaultPartRules
+import com.lifeops.briefing.tasks.PartRules
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -101,6 +104,7 @@ class McpServer(
     private val feeds: Feeds? = null,
     /** Like [sync], but null where there is nothing to sync with. */
     private val pull: () -> String? = sync,
+    private val rules: PartRules = DefaultPartRules,
 ) {
     private fun hours() = localHours().including(store.hourSets())
 
@@ -167,10 +171,12 @@ class McpServer(
             val upcoming = args.optBoolean("include_upcoming", false)
             val wanted = cleanTag(args.text("tag") ?: args.text("list"))
             val waiting = waitingOn(list.tasks)
-            val tasks = inTaskOrder(list.tasks, hours().sets.prefer)
+            val narrowed = McpParts.narrows(args)
+            val shown = inTaskOrder(list.tasks, hours().sets.prefer)
                 .filter { all || it.remainingDurationMillis > 0 }
-                .filter { upcoming || it.completed || it.isAvailable(at, waiting) }
+                .filter { upcoming || narrowed || it.completed || it.isAvailable(at, waiting) }
                 .filter { task -> wanted == null || task.tags.any { it.equals(wanted, ignoreCase = true) } }
+            val tasks = McpParts.filter(args, shown, list.tasks, rules)
             val learning = Learning(list.tasks)
             JSONObject().put("tasks", JSONArray(tasks.map { json(it, list.tasks, learning, list.hourSets) })).putOpt("sync_problem", problem).toString()
         }
@@ -204,10 +210,13 @@ class McpServer(
             val why = args.text("why")?.let { clipWords(it, MAX_WHY) }
             saved(store.update(args.id()) { it.copy(claudeMillis = minutes * 60_000, claudeWhy = why) })
         }
-        "complete_task" -> saved(store.setCompleted(args.id(), args.flag("done") ?: true))
+        "complete_task" -> saved(stampDone(store.setCompleted(args.id(), args.flag("done") ?: true)))
         "edit_task" -> saved(
-            // Read first, so a bad value changes nothing.
-            (options(args) to McpParts.read(args)).let { (options, links) -> store.edit(
+            // Read and checked first, so a bad value changes nothing.
+            (options(args) to McpParts.read(args, zone, rules).also { links ->
+                val tasks = store.list().tasks
+                tasks.find { it.id == args.id() }?.let { links.check(it, tasks, args.ids("waits_for")) }
+            }).let { (options, links) -> store.edit(
                 id = args.id(),
                 title = args.text("title"),
                 minutes = args.whole("minutes"),
@@ -218,7 +227,7 @@ class McpServer(
                 tags = args.tags(store.list().tasks.find { it.id == args.id() }?.tags.orEmpty()),
                 hours = args.text("hours"),
                 waitsFor = args.ids("waits_for"),
-            ).let { edited -> options?.let { store.update(edited.id, it) } ?: edited }.let { edited -> args.text("sheet")?.let { sheet -> store.update(edited.id) { it.copy(sheet = sheet.take(2000).ifBlank { null }) } } ?: edited }.let { edited -> links?.let { it(edited, store) } ?: edited } },
+            ).let { edited -> options?.let { store.update(edited.id, it) } ?: edited }.let { edited -> args.text("sheet")?.let { sheet -> store.update(edited.id) { it.copy(sheet = sheet.take(2000).ifBlank { null }) } } ?: edited }.let { edited -> links.apply(edited.id, store) } },
         )
         "list_events" -> listEvents(args.whole("days")?.toInt() ?: 7)
         "list_hours" -> {
@@ -272,13 +281,21 @@ class McpServer(
                 .putOpt("due", due).putOpt("available_from", from).put("priority", priority).putOpt("part_of", read?.partOf).putOpt("understood", read?.summary()).toString()
         }
         val options = options(args)
-        val links = McpParts.read(args)
+        val links = McpParts.read(args, zone, rules)
+        val id = "local:${UUID.randomUUID()}"
+        val waits = args.ids("waits_for")
+        val there = store.list().tasks
+        links.check(
+            SyncTask(id = id, title = title, estimatedDurationMillis = 60_000, earliestStartEpochMillis = 0),
+            there.map { if (it.id == read?.partOf) it.withPart(id) else it }, waits,
+        )
         val plain = store.add(title, minutes, due, priority, args.text("kind"), read?.repeat?.toJson(read.deadline),
             from, cleanTags(read?.tags.orEmpty() + args.tags().orEmpty()), args.text("hours"),
             TaskExtras(priorityPicked = (args.whole("priority")?.toInt() ?: read?.priority) == 0, partOf = read?.partOf),
-            waitsFor = args.ids("waits_for").orEmpty())
-        var added = options?.let { store.update(plain.id, it) } ?: plain
-        links?.let { added = it(added, store) }
+            waitsFor = waits.orEmpty(), id = id)
+        options?.let { store.update(plain.id, it) }
+        store.update(plain.id) { it.copy(createdAtEpochMillis = it.createdAtEpochMillis ?: now().toEpochMilli()) }
+        var added = links.apply(plain.id, store)
         // A missed occurrence of a fixed-schedule repeat is let go unless asked otherwise; a habit stays owed.
         val ignore = savedIgnore(args.flag("drop_if_missed"), Recurrence.parse(added.recurrenceJson), null, false)
         if (ignore != added.dropIfMissed) added = store.update(added.id) { it.copy(dropIfMissed = ignore) }
@@ -358,8 +375,13 @@ class McpServer(
         // Naming a part is enough to mark it done.
         val part = args.text("part") ?: "".takeIf { args.flag("part_done") == true }
         store.stopTimer(id, part, args.whole("minutes"))
-        if (args.flag("task_done") == true) store.setCompleted(id, true)
+        if (args.flag("task_done") == true) stampDone(store.setCompleted(id, true))
         return saved(requireNotNull(store.list().tasks.find { it.id == id }) { "No such task" })
+    }
+
+    /** Notes when [task] was finished, and forgets it when it is open again. */
+    private fun stampDone(task: SyncTask): SyncTask = store.update(task.id) {
+        it.copy(completedAtEpochMillis = if (it.completed) it.completedAtEpochMillis ?: now().toEpochMilli() else null)
     }
 
     private fun stats(kind: String?): String {
@@ -562,7 +584,7 @@ class McpServer(
         sets: HourSets = store.hourSets(),
     ): JSONObject {
         val plan = learning.plan(task)
-        val json = McpParts.describe(task, all, fields(task, sets))
+        val json = McpParts.describe(task, all, fields(task, sets), rules, zone)
             .put("estimate_from", plan.estimate.source.label)
             .put("likely_minutes", plan.estimate.typical / 60_000)
             .put("planning_minutes", plan.estimate.upper / 60_000)

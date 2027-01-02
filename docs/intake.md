@@ -36,12 +36,48 @@ work keeps the same one.
 
 | Item | Fields |
 |---|---|
-| task (`kind` left out) | `id`, `title`, `due`, `available_from`, `minutes`, `priority`, `list`, `notes` |
+| task (`kind` left out) | `id`, `title`, `due`, `available_from`, `minutes`, `priority`, `list`, `notes`, `parts`, `parts_in_order`, `waits_for`, `waiting_on`, `check_again` |
 | event (`kind: "event"`) | `id`, `title`, `start`, `end` or `minutes`, `all_day`, `days`, `location`, `repeat`, `travel_before_minutes`, `travel_after_minutes`, `busy`, `calendar` |
 
 Times are local (`2027-01-10 17:00`) or carry an offset (`...Z`, `-08:00`).
 A task field you leave out is not touched; an empty text removes it. An event is
 sent whole: give every field each time.
+
+## Parts, waits-for and waiting-on
+
+There is no project tool: a project is a task with parts.
+
+- `parts`: your ids of the tasks that are this one's parts, first to last. It
+  cannot be finished before them. `parts_in_order: true` makes each wait for the
+  one before.
+- `waits_for`: your ids of the tasks to finish first.
+- `waiting_on`: free text for something outside the list, such as `the
+  registrar's reply`. `check_again` (a date, or date and time) says when to ask
+  about it again.
+
+```json
+{"source":"canvas","items":[
+  {"id":"essay","title":"Essay","parts":["outline","draft"],"parts_in_order":true},
+  {"id":"outline","title":"Outline"},
+  {"id":"draft","title":"Draft","waiting_on":"feedback","check_again":"2027-01-08"}
+]}
+```
+
+An id must be one you send in the same call or sent before; one the user has
+since deleted is passed over. A link that would make a loop refuses the whole
+call. `parts` and `waits_for` are your complete list: one you leave out later is
+unlinked, `[]` unlinks all of yours. Links the user added stay, and one the user
+removed is not put back.
+
+The same things on the other tools, by task id from `list_tasks`:
+
+| Tool | Arguments |
+|---|---|
+| `add_task`, `edit_task` | `parts` (replaces all of them), `parts_in_order`, `waits_for`, `waiting_on`, `check_again` |
+| `list_tasks` | `part_of` (a task id), `waits_for` (a task id), `waiting_on` (`true`) |
+
+`list_tasks` reports `parts`, `parts_in_order`, `part_of`, `waits_for`,
+`waiting_on`, `check_again` and `blocked_by` where a task has them.
 
 ## What stays the user's
 
