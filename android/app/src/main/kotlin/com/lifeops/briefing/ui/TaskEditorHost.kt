@@ -68,7 +68,6 @@ internal fun TaskEditorHost(
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var portion by remember { mutableStateOf<OwnedTaskEntity?>(null) }
-    var fixing by remember { mutableStateOf<OwnedTaskEntity?>(null) }
     val tick = rememberTimerTick(context)
     val timers = remember(tick, busy) { TaskTimers.all(context) }
     val block = remember(tick, busy) { Pomodoro.current(context) }
@@ -98,8 +97,6 @@ internal fun TaskEditorHost(
             Pomodoro.stopped(context, current.id)
         }
         override fun partDone() { portion = current }
-        override fun fixTime() { fixing = current }
-        override fun log15() = command { repository.recordProgress(current.id, Duration.ofMinutes(15).toMillis()) }
         override fun nextBlock() = command { Pomodoro.next(context, repository) }
         override fun change(edit: (SyncTask) -> SyncTask) = command { repository.change(current.id, edit) }
         override fun undoBreakdown() = command {
@@ -165,14 +162,6 @@ internal fun TaskEditorHost(
             command {
                 TaskTimers.stop(context, repository, shown.id, part = name, millis = minutes?.let { it * 60_000 })
                 Pomodoro.stopped(context, shown.id)
-            }
-        }
-    }
-    fixing?.let { shown ->
-        lastSession(shown.spentJson)?.let { (entry, millis) ->
-            SessionDialog("Last session", millis / 60_000, askName = false, onDismiss = { fixing = null }) { _, minutes ->
-                fixing = null
-                if (minutes != null) command { repository.fixSession(shown.id, entry, minutes * 60_000) }
             }
         }
     }

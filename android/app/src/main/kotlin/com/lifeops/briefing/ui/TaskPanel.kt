@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.tasks.completedFor
+import com.lifeops.briefing.ui.ProgressCard
 import com.lifeops.briefing.scheduling.Limit
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,7 +21,6 @@ import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.isAvailable
 import com.lifeops.briefing.data.ownedWaiting
 import com.lifeops.briefing.lastSession
-import com.lifeops.briefing.leftLabel
 import com.lifeops.briefing.scheduling.Fit
 import com.lifeops.briefing.scheduling.isLingering
 import com.lifeops.briefing.scheduling.label
@@ -34,8 +35,6 @@ internal interface TaskPanelActions {
     fun start()
     fun stop()
     fun partDone()
-    fun fixTime()
-    fun log15()
     /** The next Pomodoro block, after a break. */
     fun nextBlock()
     fun change(edit: (SyncTask) -> SyncTask)
@@ -80,8 +79,10 @@ internal fun TaskPanel(
         }
         limit?.let { LimitLine(it, onLimit) }
         waysOut()
-        Text(if (done) "Done" else leftLabel(task.estimatedDurationMillis, task.spentDurationMillis, task.remainingDurationMillis),
-            style = MaterialTheme.typography.bodySmall)
+        if (done) Text("Done", style = MaterialTheme.typography.bodySmall)
+        else ProgressCard(task.spentDurationMillis, task.estimatedDurationMillis) { millis ->
+            actions.change { it.completedFor(millis, System.currentTimeMillis()) }
+        }
         if (isLingering(task.deadlineEpochMillis, task.earliestStartEpochMillis, done, now.toEpochMilli())) {
             Text("Lingering", style = MaterialTheme.typography.bodySmall)
         }
@@ -119,6 +120,4 @@ internal fun TaskPanel(
 internal fun timingMenu(task: OwnedTaskEntity, later: Boolean, started: Long?, actions: TaskPanelActions): List<Pair<String, () -> Unit>> =
     if (later || task.completed) emptyList() else listOfNotNull(
         ("Start timer" to actions::start).takeIf { started == null },
-        ("Fix time" to actions::fixTime).takeIf { started == null && lastSession(task.spentJson) != null },
-        "Log 15 min" to actions::log15,
     )

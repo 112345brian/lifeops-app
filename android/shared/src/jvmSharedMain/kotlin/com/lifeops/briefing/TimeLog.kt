@@ -43,6 +43,25 @@ fun spentMillis(base: Long, json: String?): Long = logEntries(json).values.fold(
     minOf(sum + millis, MAX_TOTAL_MILLIS)
 }
 
+/**
+ * [entries] and [base] changed so that they add up to [target]: time added is a
+ * session of its own, [id]; time taken back comes off the newest sessions first.
+ */
+fun spentAs(base: Long, json: String, target: Long, id: String): Pair<Long, String> {
+    val spent = spentMillis(base, json)
+    val wanted = target.coerceIn(0, MAX_TOTAL_MILLIS)
+    if (wanted > spent) return base to addLogEntry(json, id, wanted - spent)
+    val entries = logEntries(json).toMutableMap()
+    var over = spent - wanted
+    // Ids carry when they were made, after the first colon.
+    entries.keys.sortedByDescending { it.substringAfter(':') }.forEach { key ->
+        val taken = minOf(over, entries.getValue(key))
+        entries[key] = entries.getValue(key) - taken
+        over -= taken
+    }
+    return (base - over).coerceAtLeast(0) to logJson(entries)
+}
+
 /** What work that should have been finished is still given: a quarter of [estimate],
  * at least one [block], never more than the whole. */
 fun reserveMillis(estimate: Long, block: Long): Long = minOf(estimate, maxOf(block, estimate / 4))

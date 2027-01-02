@@ -104,13 +104,11 @@ class TaskEditScreenTest {
             LifeOpsTheme { Surface { TasksPage(listOf(task, other), commands, WorkHours(Duration.ofHours(3)), now) } }
         } }
         press("Laundry")
-        for (label in listOf("Start timer", "Log 15 min")) {
-            onNodeWithContentDescription("More actions").performClick()
-            waitForIdle()
-            onNodeWithText(label).performClick()
-            waitForIdle()
-        }
-        assertEquals(listOf("start local:1", "log local:1 15"), calls)
+        onNodeWithContentDescription("More actions").performClick()
+        waitForIdle()
+        onNodeWithText("Start timer").performClick()
+        waitForIdle()
+        assertEquals(listOf("start local:1"), calls)
     }
 
     @Test

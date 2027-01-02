@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.tasks.completedFor
+import com.lifeops.briefing.ui.ProgressCard
 import com.lifeops.briefing.ui.DeleteOffer
 import com.lifeops.briefing.ui.RiskBanner
 import com.lifeops.briefing.ui.rowFix
@@ -414,8 +416,10 @@ internal fun TaskPanel(
                 color = if (it.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
         }
         waysOut()
-        Text(if (done) "Done" else leftLabel(task.estimatedDurationMillis, task.spentDurationMillis, task.remainingDurationMillis),
-            style = MaterialTheme.typography.bodySmall)
+        if (done) Text("Done", style = MaterialTheme.typography.bodySmall)
+        else ProgressCard(task.spentDurationMillis, task.estimatedDurationMillis) { millis ->
+            commands?.change(task.id) { it.completedFor(millis, System.currentTimeMillis()) }
+        }
         if (lingering(task, now)) Text("Lingering", style = MaterialTheme.typography.bodySmall)
         started?.let {
             Text("Timing since ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall)

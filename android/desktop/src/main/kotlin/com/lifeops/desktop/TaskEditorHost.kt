@@ -109,8 +109,6 @@ internal fun TaskEditorHost(
                 }?.let { task ->
                     listOfNotNull(
                         ("Start timer" to { commands?.startTimer(task.id); Unit }).takeIf { timers[task.id] == null },
-                        ("Fix time" to { session = task to false }).takeIf { timers[task.id] == null && lastSession(task.spentJson) != null },
-                        "Log 15 min" to { commands?.logTime(task.id, 15); Unit },
                     )
                 }.orEmpty()
                 TaskForm(edited, past, hours.sets, allTagNames(tasks), onClose = onClose, panel = panel, spark = spark,

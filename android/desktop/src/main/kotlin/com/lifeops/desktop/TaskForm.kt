@@ -600,12 +600,6 @@ internal fun TaskForm(
                 }
             }
 
-            if (task != null) FormCard {
-                FieldRow("Progress") {
-                    Text(durationWords(task.spentDurationMillis).takeIf { task.spentDurationMillis >= 60_000 }
-                        ?.let { "$it of ${durationWords(task.estimatedDurationMillis)} done" } ?: "Nothing logged yet")
-                }
-            }
             }
             }
             if (LocalPanelWide.current) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
