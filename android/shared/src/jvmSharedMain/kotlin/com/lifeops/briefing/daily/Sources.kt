@@ -56,7 +56,11 @@ data class NewsSettings(
     val weeklyDay: DayOfWeek = DayOfWeek.SUNDAY,
     /** Words and phrases whose stories are not shown, in lower case. */
     val muted: Set<String> = emptySet(),
+    /** The sources the widgets show; null follows the briefing's. */
+    val widgetSources: Set<String>? = null,
 ) {
+    fun widgetFeeds(): List<NewsSource> = sources().filter { widgetSources?.contains(it.id) ?: it.on }
+
     fun sources(): List<NewsSource> = (BUILT_IN + added).map { it.copy(on = switches[it.id] ?: it.on) }
 
     fun switched(id: String, on: Boolean) = copy(switches = switches + (id to on))
@@ -86,6 +90,7 @@ data class NewsSettings(
         )
         .put("deliver", deliver).put("minute", minuteOfDay).put("weeklyDay", weeklyDay.value)
         .put("muted", JSONArray(muted.toList()))
+        .put("widgetSources", widgetSources?.let { JSONArray(it.toList()) })
         .toString()
 
     companion object {
@@ -95,6 +100,7 @@ data class NewsSettings(
             val switches = o.optJSONObject("switches")
             val added = o.optJSONArray("added")
             val muted = o.optJSONArray("muted")
+            val widget = o.optJSONArray("widgetSources")
             NewsSettings(
                 switches = switches?.keys()?.asSequence()?.associateWith { switches.getBoolean(it) }.orEmpty(),
                 added = (0 until (added?.length() ?: 0)).map { added!!.getJSONObject(it) }.mapNotNull {
@@ -105,6 +111,7 @@ data class NewsSettings(
                 minuteOfDay = o.optInt("minute", 7 * 60).coerceIn(0, 24 * 60 - 1),
                 weeklyDay = DayOfWeek.of(o.optInt("weeklyDay", DayOfWeek.SUNDAY.value).coerceIn(1, 7)),
                 muted = (0 until (muted?.length() ?: 0)).map { muted!!.getString(it) }.toSet(),
+                widgetSources = widget?.let { list -> (0 until list.length()).map(list::getString).toSet() },
             )
         }.getOrDefault(NewsSettings())
     }

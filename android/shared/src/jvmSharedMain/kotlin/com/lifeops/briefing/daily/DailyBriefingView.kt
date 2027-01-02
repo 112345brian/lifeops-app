@@ -175,6 +175,15 @@ fun NewsSettingsView(
                 if (source.added) TextButton(onClick = { onChange(settings.removed(source.id)) }) { Text("Remove") }
             }
         }
+        val shared = settings.widgetSources
+        Toggle("Widgets use the briefing's sources", shared == null) { same ->
+            onChange(settings.copy(widgetSources = if (same) null else settings.widgetFeeds().map { it.id }.toSet()))
+        }
+        if (shared != null) settings.sources().forEach { source ->
+            Toggle("In widgets: ${source.name}", source.id in shared) { on ->
+                onChange(settings.copy(widgetSources = if (on) shared + source.id else shared - source.id))
+            }
+        }
         var key by remember(guardianKey) { mutableStateOf(guardianKey) }
         OutlinedTextField(
             key, { key = it; onGuardianKey(it.trim()) }, Modifier.fillMaxWidth(),
