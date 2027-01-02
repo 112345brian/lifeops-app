@@ -80,6 +80,21 @@ class TaskFormDependenciesTest {
     }
 
     @Test
+    fun `a list that saves at once takes the place of the form's own field`() = runComposeUiTest {
+        setContent {
+            MaterialTheme {
+                TaskForm(second, emptyList(), HourSets(), emptyList(), {}, tasks = listOf(first, second),
+                    waitsList = { androidx.compose.material3.Text("the list") }) { saved = it }
+            }
+        }
+        onNodeWithText("the list").assertExists()
+        onAllNodesWithContentDescription("Stop waiting for Buy paint").assertCountEquals(0)
+        onAllNodesWithContentDescription("Waits for").assertCountEquals(0)
+        onNodeWithText("Save").performClick()
+        assertEquals(listOf("a"), saved!!.extras.waitsFor)
+    }
+
+    @Test
     fun `a choice that would loop is not offered`() = runComposeUiTest {
         form(first, listOf(first, second))
         open("Waits for")

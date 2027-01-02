@@ -194,7 +194,7 @@ class Issue27PartsPageTest {
         show()
         compose.onNodeWithTag("part-sub").performClick()
         compose.onNodeWithTag("part-leaf").fetchSemanticsNode()
-        compose.onNodeWithText("All parts").performClick()
+        compose.onNodeWithText("All projects").performClick()
         compose.onNodeWithTag("whole-w").fetchSemanticsNode()
         assertEquals(emptyList<String>(), opened)
     }

@@ -23,7 +23,7 @@ private val OPEN = setOf(Status.BLOCKED, Status.READY, Status.DOING)
 
 private fun views(prefer: Prefer) = PartTaskViews(DefaultPartRules, prefer)
 
-/** The tasks with parts that are still open, by name. */
+/** The projects still open, by name: tasks that wait for others. */
 internal fun wholesWithParts(tasks: List<SyncTask>): List<SyncTask> = tasks
     .filter { !it.completed && it.linkIds.isNotEmpty() && DefaultPartRules.parts(it.id, tasks).isNotEmpty() }
     .sortedWith(compareBy<SyncTask, String>(String.CASE_INSENSITIVE_ORDER) { it.title }.thenBy { it.id })

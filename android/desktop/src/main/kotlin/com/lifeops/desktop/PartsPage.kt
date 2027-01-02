@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,6 +36,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -47,6 +53,7 @@ import com.lifeops.briefing.tasks.Blocker
 import com.lifeops.briefing.tasks.DefaultPartRules
 import com.lifeops.briefing.ui.RoundCheck
 import com.lifeops.briefing.ui.ScreenTitle
+import com.lifeops.briefing.ui.blockerWords
 import com.lifeops.briefing.views.BuiltInViews
 import com.lifeops.briefing.views.DefaultTaskViews
 import com.lifeops.briefing.views.Status
@@ -150,18 +157,25 @@ internal fun PartsPage(
 
     Column(Modifier.fillMaxSize()) {
         if (whole == null) {
-            ScreenTitle("Parts")
+            ScreenTitle("Projects")
             val wholes = remember(tasks, now) { wholeTasks(tasks, now, ZoneId.systemDefault()) }
-            if (wholes.isEmpty()) Text("No task has parts yet.", Modifier.padding(16.dp))
+            if (wholes.isEmpty()) Text("No task waits for another yet.", Modifier.padding(16.dp))
             LazyColumn(Modifier.fillMaxSize()) {
                 items(wholes, key = { it.id }) { task ->
-                    val parts = DefaultPartRules.parts(task.id, tasks)
-                    Row(Modifier.fillMaxWidth().clickable { open(task.id) }.testTag("whole-${task.id}").padding(16.dp, 10.dp),
+                    // Every level, as Reports counts them.
+                    val all = remember(task.id, tasks) { DefaultPartRules.allParts(task.id, tasks) }
+                    // What it waits for is the count; only other reasons are said.
+                    val why = remember(task.id, tasks) {
+                        blockerWords(DefaultPartRules.blockers(task.id, tasks)
+                            .filter { it is Blocker.EarlierPart || it is Blocker.WaitingOn }, tasks)
+                    }
+                    Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open", role = Role.Button) { open(task.id) }
+                        .testTag("whole-${task.id}").padding(16.dp, 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(task.title, fontWeight = FontWeight.Bold)
-                            Text("${parts.count { it.completed }} of ${parts.size} parts done",
-                                style = MaterialTheme.typography.bodySmall)
+                            Text("${all.count { it.completed }} of ${all.size} done", style = MaterialTheme.typography.bodySmall)
+                            why.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
                         }
                         PartMarks(task, tasks, blocking)
                     }
@@ -169,7 +183,7 @@ internal fun PartsPage(
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { refused = null; path = emptyList() }) { Text("All parts") }
+                TextButton(onClick = { refused = null; path = emptyList() }) { Text("All projects") }
                 trail.dropLast(1).forEachIndexed { i, above ->
                     TextButton(onClick = { refused = null; path = trail.take(i + 1).map { it.id } }) { Text(above.title) }
                 }
@@ -193,7 +207,9 @@ internal fun PartsPage(
                 val parts = remember(whole.id, tasks) { DefaultPartRules.parts(whole.id, tasks) }
                 LazyColumn(Modifier.fillMaxSize()) {
                     items(parts, key = { it.id }) { part ->
-                        Row(Modifier.fillMaxWidth().clickable { open(part.id) }.testTag("part-${part.id}").padding(8.dp, 2.dp),
+                        val why = remember(part.id, tasks) { blockerWords(DefaultPartRules.blockers(part.id, tasks), tasks) }
+                        Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open", role = Role.Button) { open(part.id) }
+                            .testTag("part-${part.id}").padding(8.dp, 2.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.testTag("tick-${part.id}"), propagateMinConstraints = true) {
                                 RoundCheck(part.completed, MaterialTheme.colorScheme.onSurfaceVariant,
@@ -205,6 +221,7 @@ internal fun PartsPage(
                             Column(Modifier.weight(1f)) {
                                 Text(part.title)
                                 Text(DefaultTaskViews.status(part, tasks, now).label, style = MaterialTheme.typography.bodySmall)
+                                why.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
                             }
                             PartMarks(part, tasks, blocking)
                         }
@@ -215,15 +232,18 @@ internal fun PartsPage(
     }
 }
 
-/** "Blocking N" and the time left, whichever apply. */
+/** "Blocking N" and the time left, whichever apply, each on a line of its own where both do not fit. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PartMarks(task: SyncTask, tasks: List<SyncTask>, blocking: Map<String, Int>) {
     val left = remember(task, tasks) { timeLeft(task, tasks) }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         blocking[task.id]?.let {
-            Text("Blocking $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+            Text("Blocking $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary,
+                maxLines = 1, softWrap = false)
         }
-        if (left > 0) Text("${durationWords(left)} left", style = MaterialTheme.typography.bodySmall)
+        if (left > 0) Text("${durationWords(left)} left", style = MaterialTheme.typography.bodySmall,
+            maxLines = 1, softWrap = false)
     }
 }
 
@@ -258,18 +278,19 @@ private fun PartsBoard(
                             .testTag("column-${status.name}")
                             .padding(COLUMN_GAP),
                     ) {
-                        Text("${status.label} ${parts.size}", Modifier.padding(bottom = COLUMN_GAP), fontWeight = FontWeight.Bold)
+                        Text("${status.label} ${parts.size}", Modifier.padding(bottom = COLUMN_GAP).semantics { heading() },
+                            fontWeight = FontWeight.Bold)
                         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(COLUMN_GAP)) {
                             parts.forEach { part ->
                                 key(part.id) {
                                     val drag = if (!canDrag || part.completed) Modifier else Modifier.draggableItem(
                                         key = part.id, data = part.id, state = dnd,
-                                        draggableContent = { PartCard(part, tasks, blocking, Modifier.width(cardWidth)) },
+                                        draggableContent = { PartCard(part, status, tasks, blocking, Modifier.width(cardWidth)) },
                                     )
-                                    PartCard(part, tasks, blocking, Modifier.width(cardWidth).testTag("part-${part.id}")
+                                    PartCard(part, status, tasks, blocking, Modifier.width(cardWidth).testTag("part-${part.id}")
                                         .alpha(if (dnd.isDragging(part.id)) 0.4f else 1f)
                                         .then(drag)
-                                        .clickable { onOpen(part.id) })
+                                        .clickable(onClickLabel = "Open", role = Role.Button) { onOpen(part.id) })
                                 }
                             }
                         }
@@ -281,11 +302,16 @@ private fun PartsBoard(
 }
 
 @Composable
-private fun PartCard(part: SyncTask, tasks: List<SyncTask>, blocking: Map<String, Int>, modifier: Modifier) {
-    Surface(modifier, shape = RoundedCornerShape(8.dp),
+private fun PartCard(
+    part: SyncTask, status: Status, tasks: List<SyncTask>, blocking: Map<String, Int>, modifier: Modifier,
+) {
+    val why = remember(part.id, tasks) { blockerWords(DefaultPartRules.blockers(part.id, tasks), tasks) }
+    // The column says the status only to the eye.
+    Surface(modifier.semantics(mergeDescendants = true) { stateDescription = status.label }, shape = RoundedCornerShape(8.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
         Column(Modifier.padding(10.dp)) {
             Text(part.title)
+            why.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
             PartMarks(part, tasks, blocking)
         }
     }

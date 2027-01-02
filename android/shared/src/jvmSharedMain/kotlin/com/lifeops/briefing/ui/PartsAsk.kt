@@ -35,7 +35,7 @@ fun PartsAskDialog(ask: PartsAsk) {
     val asked = ask.waiting.firstOrNull() ?: return
     AlertDialog(
         onDismissRequest = { ask.answer(false) },
-        title = { Text("${asked.verb} with parts open?") },
+        title = { Text("${asked.verb} with tasks still open?") },
         text = { Text(asked.words) },
         confirmButton = { TextButton(onClick = { ask.answer(true) }) { Text("${asked.verb} anyway") } },
         dismissButton = { TextButton(onClick = { ask.answer(false) }) { Text("Cancel") } },

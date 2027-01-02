@@ -75,7 +75,6 @@ import com.lifeops.briefing.ui.TaskBreakdown
 import com.lifeops.briefing.lastSession
 import com.lifeops.briefing.availability.isAvailable
 import com.lifeops.briefing.availability.waitingOn
-import com.lifeops.briefing.availability.waitingWords
 import com.lifeops.briefing.ui.EventSink
 import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.NextTasksState
@@ -88,8 +87,7 @@ import com.lifeops.briefing.tasks.DefaultPartRules
 import com.lifeops.briefing.views.PartTaskViews
 import com.lifeops.briefing.views.SavedView
 import com.lifeops.briefing.views.offeredViews
-import com.lifeops.briefing.ui.PartsActions
-import com.lifeops.briefing.ui.PartsSection
+import com.lifeops.briefing.ui.blockerWords
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -272,6 +270,9 @@ fun TasksPage(
         // Work that cannot be started yet cannot be finished either.
         val finish: (() -> Unit)? = if (task.completed || later) null else ({ commands?.setCompleted(task.id, true) })
         val status = fit?.takeIf { !task.completed && (it.short || it.tight) }?.let { fitLabel(it, task.id, tasks) }
+        val blocked = remember(task.id, tasks) {
+            if (task.completed) emptyList() else blockerWords(DefaultPartRules.blockers(task.id, tasks), tasks)
+        }
         SwipeRow(if (selecting) drop else handle.then(drop), onDone = finish.takeUnless { selecting }) {
             TaskLine(
                 title = task.title,
@@ -283,8 +284,8 @@ fun TasksPage(
                     task.tags.filter { chosenView != null || it != (view as? TaskView.Named)?.name }
                         .joinToString(" ") { "#$it" }.takeIf { it.isNotEmpty() },
                     opens?.let { "Later: opens " + shortStamp(Instant.ofEpochMilli(it), zone) },
-                    waiting[task.id]?.takeIf { later }
-                        ?.let { ids -> "Blocked: " + waitingWords(ids) { id -> tasks.find { it.id == id }?.title }.replaceFirstChar(Char::lowercase) },
+                    blocked.takeIf { it.isNotEmpty() }
+                        ?.let { "Blocked: " + it.joinToString(", ").replaceFirstChar(Char::lowercase) },
                     "Timing".takeIf { task.id in timers },
                     "Lingering".takeIf { lingering(task, now) },
                 ).joinToString(" · "),
@@ -502,8 +503,6 @@ internal fun TaskPanel(
     /** Adds a task that waits for this one. */
     /** Ways to fix a task that does not fit, under its verdict. */
     waysOut: @Composable () -> Unit = {},
-    /** Null where the parts of a task cannot be changed. */
-    parts: PartsActions? = null,
 ) {
     val zone = ZoneId.systemDefault()
     val stamp = DateTimeFormatter.ofPattern("EEE MMM d, h:mm a")
@@ -534,9 +533,6 @@ internal fun TaskPanel(
         }
         if (later) {
             opens?.let { Text("Opens ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall) }
-            waiting[task.id]?.let { ids ->
-                Text(waitingWords(ids) { id -> tasks.find { it.id == id }?.title }, style = MaterialTheme.typography.bodySmall)
-            }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (later) {
@@ -550,7 +546,6 @@ internal fun TaskPanel(
                 OutlinedButton(onClick = { onSession(true) }) { Text("Part done") }
             }
         }
-        parts?.let { PartsSection(task, tasks, it) }
         TaskBreakdown(task, learning.plan(task),
             change = { commands?.change(task.id, it) },
             finish = { commands?.finishItem(task.id, it) },
