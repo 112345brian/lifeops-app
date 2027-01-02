@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.availability.dependencyIds
 import com.lifeops.briefing.availability.isAvailable
 import com.lifeops.briefing.scheduling.Prefer
 import com.lifeops.briefing.sync.SyncTask
@@ -23,9 +24,13 @@ private val OPEN = setOf(Status.BLOCKED, Status.READY, Status.DOING)
 
 private fun views(prefer: Prefer) = PartTaskViews(DefaultPartRules, prefer)
 
-/** The tasks with parts that are still open, by name. */
+/** The projects still open, by name: tasks that wait for others. */
 internal fun wholesWithParts(tasks: List<SyncTask>): List<SyncTask> = tasks
-    .filter { !it.completed && it.partIds.isNotEmpty() && DefaultPartRules.parts(it.id, tasks).isNotEmpty() }
+    // The stored links first: asking the rules costs a look at every task.
+    .filter {
+        !it.completed && (it.partIds.isNotEmpty() || dependencyIds(it.dependenciesJson).isNotEmpty()) &&
+            DefaultPartRules.parts(it.id, tasks).isNotEmpty()
+    }
     .sortedWith(compareBy<SyncTask, String>(String.CASE_INSENSITIVE_ORDER) { it.title }.thenBy { it.id })
 
 /** Every column of the board, empty ones too, holding the parts of [whole] at any depth. */

@@ -31,16 +31,28 @@ class PartsSectionTest {
             ),
             tasks,
         )
-        assertEquals(listOf("2 parts open", "Waiting for a", "After b", "Waiting on post"), words)
+        assertEquals(listOf("Waits for a, b", "After b", "Waiting on post"), words)
         assertEquals(emptyList<String>(), blockerWords(emptyList(), tasks))
     }
 
     @Test
-    fun `existing tasks are offered only for a search, and never the task or its parts`() {
-        val whole = task("box").withPart("box part")
-        val tasks = listOf(whole, task("box part"), task("box two"), task("box done").copy(completed = true))
-        assertEquals(listOf("box two"), partCandidates(whole, tasks, " box ").map { it.id })
-        assertEquals(emptyList<SyncTask>(), partCandidates(whole, tasks, " \u0000 "))
+    fun `never offered is the task, one it waits for either way, a finished one or a loop`() {
+        val whole = task("box").withPart("part").copy(dependenciesJson = """["waited"]""")
+        val tasks = listOf(
+            whole, task("part"), task("waited"), task("free"), task("done").copy(completed = true),
+            task("after").copy(dependenciesJson = """["box"]"""),
+        )
+        assertEquals(listOf("free"), waitCandidates(whole, tasks).map { it.id })
+        assertEquals(setOf("part", "waited"), waitedFor(whole, tasks).mapTo(HashSet()) { it.id })
+    }
+
+    @Test
+    fun `removing a wait takes out both kinds of link`() {
+        val whole = task("w").withPart("a").copy(dependenciesJson = """["a","b"]""")
+        val tasks = listOf(whole, task("a"), task("b"))
+        assertEquals(listOf("b"), waitedFor(whole.withoutWait("a"), tasks).map { it.id })
+        assertEquals(listOf("a"), waitedFor(whole.withoutWait("b"), tasks).map { it.id })
+        assertEquals(whole, whole.withoutWait("gone"))
     }
 
     @Test

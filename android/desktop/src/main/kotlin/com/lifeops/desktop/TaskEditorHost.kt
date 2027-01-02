@@ -29,6 +29,7 @@ import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.sync.EventRequest
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.ui.PartsActions
+import com.lifeops.briefing.ui.PartsSection
 import com.lifeops.briefing.toPastTask
 import com.lifeops.briefing.ui.EventSink
 import com.lifeops.briefing.ui.FloatingPanel
@@ -121,19 +122,20 @@ private fun HostedTask(
     FloatingPanel(onDismiss = onClose) {
         // Files dropped anywhere on a task's screen are attached to it.
         val drop = edited?.let { task -> breakdowns?.let { attachmentDrop(task.id, it) } } ?: Modifier
-        val panel: (@Composable () -> Unit)? = edited?.let { task -> @Composable {
-            val parts = commands?.let { to ->
+        val waitsList: (@Composable () -> Unit)? = edited?.let { task -> commands?.let { to -> @Composable {
+            PartsSection(task, tasks,
                 object : PartsActions {
                     override fun change(id: String, edit: (SyncTask) -> SyncTask) { to.change(id, edit) }
                     override fun add(wholeId: String, title: String) {
                         to.add(title, null, "", 0, "", null, "", emptyList(), TaskExtras(partOf = wholeId))
                     }
                     override fun open(id: String) = onOpenTask(id)
-                }
-            }
+                })
+        } } }
+        val panel: (@Composable () -> Unit)? = edited?.let { task -> @Composable {
             TaskPanel(
                 task, tasks, commands, now, verdicts[task.id], timers[task.id], breakdowns,
-                onSession = { running -> session = task to running }, parts = parts,
+                onSession = { running -> session = task to running },
                 waysOut = {
                     verdicts[task.id]?.takeIf { !task.completed && it.short }?.let {
                         WaysOutButtons(task.id, limits[task.id], onWay = { if (it is Way.Delete) { onClose(); if (onDelete == null) commands?.delete(it.id) else onDelete(it) } else way = it }, onBreakDown = {})
@@ -154,7 +156,7 @@ private fun HostedTask(
                         ("Start timer" to { commands?.startTimer(task.id); Unit }).takeIf { timers[task.id] == null },
                     )
                 }.orEmpty()
-                TaskForm(edited, past, hours.sets, allTagNames(tasks), onClose = onClose, panel = panel, spark = spark,
+                TaskForm(edited, past, hours.sets, allTagNames(tasks), onClose = onClose, panel = panel, waitsList = waitsList, spark = spark,
                     scheduled = scheduled, canBreakDown = breakdowns != null, follows = follows.takeIf { round == 0 }, inTag = inTag,
                     tasks = tasks, events = events, at = at.takeIf { round == 0 },
                     another = { again = it }, menu = timing, onEventAdded = ::finish,

@@ -89,5 +89,7 @@ class PhonePartsRulesTest {
             task("over").withPart("a").copy(completed = true),
         )
         assertEquals(listOf("w"), wholesWithParts(tasks).map { it.id })
+        val waits = listOf(task("v").copy(dependenciesJson = """["a"]"""), task("a"))
+        assertEquals(listOf("v"), wholesWithParts(waits).map { it.id })
     }
 }

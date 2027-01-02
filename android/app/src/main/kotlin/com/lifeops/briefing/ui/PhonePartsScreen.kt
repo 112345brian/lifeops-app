@@ -40,6 +40,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.TaskCompletion
 import com.lifeops.briefing.data.LifeOpsDatabase
@@ -60,7 +63,7 @@ private const val PHONE_PARTS_READY = true
 
 private enum class PartsTab(val label: String) { NEXT("Next"), BOARD("Board"), AGENDA("Agenda") }
 
-/** The way in from the task list to the tasks that have parts. [tasks] is every task. */
+/** The way in from the task list to the projects: tasks that wait for others. [tasks] is every task. */
 @Composable
 internal fun PartsEntry(tasks: List<SyncTask>, onOpenParts: (String) -> Unit) {
     if (!PHONE_PARTS_READY) return
@@ -68,7 +71,7 @@ internal fun PartsEntry(tasks: List<SyncTask>, onOpenParts: (String) -> Unit) {
     if (wholes.isEmpty()) return
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { open = true }) { Text("Tasks with parts (${wholes.size})") }
+        TextButton(onClick = { open = true }) { Text("Projects (${wholes.size})") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             wholes.forEach { whole ->
                 DropdownMenuItem(text = { Text(whole.title) }, onClick = {
@@ -152,7 +155,7 @@ internal fun PhonePartsScreen(taskId: String, onOpenTask: (String) -> Unit, onBa
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
-                title = { Text(whole?.title ?: "Parts") },
+                title = { Text(whole?.title ?: "Project") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -194,7 +197,7 @@ internal fun PhonePartsScreen(taskId: String, onOpenTask: (String) -> Unit, onBa
                         rows(shown)
                     }
                     PartsTab.AGENDA -> {
-                        if (agenda.isEmpty()) item("empty") { Text("No open part has a due date.") }
+                        if (agenda.isEmpty()) item("empty") { Text("No due dates.") }
                         agenda.forEach { day ->
                             item("day:" + day.title) {
                                 Text(day.title, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
@@ -216,8 +219,10 @@ private fun PartRow(
     val due = task.deadlineEpochMillis?.let {
         "Due " + DateTimeFormatter.ofPattern("EEE MMM d, h:mm a").format(Instant.ofEpochMilli(it).atZone(zone))
     }
+    val state = if (task.completed) "Done" else if (why.isNotEmpty()) "Blocked" else "Not done"
     Surface(tonalElevation = 2.dp, shape = MaterialTheme.shapes.small) {
-        Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).heightIn(min = 56.dp).padding(horizontal = 12.dp)) {
+        Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open", role = Role.Button, onClick = onOpen)
+            .semantics { stateDescription = state }.heightIn(min = 56.dp).padding(horizontal = 12.dp)) {
             Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                 Text(task.title)
                 (listOfNotNull(due) + why).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }

@@ -164,6 +164,8 @@ internal fun TaskForm(
     onClose: () -> Unit,
     /** An existing task's state and actions, above its fields. */
     panel: (@Composable () -> Unit)? = null,
+    /** An existing task's "Waits for" list, which saves at once; null leaves the form's own field. */
+    waitsList: (@Composable () -> Unit)? = null,
     /** Asks Claude for the total; null where nothing can. */
     spark: (() -> Unit)? = null,
     /** Where the calendar has a task now, for turning auto-schedule off. */
@@ -427,7 +429,7 @@ internal fun TaskForm(
                 modifier = Modifier.weight(1f).focusRequester(titleFocus))
         }
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (!asEvent) read?.partOfTitle?.let { Text("Part of $it", style = MaterialTheme.typography.bodySmall) }
+            if (!asEvent) read?.partOfTitle?.let { Text("$it waits for this", style = MaterialTheme.typography.bodySmall) }
             if (writable.isNotEmpty() && (task == null || asEvent)) KindSwitch(asEvent) {
                 asEvent = it
                 if (it) event = event.tagged(tags, knownTags)
@@ -441,6 +443,8 @@ internal fun TaskForm(
                 EventExtras(task?.id, event, { event = it }, details.location.orEmpty(), { details = details.copy(location = it) },
                     budget, { budget = it })
             } else {
+            // First, so that what holds a task back is seen without scrolling.
+            waitsList?.let { list -> FormCard { list() } }
             val basics: @Composable () -> Unit = {
             FormCard {
                 SwitchRow("Auto-schedule", auto, ::toggleAuto)
@@ -515,11 +519,11 @@ internal fun TaskForm(
             val rest: @Composable () -> Unit = {
             val readStart = from == null && !fromCleared && read?.startAt != null
             val fromLine = !repeatPicked && read?.repeat != null
-            val sections = listOf(
+            val sections = listOfNotNull(
                 FormSection("tags", "Tags", FormIcons.Tag, savedTags.isNotEmpty()),
                 FormSection("notes", "Notes", FormIcons.Notes, !details.notes.isNullOrEmpty()),
                 FormSection("repeat", "Repeat", FormIcons.Repeat, repeat != null),
-                FormSection("waits", "Waits for", FormIcons.Waits, waits.isNotEmpty()),
+                FormSection("waits", "Waits for", FormIcons.Waits, waits.isNotEmpty()).takeIf { waitsList == null },
                 FormSection("place", "Location", FormIcons.Place, !details.location.isNullOrEmpty()),
                 FormSection("more", "More options", FormIcons.More, opens != null && from != null || readStart ||
                     listOf(buffered.bufferBeforeMinutes, buffered.bufferAfterMinutes).any { it != 0 && it != sets.bufferMinutes }),
