@@ -25,11 +25,11 @@ class PageReachTest {
     private val opened = mutableListOf<Page>()
     private val searching = mutableStateOf(false)
 
-    private fun show() = compose.setContent {
+    private fun show(page: Page = Page.TODAY) = compose.setContent {
         LifeOpsTheme {
             DesktopApp(
                 state = DesktopState(null, NextTasksState.empty(), live = false),
-                page = Page.TODAY, onPage = { opened += it }, config = DesktopConfig(), onSaveConfig = {},
+                page = page, onPage = { opened += it }, config = DesktopConfig(), onSaveConfig = {},
                 onRefresh = {}, completingTaskId = null, onComplete = null, searching = searching,
             )
         }
@@ -76,5 +76,13 @@ class PageReachTest {
                 assertEquals(false, searching.value)
             }
         }
+    }
+
+    @Test
+    fun `Routines without a phone has a title and leads to Settings`() {
+        show(Page.ROUTINES)
+        compose.onNodeWithText("No phone data yet").assertExists()
+        compose.onNodeWithText("Connect phone").performClick()
+        compose.runOnIdle { assertEquals(Page.SETTINGS, opened.lastOrNull()) }
     }
 }

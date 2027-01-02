@@ -1,0 +1,1 @@
+On the computer, Routines and Daily briefing have titles and a clear empty state, Routines sits with the other pages in the sidebar, and the collapsed sidebar shows pins as initials and tags as coloured dots.

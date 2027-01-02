@@ -149,4 +149,27 @@ class SidebarPinsTest {
         compose.onNodeWithTag(TABLE_TAG).assertDoesNotExist()
         compose.runOnIdle { assertEquals(false, shortcuts.newWanted) }
     }
+
+    @Test
+    fun `the collapsed sidebar names each pin and each shown tag`() {
+        show()
+        compose.onNodeWithContentDescription("Hide sidebar").performClick()
+        compose.onNode(hasContentDescription("Move house") and hasClickAction()).assertExists()
+        compose.onNode(hasContentDescription("Solo thing") and hasClickAction()).assertExists()
+        compose.onNodeWithContentDescription("Errands").assertDoesNotExist()
+        compose.onNode(hasContentDescription("Home") and hasClickAction()).performClick()
+        compose.runOnIdle { assertEquals(Page.TASKS, page) }
+        compose.onNodeWithContentDescription("Show sidebar").performClick()
+        compose.onAllNodesWithText("Home")[0].assertExists()
+    }
+
+    @Test
+    fun `pins are told apart by initials`() {
+        assertEquals("MH", initials("Move house"))
+        assertEquals("ST", initials("  (solo)   thing"))
+        assertEquals("PA", initials("Pack"))
+        assertEquals("A", initials("a"))
+        assertEquals("\uD83C\uDF89", initials("\uD83C\uDF89"))
+        assertEquals("?", initials("   "))
+    }
 }

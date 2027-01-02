@@ -6,6 +6,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
@@ -154,7 +158,10 @@ internal fun DailyBriefingPage(config: DesktopConfig, shared: TaskList, snapshot
     }
 
     Column(Modifier.verticalScroll(rememberScrollState()).widthIn(max = 720.dp)) {
-        TextButton(onClick = { sources = !sources }) { Text(if (sources) "‹ Briefing" else "Sources") }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(Page.BRIEFING.label, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            TextButton(onClick = { sources = !sources }) { Text(if (sources) "‹ Briefing" else "Sources") }
+        }
         if (sources) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(aiOn, { aiOn = it; store.aiOn = it })
@@ -167,6 +174,11 @@ internal fun DailyBriefingPage(config: DesktopConfig, shared: TaskList, snapshot
                 onGuardianKey = { store.guardianKey = it },
                 delivery = false,
             )
+        } else if (briefing == null) {
+            // The shared view's empty state explains its button; here there is only the state and the button.
+            Text("No briefing yet", Modifier.padding(vertical = 12.dp))
+            Button(onClick = ::refresh, enabled = !busy) { Text(if (busy) "Loading" else "Make briefing") }
+            problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         } else {
             DailyBriefingView(briefing, busy, ::refresh, problem = problem)
         }
