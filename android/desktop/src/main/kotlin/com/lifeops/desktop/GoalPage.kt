@@ -74,7 +74,7 @@ internal fun chainTimeLeft(chain: List<SyncTask>): Long =
 @Composable
 internal fun GoalPage(
     goalId: String, tasks: List<SyncTask>, commands: TaskCommands?, hours: WorkHours, now: Instant,
-    onOpenTask: (String) -> Unit, busy: List<TimeSpan> = emptyList(),
+    busy: List<TimeSpan> = emptyList(), onOpenTask: (String) -> Unit,
 ) {
     // Another goal starts with nothing scrolled, refused or waiting to be undone.
     key(goalId) { Goal(goalId, tasks, commands, hours, now, onOpenTask, busy) }
