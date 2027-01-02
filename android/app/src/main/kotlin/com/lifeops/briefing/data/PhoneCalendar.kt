@@ -450,7 +450,7 @@ object PhoneCalendar {
         val zone = ZoneId.systemDefault()
         val ahead = comingUpDays(context)
         // Today plus the days after it.
-        val phone = days(context, now.atZone(zone).toLocalDate(), ahead + 1, zone)
+        val phone = days(context, now.atZone(zone).toLocalDate(), ahead + 1L, zone)
         return com.lifeops.briefing.scheduling.comingUp(mergeCalendar(phone, next.upcoming), now, zone, ahead,
             priorityOf = priorityFrom(tagSettings))
     }
