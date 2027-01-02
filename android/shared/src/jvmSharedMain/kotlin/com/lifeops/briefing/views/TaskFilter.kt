@@ -1,6 +1,7 @@
 package com.lifeops.briefing.views
 
 import com.lifeops.briefing.sync.SyncTask
+import com.lifeops.briefing.tasks.DefaultPartRules
 import java.time.Instant
 import java.time.ZoneId
 
@@ -67,8 +68,6 @@ interface SavedViewStore {
     fun delete(id: String)
 }
 
-/** Issue #25 writes these. Nothing in the app may call them until it has. */
-object DefaultTaskViews : TaskViews {
-    override fun status(task: SyncTask, tasks: List<SyncTask>, now: Instant): Status = TODO("#25")
-    override fun apply(view: SavedView, tasks: List<SyncTask>, now: Instant, zone: ZoneId): List<TaskGroup> = TODO("#25")
-}
+/** [PartTaskViews] over the app's rules. It throws until issue #23 has written those, and its
+ * [SortBy.HAND] assumes the default preference: make a [PartTaskViews] with the user's. */
+object DefaultTaskViews : TaskViews by PartTaskViews(DefaultPartRules)
