@@ -662,9 +662,15 @@ private fun Lane(
             if (words != null && !inState) {
                 Text(words, move, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)
             }
-            Text(state, if (inState) move else Modifier.padding(start = 8.dp), fontWeight = FontWeight.SemiBold,
-                textDecoration = TextDecoration.Underline.takeIf { inState })
-            actions.onUnskip?.let { androidx.compose.material3.TextButton(onClick = it) { Text("Unskip") } }
+            // "Skipped" is itself the way back.
+            val stateTap = when {
+                actions.onUnskip != null -> Modifier.clickable(onClickLabel = "Unskip", onClick = actions.onUnskip)
+                    .padding(horizontal = 8.dp, vertical = 14.dp)
+                inState -> move
+                else -> Modifier.padding(start = 8.dp)
+            }
+            Text(state, stateTap, fontWeight = FontWeight.SemiBold,
+                textDecoration = TextDecoration.Underline.takeIf { inState || actions.onUnskip != null })
             actions.onDone?.let { RoundCheck(actions.done, MaterialTheme.colorScheme.onBackground, "Done: $title", it) }
         }
         HorizontalDivider(thickness = 2.dp, color = MaterialTheme.colorScheme.outlineVariant)

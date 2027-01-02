@@ -100,13 +100,17 @@ fun RoutineCard(
                 Modifier.fillMaxWidth()
                     .then(if (onEdit != null) Modifier.clickable(onClickLabel = "Edit $title", onClick = onEdit) else Modifier),
             ) {
+                // "Skipped" is itself the way back.
+                val unskip = onUnskip?.takeIf { skipped }
+                val back = if (unskip != null) Modifier.clickable(onClickLabel = "Unskip", onClick = unskip).heightIn(min = 48.dp) else Modifier
                 Row(
-                    Modifier.fillMaxWidth().background(strip).padding(horizontal = 12.dp, vertical = 6.dp),
+                    Modifier.fillMaxWidth().background(strip).then(back).padding(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(if (status == null) "Loading" else heading, if (headed) move else Modifier,
                         color = ink, fontWeight = FontWeight.Black, fontSize = 13.sp,
-                        textDecoration = TextDecoration.Underline.takeIf { headed && onMove != null })
+                        textDecoration = TextDecoration.Underline.takeIf { unskip != null || (headed && onMove != null) })
                     Text(summary.aside, color = ink, fontWeight = FontWeight.Black, fontSize = 13.sp)
                 }
                 Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp)) {
@@ -114,9 +118,6 @@ fun RoutineCard(
                         Column(Modifier.weight(1f)) {
                             Text(title, fontSize = 19.sp, fontWeight = FontWeight.Black)
                             Text(summary.line, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                        }
-                        if (skipped && onUnskip != null) {
-                            androidx.compose.material3.TextButton(onClick = onUnskip) { Text("Unskip") }
                         }
                         // With a tappable strip, today's box is the tick.
                         if (onDone != null && !(timesPerWindow > 1 && onToggleDay != null)) {
