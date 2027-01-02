@@ -154,25 +154,35 @@ class TaskSyncTest {
         assertTrue(phoneTasks().isEmpty())
     }
 
+    private suspend fun routine(id: String) =
+        db.ownedTaskDao().getById("routine:$id")?.routineJson.orEmpty()
+
+    private suspend fun carry() = RoutineCarryOver.run(RuntimeEnvironment.getApplication(), db, stateFile)
+
     @Test
-    fun `a window changed on the computer reaches the routine once`() = runBlocking {
+    fun `a window changed on the computer reaches the routine's task once`() = runBlocking {
+        File(stateFile.parentFile, "routine-lines-pending").delete()
         cloud.routineEdits = listOf(RoutineEdit.new("gym", "mon 18:00-20:00", "", at = 100))
-        assertEquals(true, sync())
-        val saved = db.routineDao().getById("gym")!!.constraintsJson!!
-        assertEquals(true, "mon 18:00-20:00" in saved)
-        assertEquals(false, sync())
+        sync()
+        assertEquals(true, carry())
+        assertTrue("mon 18:00-20:00" in routine("gym"))
+        sync()
+        assertEquals(false, carry())
     }
 
     @Test
     fun `a routine added on the computer arrives with its window`() = runBlocking {
         File(stateFile.parentFile, "routine-defs-applied").delete()
+        File(stateFile.parentFile, "routine-lines-pending").delete()
         cloud.defs = listOf(com.lifeops.briefing.sync.RoutineDef.new(
             "water-1", null, com.lifeops.briefing.sync.RoutineShape("Water", 1, 3, "since_last", "notify"), at = 50,
         ))
         cloud.routineEdits = listOf(RoutineEdit.new("water-1", "mon 18:00-20:00", "", at = 100))
-        assertEquals(true, sync())
-        assertTrue("mon 18:00-20:00" in db.routineDao().getById("water-1")!!.constraintsJson!!)
-        assertEquals(false, sync())
+        sync()
+        assertEquals(true, carry())
+        assertTrue("mon 18:00-20:00" in routine("water-1"))
+        sync()
+        assertEquals(false, carry())
     }
 
     @Test
