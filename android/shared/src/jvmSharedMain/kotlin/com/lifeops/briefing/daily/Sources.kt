@@ -58,6 +58,10 @@ data class NewsSettings(
     val muted: Set<String> = emptySet(),
     /** The sources the widgets show; null follows the briefing's. */
     val widgetSources: Set<String>? = null,
+    /** Whether these are shared with the other device. */
+    val syncOn: Boolean = true,
+    /** When each shared choice was last made; see [syncNews]. */
+    val stamps: Map<String, Long> = emptyMap(),
 ) {
     fun widgetFeeds(): List<NewsSource> = sources().filter { widgetSources?.contains(it.id) ?: it.on }
 
@@ -91,6 +95,8 @@ data class NewsSettings(
         .put("deliver", deliver).put("minute", minuteOfDay).put("weeklyDay", weeklyDay.value)
         .put("muted", JSONArray(muted.toList()))
         .put("widgetSources", widgetSources?.let { JSONArray(it.toList()) })
+        .put("sync", syncOn)
+        .put("stamps", JSONObject(stamps as Map<*, *>))
         .toString()
 
     companion object {
@@ -101,6 +107,7 @@ data class NewsSettings(
             val added = o.optJSONArray("added")
             val muted = o.optJSONArray("muted")
             val widget = o.optJSONArray("widgetSources")
+            val stamps = o.optJSONObject("stamps")
             NewsSettings(
                 switches = switches?.keys()?.asSequence()?.associateWith { switches.getBoolean(it) }.orEmpty(),
                 added = (0 until (added?.length() ?: 0)).map { added!!.getJSONObject(it) }.mapNotNull {
@@ -112,6 +119,8 @@ data class NewsSettings(
                 weeklyDay = DayOfWeek.of(o.optInt("weeklyDay", DayOfWeek.SUNDAY.value).coerceIn(1, 7)),
                 muted = (0 until (muted?.length() ?: 0)).map { muted!!.getString(it) }.toSet(),
                 widgetSources = widget?.let { list -> (0 until list.length()).map(list::getString).toSet() },
+                syncOn = o.optBoolean("sync", true),
+                stamps = stamps?.keys()?.asSequence()?.associateWith { stamps.getLong(it) }.orEmpty(),
             )
         }.getOrDefault(NewsSettings())
     }

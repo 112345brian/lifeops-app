@@ -9,6 +9,10 @@ import com.lifeops.briefing.data.hourSets
 import com.lifeops.briefing.data.setHourSettings
 import com.lifeops.briefing.scheduling.defaultChange
 import com.lifeops.briefing.scheduling.nameChange
+import com.lifeops.briefing.daily.NewsFile
+import com.lifeops.briefing.daily.NewsSettings
+import com.lifeops.briefing.sync.newsOp
+import com.lifeops.briefing.sync.newsValues
 import com.lifeops.briefing.sync.costOp
 import com.lifeops.briefing.sync.costValues
 import com.lifeops.briefing.sync.hourOp
@@ -128,6 +132,24 @@ class TaskSyncTest {
         costs.change(mapOf("c:e:a" to ""), now = 300)
         sync()
         assertEquals("", costValues(cloud.ops).getValue("c:e:a").value)
+        assertEquals(false, sync())
+        assertTrue(phoneTasks().isEmpty())
+    }
+
+    @Test
+    fun `news settings go both ways`() = runBlocking {
+        var settings = NewsSettings().mute("golf")
+        val news = object : NewsFile {
+            override fun update(change: (NewsSettings) -> NewsSettings) {
+                settings = change(settings)
+            }
+        }
+        fun sync() = runBlocking { TaskSync.sync(db, cloud, stateFile, ++clock * 10, news = news) }
+        assertEquals(false, sync())
+        assertEquals("1", newsValues(cloud.ops).getValue("mute:golf").value)
+        cloud.create(listOf(newsOp("desk", 200, "mute:crypto", "1")))
+        assertEquals(true, sync())
+        assertEquals(setOf("golf", "crypto"), settings.muted)
         assertEquals(false, sync())
         assertTrue(phoneTasks().isEmpty())
     }

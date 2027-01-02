@@ -97,7 +97,7 @@ fun main() = application {
         val scope = rememberCoroutineScope()
         var shared by remember { mutableStateOf(TaskList()) }
         val store = remember {
-            TaskStore().also {
+            TaskStore(news = DesktopBriefingStore()).also {
                 it.importFolder(settings.oldSyncDir())
                 runCatching { moveLocalHours(settings, it) }
             }

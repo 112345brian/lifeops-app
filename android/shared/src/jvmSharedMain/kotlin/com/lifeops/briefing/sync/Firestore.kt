@@ -324,7 +324,7 @@ class Firestore(
     override fun create(ops: List<TaskOp>) {
         var batch = mutableListOf<Pair<TaskOp, String>>()
         var bytes = 0
-        val sendable = if (cipher == null) ops.filter { it.id != MONEY_OPS_ID } else ops
+        val sendable = if (cipher == null) withoutPrivateOps(ops) else ops
         for (item in sendable.flatMap(::pieces).map { it to it.toLine() }) {
             val size = item.second.toByteArray().size
             if (batch.size == BATCH || (batch.isNotEmpty() && bytes + size > BATCH_BYTES)) {

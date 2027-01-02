@@ -17,7 +17,7 @@ class DailyBriefingStoreTest {
         assertFalse(store.aiOn)
         store.aiOn = true
         store.guardianKey = "abc123"
-        store.settings = store.settings.switched("npr", false)
+        store.edit(store.settings, store.settings.switched("npr", false))
         val again = DesktopBriefingStore(dir, reversed)
         assertEquals(true, again.aiOn)
         assertEquals("abc123", again.guardianKey)

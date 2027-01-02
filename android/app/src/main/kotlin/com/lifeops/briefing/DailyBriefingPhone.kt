@@ -13,7 +13,9 @@ import com.lifeops.briefing.ai.provider
 import com.lifeops.briefing.daily.DailyBriefing
 import com.lifeops.briefing.daily.HttpDownload
 import com.lifeops.briefing.daily.Made
+import com.lifeops.briefing.daily.NewsFile
 import com.lifeops.briefing.daily.NewsSettings
+import com.lifeops.briefing.daily.edited
 import com.lifeops.briefing.daily.agenda
 import com.lifeops.briefing.daily.historyFromJson
 import com.lifeops.briefing.daily.historyToJson
@@ -40,8 +42,18 @@ internal object DailyBriefingStore {
 
     fun settings(context: Context) = NewsSettings.fromJson(prefs(context).getString("settings", null))
 
-    fun save(context: Context, settings: NewsSettings) =
-        prefs(context).edit().putString("settings", settings.toJson()).apply()
+    /** The settings, for one writer at a time: a screen and the sync both change them. */
+    fun news(context: Context) = object : NewsFile {
+        override fun update(change: (NewsSettings) -> NewsSettings) = synchronized(DailyBriefingStore) {
+            val old = settings(context)
+            val next = change(old)
+            if (next != old) prefs(context).edit().putString("settings", next.toJson()).apply()
+        }
+    }
+
+    /** Keeps what a screen changed from [before] to [after]. */
+    fun edit(context: Context, before: NewsSettings, after: NewsSettings) =
+        news(context).update { it.edited(before, after, System.currentTimeMillis()) }
 
     fun latest(context: Context): DailyBriefing? = DailyBriefing.fromJson(prefs(context).getString("latest", null))
 

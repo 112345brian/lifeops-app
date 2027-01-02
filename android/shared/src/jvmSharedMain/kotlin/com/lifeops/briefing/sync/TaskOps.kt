@@ -233,6 +233,7 @@ data class TaskOp(
                     key.startsWith(PART) && key.length > PART.length -> text()
                     key.startsWith(HOUR_KEY) && key.length > HOUR_KEY.length -> text()
                     key.startsWith(COST_KEY) && key.length > COST_KEY.length -> text()
+                    key.startsWith(NEWS_KEY) && key.length > NEWS_KEY.length -> text()
                     key.startsWith(ITEM) -> when (key.substringAfterLast(':')) {
                         "name", "why" -> text()
                         "done", "gone" -> flag()

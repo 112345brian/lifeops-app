@@ -163,6 +163,7 @@ fun NewsSettingsView(
                 }
             }
         }
+        Toggle("Sync news settings", settings.syncOn) { onChange(settings.copy(syncOn = it)) }
         TextButton(onClick = { onChange(settings.copy(weeklyDay = settings.weeklyDay.plus(1))) }) {
             Text("Weekly roundup: ${settings.weeklyDay.getDisplayName(TextStyle.FULL, Locale.US)}")
         }

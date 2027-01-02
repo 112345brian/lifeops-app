@@ -1,5 +1,13 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.daily.NewsFile
+import com.lifeops.briefing.daily.NewsSettings
+import com.lifeops.briefing.sync.Fetched
+import com.lifeops.briefing.sync.OpsRemote
+import com.lifeops.briefing.sync.TaskOp
+import com.lifeops.briefing.sync.newsOp
+import com.lifeops.briefing.sync.newsValues
+import com.lifeops.briefing.sync.opId
 import com.lifeops.briefing.scheduling.bufferChange
 import com.lifeops.briefing.tasks.todayTasks
 import com.lifeops.briefing.scheduling.including
@@ -20,7 +28,6 @@ import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.scheduling.CalendarEvent
 import com.lifeops.briefing.scheduling.TimeSpan
-import com.lifeops.briefing.sync.TaskOp
 import com.lifeops.briefing.data.NextTasksState
 import org.json.JSONObject
 import org.junit.After
@@ -89,6 +96,29 @@ class TaskStoreTest {
         store.update(id) { it.copy(placedAfter = "[]") }
         assertEquals("[]", store.edit(id, title = "Read more").placedAfter)
         assertNull(store.edit(id, priority = 1).placedAfter)
+    }
+
+    @Test
+    fun `news settings are sent and taken in by a sync`() {
+        var settings = NewsSettings().mute("golf")
+        val news = object : NewsFile {
+            override fun update(change: (NewsSettings) -> NewsSettings) {
+                settings = change(settings)
+            }
+        }
+        val there = mutableMapOf<String, TaskOp>()
+        val remote = object : OpsRemote {
+            override val id = "cloud"
+            override fun paired() = true
+            override fun fetch(since: String?) = Fetched(there.values.toList(), there.keys.toSet(), since)
+            override fun create(ops: List<TaskOp>) = ops.forEach { there[opId(it)] = it }
+        }
+        val store = TaskStore(File(root, "news"), { clock++ }, ZoneId.of("UTC"), news)
+        store.sync(remote)
+        assertEquals("1", newsValues(there.values).getValue("mute:golf").value)
+        newsOp("phone", clock + 100, "mute:crypto", "1").let { there[opId(it)] = it }
+        store.sync(remote)
+        assertEquals(setOf("golf", "crypto"), settings.muted)
     }
 
     @After

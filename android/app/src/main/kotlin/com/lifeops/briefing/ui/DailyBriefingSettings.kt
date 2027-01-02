@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.lifeops.briefing.DailyBriefingStore
 import com.lifeops.briefing.WidgetConfigStore
 import com.lifeops.briefing.daily.NewsSettingsView
@@ -23,6 +24,11 @@ import com.lifeops.briefing.daily.NewsSettingsView
 internal fun DailyBriefingPage(context: Context) {
     var settings by remember { mutableStateOf(DailyBriefingStore.settings(context)) }
     val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    // A sync may have changed them while this page was away.
+    LifecycleResumeEffect(Unit) {
+        settings = DailyBriefingStore.settings(context)
+        onPauseOrDispose {}
+    }
     Group {
         NavRow("Open briefing", "") { context.startActivity(Intent(context, DailyBriefingActivity::class.java)) }
     }
@@ -34,8 +40,8 @@ internal fun DailyBriefingPage(context: Context) {
             ) {
                 askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
-            settings = next
-            DailyBriefingStore.save(context, next)
+            DailyBriefingStore.edit(context, settings, next)
+            settings = DailyBriefingStore.settings(context)
         },
         guardianKey = remember { WidgetConfigStore.getGuardianKey(context) },
         onGuardianKey = { WidgetConfigStore.saveGuardianKey(context, it) },

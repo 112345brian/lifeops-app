@@ -285,6 +285,8 @@ class TaskSyncTest : PlatformTest() {
             file.writeText("""{"device":"a","fmt":4,"remote":"r","cursor":"9"}""")
             assertEquals(null, TaskSyncState.load(file).since("r"))
             file.writeText("""{"device":"a","fmt":5,"remote":"r","cursor":"9"}""")
+            assertEquals(null, TaskSyncState.load(file).since("r"))
+            file.writeText("""{"device":"a","fmt":6,"remote":"r","cursor":"9"}""")
             assertEquals("9", TaskSyncState.load(file).since("r"))
         } finally {
             file.delete()

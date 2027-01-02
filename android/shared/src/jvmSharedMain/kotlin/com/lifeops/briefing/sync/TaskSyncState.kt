@@ -65,8 +65,9 @@ data class TaskSyncState(
     }
 
     companion object {
-        /** 4 reads everything again: earlier versions dropped scheduling hours (3) and tags (4). */
-        private const val FORMAT = 5
+        /** A new number reads everything again: earlier versions dropped scheduling hours
+         * (3), tags (4) and news settings (5). */
+        private const val FORMAT = 6
 
         fun fresh() = TaskSyncState(UUID.randomUUID().toString().take(12))
 
