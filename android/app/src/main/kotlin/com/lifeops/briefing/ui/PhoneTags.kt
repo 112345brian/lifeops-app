@@ -1,5 +1,9 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
+import com.lifeops.briefing.data.setHourSettings
+import com.lifeops.briefing.pins.tagShown
+import com.lifeops.briefing.pins.showTag
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.runtime.Composable
@@ -37,6 +41,19 @@ private fun runTag(context: Context, action: TagAction) {
     }
 }
 
+private fun setShown(context: Context, name: String, shown: Boolean) {
+    tagScope.launch {
+        try {
+            LifeOpsDatabase.getInstance(context).setHourSettings(showTag(name, shown))
+            localTasksChanged(context)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Toast.makeText(context, e.message ?: "Couldn't save the tag.", Toast.LENGTH_LONG).show()
+        }
+    }
+}
+
 internal class PhoneTags(
     val tags: List<TagInfo>,
     private val tasks: List<SyncTask>,
@@ -44,8 +61,12 @@ internal class PhoneTags(
     private val context: Context,
 ) {
     @Composable
-    fun Dialog(onChange: (TagAction) -> Unit, onDismiss: () -> Unit) =
-        TagsDialog(tags, tasks, hourSets(stored), { onChange(it); runTag(context, it) }, onDismiss)
+    fun Dialog(onChange: (TagAction) -> Unit, onDismiss: () -> Unit) {
+        val showing = TagShowing({ tagShown(stored, it) }) { name, shown -> setShown(context, name, shown) }
+        CompositionLocalProvider(LocalTagShowing provides showing) {
+            TagsDialog(tags, tasks, hourSets(stored), { onChange(it); runTag(context, it) }, onDismiss)
+        }
+    }
 }
 
 @Composable

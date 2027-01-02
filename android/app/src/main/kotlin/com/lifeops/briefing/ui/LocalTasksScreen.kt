@@ -1,5 +1,8 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.ui.text.style.TextOverflow
+import com.lifeops.briefing.pins.tagShown
+import com.lifeops.briefing.pins.pinnedTasks
 import com.lifeops.briefing.phonePerson
 import com.lifeops.briefing.ui.PartsAsk
 import com.lifeops.briefing.ui.PartsAskDialog
@@ -111,7 +114,7 @@ fun LocalTasksScreen(
     /** Shows another view: the tags and filters are chosen here. */
     onView: (TaskView) -> Unit = {},
     onEditTags: () -> Unit = {},
-    onOpenParts: (String) -> Unit = {},
+    onOpenGoal: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val knownTags = LocalTags.current
@@ -385,8 +388,8 @@ fun LocalTasksScreen(
         (viewed ?: (listed.filter(::here) + upcomingHere.takeIf { showUpcoming }.orEmpty() +
             finished.takeIf { showDone || allDone }.orEmpty())).forEach { order += it.id }
         Column(Modifier.fillMaxSize().padding(padding)) {
-        ViewChips(view, allTagNames(synced), { chosenView = null; onView(it) }, onEditTags,
-            offered, custom?.id) { chosenView = it }
+        ViewChips(view, allTagNames(synced).filter { tagShown(settings, it) }, { chosenView = null; onView(it) }, onEditTags,
+            offered, custom?.id, pinnedTasks(settings, synced), synced, onOpenGoal) { chosenView = it }
         if (selecting) SelectionBar(picked.count { id -> tasks.any { it.id == id } }, allTagNames(synced), !busy,
             onSelectAll = { picked = onPage.mapTo(HashSet()) { it.id } }, onBulk = { bulk(it) },
             onClose = { selecting = false; picked = emptySet() })
@@ -394,7 +397,6 @@ fun LocalTasksScreen(
         LazyColumn(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = 88.dp), listState,
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item("summary") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                PartsEntry(tasks.map { it.toSync() }, onOpenParts)
                 RiskBanner(Planned(synced, hours, now, zone, busyTime), verdicts,
                     "Calendar not counted".takeIf { !PhoneCalendar.isOn(context) || !PhoneCalendar.hasPermission(context) },
                     onWay = ::choose) { setDone(it, true) }
@@ -521,7 +523,11 @@ fun LocalTasksScreen(
                 PhoneCalendar.occurrences(context, today.minus(30, ChronoUnit.DAYS), today.plus(365, ChronoUnit.DAYS))
             }
         }
-        SearchDialog(tasks.map { it.toSync() }, onDismiss = { searching = false }, events = events, onEvent = { event ->
+        // Every tag, the hidden ones too.
+        val places = allTagNames(tasks.map { it.toSync() }).map { name ->
+            name to { searching = false; chosenView = null; onView(TaskView.Named(name)) }
+        }
+        SearchDialog(tasks.map { it.toSync() }, onDismiss = { searching = false }, places = places, events = events, onEvent = { event ->
             searching = false
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, PhoneCalendar.viewUri(event))) }
                 .onFailure { message = "No app to open the event." }
@@ -555,11 +561,13 @@ fun LocalTasksScreen(
     }
 }
 
-/** The task views, one chip for each tag, and the built-in and saved views. */
+/** The task views, the pinned tasks with their steps done, one chip for each tag, and the
+ * built-in and saved views. */
 @Composable
 private fun ViewChips(
     view: TaskView, tags: List<String>, onView: (TaskView) -> Unit, onEditTags: () -> Unit,
-    offered: List<SavedView>, chosen: String?, onChoose: (String?) -> Unit,
+    offered: List<SavedView>, chosen: String?, pinned: List<SyncTask>, tasks: List<SyncTask>,
+    onOpenGoal: (String) -> Unit, onChoose: (String?) -> Unit,
 ) {
     val colours = LocalTags.current
     // The tag being shown stays, even once nothing carries it.
@@ -568,7 +576,9 @@ private fun ViewChips(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        (listOf(TaskView.All, TaskView.Inbox) + named.map { TaskView.Named(it) } + TaskView.Completed).forEach { shown ->
+        val views = listOf(TaskView.All, TaskView.Inbox) + named.map { TaskView.Named(it) } + TaskView.Completed
+        views.forEachIndexed { index, shown ->
+            if (index == 2) PinnedChips(pinned, tasks, onOpenGoal)
             FilterChip(selected = chosen == null && view == shown, onClick = { onView(shown) }, label = { Text(shown.title) },
                 leadingIcon = (shown as? TaskView.Named)?.let { tag ->
                     { Box(Modifier.size(10.dp).background(androidx.compose.ui.graphics.Color(colours.colourOf(listOf(tag.name)) ?: 0xFF9E9E9EL), CircleShape)) }
@@ -582,6 +592,19 @@ private fun ViewChips(
         FilterChip(selected = false, onClick = onEditTags, label = { Text("Edit tags") })
     }
 }
+
+@Composable
+private fun PinnedChips(pinned: List<SyncTask>, tasks: List<SyncTask>, onOpenGoal: (String) -> Unit) =
+    pinned.forEach { task ->
+        val goal = goalOf(task.id, tasks, System.currentTimeMillis())
+        val progress = goal?.takeIf { it.steps > 0 }?.let { " ${it.done.size}/${it.steps}" }.orEmpty()
+        FilterChip(selected = false, onClick = { onOpenGoal(task.id) }, label = {
+            Row {
+                Text(task.title, Modifier.widthIn(max = 180.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(progress)
+            }
+        })
+    }
 
 internal val TaskSaver = Saver<OwnedTaskEntity?, String>(
     save = { it?.toSync()?.encode().orEmpty() },

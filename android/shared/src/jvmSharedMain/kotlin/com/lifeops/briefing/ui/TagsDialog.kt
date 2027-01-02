@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.material3.Switch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -66,6 +68,11 @@ private val TAG_LENGTHS = listOf(15L, 30L, 60L, 120L, 240L)
 /** What the form of one tag holds when saved; null [hours] is unchanged. */
 private data class TagValues(val name: String, val colour: String, val hours: String?, val priority: Int?, val minutes: Long?)
 
+/** Which tags are listed as views; [TagsDialog] offers a switch for each where this is given. */
+class TagShowing(val shown: (String) -> Boolean, val set: (String, Boolean) -> Unit)
+
+val LocalTagShowing = staticCompositionLocalOf<TagShowing?> { null }
+
 /**
  * The tags: make, rename, recolour, give hours, priority and length, delete.
  * A delete is carried out only once its Undo has passed or the window closes, so
@@ -79,6 +86,7 @@ fun TagsDialog(
     var creating by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<TagAction.Delete?>(null) }
     val act by rememberUpdatedState(onAction)
+    val showing = LocalTagShowing.current
     fun commit() {
         val due = pending ?: return
         pending = null
@@ -108,6 +116,11 @@ fun TagsDialog(
                             Text(tag.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                             Text("$open", style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            showing?.let { by ->
+                                Spacer(Modifier.width(12.dp))
+                                Switch(by.shown(tag.name), { by.set(tag.name, it) },
+                                    Modifier.semantics { contentDescription = "Show ${tag.name}" })
+                            }
                         }
                         if (editing == tag.name) TagForm(
                             tag, tags, sets, sets.tags[tag.name].orEmpty(),
