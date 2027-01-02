@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Deterministic chore-recurrence engine.
 
-Given chores Brian just completed (each tagged [cycle:Nd] in its notes), compute
+Given chores the user just completed (each tagged [cycle:Nd] in its notes), compute
 the next occurrence: due = completion date + N days. Pure date math — no
 judgment, no API. The LLM only gathers the completed tasks and creates whatever
 this returns.

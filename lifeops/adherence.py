@@ -1,6 +1,6 @@
 """Adherence learning — the feedback loop that makes the system *effective*.
 
-It reads the durable history to measure what Brian ACTUALLY does, so the engines
+It reads the durable history to measure what the user ACTUALLY does, so the engines
 schedule what he'll follow through on instead of an aspirational plan he ignores.
 The whole point: maximize real adherence, not scheduling elegance.
 """

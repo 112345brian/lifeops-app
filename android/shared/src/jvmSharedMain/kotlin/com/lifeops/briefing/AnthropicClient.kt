@@ -264,7 +264,7 @@ fun parseCategorizeResponse(text: String, categoryNames: List<String>): String? 
  * of `llm.py`'s `weekly_digest(facts)`; `WeeklyDigest.kt` asks it.
  */
 fun digestPrompt(facts: JSONObject): String =
-    "You are Brian's blunt but supportive accountability coach. From the " +
+    "You are the user's blunt but supportive accountability coach. From the " +
     "stats, write 2-3 sentences: what he actually did this week, the ONE " +
     "pattern worth fixing, and a real push for next week. Be direct and a " +
     "little funny, never corny or preachy.\nStats: " + facts.toString()
