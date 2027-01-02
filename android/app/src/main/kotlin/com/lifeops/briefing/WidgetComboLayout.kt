@@ -68,12 +68,14 @@ internal fun comboCells(
             when (section) {
                 WidgetSection.GYM_RING -> when {
                     layout == ComboLayout.COMPACT_2X2 && nextTasks.gymRing != null ->
-                        add(ComboCell(section, stat = gymStatPresentation(nextTasks.gymRing!!, ruleLabels["gym"]),
+                        add(ComboCell(section, stat = gymStatPresentation(nextTasks.gymRing!!, ruleLabels["gym"])
+                            .copy(secondary = gymBlocks(nextTasks.gymRing!!.gymLast7d, nextTasks.gymRing!!.gymTarget)),
                             appPackage = config.gymAppPackage, compact = true))
                     nextTasks.gymRing != null -> add(ComboCell(section, gymRing = nextTasks.gymRing,
                         appPackage = config.gymAppPackage))
                     layout == ComboLayout.COMPACT_2X2 && state.gymLast7d != null && state.gymTarget != null ->
-                        add(ComboCell(section, stat = gymFallbackStatPresentation(state.gymLast7d!!, state.gymTarget!!),
+                        add(ComboCell(section, stat = gymFallbackStatPresentation(state.gymLast7d!!, state.gymTarget!!)
+                            .copy(secondary = gymBlocks(state.gymLast7d!!, state.gymTarget!!)),
                             appPackage = config.gymAppPackage, compact = true))
                     state.gymLast7d != null && state.gymTarget != null ->
                         add(ComboCell(section, gymCompleted = state.gymLast7d, gymTarget = state.gymTarget,
@@ -215,3 +217,7 @@ internal fun comboBoard(
         },
     )
 }
+
+/** The sessions as text, for a cell too small to hold a ring. */
+private fun gymBlocks(done: Int, target: Int): String? =
+    gymSegments(done, target)?.joinToString("") { if (it) "■" else "□" }

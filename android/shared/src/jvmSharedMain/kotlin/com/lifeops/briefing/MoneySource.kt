@@ -130,3 +130,10 @@ fun moneyAge(asOfEpochMillis: Long, now: Long): String {
         else -> "${minutes / (24 * 60)}d"
     }
 }
+
+/** A snapshot or figure this old is stale, on the widgets and on Today. */
+const val STALE_THRESHOLD_MINUTES = 120L
+
+/** The figure's age, only once it is stale. */
+fun staleMoneyAge(asOfEpochMillis: Long, now: Long): String? =
+    if ((now - asOfEpochMillis) / 60_000 < STALE_THRESHOLD_MINUTES) null else "${moneyAge(asOfEpochMillis, now)} ago"

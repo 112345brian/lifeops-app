@@ -133,7 +133,7 @@ fun RoutineCard(
                             textDecoration = TextDecoration.Underline.takeIf { onMove != null })
                     }
                     if (timesPerWindow > 1) {
-                        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             for (back in 6L downTo 0L) {
                                 val day = today.minusDays(back)
                                 val on = day in doneDays

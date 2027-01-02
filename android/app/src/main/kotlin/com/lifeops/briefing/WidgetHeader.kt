@@ -248,7 +248,6 @@ internal fun StaleIndicator(fetchedAtEpochMillis: Long?) {
     )
 }
 
-internal const val STALE_THRESHOLD_MINUTES = 120L
 
 /**
  * Splits [line] into (text, isBold) runs on `**...**` pairs.

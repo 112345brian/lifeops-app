@@ -63,14 +63,15 @@ internal fun GymBar(completed: Int, target: Int, scale: Float) {
             // Straight on the screen, not a dark panel, so not the panel's pale ink.
             style = TextStyle(color = Sign.Muted),
         )
-        if (target in 2..GYM_MAX_ARCS) {
+        val segments = gymSegments(completed, target)
+        if (segments != null) {
             val each = (barWidthDp / target).toInt()
             // Padding rather than spacers: a Glance row holds ten children at most.
             Row(modifier = GlanceModifier.height(6.dp).padding(top = 2.dp)) {
-                repeat(target) {
+                segments.forEach { filled ->
                     Box(modifier = GlanceModifier.width(each.dp).height(6.dp).padding(end = 2.dp)) {
                         Box(modifier = GlanceModifier.fillMaxSize()
-                            .background(if (it < completed) ColorProvider(barColor) else Sign.Board)) {}
+                            .background(if (filled) ColorProvider(barColor) else Sign.Board)) {}
                     }
                 }
             }
@@ -226,7 +227,8 @@ internal fun GymProgressCard(
         fill = fill,
         trackColor = Color(0x33FFFFFF).toArgb(),
         fillColor = gymRingColor(color).toArgb(),
-        segments = target,
+        done = completed,
+        target = target,
     )
     fun text(ink: ColorProvider, sp: Float = textSp) =
         TextStyle(fontWeight = FontWeight.Bold, fontSize = sp.sp, color = ink, textAlign = TextAlign.Center)
@@ -269,21 +271,20 @@ internal fun GymProgressCard(
 internal data class GymArc(val start: Float, val sweep: Float, val filled: Boolean, val whole: Boolean)
 
 private const val GYM_ARC_GAP_DEGREES = 12f
-private const val GYM_MAX_ARCS = 10
 
-/** The ring from the top, clockwise: one arc per session of [segments], or a plain ring past ten. */
-internal fun gymArcs(fill: Float, segments: Int): List<GymArc> {
+/** The ring from the top, clockwise: one arc per session, else a plain ring filled to [fill]. */
+internal fun gymArcs(fill: Float, done: Int, target: Int): List<GymArc> {
     val part = fill.coerceIn(0f, 1f)
-    if (segments !in 2..GYM_MAX_ARCS) {
+    val segments = gymSegments(done, target)
+    if (segments == null) {
         return listOfNotNull(
             GymArc(0f, 360f, filled = false, whole = true),
             GymArc(-90f, 360f * part, filled = true, whole = true).takeIf { part > 0f },
         )
     }
-    val step = 360f / segments
-    val done = (part * segments).roundToInt()
-    return List(segments) {
-        GymArc(-90f + it * step + GYM_ARC_GAP_DEGREES / 2, step - GYM_ARC_GAP_DEGREES, it < done, whole = false)
+    val step = 360f / segments.size
+    return segments.mapIndexed { i, filled ->
+        GymArc(-90f + i * step + GYM_ARC_GAP_DEGREES / 2, step - GYM_ARC_GAP_DEGREES, filled, whole = false)
     }
 }
 
@@ -305,7 +306,7 @@ internal fun gymNeedDescription(color: String): String = when (color) {
  * Image(ImageProvider(bitmap)). Sweeps clockwise from 12 o'clock (-90deg),
  * matching the conventional progress-ring orientation. */
 internal fun renderGymRingBitmap(
-    sizePx: Int, strokeWidthPx: Float, fill: Float, trackColor: Int, fillColor: Int, segments: Int = 1,
+    sizePx: Int, strokeWidthPx: Float, fill: Float, trackColor: Int, fillColor: Int, done: Int = 0, target: Int = 0,
 ): Bitmap {
     val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
@@ -315,7 +316,7 @@ internal fun renderGymRingBitmap(
         style = Paint.Style.STROKE
         strokeWidth = strokeWidthPx
     }
-    for (arc in gymArcs(fill, segments)) {
+    for (arc in gymArcs(fill, done, target)) {
         // A round cap would close the gaps between sessions.
         paint.strokeCap = if (arc.whole) Paint.Cap.ROUND else Paint.Cap.BUTT
         paint.color = if (arc.filled) fillColor else trackColor
@@ -341,7 +342,8 @@ internal fun GymRingIndicator(gymRing: GymRing, scale: Float) {
         fill = gymRing.fill,
         trackColor = GYM_RING_SCREEN_TRACK.toArgb(),
         fillColor = gymRingColor(gymRing.color).toArgb(),
-        segments = gymRing.gymTarget,
+        done = gymRing.gymLast7d,
+        target = gymRing.gymTarget,
     )
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(

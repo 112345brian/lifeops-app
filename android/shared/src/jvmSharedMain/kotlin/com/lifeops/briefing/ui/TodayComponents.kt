@@ -44,7 +44,8 @@ import com.lifeops.briefing.data.AttentionReason
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.NotableEvent
 import com.lifeops.briefing.data.NextTasksState
-import com.lifeops.briefing.moneyAge
+import com.lifeops.briefing.gymSegments
+import com.lifeops.briefing.staleMoneyAge
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -86,6 +87,7 @@ fun TodaySummary(
     briefing: BriefingState,
     nextTasks: NextTasksState,
     loading: Boolean = false,
+    /** Non-null says "Not synced yet"; blank when there is nothing to add to that. */
     notice: String? = null,
     completingTaskId: String? = null,
     onComplete: ((String) -> Unit)? = null,
@@ -495,22 +497,17 @@ private fun MissingRow(source: MissingSource) {
     }
 }
 
-/** A figure older than this says its age; the widgets go stale at the same two hours. */
-private const val MONEY_AGE_SHOWN_MILLIS = 2 * 60 * 60 * 1000L
-
-/** One block per session in the target, so what is left can be counted; none past [MAX_SEGMENTS]. */
+/** One block per session in the target, so what is left can be counted. */
 @Composable
 private fun Segments(done: Int, of: Int) {
-    if (of !in 1..MAX_SEGMENTS) return
+    val segments = gymSegments(done, of) ?: return
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        repeat(of) {
+        segments.forEach { filled ->
             Box(Modifier.weight(1f).height(10.dp)
-                .background(Color.White.copy(alpha = if (it < done) 1f else 0.3f), RoundedCornerShape(3.dp)))
+                .background(Color.White.copy(alpha = if (filled) 1f else 0.3f), RoundedCornerShape(3.dp)))
         }
     }
 }
-
-private const val MAX_SEGMENTS = 10
 
 /** The blue panels for money and gym. */
 @Composable
@@ -525,9 +522,7 @@ private fun Gates(briefing: BriefingState, gymActions: RowActions) {
     ) {
         val half = Modifier.weight(1f).fillMaxHeight()
         if (money != null) {
-            val age = briefing.moneyAsOfEpochMillis
-                ?.takeIf { System.currentTimeMillis() - it >= MONEY_AGE_SHOWN_MILLIS }
-                ?.let { "${moneyAge(it, System.currentTimeMillis())} ago" }
+            val age = briefing.moneyAsOfEpochMillis?.let { staleMoneyAge(it, System.currentTimeMillis()) }
             var categories by remember { mutableStateOf(false) }
             Gate("Left to spend", formatMoney(money), age, half,
                 RowActions(onOpen = { categories = true }.takeIf { briefing.ynabCategoryBalances.isNotEmpty() }))

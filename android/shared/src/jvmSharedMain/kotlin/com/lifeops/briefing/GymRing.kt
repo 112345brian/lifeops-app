@@ -16,3 +16,10 @@ fun gymRingColorName(doneInWindow: Int, target: Int, todayDone: Boolean, skipped
     doneInWindow >= maxOf(0, target - 2) -> "yellow"
     else -> "red"
 }
+
+/** Past this, blocks are too many to count and progress is drawn unbroken. */
+private const val GYM_MAX_SEGMENTS = 10
+
+/** One entry per session in [target], true once done; null where Today and the widgets draw no blocks. */
+fun gymSegments(done: Int, target: Int): List<Boolean>? =
+    if (target in 2..GYM_MAX_SEGMENTS) List(target) { it < done } else null

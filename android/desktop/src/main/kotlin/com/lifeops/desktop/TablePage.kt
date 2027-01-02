@@ -295,7 +295,8 @@ internal fun TablePage(
             }
         }
         val chosen = rows.map { it.task.id }.filter { it in selected }.distinct().size
-        if (chosen > 1) Text("$chosen selected · edits apply to all", style = MaterialTheme.typography.bodySmall)
+        // Always there, so that picking a second row does not push the rows down.
+        Text(if (chosen > 1) "$chosen selected · edits apply to all" else "", style = MaterialTheme.typography.bodySmall)
         Column(
             Modifier.weight(1f).horizontalScroll(across).focusRequester(table).testTag(TABLE_TAG).onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false

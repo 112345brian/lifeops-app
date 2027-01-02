@@ -272,14 +272,18 @@ private fun PreviewTaskRow(task: NextTask, scale: Float) {
     }
 }
 
+/** The ring track on a dark panel, as the widget card draws it. */
+private val PREVIEW_PANEL_TRACK = Color(0x33FFFFFF)
+
 /** The count inside its ring. */
 @Composable
-private fun PreviewRing(count: String, color: Color, scale: Float, fill: Float, segments: Int) {
+private fun PreviewRing(count: String, color: Color, scale: Float, fill: Float, done: Int, target: Int,
+    track: Color = GYM_RING_SCREEN_TRACK) {
     Box(Modifier.size((36 * scale).dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
             val stroke = 4.dp.toPx()
-            for (arc in gymArcs(fill, segments)) {
-                drawArc(if (arc.filled) color else GYM_RING_SCREEN_TRACK, arc.start, arc.sweep, useCenter = false,
+            for (arc in gymArcs(fill, done, target)) {
+                drawArc(if (arc.filled) color else track, arc.start, arc.sweep, useCenter = false,
                     topLeft = Offset(stroke / 2, stroke / 2), size = Size(size.width - stroke, size.height - stroke),
                     style = Stroke(stroke))
             }
@@ -296,7 +300,7 @@ private fun PreviewGym(state: BriefingState, ring: GymRing?, label: String?, sca
         return
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        PreviewRing("${ring.gymLast7d}/${ring.gymTarget}", gymRingColor(ring.color), scale, ring.fill, ring.gymTarget)
+        PreviewRing("${ring.gymLast7d}/${ring.gymTarget}", gymRingColor(ring.color), scale, ring.fill, ring.gymLast7d, ring.gymTarget)
         PreviewText(tileWord(label) ?: gymStatus(ring), WIDGET_MIN_TEXT_SP, scale, PREVIEW_MUTED)
     }
 }
@@ -489,13 +493,14 @@ private fun PreviewCell(cell: ComboCell, content: PreviewCombo, modifier: Modifi
         Column(panel, Arrangement.Center, Alignment.CenterHorizontally) {
             PreviewText("GYM", WIDGET_MIN_TEXT_SP, scale, PREVIEW_PANEL_MUTED)
             if (ring != null) {
-                PreviewRing("${ring.gymLast7d}/${ring.gymTarget}", gymRingColor(ring.color), scale, ring.fill, ring.gymTarget)
+                PreviewRing("${ring.gymLast7d}/${ring.gymTarget}", gymRingColor(ring.color), scale, ring.fill, ring.gymLast7d, ring.gymTarget,
+                    PREVIEW_PANEL_TRACK)
                 PreviewText(tileWord(content.ruleLabels["gym"]) ?: gymStatus(ring), WIDGET_MIN_TEXT_SP, scale,
                     if (ring.color == "yellow" || ring.color == "red") gymAccent(ring.color) else PREVIEW_PANEL_MUTED)
             } else {
                 val target = cell.gymTarget ?: 0
                 PreviewRing("$done/$target", gymFallbackStatPresentation(done ?: 0, target).accent, scale,
-                    if (target > 0) (done ?: 0).toFloat() / target else 0f, target)
+                    if (target > 0) (done ?: 0).toFloat() / target else 0f, done ?: 0, target, PREVIEW_PANEL_TRACK)
             }
         }
         return
