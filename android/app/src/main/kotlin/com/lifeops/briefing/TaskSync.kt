@@ -10,7 +10,6 @@ import com.lifeops.briefing.sync.costOp
 import com.lifeops.briefing.sync.costValues
 import com.lifeops.briefing.data.OwnedTaskRepository
 import com.lifeops.briefing.routines.RoutineLog
-import com.lifeops.briefing.data.everyRoutine
 import android.content.Context
 import android.util.Log
 import androidx.room.withTransaction
@@ -54,6 +53,7 @@ object TaskSync {
         if (remote == null) {
             // Sync switched off keeps its memory, so later edits are stamped when made.
             recordQuietly(context)
+            carryRoutines(context)
             return
         }
         try {
@@ -64,6 +64,8 @@ object TaskSync {
                 boards = boards) {
                 localTasksChanged(context)
             }
+            // Only after a pull: before it, the computer's routine tasks are not known here.
+            carryRoutines(context)
             PhoneCloud.succeeded(context)
             withContext(Dispatchers.IO) { PushToken.share(context, remote) }
         } catch (e: CancellationException) {
@@ -71,6 +73,20 @@ object TaskSync {
         } catch (e: Exception) {
             Log.w("TaskSync", "could not sync tasks", e)
             PhoneCloud.failed(context, e)
+        }
+    }
+
+    /** Never throws: tried again at the next sync. */
+    private suspend fun carryRoutines(context: Context) {
+        try {
+            val changed = withContext(Dispatchers.IO) {
+                mutex.withLock { RoutineCarryOver.run(context, LifeOpsDatabase.getInstance(context), stateFile(context)) }
+            }
+            if (changed) localTasksChanged(context)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("TaskSync", "could not carry routines over", e)
         }
     }
 
@@ -127,7 +143,7 @@ object TaskSync {
         }
     }
 
-    /** True when the sync changed the phone's tasks or routine windows; [onChange] says
+    /** True when the sync changed the phone's tasks; [onChange] says
      * so as soon as it does, which an upload failing afterwards cannot lose. */
     internal suspend fun sync(
         db: LifeOpsDatabase,
@@ -170,17 +186,8 @@ object TaskSync {
         costs: CostFile?, events: EventInbox?, news: NewsFile?, boards: ((HourValue) -> Boolean)?, changed: () -> Unit,
     ): TaskSyncState {
         // Before the cursor is saved, so a crash fetches them again; applying twice does nothing.
-        // Before the windows, so that one set on a new routine finds it.
-        if (applyRoutineDefs(db, fetched.routineDefs, File(stateFile.absoluteFile.parentFile, "routine-defs-applied"))) {
-            changed()
-        }
-        fetched.routineEdits.sortedBy { it.at }.forEach { edit ->
-            // Off ones too: the edit is kept for when it is on again.
-            val routine = db.routineDao().everyRoutine().find { it.id == edit.routine } ?: return@forEach
-            val constraints = edit.applyTo(routine.constraintsJson) ?: return@forEach
-            db.routineDao().upsert(routine.copy(constraintsJson = constraints))
-            changed()
-        }
+        // Applied to the routines' tasks once this pull is in them (see carryRoutines).
+        RoutineCarryOver.queue(stateFile, fetched.routineDefs, fetched.routineEdits)
         // Called with nothing new too, so that waiting requests are tried again.
         if (events?.take(fetched.eventRequests) == true) changed()
         fetched.completionMoves.sortedBy { it.at }.forEach { move ->
