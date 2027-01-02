@@ -40,17 +40,44 @@ import com.lifeops.briefing.ui.MONEY_SOLO_OK_ACCENT
 
 internal val COLOR_WARN = Color(0xFFA8641F)
 
-internal const val TILE_CAPTION_SP = 10f
+internal const val TILE_CAPTION_SP = WIDGET_MIN_TEXT_SP
 
 internal const val BASE_TILE_VALUE_SP = 18f
 
+/** A text size at the user's scale, never under the smallest the widgets draw. */
+internal fun widgetSp(base: Float, scale: Float): Float = maxOf(WIDGET_MIN_TEXT_SP, base * scale)
+
+/** "3h old" when the snapshot is stale and the widget is too small for [StaleIndicator], else null. */
+@Composable
+internal fun staleAge(): String? {
+    val fetchedAt = LocalSnapshotFetchedAt.current ?: return null
+    if (bucketFor(LocalSize.current) != WidgetSizeBucket.SMALL) return null
+    if ((System.currentTimeMillis() - fetchedAt) / 60_000L < STALE_THRESHOLD_MINUTES) return null
+    return "${relativeTime(fetchedAt).removeSuffix(" ago")} old"
+}
+
+/** A label's name, the age [moneyStat] put after it, and whether that age is stale. */
+internal data class AgedLabel(val name: String, val age: String?, val stale: Boolean)
+
+private val LABEL_AGE = Regex(""" · (\d+)([MHD])$""")
+
+/** Splits "YNAB · 3H" so the age gets a line of its own and is never cut off with the name. */
+internal fun agedLabel(label: String): AgedLabel {
+    val match = LABEL_AGE.find(label) ?: return AgedLabel(label, null, false)
+    val (count, unit) = match.destructured
+    val minutes = count.toLong() * when (unit) { "D" -> 24 * 60L; "H" -> 60L; else -> 1L }
+    return AgedLabel(label.substring(0, match.range.first), "$count${unit.lowercase()} old",
+        minutes >= STALE_THRESHOLD_MINUTES)
+}
+
 /** One tile of the full widget's shared row: what it is over its figure, the same shape for
- * money, coursework and sleep so a row of them lines up. Filled by [severity], blue without one.
- * [compact] (no height for two lines) keeps the figure and its [icon]. */
+ * money, coursework and sleep so a row of them lines up. Filled by [severity], panel without one.
+ * A money figure's age shows under it once stale. [compact] (no height for two lines) keeps one
+ * line: the figure, with its word in front when [namedWhenCompact]. */
 @Composable
 internal fun StatTile(
-    icon: String, word: String, value: String, severity: String?, scale: Float,
-    modifier: GlanceModifier = GlanceModifier, compact: Boolean = false,
+    word: String, value: String, severity: String?, scale: Float,
+    modifier: GlanceModifier = GlanceModifier, compact: Boolean = false, namedWhenCompact: Boolean = true,
 ) {
     val bg = when (severity) {
         "risk", "fucked" -> MONEY_TILE_RISK_BG
@@ -58,22 +85,23 @@ internal fun StatTile(
         else -> MONEY_SOLO_BG
     }
     val ink = ColorProvider(Sign.tileInk(severity))
+    val aged = agedLabel(word)
+    val small = TextStyle(fontWeight = FontWeight.Bold, fontSize = widgetSp(TILE_CAPTION_SP, scale).sp, color = ink)
+    val big = TextStyle(fontWeight = FontWeight.Bold, fontSize = widgetSp(BASE_TILE_VALUE_SP, scale).sp, color = ink)
     Column(
         modifier = modifier
-            .cornerRadius(10.dp)
+            .cornerRadius(WIDGET_INNER_RADIUS_DP.dp)
             .background(ColorProvider(bg))
             .padding(horizontal = 4.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (!compact) {
-            Text(text = "$icon $word".trim(), maxLines = 1,
-                style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (TILE_CAPTION_SP * scale).sp, color = ink))
+        if (compact && namedWhenCompact) {
+            Text(text = "${aged.name} $value", maxLines = 1, style = small)
+        } else {
+            if (!compact) Text(text = aged.name, maxLines = 1, style = small)
+            Text(text = value, maxLines = 1, style = big)
+            if (!compact && aged.stale) Text(text = aged.age.orEmpty(), maxLines = 1, style = small)
         }
-        Text(
-            text = if (compact) "$icon $value".trim() else value,
-            maxLines = 1,
-            style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (BASE_TILE_VALUE_SP * scale).sp, color = ink),
-        )
     }
 }
 
@@ -96,45 +124,48 @@ internal fun StatTile(
 internal fun SoloStatCard(
     label: String, value: String, status: String, accent: Color, scale: Float, modifier: GlanceModifier,
     secondary: String? = null,
-    labelSp: Float = 8f,
     valueSp: Float = 22f,
-    statusSp: Float = 9f,
     // 0.dp from ComboGridContent -- rounded corners meeting at a shared
     // edge would leave a see-through gap, so a cell stays flat.
-    cornerRadiusDp: Dp = 14.dp,
-    // Tighter than the default 5.dp in ComboGridContent's combo tiles --
-    // each one is only ~1/3 the width AND a fraction of the height of a
-    // real solo widget, so the same absolute padding used a
-    // disproportionate share of the available vertical room.
-    statusVerticalPaddingDp: Dp = 5.dp,
+    cornerRadiusDp: Dp = WIDGET_OUTER_RADIUS_DP.dp,
     valueLines: Int = 1,
-    /** The room there is, when it may be less than everything needs. The label, then the
-     * second figure, are left out whole to keep the value and its status from being cut. */
+    /** The room there is, when it may be less than everything needs. Items that do not fit
+     * are left out whole to keep the value from being cut. */
     heightDp: Float? = null,
     widthDp: Float? = null,
 ) {
     val fontScale = systemFontScale()
-    fun line(sp: Float) = lineDp(sp * scale, fontScale)
+    fun line(sp: Float) = lineDp(sp, fontScale)
     // Without a cell of its own the card is the whole widget.
     val room = heightDp ?: LocalSize.current.height.value
     val wide = widthDp ?: LocalSize.current.width.value
-    // Words two sizes up where all of it still fits; the small ones where it does not.
-    val roomy = wide >= 80 && room >= line(labelSp + 2) + 3 + valueLines * line(valueSp) +
-        (if (secondary == null) 0 else line(10f)) + line(statusSp + 2) + statusVerticalPaddingDp.value * 2
-    val shownLabelSp = if (roomy) labelSp + 2 else labelSp
-    val shownStatusSp = if (roomy) statusSp + 2 else statusSp
-    val secondarySp = if (roomy) 10f else 8f
-    val under = if (secondary == null) 0 else line(secondarySp)
-    val tight = !roomy && room <
-        line(labelSp) + 3 + line(valueSp) + under + line(statusSp) + statusVerticalPaddingDp.value * 2
+    val aged = agedLabel(label)
+    // A cell of a grid leaves the snapshot's age to the grid.
+    val snapshotAge = if (heightDp == null) staleAge() else null
+    val age = aged.age ?: snapshotAge
+    val stale = if (aged.age != null) aged.stale else snapshotAge != null
+    val valueSize = widgetSp(valueSp, scale)
+    // Words a size up where all of it still fits.
+    val smallLines = 2 + (if (age == null) 0 else 1) + (if (secondary == null) 0 else 1)
+    val roomy = wide >= 80 && room >= smallLines * line(widgetSp(12f, scale)) + valueLines * line(valueSize) + 16
+    val smallSp = widgetSp(if (roomy) 12f else WIDGET_MIN_TEXT_SP, scale)
+    val small = line(smallSp)
+    // Short of room, a second figure needs a smaller first one.
+    val tight = room < small * (if (secondary == null) 2 else 3) + line(valueSize) + 13
+    val shownValueSp = if (tight && secondary != null) widgetSp(14f, scale) else valueSize
+    var spare = room - line(shownValueSp) - 2
+    fun fits(height: Int): Boolean = (spare >= height).also { if (it) spare -= height }
+    // In this order of need: a stale age, the second figure, the label, the status word, a fresh age.
+    val showStale = age != null && stale && fits(small)
+    val showSecondary = secondary != null && fits(small)
+    val showLabel = fits(small)
+    val showWord = status.isNotEmpty() && fits(small + 4)
+    val showAge = showStale || (age != null && !stale && fits(small))
+    val statusPadding = if (showWord && fits(6)) 5.dp else 2.dp
     // Only what needs attention gets a filled bar; all is well is just a word.
     val alert = accent != MONEY_SOLO_OK_ACCENT
-    // Short of room, a second figure needs a smaller first one, and the status keeps its
-    // colour but gives up its word to the label and the figures.
-    val shownValueSp = if (tight && secondary != null) 14f else valueSp
-    val showWord = !tight || (secondary == null && room >= line(labelSp) + line(valueSp) + line(statusSp) + 4)
-    val showLabel = !tight || room >= line(labelSp) + line(shownValueSp) + under + 2
-    val showSecondary = !tight || room >= line(shownValueSp) + under + 2
+    fun text(color: ColorProvider, sp: Float = smallSp) =
+        TextStyle(fontWeight = FontWeight.Bold, fontSize = sp.sp, color = color, textAlign = TextAlign.Center)
     Column(
         modifier = modifier
             .cornerRadius(cornerRadiusDp)
@@ -148,63 +179,39 @@ internal fun SoloStatCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (showLabel) Text(
-                text = label,
-                maxLines = 1,
-                style = TextStyle(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = (shownLabelSp * scale).sp,
-                    color = Sign.PanelMuted,
-                    textAlign = TextAlign.Center,
-                ),
-                modifier = GlanceModifier.fillMaxWidth(),
-            )
+            if (showLabel) Text(text = aged.name, maxLines = 1, style = text(Sign.PanelMuted),
+                modifier = GlanceModifier.fillMaxWidth())
             Text(
                 text = value,
                 maxLines = if (tight) 1 else valueLines,
-                style = TextStyle(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = (shownValueSp * scale).sp,
-                    color = Sign.PanelInk,
-                    textAlign = TextAlign.Center,
-                ),
+                style = text(Sign.PanelInk, shownValueSp),
                 modifier = GlanceModifier.fillMaxWidth().padding(top = if (tight) 0.dp else 2.dp),
             )
-            secondary?.takeIf { showSecondary }?.let {
-                Text(
-                    text = it,
-                    maxLines = 1,
-                    style = TextStyle(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = (secondarySp * scale).sp,
-                        color = Sign.PanelMuted,
-                        textAlign = TextAlign.Center,
-                    ),
-                    modifier = GlanceModifier.fillMaxWidth().padding(top = if (tight) 0.dp else 1.dp),
-                )
-            }
+            if (showSecondary) Text(text = secondary.orEmpty(), maxLines = 1, style = text(Sign.PanelMuted),
+                modifier = GlanceModifier.fillMaxWidth())
+            if (showAge) Text(text = age.orEmpty(), maxLines = 1,
+                style = text(if (stale) Sign.Time else Sign.PanelMuted),
+                modifier = GlanceModifier.fillMaxWidth())
         }
         Spacer(modifier = GlanceModifier.defaultWeight())
-        if (!showWord) {
+        if (showWord) {
+            Box(
+                modifier = GlanceModifier
+                    .fillMaxWidth()
+                    .then(if (alert) GlanceModifier.background(ColorProvider(accent)) else GlanceModifier)
+                    .padding(vertical = statusPadding),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = status,
+                    maxLines = 1,
+                    style = text(ColorProvider(if (alert) Color(0xFF171A20) else accent)),
+                    modifier = GlanceModifier.fillMaxWidth(),
+                )
+            }
+        } else if (alert) {
+            // No room for the word: the colour still says something is wrong.
             Spacer(modifier = GlanceModifier.fillMaxWidth().height(2.dp).background(ColorProvider(accent)))
-        } else Box(
-            modifier = GlanceModifier
-                .fillMaxWidth()
-                .then(if (alert) GlanceModifier.background(ColorProvider(accent)) else GlanceModifier)
-                .padding(vertical = if (tight) 2.dp else statusVerticalPaddingDp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = status,
-                maxLines = 1,
-                style = TextStyle(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = (shownStatusSp * scale).sp,
-                    color = ColorProvider(if (alert) Color(0xFF171A20) else accent),
-                    textAlign = TextAlign.Center,
-                ),
-                modifier = GlanceModifier.fillMaxWidth(),
-            )
         }
     }
 }
@@ -224,16 +231,10 @@ internal fun SoloMoneyTile(stat: SoloStatPresentation, scale: Float, modifier: G
  * the money tile already reads for its own severity, so this can't disagree with
  * the engine that owns it. */
 @Composable
-internal fun SoloCourseworkTile(
-    hours: Double, severity: String?, scale: Float, modifier: GlanceModifier,
-    labelSp: Float = 8f, valueSp: Float = 22f, statusSp: Float = 9f,
-    cornerRadiusDp: Dp = 14.dp, statusVerticalPaddingDp: Dp = 5.dp,
-) {
+internal fun SoloCourseworkTile(hours: Double, severity: String?, scale: Float, modifier: GlanceModifier) {
     val stat = courseworkStatPresentation(hours, severity)
     SoloStatCard(label = stat.label, value = stat.value, status = stat.status,
-        accent = stat.accent, scale = scale, modifier = modifier,
-        labelSp = labelSp, valueSp = valueSp, statusSp = statusSp,
-        cornerRadiusDp = cornerRadiusDp, statusVerticalPaddingDp = statusVerticalPaddingDp)
+        accent = stat.accent, scale = scale, modifier = modifier)
 }
 
 /** Standalone "LifeOps Sleep" preset -- see [SoloCourseworkTile]'s
@@ -281,8 +282,8 @@ internal fun SoloableTileRow(
 /** A widget with nothing to show yet says so instead of being a blank rectangle. */
 @Composable
 internal fun NoDataTile(label: String, scale: Float) {
-    SoloStatCard(label = label, value = "\u2013", status = "NO DATA", accent = MONEY_SOLO_OK_ACCENT,
-        scale = scale, modifier = GlanceModifier.fillMaxSize())
+    SoloStatCard(label = label, value = "No data", status = "OPEN APP", accent = MONEY_SOLO_OK_ACCENT,
+        scale = scale, modifier = GlanceModifier.fillMaxSize(), valueSp = 14f)
 }
 
 /** Renders a contiguous run of gym-ring/money/coursework as one shared row
@@ -354,7 +355,7 @@ internal fun TileRow(
                     if (expand) {
                         SoloMoneyTile(stat, scale, tap)
                     } else {
-                        StatTile("", stat.label, stat.value, moneySeverity, scale, tap, compact)
+                        StatTile(stat.label, stat.value, moneySeverity, scale, tap, compact, namedWhenCompact = false)
                     }
                     true
                 } else false
@@ -363,7 +364,7 @@ internal fun TileRow(
                     if (expand) {
                         SoloCourseworkTile(state.courseworkHoursNext7d!!, courseworkSeverity, scale, modifier = tileWidth)
                     } else {
-                        StatTile("📚", "CLASS", "${state.courseworkHoursNext7d}h", courseworkSeverity, scale,
+                        StatTile("CLASS", formatHours(state.courseworkHoursNext7d!!), courseworkSeverity, scale,
                             tileWidth, compact)
                     }
                     true
@@ -373,7 +374,7 @@ internal fun TileRow(
                     if (expand) {
                         SoloSleepTile(state.sleepMinutes!!, scale, modifier = tileWidth)
                     } else {
-                        StatTile("😴", "SLEEP", formatSleepDuration(state.sleepMinutes!!), sleepSev, scale,
+                        StatTile("SLEEP", formatSleepDuration(state.sleepMinutes!!), sleepSev, scale,
                             tileWidth, compact)
                     }
                     true

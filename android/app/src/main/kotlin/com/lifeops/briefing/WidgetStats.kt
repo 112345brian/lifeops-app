@@ -12,6 +12,7 @@ import com.lifeops.briefing.ui.gymAccent
 import com.lifeops.briefing.ui.MONEY_SOLO_OK_ACCENT
 import com.lifeops.briefing.ui.MONEY_SOLO_WATCH_ACCENT
 import com.lifeops.briefing.ui.MONEY_SOLO_RISK_ACCENT
+import kotlin.math.roundToLong
 
 // The words, figures and colours of the single-stat tiles.
 
@@ -22,7 +23,7 @@ internal val MONEY_SOLO_BG = Sign.PanelColor
 
 // One opaque background behind the whole combo grid.
 internal val COMBO_BG = MONEY_SOLO_BG
-internal val COMBO_OUTER_RADIUS = 22.dp
+internal val COMBO_OUTER_RADIUS = WIDGET_OUTER_RADIUS_DP.dp
 internal val COMBO_DIVIDER_COLOR = Color(0x33FFFFFF)
 
 // The events cell is a dense agenda list, so it has its own smaller sizes.
@@ -33,14 +34,20 @@ internal fun courseworkStatPresentation(hours: Double, severity: String?): SoloS
     val status = when (severity) {
         "risk", "fucked" -> "HEAVY"
         "watch" -> "WATCH"
-        else -> "LOAD"
+        else -> ""
     }
     val accent = when (severity) {
         "risk", "fucked" -> MONEY_SOLO_RISK_ACCENT
         "watch" -> MONEY_SOLO_WATCH_ACCENT
         else -> MONEY_SOLO_OK_ACCENT
     }
-    return SoloStatPresentation("COURSEWORK", "${hours}h", status, accent)
+    return SoloStatPresentation("COURSEWORK", formatHours(hours), status, accent)
+}
+
+/** "4h" / "6.5h": one decimal at most, and none when it says nothing. */
+internal fun formatHours(hours: Double): String {
+    val tenths = (hours * 10).roundToLong()
+    return if (tenths % 10 == 0L) "${tenths / 10}h" else "${tenths / 10.0}h"
 }
 
 // Mirrors lifeops/config.py's SLEEP_OK_MIN ("min minutes of real sleep to
@@ -51,7 +58,7 @@ internal fun sleepSeverity(minutes: Int): String = if (minutes < SLEEP_OK_MIN) "
 
 internal fun sleepStatPresentation(minutes: Int): SoloStatPresentation {
     val severity = sleepSeverity(minutes)
-    val status = if (severity == "watch") "LOW" else "SLEEP"
+    val status = if (severity == "watch") "LOW" else ""
     val accent = if (severity == "watch") MONEY_SOLO_WATCH_ACCENT else MONEY_SOLO_OK_ACCENT
     return SoloStatPresentation("SLEEP", formatSleepDuration(minutes), status, accent)
 }
@@ -69,7 +76,7 @@ internal fun gymStatPresentation(gymRing: GymRing, label: String? = null): SoloS
         gymAccent(gymRing.color))
 }
 
-private fun gymStatus(gymRing: GymRing): String = when {
+internal fun gymStatus(gymRing: GymRing): String = when {
     gymRing.todayDone -> "DONE"
     gymRing.color == GYM_SKIPPED -> "SKIPPED"
     gymRing.color == "yellow" -> "TODAY"
@@ -110,11 +117,11 @@ internal fun socialItems(
     state: BriefingState, ruleLabels: Map<String, String>, cadence: SocialCadence,
 ): List<SocialItem> = listOfNotNull(
     state.partnerDaysSince?.let {
-        SocialItem("💜", "PARTNER", SocialMetric(it, state.partnerDaysUntil, cadence.partner),
+        SocialItem("", "PARTNER", SocialMetric(it, state.partnerDaysUntil, cadence.partner),
             tileWord(ruleLabels["partner"]))
     },
     state.friendDaysSince?.let {
-        SocialItem("👥", "FRIENDS", SocialMetric(it, state.friendDaysUntil, cadence.friends),
+        SocialItem("", "FRIENDS", SocialMetric(it, state.friendDaysUntil, cadence.friends),
             tileWord(ruleLabels["friends"]))
     },
 )
@@ -130,26 +137,18 @@ internal fun socialFocusItem(items: List<SocialItem>): SocialItem? {
 
 internal fun socialStatPresentation(items: List<SocialItem>, compact: Boolean): SoloStatPresentation? {
     if (items.isEmpty()) return null
-    if (compact || items.size == 1) return socialFocusItem(items)?.let(::socialStatPresentation)
-    val first = items[0]
-    val second = items[1]
-    val focus = socialFocusItem(items) ?: first
-    val planned = focus.metric.daysUntil != null
-    val accent = if (focus.metric.overdue) MONEY_SOLO_WATCH_ACCENT else MONEY_SOLO_OK_ACCENT
-    return SoloStatPresentation(
-        label = "SOCIAL",
-        value = socialCompactValue(first),
-        status = focus.word ?: if (planned) "NEXT" else "AGO",
-        accent = accent,
-        secondary = socialCompactValue(second),
-    )
+    val focus = socialFocusItem(items) ?: return null
+    val stat = socialStatPresentation(focus)
+    if (compact) return stat
+    // One figure leads, as on every other tile; the other relationship goes under it.
+    return stat.copy(secondary = items.firstOrNull { it !== focus }?.let(::socialOtherLine))
 }
 
-private fun socialCompactValue(item: SocialItem): String {
-    val metric = item.metric
-    val days = metric.daysUntil ?: metric.daysSince
-    val suffix = if (metric.daysUntil != null) "next" else "ago"
-    return "${item.label.take(1)} ${days}d $suffix"
+/** "Friends 3d next" / "Partner 8d ago". */
+private fun socialOtherLine(item: SocialItem): String {
+    val name = item.label.lowercase().replaceFirstChar { it.uppercase() }
+    val until = item.metric.daysUntil
+    return if (until != null) "$name ${until}d next" else "$name ${item.metric.daysSince}d ago"
 }
 
 internal fun socialStatPresentation(item: SocialItem): SoloStatPresentation {
