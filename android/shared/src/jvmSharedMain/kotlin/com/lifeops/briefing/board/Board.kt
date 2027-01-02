@@ -50,8 +50,10 @@ data class Scene(
     companion object {
         fun fromJson(json: JSONObject) = Scene(
             name = json.optString("name", "Scene"),
-            condition = json.optJSONObject("when")?.let(Condition::fromJson),
-            blocks = (json.optJSONArray("blocks") ?: JSONArray()).objects().map(Block::fromJson),
+            // A condition of the wrong type is an error: dropped, the scene would show always.
+            condition = if (json.isNull("when")) null else Condition.fromJson(json.getJSONObject("when")),
+            blocks = (if (json.isNull("blocks")) JSONArray() else json.getJSONArray("blocks"))
+                .objects().map(Block::fromJson),
             enabled = json.optBoolean("enabled", true),
         )
     }
@@ -134,7 +136,7 @@ data class Block(val content: Content, val title: String = "", val showIf: Condi
                            val minutes: Int = 0) : Content
         data class Calendar(val hours: Int = 24, val count: Int = 3) : Content
         data class Tasks(val filter: TaskFilter = TaskFilter.TODAY, val count: Int = 5, val contains: String = "") : Content
-        data class Habits(val dueOnly: Boolean = true, val count: Int = 5) : Content
+        data class Habits(val dueOnly: Boolean = true, val count: Int = 5, val contains: String = "") : Content
         /** RSS or Atom feeds. */
         data class News(val feeds: List<String>, val count: Int = 3) : Content
         /** `{time}`, `{date}`, `{day}`, `{temp}`, `{condition}` are filled in. */
@@ -155,6 +157,7 @@ data class Block(val content: Content, val title: String = "", val showIf: Condi
             is Content.Tasks -> json.put("type", "tasks").put("which", c.filter.name.lowercase())
                 .put("count", c.count).put("contains", c.contains)
             is Content.Habits -> json.put("type", "habits").put("dueOnly", c.dueOnly).put("count", c.count)
+                .put("contains", c.contains)
             is Content.News -> json.put("type", "news").put("feeds", JSONArray(c.feeds)).put("count", c.count)
             is Content.Text -> json.put("type", "text").put("text", c.text)
             is Content.Pushed -> json.put("type", "pushed").put("key", c.key)
@@ -169,27 +172,33 @@ data class Block(val content: Content, val title: String = "", val showIf: Condi
             val content = when (val type = json.getString("type")) {
                 "weather" -> Content.Weather
                 "commute" -> Content.Commute(
-                    json.optString("from", HERE).ifBlank { HERE }, json.getString("to"),
+                    here(json.optString("from", HERE).ifBlank { HERE }), here(json.getString("to")),
                     TravelMode.entries.find { it.name.equals(json.optString("mode", "car"), true) }
                         ?: throw IllegalArgumentException("Unknown travel mode \"${json.optString("mode")}\""),
                     json.optInt("minutes", 0).coerceAtLeast(0),
                 )
                 "calendar" -> Content.Calendar(json.optInt("hours", 24).coerceIn(1, 24 * 14), count(3))
                 "tasks" -> Content.Tasks(filter(json.optString("which", "today")), count(5), json.optString("contains"))
-                "habits" -> Content.Habits(json.optBoolean("dueOnly", true), count(5))
+                "habits" -> Content.Habits(json.optBoolean("dueOnly", true), count(5), json.optString("contains"))
                 "news" -> Content.News(json.getJSONArray("feeds").strings().filter { it.isNotBlank() }, count(3))
                 "text" -> Content.Text(json.optString("text"))
                 "pushed" -> Content.Pushed(json.optString("key"))
                 "script" -> Content.Script(json.getString("code"))
                 else -> throw IllegalArgumentException("Unknown block \"$type\"")
             }
-            Block(content, json.optString("title"), json.optJSONObject("showIf")?.let(Condition::fromJson))
+            Block(
+                content,
+                if (json.isNull("title")) "" else json.optString("title"),
+                if (json.isNull("showIf")) null else Condition.fromJson(json.getJSONObject("showIf")),
+            )
         }
     }
 }
 
 /** The [Block.Content.Commute] end meaning the phone's current position. */
 const val HERE = "here"
+
+private fun here(place: String) = if (place.equals(HERE, ignoreCase = true)) HERE else place
 
 private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
 

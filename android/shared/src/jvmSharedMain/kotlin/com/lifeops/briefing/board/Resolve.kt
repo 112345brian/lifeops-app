@@ -14,7 +14,13 @@ import org.json.JSONObject
 data class BoardEvent(val title: String, val start: LocalDateTime, val end: LocalDateTime? = null)
 
 /** [start] is when the planner put it, [due] its deadline. */
-data class BoardTask(val title: String, val due: LocalDateTime? = null, val start: LocalDateTime? = null)
+data class BoardTask(
+    val title: String,
+    val due: LocalDateTime? = null,
+    val start: LocalDateTime? = null,
+    /** Higher matters more. */
+    val priority: Int = 0,
+)
 
 data class BoardHabit(val title: String, val due: Boolean, val doneToday: Boolean, val note: String = "")
 
@@ -101,17 +107,61 @@ class BoardResolver(private val runtime: ScriptRuntime = JavaScriptRuntime()) {
                 }
             } else listOfNotNull(card(block, run, fetched))
         }
-        return BoardView(scenes.map { it.name }, cards, run.errors.distinct())
+        return BoardView(
+            scenes.map { it.name },
+            withNext(cards, moment).take(MAX_CARDS).map(::cut),
+            run.errors.distinct().take(MAX_ERRORS).map { it.take(MAX_TEXT) },
+        )
     }
 
-    private suspend fun holds(condition: Condition?, run: Run): Boolean {
+    /**
+     * Every widget shows an upcoming event and an upcoming task. Whichever the first two cards do
+     * not already cover goes in a "Next" card: after the card that covers the other, else first.
+     */
+    private fun withNext(cards: List<Card>, moment: Moment): List<Card> {
+        val now = moment.now
+        val top = cards.take(2).map { it.kind }
+        val event = if ("calendar" in top) null else moment.events
+            .filter { (it.end ?: it.start.plusHours(1)) > now }
+            .minByOrNull { it.start }
+            ?.let { "${whenLabel(it.start, now.toLocalDate())}  ${it.title}" }
+        val task = if ("tasks" in top) null else moment.tasks
+            .sortedWith(
+                compareBy<BoardTask> { !(it.due != null && it.due < now) }
+                    .thenByDescending { it.priority }
+                    .thenBy { it.start ?: it.due ?: LocalDateTime.MAX },
+            )
+            .firstOrNull()
+            ?.let { next ->
+                val at = next.start ?: next.due
+                if (at == null) next.title else "${whenLabel(at, now.toLocalDate())}  ${next.title}"
+            }
+        val lines = listOfNotNull(event, task)
+        if (lines.isEmpty()) return cards
+        val after = if (cards.firstOrNull()?.kind.let { it == "calendar" || it == "tasks" }) 1 else 0
+        return cards.take(after) + Card("next", "Next", lines = lines) + cards.drop(after)
+    }
+
+    // The widget goes to the launcher in one transaction with a size limit.
+    private fun cut(card: Card) = card.copy(
+        title = card.title.take(MAX_TEXT),
+        headline = card.headline?.take(MAX_TEXT),
+        lines = card.lines.take(MAX_LINES).map { it.take(MAX_TEXT) },
+    )
+
+    /** [day] is the day asked about: yesterday, in the small hours of a stretch that began then. */
+    private suspend fun holds(
+        condition: Condition?,
+        run: Run,
+        day: LocalDate = run.moment.now.toLocalDate(),
+    ): Boolean {
         val moment = run.moment
         val now = moment.now
         return when (condition) {
             null -> true
             is Condition.Time -> inside(now.toLocalTime(), condition.from, condition.to)
-            is Condition.Days -> now.dayOfWeek in condition.days
-            is Condition.Dates -> now.toLocalDate() in condition.from..condition.to
+            is Condition.Days -> day.dayOfWeek in condition.days
+            is Condition.Dates -> day in condition.from..condition.to
             is Condition.Near -> {
                 val place = moment.place(condition.place)
                 if (place == null) run.errors += "No place called \"${condition.place}\""
@@ -138,15 +188,19 @@ class BoardResolver(private val runtime: ScriptRuntime = JavaScriptRuntime()) {
             // A loop, not all {}: each part may suspend.
             is Condition.All -> {
                 var result = true
-                for (part in condition.of) if (!holds(part, run)) { result = false; break }
+                // "fri 22-2" is Friday night: after midnight the days and dates are still Friday's.
+                val began = if (condition.of.any { pastMidnight(it, now.toLocalTime()) }) {
+                    now.toLocalDate().minusDays(1)
+                } else day
+                for (part in condition.of) if (!holds(part, run, began)) { result = false; break }
                 result
             }
             is Condition.Any -> {
                 var result = false
-                for (part in condition.of) if (holds(part, run)) { result = true; break }
+                for (part in condition.of) if (holds(part, run, day)) { result = true; break }
                 result
             }
-            is Condition.Not -> !holds(condition.of, run)
+            is Condition.Not -> !holds(condition.of, run, day)
         }
     }
 
@@ -209,7 +263,10 @@ class BoardResolver(private val runtime: ScriptRuntime = JavaScriptRuntime()) {
             }
 
             is Block.Content.Habits -> {
-                val lines = moment.habits.filter { !c.dueOnly || (it.due && !it.doneToday) }.take(c.count)
+                val lines = moment.habits
+                    .filter { !c.dueOnly || (it.due && !it.doneToday) }
+                    .filter { it.title.contains(c.contains, ignoreCase = true) }
+                    .take(c.count)
                     .map { h -> (if (h.doneToday) "✓ " else "○ ") + h.title + h.note.let { if (it.isBlank()) "" else " · $it" } }
                 list("habits", "Habits", lines, "All caught up")
             }
@@ -240,11 +297,11 @@ class BoardResolver(private val runtime: ScriptRuntime = JavaScriptRuntime()) {
                 null, JSONObject.NULL, false -> null
                 is JSONObject -> Card(
                     "script",
-                    block.title.ifBlank { value.optString("title") },
-                    value.optString("headline").ifBlank { null },
-                    value.optJSONArray("lines")?.let { a -> (0 until a.length()).map { a.get(it).toString() } }.orEmpty(),
+                    block.title.ifBlank { if (value.isNull("title")) "" else value.optString("title") },
+                    if (value.isNull("headline")) null else value.optString("headline").ifBlank { null },
+                    value.optJSONArray("lines")?.let(::said).orEmpty(),
                 )
-                is JSONArray -> card("script", "", lines = (0 until value.length()).map { value.get(it).toString() })
+                is JSONArray -> card("script", "", lines = said(value))
                 else -> card("script", "", lines = value.toString().lines())
             }
         }
@@ -301,11 +358,26 @@ class BoardResolver(private val runtime: ScriptRuntime = JavaScriptRuntime()) {
             .toString()
     }
 
+    private fun said(values: JSONArray): List<String> = (0 until values.length())
+        .mapNotNull { values.opt(it)?.takeIf { value -> value != JSONObject.NULL }?.toString() }
+
     private fun truthy(value: Any?): Boolean = when (value) {
         null, JSONObject.NULL, false, "" -> false
         is Number -> value.toDouble() != 0.0
         else -> true
     }
+}
+
+private const val MAX_CARDS = 20
+private const val MAX_LINES = 20
+private const val MAX_ERRORS = 5
+private const val MAX_TEXT = 500
+
+/** Whether [now] is in the part of a stretch of hours that falls after its midnight. */
+private fun pastMidnight(condition: Condition, now: LocalTime): Boolean = when (condition) {
+    is Condition.Time -> condition.from > condition.to && now < condition.to
+    is Condition.Any -> condition.of.any { pastMidnight(it, now) }
+    else -> false
 }
 
 private fun inside(now: LocalTime, from: LocalTime, to: LocalTime): Boolean = when {

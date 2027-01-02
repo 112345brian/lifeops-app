@@ -21,8 +21,32 @@ object BoardStore {
     private fun prefs(context: Context) = context.getSharedPreferences("lifeops_boards", Context.MODE_PRIVATE)
     private fun private(context: Context) = context.getSharedPreferences("lifeops_board_private", Context.MODE_PRIVATE)
 
-    /** The saved boards, or the example one while none was saved. A damaged entry is skipped, not erased. */
-    fun boards(context: Context): List<Board> {
+    private fun synced(context: Context): List<Board> = prefs(context).getString("synced_yaml", null)
+        ?.let { runCatching { readBoards(it) }.getOrNull() }.orEmpty()
+
+    /** Whether the boards are the computer's, and so not edited here. */
+    fun isSynced(context: Context): Boolean = synced(context).isNotEmpty()
+
+    /**
+     * The computer's widgets.yaml, made at [at]; blank when it has none any more. True when it
+     * was taken. The phone's own boards are kept for then.
+     */
+    fun takeSynced(context: Context, yaml: String, at: Long): Boolean {
+        if (at <= prefs(context).getLong("synced_at", 0)) return false
+        // From a newer version of the app, perhaps: the last good one stays.
+        if (yaml.isNotEmpty() && runCatching { readBoards(yaml) }.isFailure) return false
+        prefs(context).edit().putString("synced_yaml", yaml).putLong("synced_at", at).commit()
+        changed()
+        return true
+    }
+
+    /**
+     * The computer's boards if it sends any, else the ones saved here, or the example one while
+     * there are none. A damaged entry is skipped, not erased.
+     */
+    fun boards(context: Context): List<Board> = synced(context).ifEmpty { local(context) }
+
+    private fun local(context: Context): List<Board> {
         val saved = prefs(context).getString("boards", null) ?: return listOf(exampleBoard())
         val boards = try {
             JSONArray(saved).let { a ->
@@ -41,15 +65,35 @@ object BoardStore {
     fun board(context: Context, id: String?): Board = boards(context).let { all -> all.find { it.id == id } ?: all.first() }
 
     fun save(context: Context, board: Board) {
-        val all = boards(context)
-        val next = if (all.any { it.id == board.id }) all.map { if (it.id == board.id) board else it } else all + board
+        val all = stored(context)
+        val next = if (all.any { idOf(it) == board.id }) {
+            all.map { if (idOf(it) == board.id) board.toJson() else it }
+        } else {
+            all + board.toJson()
+        }
         write(context, next)
     }
 
-    fun delete(context: Context, id: String) = write(context, boards(context).filterNot { it.id == id })
+    fun delete(context: Context, id: String) = write(context, stored(context).filterNot { idOf(it) == id })
 
-    private fun write(context: Context, boards: List<Board>) {
-        prefs(context).edit().putString("boards", JSONArray(boards.map { it.toJson() }).toString()).apply()
+    /** Every saved entry as it is, so that writing keeps the ones this version cannot read. */
+    private fun stored(context: Context): List<Any> {
+        val saved = prefs(context).getString("boards", null)
+        if (saved != null) {
+            try {
+                return JSONArray(saved).let { a -> (0 until a.length()).map { a.get(it) } }
+            } catch (e: org.json.JSONException) {
+                // Kept aside before it is written over.
+                prefs(context).edit().putString("boards_unreadable", saved).apply()
+            }
+        }
+        return listOf(exampleBoard().toJson())
+    }
+
+    private fun idOf(entry: Any): String? = (entry as? JSONObject)?.optString("id")
+
+    private fun write(context: Context, entries: List<Any>) {
+        prefs(context).edit().putString("boards", JSONArray(entries).toString()).apply()
         changed()
     }
 
@@ -60,7 +104,7 @@ object BoardStore {
 
     fun places(context: Context): List<Place> = runCatching {
         JSONArray(private(context).getString("places", "[]")).let { a ->
-            (0 until a.length()).map { Place.fromJson(a.getJSONObject(it)) }
+            (0 until a.length()).mapNotNull { runCatching { Place.fromJson(a.getJSONObject(it)) }.getOrNull() }
         }
     }.getOrDefault(emptyList())
 

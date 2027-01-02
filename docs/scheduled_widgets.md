@@ -34,6 +34,40 @@ The editor covers flat conditions; deeper nesting is written with "Edit as JSON"
 ]}
 ```
 
+## Writing it on the computer
+
+In the desktop app, Settings > Phone widgets > Edit file opens `widgets.yaml` (in
+`%APPDATA%\LifeOps\tasks`). It holds a list of boards with the keys of the JSON above:
+
+```yaml
+boards:
+  - name: My day
+    scenes:
+      - name: Morning
+        when: {type: time, from: "05:00", to: "11:00"}
+        blocks:
+          - {type: weather}
+          - {type: calendar, hours: 12}
+      - name: The rest
+        blocks:
+          - {type: tasks}
+```
+
+- It is sent at the next sync, and only with an encrypted sync key.
+- A file with a mistake, including a key nothing reads, is not sent; the settings page says what
+  is wrong and the phone keeps what it had.
+- While the file has boards, the phone shows them and does not edit them. Empty the file to go
+  back to the boards made on the phone.
+- Places and travel-time keys are still set on the phone.
+
+Hours that cross midnight keep the day they began on: Friday with 22:00 to 02:00 is Friday night.
+
+## The "Next" card
+
+Every board shows an upcoming event and an upcoming task. When a scene's first two cards do not
+include `calendar` or `tasks`, a "Next" card adds what is missing: the next event, and the task
+that matters most (overdue, then priority, then time).
+
 ## Scripts
 
 A `script` condition or block is JavaScript defining `function show(input)`. It runs in the

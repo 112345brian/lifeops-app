@@ -68,7 +68,7 @@ object BoardData {
             fun start(text: String?) = text?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
             val mine = owned.map { it.id }.toSet()
             owned.filterNot { it.completed }.map {
-                BoardTask(it.title, it.deadlineEpochMillis?.let(::local), start(placed[it.id]))
+                BoardTask(it.title, it.deadlineEpochMillis?.let(::local), start(placed[it.id]), it.priority)
             } + synced.tasks.filterNot { it.id in mine }.map { BoardTask(it.title, start = start(it.start)) }
         }.orEmpty()
         val habits = part("habits") {
@@ -126,14 +126,19 @@ object BoardData {
         val errors = cache.optJSONObject("errors") ?: JSONObject()
         val muted = DailyBriefingStore.settings(context).muted
         return Fetched(
+            // A damaged entry is left out; the next fetch writes it again.
             commutes = commutes.keys().asSequence().mapNotNull { key ->
-                val c = commutes.getJSONObject(key)
-                if (now - c.getLong("at") > COMMUTE_SHOWN_MS) return@mapNotNull null
-                key to CommuteReading(c.getInt("minutes"), c.intOrNull("delay"), c.intOrNull("meters"))
+                runCatching {
+                    val c = commutes.getJSONObject(key)
+                    if (now - c.getLong("at") > COMMUTE_SHOWN_MS) null
+                    else key to CommuteReading(c.getInt("minutes"), c.intOrNull("delay"), c.intOrNull("meters"))
+                }.getOrNull()
             }.toMap(),
-            news = news.keys().asSequence()
-                .associateWith { unmutedTitles(news.getJSONObject(it).getJSONArray("titles").strings(), muted) },
-            errors = errors.keys().asSequence().associateWith { errors.getString(it) },
+            news = news.keys().asSequence().mapNotNull { key ->
+                runCatching { key to unmutedTitles(news.getJSONObject(key).getJSONArray("titles").strings(), muted) }
+                    .getOrNull()
+            }.toMap(),
+            errors = errors.keys().asSequence().associateWith { errors.optString(it) },
         )
     }
 
@@ -154,7 +159,7 @@ object BoardData {
         val places = BoardStore.places(context)
         val here = lastLocation(context)
 
-        fun stale(entry: JSONObject?, after: Long) = force || entry == null || now - entry.getLong("at") >= after
+        fun stale(entry: JSONObject?, after: Long) = force || entry == null || now - entry.optLong("at") >= after
 
         fun attempt(key: String, what: () -> Unit) {
             try {

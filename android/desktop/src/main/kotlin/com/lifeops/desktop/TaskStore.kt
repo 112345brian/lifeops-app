@@ -3,7 +3,10 @@ package com.lifeops.desktop
 import com.lifeops.briefing.availability.partLinks
 import com.lifeops.briefing.tasks.stamped
 import com.lifeops.briefing.daily.NewsFile
+import com.lifeops.briefing.board.readBoards
 import com.lifeops.briefing.daily.syncNews
+import com.lifeops.briefing.sync.boardsOp
+import com.lifeops.briefing.sync.boardsValue
 import com.lifeops.briefing.tasks.splitSteps
 import com.lifeops.briefing.tasks.withPart
 import com.lifeops.briefing.tags.PRIORITY_AUTO
@@ -58,6 +61,7 @@ import com.lifeops.briefing.ui.scheduledSpans
 import com.lifeops.briefing.sync.Ask
 import com.lifeops.briefing.sync.OpsRemote
 import com.lifeops.briefing.sync.SyncTask
+import com.lifeops.briefing.sync.TaskOp
 import com.lifeops.briefing.sync.TaskSyncState
 import com.lifeops.briefing.sync.changes
 import com.lifeops.briefing.sync.hourOp
@@ -101,6 +105,9 @@ data class TaskList(
  * the two processes from overwriting each other's changes. Nothing here reaches
  * FlowSavvy.
  */
+/** The scheduled widgets' file, beside the tasks; edited by hand. */
+internal const val WIDGETS_FILE = "widgets.yaml"
+
 class TaskStore(
     private val stateDir: File = defaultStateDir(),
     private val now: () -> Long = System::currentTimeMillis,
@@ -162,6 +169,7 @@ class TaskStore(
                     state = state.merge(synced.ops)
                     synced.settings
                 }
+                widgetsOp(state)?.let { state = state.merge(listOf(it)) }
                 state.save(stateFile)
                 state.unsent(remote.id)
             }
@@ -169,6 +177,23 @@ class TaskStore(
             unsent
         }, sent = { ops -> locked { TaskSyncState.load(stateFile).sent(remote.id, ops).save(stateFile) } },
             reread = stored.reread)
+    }
+
+    /** widgets.yaml when it has changed and reads; a file with a mistake leaves the phone as it was. */
+    internal fun widgetsOp(state: TaskSyncState): TaskOp? {
+        val file = File(stateDir, WIDGETS_FILE)
+        if (!file.isFile) return null
+        val sent = boardsValue(state.log)
+        val value = try {
+            val text = file.readText()
+            if (readBoards(text).isEmpty()) "" else text
+        } catch (e: IllegalArgumentException) {
+            return null
+        } catch (e: IOException) {
+            return null
+        }
+        if (value == (sent?.value ?: "")) return null
+        return boardsOp(state.device, maxOf(now(), (sent?.at ?: 0) + 1), value)
     }
 
     /**

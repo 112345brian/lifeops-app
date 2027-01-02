@@ -274,6 +274,7 @@ internal fun BlockFields(block: Block, places: List<String>, onChange: (Block) -
                 Text("Only those still due")
             }
             IntField("How many", c.count, { set(c.copy(count = it.coerceIn(1, 20))) })
+            StringField("Title contains", c.contains, { set(c.copy(contains = it)) })
         }
         is Block.Content.News -> Column {
             ParsedField("RSS or Atom feed addresses, one a line", c.feeds, { it.joinToString("\n") },
