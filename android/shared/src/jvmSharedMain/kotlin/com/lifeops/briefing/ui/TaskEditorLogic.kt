@@ -67,8 +67,13 @@ private fun interval(rule: Recurrence): String {
 fun notBeforeLabel(rule: Recurrence): String =
     if (rule.every == 1) "Not before 1 ${interval(rule)} has passed" else "Not before ${interval(rule)} have passed"
 
+/** "4 times in 7 days". */
+fun timesSentence(rule: Recurrence): String =
+    "${rule.times} times in ${rule.every} ${if (rule.every == 1) "day" else "days"}"
+
 /** The after-done rule in words. Without a due date nothing starts before its day. */
 fun habitSentence(rule: Recurrence, start: NextStart, dated: Boolean): String {
+    if (rule.times > 1) return timesSentence(rule) + ", one counted a day"
     val every = "Every ${interval(rule)} after I finish"
     return when {
         !dated || start == NextStart.NOT_BEFORE -> "$every, not before then"

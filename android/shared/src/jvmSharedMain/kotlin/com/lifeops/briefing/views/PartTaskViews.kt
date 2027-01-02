@@ -1,6 +1,6 @@
 package com.lifeops.briefing.views
 
-import com.lifeops.briefing.data.Recurrence
+import com.lifeops.briefing.data.isRepeating
 import com.lifeops.briefing.isDone
 import com.lifeops.briefing.items
 import com.lifeops.briefing.scheduling.Prefer
@@ -87,7 +87,7 @@ class PartTaskViews(private val rules: PartRules, private val prefer: Prefer = P
                 (filter.priorities.isEmpty() || listGroup(task.priority) in filter.priorities) &&
                 asked(filter.hasDue) { task.deadlineEpochMillis != null } &&
                 asked(filter.noOwnWork) { task.noOwnWork } &&
-                asked(filter.repeats) { Recurrence.parse(task.recurrenceJson) != null } &&
+                asked(filter.repeats) { task.isRepeating } &&
                 // What it was set to wait for, met or not: a milestone stays one when it is ready.
                 asked(filter.waits) {
                     !task.waitingOn.isNullOrBlank() || task.linkIds.any { it in ids }

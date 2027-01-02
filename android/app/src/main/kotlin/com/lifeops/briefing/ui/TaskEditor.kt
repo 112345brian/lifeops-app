@@ -679,6 +679,7 @@ private fun RepeatSection(
         }
         repeat?.takeIf { !it.weekdays }?.let { rule ->
             EveryStepper(rule.every, rule.unit.name.lowercase()) { onPick(rule.copy(every = it)) }
+            if (rule.unit == Recurrence.Unit.DAY) TimesStepper(rule.times) { onPick(rule.timesPer(it)) }
         }
         repeat?.takeIf { it.unit == Recurrence.Unit.MONTH }?.let { rule -> deadline?.toLocalDate()?.let { date ->
             Choices(monthPatterns(date), Triple(rule.days, rule.positions, rule.monthDays)) { (days, positions, monthDays) ->
@@ -865,9 +866,10 @@ fun repeatLabel(recurrenceJson: String?): String? = Recurrence.parse(recurrenceJ
     val dates = it.monthDays.sorted().joinToString(", ") { day -> if (day < 0) "${ordinal(day)} day" else "$day" }
     val months = it.months.sorted().joinToString(", ") { month -> Month.of(month).getDisplayName(TextStyle.SHORT, Locale.US) }
     val on = listOf(which, days, dates).filter(String::isNotEmpty).joinToString(" ")
-    (if (it.every == 1) "Every $unit" else "Every ${it.every} ${unit}s") +
-        (if (on.isEmpty()) "" else " on $on") + (if (months.isEmpty()) "" else " in $months") +
-        (if (it.afterDone) " after done" else "") + (it.until?.let { date -> " until $date" } ?: "") +
+    (if (it.times > 1) timesSentence(it) else
+        (if (it.every == 1) "Every $unit" else "Every ${it.every} ${unit}s") +
+            (if (on.isEmpty()) "" else " on $on") + (if (months.isEmpty()) "" else " in $months") +
+            (if (it.afterDone) " after done" else "")) + (it.until?.let { date -> " until $date" } ?: "") +
         (it.count?.let { left -> ", $left left" } ?: "")
 }
 

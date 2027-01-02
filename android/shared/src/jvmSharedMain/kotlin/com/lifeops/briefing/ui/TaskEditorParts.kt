@@ -255,6 +255,11 @@ fun HabitChoices(
     onAfterDone: (Boolean) -> Unit, onStart: (NextStart) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // Several times in some days is always counted from done, and opens by its count.
+        if (rule.times > 1) {
+            Text(habitSentence(rule, start, dated), style = MaterialTheme.typography.bodySmall)
+            return@Column
+        }
         if (dated) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = !rule.afterDone, onClick = { onAfterDone(false) }, label = { Text("On schedule") })
             FilterChip(selected = rule.afterDone, onClick = { onAfterDone(true) }, label = { Text("After done") })
