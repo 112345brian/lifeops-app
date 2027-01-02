@@ -9,6 +9,7 @@ import com.lifeops.briefing.sync.Firestore
 import com.lifeops.briefing.sync.RoutineDef
 import com.lifeops.briefing.sync.RoutineEdit
 import com.lifeops.briefing.sync.SyncException
+import com.lifeops.briefing.sync.isEncryptedSyncKey
 import com.lifeops.briefing.sync.isSyncKey
 import com.lifeops.briefing.sync.newPairingCode
 import com.lifeops.briefing.sync.writeAtomically
@@ -72,6 +73,13 @@ class DesktopCloud(
             temp.delete()
         }
         return fresh
+    }
+
+    /** Why money figures are left out of what is sent to the phone; null when they are sent. */
+    fun moneyHeld(): String? = if (runCatching { isEncryptedSyncKey(key()) }.getOrDefault(true)) {
+        null
+    } else {
+        "not sent to the phone, as the sync key is not encrypted. Press New key and paste it into the phone."
     }
 
     private val editsFile = File(dir, "routine-edits.jsonl")

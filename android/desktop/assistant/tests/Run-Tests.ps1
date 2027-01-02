@@ -528,6 +528,44 @@ Test 'money output is the tool result, never the reply' {
     Assert ((ConvertFrom-MoneyOutput 'error: boom').status -eq 'failed') 'noise'
 }
 
+Test 'a failed money read says why, and no figure or address' {
+    Import-Module (Join-Path $dir 'Money.psm1') -Force -DisableNameChecking
+    function Stream { ($args | ForEach-Object { $_ | ConvertTo-Json -Compress -Depth 8 }) -join "`n" }
+    function Why { (ConvertFrom-MoneyOutput (Stream @args)).reason }
+    $init = @{ type = 'system'; subtype = 'init'; mcp_servers = @(@{ name = 'claude.ai YNAB'; status = 'connected' }) }
+    $call = @{ type = 'assistant'; message = @{ content = @(@{ type = 'tool_use'; id = 't'; name = 'mcp__claude_ai_YNAB__list_current_month' }) } }
+    $limit = @{ type = 'result'; subtype = 'success'; is_error = $true; result = "You've hit your weekly limit · resets 2pm" }
+    Assert ((Why $init $limit) -match 'Claude did not read YNAB: .*weekly limit · resets 2pm') 'usage limit'
+    $bad = @{ type = 'user'; message = @{ content = @(@{ type = 'tool_result'; tool_use_id = 't'; is_error = $true; content = 'Fun has $1,234.56' }) } }
+    $why = Why $init $call $bad
+    Assert ($why -match 'YNAB tool returned an error' -and $why -notmatch '234') 'tool error'
+    Assert ((Why $init $call) -match 'did not return') 'no tool result'
+    Assert ((Why $init @{ type = 'result'; subtype = 'success'; result = 'I have $99.00' }) -match 'did not call' -and
+        (Why $init @{ type = 'result'; subtype = 'success'; result = 'I have $99.00' }) -notmatch '99') 'reply is never quoted'
+    Assert ((Why $init @{ type = 'result'; subtype = 'error_max_turns'; is_error = $true }) -match 'error_max_turns') 'turns'
+    $retry = @{ type = 'system'; subtype = 'api_retry'; attempt = 3; error_status = 529; error = 'overloaded' }
+    Assert ((Why $init $retry) -match 'retrying the API.*overloaded.*529') 'retries'
+    $pending = @{ type = 'system'; subtype = 'init'; mcp_servers = @(@{ name = 'claude.ai YNAB'; status = 'failed' }) }
+    Assert ((Why $pending) -match 'connector was failed') 'connector'
+    $masked = (Why $init @{ type = 'result'; is_error = $true; result = 'Denied for someone@example.com, balance $4,321.00, key abcdefghij0123456789abcdefghij' })
+    Assert ($masked -notmatch 'someone|4,321|abcdefghij0123') 'masked'
+    $silent = ConvertFrom-MoneyOutput '' "boom: bad flag`nsecond line" 1
+    Assert ($silent.reason -match 'did not start.*exit 1.*bad flag' -and $silent.reason -notmatch 'second') 'stderr'
+}
+Test 'a money read that runs out of time says how far it got' {
+    Import-Module (Join-Path $dir 'Money.psm1') -Force -DisableNameChecking
+    $fake = New-FakeClaude @'
+'{"type":"system","subtype":"init","mcp_servers":[{"name":"claude.ai YNAB","status":"connected"}]}'
+'{"type":"system","subtype":"api_retry","attempt":2,"error_status":null,"error":"unknown"}'
+[Console]::Out.Flush()
+Start-Sleep 60
+'@
+    $r = Invoke-Money -ScriptDir $dir -RuntimeDir $case -Claude $fake -TimeoutSeconds 8
+    Assert ($r.status -eq 'failed' -and $r.reason -match 'did not answer in 8 s: .*retrying the API') $r.reason
+    $gone = Invoke-Money -ScriptDir $dir -RuntimeDir $case -Claude (Join-Path $case 'no-such.exe')
+    Assert ($gone.reason -match 'could not be started') $gone.reason
+}
+
 $env:LIFEOPS_ASSISTANT_DIR = $savedDir
 Remove-Item -LiteralPath $root -Recurse -Force
 Write-Host "$passed passed, $failed failed"

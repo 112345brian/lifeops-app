@@ -264,6 +264,15 @@ class EncryptedSyncTest {
     }
 
     @Test
+    fun `the computer says when money is held back from the phone`() {
+        val dir = File(root, "desk").apply { mkdirs() }
+        File(dir, "sync-key").writeText(cipher.encrypt(newSyncKey()))
+        assertTrue("New key" in DesktopCloud(dir, cipher, project, fake.url).moneyHeld()!!)
+        File(dir, "sync-key").writeText(cipher.encrypt(newPairingCode()))
+        assertNull(DesktopCloud(dir, cipher, project, fake.url).moneyHeld())
+    }
+
+    @Test
     fun `the computer keeps the phone's snapshot sealed`() {
         val dir = File(root, "desk")
         val cloud = DesktopCloud(dir, cipher, project, fake.url)
