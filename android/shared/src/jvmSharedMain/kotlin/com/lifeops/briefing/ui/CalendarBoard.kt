@@ -24,6 +24,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.calendar.*
@@ -132,18 +136,28 @@ fun CalendarBoard(
     val weekStart: DayOfWeek = remember { WeekFields.of(Locale.getDefault()).firstDayOfWeek }
     val view = settings.view
     val days = remember(view, anchor, weekStart) { shownDays(view, anchor, weekStart) }
-    LaunchedEffect(days) { onShown(days.first(), days.last()) }
+    val scope = rememberCoroutineScope()
+    val pan = remember(view) {
+        DayPan(view.days, if (view == CalView.WEEK) 7 else 1, scope) { anchor = moveAnchor(view, anchor, it) }
+    }
+    DisposableEffect(pan) { onDispose { pan.stop() } }
+    // While the calendar moves, the days about to come on screen are drawn too.
+    val buffer = pan.buffer
+    val drawnDays = remember(days, buffer) {
+        (-buffer until days.size + buffer).map { days.first().plusDays(it.toLong()) }
+    }
+    LaunchedEffect(drawnDays) { onShown(drawnDays.first(), drawnDays.last()) }
 
     // Planned again only when something changes, never just because time passed.
     val plan by computed(
-        tasks, events, hours, days.last(), recalculated, today,
+        tasks, events, hours, drawnDays.last(), recalculated, today,
         initial = CalendarPlan(emptyList(), emptyList()),
-    ) { StandingPlan.shared.calendar(tasks, events, hours, clock(), days.last(), zone) }
+    ) { StandingPlan.shared.calendar(tasks, events, hours, clock(), drawnDays.last(), zone) }
     val items = remember(plan, settings.filter) { visible(plan.items, settings.filter) }
     val late = remember(plan) { lateTasks(plan) }
     val ignored = remember(plan, now) { ignoredByDay(plan.ignored, now, zone) }
-    val open by computed(days, hours, initial = null) {
-        if (hours.sets.byId(hours.sets.defaultId) == null) null else days.associateWith { day ->
+    val open by computed(drawnDays, hours, initial = null) {
+        if (hours.sets.byId(hours.sets.defaultId) == null) null else drawnDays.associateWith { day ->
             if (day in hours.daysOff || day in hours.sets.daysOff) emptyList() else hours.sets.windowsFor(null, emptyList())
                 ?.spans(zone, day.atStartOfDay(zone).toInstant(), day.plusDays(1).atStartOfDay(zone).toInstant())
                 .orEmpty()
@@ -174,6 +188,7 @@ fun CalendarBoard(
     LaunchedEffect(jump) {
         val to = jump ?: return@LaunchedEffect
         val at = to.at.atZone(zone)
+        pan.stop()
         anchor = at.toLocalDate()
         if (!to.allDay) {
             scroll.scrollTo(pixels((at.hour * 60 + at.minute - 60).coerceAtLeast(0)))
@@ -233,17 +248,17 @@ fun CalendarBoard(
             late = late.size,
             onLate = { showLate = true },
             onMonth = { picking = true },
-            onPrevious = { page(false, false) }, onNext = { page(true, false) }, onToday = { anchor = today },
+            onPrevious = { page(false, it) }, onNext = { page(true, it) }, onToday = { pan.stop(); anchor = today },
             onSettings = onSettings,
             onAdd = { host.newItem(null) },
             onRecalculate = { StandingPlan.shared.recalculate(); recalculated++ },
             onShowDeviceCalendar = host.showDeviceCalendar,
         )
-        DayHeaders(days, today) { anchor = it; onSettings(settings.copy(view = CalView.DAY)) }
-        AllDayRow(days, items, zone, ignored.mapValues { it.value.size }, onIgnored = { showIgnored = it }) { opened = it }
+        DayHeaders(drawnDays, pan, today) { anchor = it; onSettings(settings.copy(view = CalView.DAY)) }
+        AllDayRow(drawnDays, pan, items, zone, ignored.mapValues { it.value.size }, onIgnored = { showIgnored = it }) { opened = it }
         HorizontalDivider()
         Box(Modifier.weight(1f)) {
-            HourGrid(days, items, now, zone, open, hourHeight, scroll, touch, actions, Modifier.fillMaxSize())
+            HourGrid(drawnDays, pan, items, now, zone, open, hourHeight, scroll, touch, actions, Modifier.fillMaxSize())
             if (touch) AddFab("Add", { host.newItem(null) }, Modifier.align(Alignment.BottomEnd).padding(16.dp))
         }
     }
@@ -261,7 +276,7 @@ fun CalendarBoard(
         )
     }
     deleting?.let { item -> DeleteDialog(item, host, onClose = { deleting = null }) }
-    if (picking) MonthPicker(anchor, onPick = { anchor = it; picking = false }, onClose = { picking = false })
+    if (picking) MonthPicker(anchor, onPick = { pan.stop(); anchor = it; picking = false }, onClose = { picking = false })
     if (showLate) {
         LateDialog(late, zone, today, host, onClose = { showLate = false })
     }
@@ -274,12 +289,22 @@ fun CalendarBoard(
 private fun Header(
     first: LocalDate, last: LocalDate, settings: CalendarSettings, calendars: List<CalCalendar>, tasks: List<SyncTask>,
     touch: Boolean, late: Int, onLate: () -> Unit,
-    onMonth: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, onToday: () -> Unit,
+    onMonth: () -> Unit, onPrevious: (far: Boolean) -> Unit, onNext: (far: Boolean) -> Unit, onToday: () -> Unit,
     onSettings: (CalendarSettings) -> Unit, onAdd: () -> Unit, onRecalculate: () -> Unit,
     onShowDeviceCalendar: (() -> Unit)?,
 ) {
     var views by remember { mutableStateOf(false) }
     var filters by remember { mutableStateOf(false) }
+    // Whether shift was down at the last press on an arrow, which a click does not say.
+    var shift by remember { mutableStateOf(false) }
+    val noteShift = Modifier.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.type == PointerEventType.Press) shift = event.keyboardModifiers.isShiftPressed
+            }
+        }
+    }
 
     @Composable
     fun filterRows() {
@@ -314,9 +339,9 @@ private fun Header(
 
     @Composable
     fun pager() {
-        HeaderAction(onPrevious, narrow = touch) { Text("‹") }
+        HeaderAction({ onPrevious(shift); shift = false }, noteShift, narrow = touch) { Text("‹") }
         HeaderAction(onToday, narrow = touch) { HeaderText("Today") }
-        HeaderAction(onNext, narrow = touch) { Text("›") }
+        HeaderAction({ onNext(shift); shift = false }, noteShift, narrow = touch) { Text("›") }
         if (late > 0) LateTriangle(late, onLate)
     }
 
