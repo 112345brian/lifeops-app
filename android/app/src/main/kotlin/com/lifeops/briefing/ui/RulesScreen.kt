@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.lifeops.briefing.LifeOpsComputeWorker
+import com.lifeops.briefing.PartsAutomations
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.rules.RoutineRules
 import com.lifeops.briefing.rules.RulePreview
@@ -106,6 +107,15 @@ fun RulesScreen(modifier: Modifier = Modifier) {
                 result.nudges.forEach { Message(it) }
                 if (result.actions.isNotEmpty()) SectionLabel("Actions")
                 result.actions.forEach { Message(it) }
+            }
+        }
+        SectionLabel("Automations")
+        PartsAutomations.Automation.values().forEach { automation ->
+            var on by remember { mutableStateOf(PartsAutomations.enabled(context, automation)) }
+            ToggleRow(automation.title, on, automation.detail) {
+                on = it
+                PartsAutomations.setEnabled(context, automation, it)
+                if (it) LifeOpsComputeWorker.enqueueOnce(context)
             }
         }
     }
