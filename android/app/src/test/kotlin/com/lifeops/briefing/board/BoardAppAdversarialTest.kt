@@ -3,7 +3,6 @@ package com.lifeops.briefing.board
 import android.content.Context
 import android.view.View
 import android.view.ViewGroup
-import android.widget.AdapterView
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.compose.ui.unit.DpSize
@@ -108,8 +107,8 @@ class BoardAppAdversarialTest {
     @Test
     fun everyLineOfAFullCardReachesTheWidget() = runBlocking {
         val lines = (1..10).map { "line $it" }
-        val view = BoardView(listOf("s"), listOf(Card("tasks", "Tasks", "10", lines)))
-        val remote = GlanceRemoteViews().compose(context, DpSize(300.dp, 800.dp)) { BoardContent(view) }.remoteViews
+        val card = Card("tasks", "Tasks", "10", lines)
+        val remote = GlanceRemoteViews().compose(context, DpSize(300.dp, 800.dp)) { BoardCard(card) }.remoteViews
         val parent = FrameLayout(context)
         val root = remote.apply(context, parent)
         parent.addView(root)
@@ -125,8 +124,6 @@ class BoardAppAdversarialTest {
         layout()
         fun texts(v: View): List<String> = when (v) {
             is TextView -> listOf(v.text.toString())
-            // The cards are a list's rows, which exist only when its adapter is asked.
-            is AdapterView<*> -> (0 until v.adapter.count).flatMap { texts(v.adapter.getView(it, null, v)) }
             is ViewGroup -> (0 until v.childCount).flatMap { texts(v.getChildAt(it)) }
             else -> emptyList()
         }

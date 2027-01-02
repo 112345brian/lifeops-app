@@ -82,7 +82,6 @@ private val HEADER_FROM = 110.dp
 @Composable
 internal fun BoardContent(view: BoardView, openEditor: GlanceModifier = GlanceModifier) {
     // The same board as the other widgets: white on black panels, on the screen colour.
-    val text = Sign.PanelInk
     val muted = Sign.Muted
     Column(GlanceModifier.fillMaxSize().cornerRadius(WIDGET_OUTER_RADIUS_DP.dp).background(Sign.Screen)
         .padding((WIDGET_OUTER_RADIUS_DP - WIDGET_INNER_RADIUS_DP).dp)) {
@@ -121,28 +120,32 @@ internal fun BoardContent(view: BoardView, openEditor: GlanceModifier = GlanceMo
                             TextStyle(color = ColorProvider(Sign.severityAccent("risk")), fontSize = 12.sp))
                     }
                 } else {
-                    // The outer column is the gap: without it one card's lines run into the next.
-                    Column(GlanceModifier.fillMaxWidth().padding(bottom = 4.dp).then(openEditor)) {
-                        Column(GlanceModifier.fillMaxWidth().cornerRadius(WIDGET_INNER_RADIUS_DP.dp).background(Sign.Board)
-                            .padding(horizontal = 10.dp, vertical = 6.dp)) {
-                            if (card.title.isNotEmpty()) {
-                                Text(card.title, style = TextStyle(color = Sign.PanelMuted, fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold), maxLines = 1)
-                            }
-                            card.headline?.let {
-                                Text(it, style = TextStyle(color = text, fontSize = 28.sp, fontWeight = FontWeight.Bold),
-                                    maxLines = 1)
-                            }
-                            // Glance drops a column's children past the tenth.
-                            card.lines.chunked(10).forEach { group ->
-                                Column(GlanceModifier.fillMaxWidth()) {
-                                    group.forEach {
-                                        Text(it, style = TextStyle(color = text, fontSize = 13.sp), maxLines = 2)
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    BoardCard(card, openEditor)
+                }
+            }
+        }
+    }
+}
+
+/** One card. Apart from the list, so that a test can draw it: a list's rows need a launcher. */
+@Composable
+internal fun BoardCard(card: Card, openEditor: GlanceModifier = GlanceModifier) {
+    val text = Sign.PanelInk
+    // The outer column is the gap: without it one card's lines run into the next.
+    Column(GlanceModifier.fillMaxWidth().padding(bottom = 4.dp).then(openEditor)) {
+        Column(GlanceModifier.fillMaxWidth().cornerRadius(WIDGET_INNER_RADIUS_DP.dp).background(Sign.Board)
+            .padding(horizontal = 10.dp, vertical = 6.dp)) {
+            if (card.title.isNotEmpty()) {
+                Text(card.title, style = TextStyle(color = Sign.PanelMuted, fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold), maxLines = 1)
+            }
+            card.headline?.let {
+                Text(it, style = TextStyle(color = text, fontSize = 28.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+            }
+            // Glance drops a column's children past the tenth.
+            card.lines.chunked(10).forEach { group ->
+                Column(GlanceModifier.fillMaxWidth()) {
+                    group.forEach { Text(it, style = TextStyle(color = text, fontSize = 13.sp), maxLines = 2) }
                 }
             }
         }
