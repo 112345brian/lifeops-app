@@ -44,6 +44,7 @@ import com.lifeops.briefing.ui.Signboard
 import com.lifeops.briefing.ui.SoloStatPresentation
 import com.lifeops.briefing.ui.severityDotColor
 import com.lifeops.briefing.ui.gymFallbackStatPresentation
+import com.lifeops.briefing.ui.MONEY_SOLO_OK_ACCENT
 
 // The setup screen's plain-Compose drawing of the widget. What it shows and
 // where comes from WidgetLayout.kt, WidgetComboLayout.kt and WidgetStats.kt.
@@ -133,8 +134,15 @@ internal fun WidgetPreview(
             if (group.first() in TILE_SECTIONS) {
                 val withData = group.filter { hasTileData(it, previewState, previewTasks.gymRing) }
                 if (withData.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy((6 * scale).dp)) {
-                        withData.forEach { PreviewTile(it, previewState, config) }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy((6 * scale).dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // The ring keeps its own width; the tiles share the rest.
+                        withData.forEach {
+                            PreviewTile(it, previewState, config,
+                                if (it == WidgetSection.GYM_RING) Modifier else Modifier.weight(1f))
+                        }
                     }
                 }
                 continue
@@ -317,13 +325,11 @@ private fun PreviewCell(cell: ComboCell, content: PreviewCombo, modifier: Modifi
     if (stat != null) ComboPreviewStatTile(stat, scale, modifier) else Spacer(modifier = modifier)
 }
 
-// Same literal sizes as SoloStatCard's own Glance-side defaults (8f/22f/9f/
-// 5.dp) -- kept as its own copy since Glance's TextStyle/Compose's TextStyle
-// are different types this preview can't share a constant with, same as
-// every other *Preview composable's literal-copy comments on this screen.
-private const val COMBO_PREVIEW_LABEL_SP = 8f
+// The sizes SoloStatCard draws with where it has room -- its own copy since Glance's
+// TextStyle and Compose's are different types.
+private const val COMBO_PREVIEW_LABEL_SP = 10f
 private const val COMBO_PREVIEW_VALUE_SP = 22f
-private const val COMBO_PREVIEW_STATUS_SP = 9f
+private const val COMBO_PREVIEW_STATUS_SP = 11f
 private val COMBO_PREVIEW_STATUS_PADDING = 5.dp
 
 /** Plain-Compose twin of [SoloStatCard]'s label/value/status-bar shape --
@@ -351,14 +357,16 @@ private fun ComboPreviewStatTile(stat: SoloStatPresentation, scale: Float, modif
                 modifier = Modifier.padding(top = 1.dp))
         }
         Spacer(modifier = Modifier.height((4 * scale).dp))
+        // As on the widget: a filled bar only when something needs attention.
+        val alert = stat.accent != MONEY_SOLO_OK_ACCENT
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(stat.accent)
+                .background(if (alert) stat.accent else Color.Transparent)
                 .padding(vertical = COMBO_PREVIEW_STATUS_PADDING),
             contentAlignment = Alignment.Center,
         ) {
-            Text(text = stat.status, color = Color(0xFF171A20), fontWeight = FontWeight.Bold,
+            Text(text = stat.status, color = if (alert) Color(0xFF171A20) else stat.accent,fontWeight = FontWeight.Bold,
                 fontSize = (COMBO_PREVIEW_STATUS_SP * scale).sp, maxLines = 1)
         }
     }
@@ -388,18 +396,20 @@ private fun ComboPreviewDivider() {
 }
 
 @Composable
-private fun PreviewTile(section: WidgetSection, state: BriefingState, config: WidgetDisplayConfig) {
+private fun PreviewTile(
+    section: WidgetSection, state: BriefingState, config: WidgetDisplayConfig, modifier: Modifier,
+) {
     val scale = config.scale
     val severity = tileSeverity(section, state)
-    val (emoji, value) = when (section) {
+    val (caption, value) = when (section) {
         // The widget's gym ring shows no count, so neither does this.
         WidgetSection.GYM_RING -> "🏋" to ""
-        WidgetSection.MONEY_TILE -> "" to moneyStat(
+        WidgetSection.MONEY_TILE -> moneyStat(
             state.discretionaryDollars ?: state.discretionaryCurrentDollars ?: 0,
             state, config.moneyDisplayMode, config.ynabCategoryName, compact = true,
-        ).value
-        WidgetSection.COURSEWORK_TILE -> "📚" to "${state.courseworkHoursNext7d ?: 0}h"
-        WidgetSection.SLEEP_TILE -> "😴" to formatSleepDuration(state.sleepMinutes ?: 0)
+        ).let { it.label to it.value }
+        WidgetSection.COURSEWORK_TILE -> "📚 CLASS" to "${state.courseworkHoursNext7d ?: 0}h"
+        WidgetSection.SLEEP_TILE -> "😴 SLEEP" to formatSleepDuration(state.sleepMinutes ?: 0)
         else -> "" to ""
     }
     val bg = when (severity) {
@@ -408,18 +418,19 @@ private fun PreviewTile(section: WidgetSection, state: BriefingState, config: Wi
         "watch" -> MONEY_TILE_WATCH_BG
         else -> MONEY_TILE_OK_BG
     }
-    Row(
-        modifier = Modifier
+    Column(
+        modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .background(bg)
-            .padding((6 * scale).dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding((5 * scale).dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (emoji.isNotEmpty()) {
-            Text(text = emoji, fontSize = (12 * scale).sp)
-            Spacer(modifier = Modifier.width((3 * scale).dp))
+        Text(text = caption, color = Sign.tileInk(severity), fontWeight = FontWeight.Bold,
+            fontSize = (TILE_CAPTION_SP * scale).sp, maxLines = 1)
+        if (value.isNotEmpty()) {
+            Text(text = value, color = Sign.tileInk(severity), fontWeight = FontWeight.Bold,
+                fontSize = (BASE_TILE_VALUE_SP * scale).sp, maxLines = 1)
         }
-        Text(text = value, color = Sign.tileInk(severity), fontWeight = FontWeight.Bold, fontSize = (12 * scale).sp)
     }
 }
 
@@ -518,7 +529,14 @@ private fun PreviewSocialChip(emoji: String, metric: SocialMetric, scale: Float)
     ) {
         Text(text = emoji, fontSize = (17 * scale).sp)
         Spacer(modifier = Modifier.width((4 * scale).dp))
-        Text(text = metric.fullLabel, color = Sign.tileInk(metric.severity), fontWeight = FontWeight.Bold, fontSize = (15 * scale).sp)
+        Column {
+            Text(text = "${metric.daysSince}d ago", color = Sign.tileInk(metric.severity),
+                fontWeight = FontWeight.Bold, fontSize = (SOCIAL_VALUE_SP * scale).sp)
+            metric.daysUntil?.let {
+                Text(text = "${it}d next", color = Sign.tileInk(metric.severity),
+                    fontSize = (SOCIAL_NEXT_SP * scale).sp)
+            }
+        }
     }
 }
 

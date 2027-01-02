@@ -1,0 +1,1 @@
+Home screen widgets are easier to read: tiles share the row instead of running off it and say what they are, one-row widgets no longer cut off their bottom line, status bars fill only when something needs attention, the gym ring grows with its widget, and the scheduled widget matches the others.

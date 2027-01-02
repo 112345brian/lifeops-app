@@ -221,7 +221,10 @@ internal fun StaleIndicator(fetchedAtEpochMillis: Long?) {
     }
     Text(
         text = label,
+        maxLines = 1,
         style = TextStyle(
+            // Smaller than the content: it is about the snapshot, not part of it.
+            fontSize = 11.sp,
             color = if (ageMinutes >= STALE_THRESHOLD_MINUTES) {
                 ColorProvider(COLOR_WARN)
             } else {

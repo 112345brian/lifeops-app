@@ -17,7 +17,7 @@ internal const val NUDGE_BOX_DP = 16
 internal fun systemFontScale(): Float = Resources.getSystem().configuration.fontScale
 
 private fun notableRowDp(scale: Float, fontScale: Float) =
-    16 + lineDp(NOTABLE_TITLE_SP * scale, fontScale) + lineDp(NOTABLE_WHEN_SP * scale, fontScale)
+    8 + lineDp(NOTABLE_TITLE_SP * scale, fontScale) + lineDp(NOTABLE_WHEN_SP * scale, fontScale)
 
 /** Rows a widget that holds only the events has room for. */
 internal fun soloEventRows(heightDp: Int, scale: Float, fontScale: Float): Int =
@@ -42,8 +42,9 @@ internal class SectionHeights(
 
     fun of(group: List<WidgetSection>): Block {
         if (group.size > 1 || group.first() in TILE_SECTIONS) {
-            val tallest = group.maxOf(::tileDp)
-            return Block(if (tallest == 0) 0 else 4 + tallest)
+            val tallest = group.maxOf { tileDp(it, compact = false) }
+            if (tallest == 0) return Block(0)
+            return Block(4 + tallest, compactDp = 4 + group.maxOf { tileDp(it, compact = true) })
         }
         return when (group.first()) {
             WidgetSection.SEVERITY_DOTS ->
@@ -62,8 +63,9 @@ internal class SectionHeights(
                     minOf(config.maxTasksOverride ?: MAX_TASKS_HARD_CEILING, MAX_TASKS_HARD_CEILING))
             WidgetSection.WEATHER -> if (!hasWeather) Block(0) else Block(
                 fixedDp = weatherDp(bucket == WidgetSizeBucket.SMALL), compactDp = weatherDp(true))
-            WidgetSection.SOCIAL -> Block(
-                if (state.partnerDaysSince == null && state.friendDaysSince == null) 0 else 16 + line(17f * scale))
+            WidgetSection.SOCIAL -> if (state.partnerDaysSince == null && state.friendDaysSince == null) Block(0) else
+                Block(16 + line(SOCIAL_VALUE_SP * scale) + line(SOCIAL_NEXT_SP * scale),
+                    compactDp = 16 + line(SOCIAL_VALUE_SP * scale))
             else -> Block(0)
         }
     }
@@ -71,12 +73,11 @@ internal class SectionHeights(
     private fun list(fixed: Int, row: Int, items: Int, min: Int, max: Int) =
         Block(fixed, rowDp = row, items = items, minRows = min, maxRows = max, overflowDp = plain)
 
-    private fun tileDp(section: WidgetSection): Int = when {
+    private fun tileDp(section: WidgetSection, compact: Boolean): Int = when {
         !hasTileData(section, state, nextTasks.gymRing) -> 0
         section == WidgetSection.GYM_RING ->
             if (nextTasks.gymRing != null) (BASE_GYM_RING_SIZE_DP * scale).toInt() else plain + 6
-        section == WidgetSection.MONEY_TILE -> 12 + line(BASE_MONEY_FONT_SP * scale)
-        else -> 12 + line(BASE_TILE_VALUE_SP * scale)
+        else -> 10 + line(BASE_TILE_VALUE_SP * scale) + if (compact) 0 else line(TILE_CAPTION_SP * scale)
     }
 
     private fun weatherDp(compact: Boolean): Int {
@@ -84,7 +85,7 @@ internal class SectionHeights(
         val hilo = line((if (compact) COMPACT_WEATHER_HILO_SP else BASE_WEATHER_HILO_SP) * scale)
         val icon = line((if (compact) COMPACT_WEATHER_ICON_SP else BASE_WEATHER_ICON_SP) * scale)
         val words = line((if (compact) COMPACT_WEATHER_CONDITION_SP else BASE_WEATHER_CONDITION_SP) * scale)
-        return 4 + (if (compact) 20 else 24) + maxOf(temp + hilo, icon + words)
+        return 4 + (if (compact) 2 * COMPACT_WEATHER_PADDING_DP else 24) + maxOf(temp + hilo, icon + words)
     }
 
     /** Long lines wrap, at about half the type size to a character. */

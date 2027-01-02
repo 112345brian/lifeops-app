@@ -92,9 +92,10 @@ internal const val BASE_GYM_RING_STROKE_DP = 5
 
 internal const val BASE_GYM_RING_EMOJI_SP = 22f
 
-internal const val GYM_PROGRESS_RING_BITMAP_PX = 96
+// Enough pixels for the largest ring on a dense screen; 96 drew it soft.
+internal const val GYM_PROGRESS_RING_BITMAP_PX = 288
 
-internal const val GYM_PROGRESS_RING_STROKE_PX = 10f
+internal const val GYM_PROGRESS_RING_STROKE_PX = 30f
 
 /** Track of the ring drawn straight on [Sign.Screen], which is light or dark
  * with the theme: a translucent mid grey shows on both. The white track on
@@ -105,14 +106,24 @@ internal const val GYM_PROGRESS_ICON = "🏋"
 
 @Composable
 internal fun SoloGymTile(gymRing: GymRing, scale: Float, modifier: GlanceModifier, appPackage: String = "") {
-    GymProgressCard(gymRing, scale, modifier, appPackage = appPackage)
+    GymProgressCard(gymRing, scale, modifier, appPackage = appPackage, ringDp = soloRingDp())
 }
+
+/** The ring of a widget that holds nothing else takes what its word leaves of the placed size. */
+@Composable
+private fun soloRingDp(): Float {
+    val size = LocalSize.current
+    val word = lineDp(SOLO_GYM_WORD_SP, systemFontScale())
+    return minOf(size.width.value - 16, size.height.value - word - 16).coerceIn(36f, 112f)
+}
+
+private const val SOLO_GYM_WORD_SP = 11f
 
 @Composable
 internal fun SoloGymFallbackTile(
     completed: Int, target: Int, scale: Float, modifier: GlanceModifier, appPackage: String = "",
 ) {
-    GymFallbackProgressCard(completed, target, scale, modifier, appPackage = appPackage)
+    GymFallbackProgressCard(completed, target, scale, modifier, appPackage = appPackage, ringDp = soloRingDp())
 }
 
 @Composable
@@ -124,8 +135,10 @@ internal fun GymProgressCard(
     statusVerticalPaddingDp: Dp = 5.dp,
     appPackage: String = "",
     compact: Boolean = false,
+    ringDp: Float? = null,
 ) {
     GymProgressCard(
+        ringDp = ringDp,
         completed = gymRing.gymLast7d,
         target = gymRing.gymTarget,
         fill = gymRing.fill,
@@ -150,9 +163,11 @@ internal fun GymFallbackProgressCard(
     statusVerticalPaddingDp: Dp = 5.dp,
     appPackage: String = "",
     compact: Boolean = false,
+    ringDp: Float? = null,
 ) {
     val fill = if (target > 0) (completed.toFloat() / target.toFloat()).coerceIn(0f, 1f) else 0f
     GymProgressCard(
+        ringDp = ringDp,
         completed = completed,
         target = target,
         fill = fill,
@@ -180,10 +195,12 @@ internal fun GymProgressCard(
     statusVerticalPaddingDp: Dp,
     appPackage: String = "",
     compact: Boolean = false,
+    ringDp: Float? = null,
 ) {
-    val ringSizeDp = if (compact) 36f * scale else 56f * scale
-    val labelSp = if (compact) 0f else 8f
-    val iconSp = if (compact) 14f else 20f
+    // [ringDp] is already sized to the widget, so the user's scale is not applied again.
+    val ringSizeDp = ringDp ?: if (compact) 36f * scale else 56f * scale
+    val labelSp = if (ringDp != null) SOLO_GYM_WORD_SP else 10f
+    val iconSp = if (ringDp != null) ringDp * 0.36f / scale else if (compact) 14f else 20f
     val verticalPadding = if (compact) 1.dp else statusVerticalPaddingDp
     val ringColor = gymRingColor(color)
     val healthPercent = (fill.coerceIn(0f, 1f) * 100).roundToInt()

@@ -72,6 +72,9 @@ internal fun SocialSection(state: BriefingState, scale: Float, stacked: Boolean 
     }
 }
 
+internal const val SOCIAL_VALUE_SP = 15f
+internal const val SOCIAL_NEXT_SP = 11f
+
 @Composable
 internal fun SocialTile(
     emoji: String,
@@ -98,14 +101,18 @@ internal fun SocialTile(
         Spacer(modifier = GlanceModifier.width(if (compact) 2.dp else 4.dp))
         val ink = ColorProvider(Sign.tileInk(metric.severity))
         val value = TextStyle(
-            fontWeight = FontWeight.Bold, fontSize = ((if (compact) 17f else 15f) * scale).sp, color = ink)
-        if (word == null) {
-            Text(text = if (compact) metric.compactLabel else metric.fullLabel, maxLines = 1, style = value)
+            fontWeight = FontWeight.Bold, fontSize = ((if (compact) 17f else SOCIAL_VALUE_SP) * scale).sp, color = ink)
+        if (compact) {
+            Text(text = metric.compactLabel, maxLines = 1, style = value)
         } else {
-            // Two lines: beside the count a script's word has no room in half a row.
+            // Two lines: "5d ago · 4d next" on one is cut off in half a row.
             Column {
-                Text(text = "${metric.daysSince}d", maxLines = 1, style = value)
-                Text(text = word, maxLines = 1, style = TextStyle(fontSize = (10f * scale).sp, color = ink))
+                Text(text = if (word == null) "${metric.daysSince}d ago" else "${metric.daysSince}d",
+                    maxLines = 1, style = value)
+                (word ?: metric.daysUntil?.let { "${it}d next" })?.let {
+                    Text(text = it, maxLines = 1,
+                        style = TextStyle(fontSize = (SOCIAL_NEXT_SP * scale).sp, color = ink))
+                }
             }
         }
     }

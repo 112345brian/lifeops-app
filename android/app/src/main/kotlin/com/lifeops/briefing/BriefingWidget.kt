@@ -270,14 +270,14 @@ internal fun BriefingContent(
         plan.groups.forEachIndexed { index, group ->
             val fit = fitted.fits[index] ?: return@forEachIndexed
             if (group.size > 1) {
-                TileRow(group, state, nextTasks.gymRing, scale, config = config)
+                TileRow(group, state, nextTasks.gymRing, scale, config = config, compact = fit.compact)
                 return@forEachIndexed
             }
             when (val section = group.first()) {
                 WidgetSection.SEVERITY_DOTS -> StandaloneSeverityDots(state.reasons, scale)
                 WidgetSection.GYM_RING, WidgetSection.MONEY_TILE, WidgetSection.COURSEWORK_TILE,
                 WidgetSection.SLEEP_TILE ->
-                    SoloableTileRow(section, state, nextTasks.gymRing, scale, solo, config)
+                    SoloableTileRow(section, state, nextTasks.gymRing, scale, solo, config, compact = fit.compact)
                 WidgetSection.BRIEFING_PARAGRAPH -> {
                     val text = state.text
                     if (bucket == WidgetSizeBucket.LARGE && text != null) BriefingParagraph(text, scale)

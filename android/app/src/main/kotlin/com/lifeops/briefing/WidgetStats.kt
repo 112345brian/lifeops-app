@@ -88,8 +88,6 @@ internal fun socialCadence(routines: List<RoutineEntity>): SocialCadence {
 }
 
 internal data class SocialMetric(val daysSince: Int, val daysUntil: Int?, val routine: Routine) {
-    val fullLabel: String =
-        daysUntil?.let { "${daysSince}d ago · ${it}d next" } ?: "${daysSince}d ago"
     val compactLabel: String =
         daysUntil?.let { "${daysSince}d/${it}d" } ?: "${daysSince}d"
     val overdue: Boolean get() = socialOverdue(daysSince, daysUntil, routine)

@@ -41,6 +41,7 @@ import androidx.glance.layout.padding
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import com.lifeops.briefing.Sign
 
 /** The scheduled widget: the cards of whichever scene its board shows now. */
 class BoardWidget : GlanceAppWidget() {
@@ -76,9 +77,10 @@ private val HEADER_FROM = 110.dp
 
 @Composable
 internal fun BoardContent(view: BoardView, openEditor: GlanceModifier = GlanceModifier) {
-    val text = GlanceTheme.colors.onSurface
-    val muted = GlanceTheme.colors.onSurfaceVariant
-    Column(GlanceModifier.fillMaxSize().cornerRadius(20.dp).background(GlanceTheme.colors.surface).padding(8.dp)) {
+    // The same board as the other widgets: white on black panels, on the screen colour.
+    val text = Sign.PanelInk
+    val muted = Sign.Muted
+    Column(GlanceModifier.fillMaxSize().cornerRadius(20.dp).background(Sign.Screen).padding(8.dp)) {
         // A short widget gives all its room to the answer; the scheduled refresh still runs.
         if (LocalSize.current.height >= HEADER_FROM) {
             Row(GlanceModifier.fillMaxWidth().height(TOUCH).padding(start = 4.dp),
@@ -104,15 +106,21 @@ internal fun BoardContent(view: BoardView, openEditor: GlanceModifier = GlanceMo
                     Text(view.errors[index - view.cards.size],
                         style = TextStyle(color = GlanceTheme.colors.error, fontSize = 12.sp))
                 } else {
-                    Column(GlanceModifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp).then(openEditor)) {
-                        if (card.title.isNotEmpty()) {
-                            Text(card.title, style = TextStyle(color = muted, fontSize = 12.sp), maxLines = 1)
-                        }
-                        card.headline?.let {
-                            Text(it, style = TextStyle(color = text, fontSize = 28.sp, fontWeight = FontWeight.Bold), maxLines = 1)
-                        }
-                        card.lines.take(10).forEach {
-                            Text(it, style = TextStyle(color = text, fontSize = 13.sp), maxLines = 2)
+                    // The outer column is the gap: without it one card's lines run into the next.
+                    Column(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp).then(openEditor)) {
+                        Column(GlanceModifier.fillMaxWidth().cornerRadius(10.dp).background(Sign.Board)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)) {
+                            if (card.title.isNotEmpty()) {
+                                Text(card.title, style = TextStyle(color = Sign.Time, fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold), maxLines = 1)
+                            }
+                            card.headline?.let {
+                                Text(it, style = TextStyle(color = text, fontSize = 28.sp, fontWeight = FontWeight.Bold),
+                                    maxLines = 1)
+                            }
+                            card.lines.take(10).forEach {
+                                Text(it, style = TextStyle(color = text, fontSize = 13.sp), maxLines = 2)
+                            }
                         }
                     }
                 }

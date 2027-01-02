@@ -80,15 +80,17 @@ internal fun BoardColumn(content: @Composable ColumnScope.() -> Unit) {
 internal fun EventsSection(events: List<TodayEvent>, maxShown: Int) {
     val toShow = events.take(maxShown)
     BoardColumn {
+        // The time leads: after a long name it was the part cut off.
         for (event in toShow) {
-            Text(
-                text = formatEventLine(event),
-                maxLines = 1,
-                style = TextStyle(
-                    fontWeight = FontWeight.Bold,
-                    color = Sign.PanelInk,
-                ),
-            )
+            Row {
+                eventTime(event)?.let {
+                    Text(text = it, maxLines = 1,
+                        style = TextStyle(fontWeight = FontWeight.Bold, color = Sign.Time))
+                    Spacer(GlanceModifier.width(8.dp))
+                }
+                Text(text = event.title, maxLines = 1,
+                    style = TextStyle(fontWeight = FontWeight.Bold, color = Sign.PanelInk))
+            }
         }
         OverflowIndicator(events.size - toShow.size)
     }
@@ -98,13 +100,7 @@ internal fun EventsSection(events: List<TodayEvent>, maxShown: Int) {
 internal fun UpNextSection(tasks: List<NextTask>, maxTasks: Int) {
     val tasksToShow = tasks.take(maxTasks)
     BoardColumn {
-        Text(
-            text = "Up next",
-            style = TextStyle(
-                fontWeight = FontWeight.Bold,
-                color = Sign.PanelInk,
-            ),
-        )
+        BoardHeading("Up next")
         for (task in tasksToShow) {
             NextTaskRow(task)
         }
@@ -143,10 +139,7 @@ internal fun NotableEventsSection(events: List<NotableEvent>, maxShown: Int, sca
                 accent = MONEY_SOLO_OK_ACCENT, scale = scale, modifier = GlanceModifier.fillMaxSize())
         } else {
             BoardColumn {
-                Text(
-                    text = "Coming up",
-                    style = TextStyle(fontWeight = FontWeight.Bold, color = Sign.PanelInk),
-                )
+                BoardHeading("Coming up")
                 Text(
                     text = "Nothing scheduled",
                     style = TextStyle(color = Sign.PanelMuted),
@@ -168,10 +161,7 @@ internal fun NotableEventsSection(events: List<NotableEvent>, maxShown: Int, sca
     }
     val toShow = events.take(maxShown)
     BoardColumn {
-        Text(
-            text = "Coming up",
-            style = TextStyle(fontWeight = FontWeight.Bold, color = Sign.PanelInk),
-        )
+        BoardHeading("Coming up")
         for (event in toShow) {
             NotableEventChip(event, scale, modifier = GlanceModifier.fillMaxWidth().padding(top = 4.dp))
         }
@@ -197,21 +187,16 @@ internal fun SoloNotableEventTile(event: NotableEvent, scale: Float, modifier: G
     )
 }
 
-// Same rounded, tinted-background chip shape SocialTile/StatTile already
-// use for the full combo widget's shared-row content, so a notable event
-// reads as one consistent family of tile with the rest of the widget
-// rather than a plain unstyled text line sitting next to them.
+// A row on the board, with no card of its own: one in the board's colour showed only as
+// an indent.
 @Composable
 internal fun NotableEventChip(event: NotableEvent, scale: Float, modifier: GlanceModifier = GlanceModifier) {
     Row(
-        modifier = modifier
-            .cornerRadius(10.dp)
-            .background(Sign.Board)
-            .padding(6.dp),
+        modifier = modifier.padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text = "📅", style = TextStyle(fontSize = (17f * scale).sp))
-        Spacer(modifier = GlanceModifier.width(4.dp))
+        Spacer(modifier = GlanceModifier.width(8.dp))
         // The name has the whole width; when it is goes underneath.
         Column {
             Text(text = event.title, maxLines = 1, style = TextStyle(fontWeight = FontWeight.Bold,
@@ -242,18 +227,21 @@ internal fun NextTaskRow(task: NextTask) {
     }
 }
 
-/** "Jane BBQ at Papa's @ 6:00 PM", or just the title if [event]'s start
- * couldn't be parsed (malformed/missing -- show the obligation anyway
- * rather than dropping it). */
-internal fun formatEventLine(event: TodayEvent): String {
-    val time = event.start?.let {
-        try {
-            LocalDateTime.parse(it).format(EVENT_TIME_FORMAT)
-        } catch (e: DateTimeParseException) {
-            null
-        }
+/** "6:00 PM", or null if [event]'s start couldn't be parsed (malformed or missing: the
+ * obligation is shown anyway, without one). */
+internal fun eventTime(event: TodayEvent): String? = event.start?.let {
+    try {
+        LocalDateTime.parse(it).format(EVENT_TIME_FORMAT)
+    } catch (e: DateTimeParseException) {
+        null
     }
-    return if (time != null) "${event.title} @ $time" else event.title
+}
+
+/** The yellow heading of a list on the black board. */
+@Composable
+private fun BoardHeading(text: String) {
+    Text(text = text, maxLines = 1,
+        style = TextStyle(fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Sign.Time))
 }
 
 // Fixed sub-column widths for [NotableEventLine] -- see notableEventDay's
@@ -264,7 +252,7 @@ internal fun formatEventLine(event: TodayEvent): String {
 // font size without starving the title column.
 internal const val NOTABLE_EVENT_DAY_WIDTH_DP = 32
 
-internal const val NOTABLE_EVENT_TIME_WIDTH_DP = 70
+internal const val NOTABLE_EVENT_TIME_WIDTH_DP = 74
 
 /** The least a title is worth keeping beside the time, and beside the day. */
 private const val TITLE_BESIDE_TIME_DP = 100
@@ -281,9 +269,8 @@ internal const val NOTABLE_WHEN_SP = 13f
  * font-feature-settings/tabular-nums support to reach for directly), then
  * the title filling the rest of the row. Time-leading (day+time before
  * title) matches how real agenda/calendar widgets convey a scannable "when"
- * list -- not [formatEventLine]'s trailing "@ time" (that convention fits
- * TODAY_EVENTS, a same-day list where a bare time is enough; NOTABLE_EVENTS
- * spans this whole week, so it needs a day too). */
+ * list. TODAY_EVENTS leads with a bare time; NOTABLE_EVENTS spans this whole
+ * week, so it needs a day too. */
 @Composable
 internal fun NotableEventLine(
     event: NotableEvent, scale: Float, fontSp: Float, widthDp: Float, modifier: GlanceModifier = GlanceModifier,

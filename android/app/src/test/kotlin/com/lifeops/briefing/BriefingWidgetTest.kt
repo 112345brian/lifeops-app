@@ -250,6 +250,7 @@ class BriefingWidgetTest {
         onNode(hasText("💰", true)).assertDoesNotExist()
         onNode(hasText("📚", true)).assertExists()
         onNode(hasText("6.5h", true)).assertExists()
+        onNode(hasText("CLASS", true)).assertExists()
     }
 
     @Test

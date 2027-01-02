@@ -259,12 +259,12 @@ internal fun ComboRenderCell(
 ) {
     val height = size.height.value
     // The full ring has a word over it; without room for both it is the small ring.
-    val smallRing = cell.compact || height < lineDp(8f * scale, fontScale) + 56 * scale + 12
-    val shortWeather = height < 20 + lineDp(COMPACT_WEATHER_TEMP_SP * scale, fontScale) +
+    val smallRing = cell.compact || height < lineDp(10f * scale, fontScale) + 56 * scale + 12
+    val shortWeather = height < 2 * COMPACT_WEATHER_PADDING_DP +lineDp(COMPACT_WEATHER_TEMP_SP * scale, fontScale) +
         lineDp(COMPACT_WEATHER_HILO_SP * scale, fontScale)
     when (cell.section) {
         WidgetSection.GYM_RING -> when {
-            cell.stat != null -> ComboStatTile(cell.stat, scale, height,
+            cell.stat != null -> ComboStatTile(cell.stat, scale, size,
                 externalAppClick(modifier, OpenExternalAppAction.TARGET_GYM, cell.appPackage))
             cell.gymRing != null -> GymProgressCard(cell.gymRing, scale, modifier, cornerRadiusDp = 0.dp,
                 statusVerticalPaddingDp = 4.dp, appPackage = cell.appPackage, compact = smallRing)
@@ -281,18 +281,18 @@ internal fun ComboRenderCell(
             fontScale, modifier = modifier)
         else -> cell.stat?.let { stat ->
             val target = if (cell.section == WidgetSection.MONEY_TILE) OpenExternalAppAction.TARGET_MONEY else null
-            ComboStatTile(stat, scale, height,
+            ComboStatTile(stat, scale, size,
                 if (target != null) externalAppClick(modifier, target, cell.appPackage) else modifier)
         }
     }
 }
 
-// No sizing overrides -- SoloStatCard's own defaults (8f/22f/9f/5.dp),
+// No sizing overrides -- SoloStatCard's own defaults,
 // literally identical typography to every solo widget's own tile, now that
 // a combo stat tile gets a genuine ~1 or ~2-column-wide share of the left
 // half instead of a forced 3rd-of-a-row (see ComboGridContent's docstring).
 @Composable
-internal fun ComboStatTile(stat: SoloStatPresentation, scale: Float, heightDp: Float, modifier: GlanceModifier) {
+internal fun ComboStatTile(stat: SoloStatPresentation, scale: Float, size: DpSize, modifier: GlanceModifier) {
     SoloStatCard(
         label = stat.label,
         value = stat.value,
@@ -302,7 +302,8 @@ internal fun ComboStatTile(stat: SoloStatPresentation, scale: Float, heightDp: F
         modifier = modifier,
         secondary = stat.secondary,
         cornerRadiusDp = 0.dp,
-        heightDp = heightDp,
+        heightDp = size.height.value,
+        widthDp = size.width.value,
     )
 }
 
