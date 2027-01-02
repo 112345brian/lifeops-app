@@ -7,6 +7,13 @@ import com.lifeops.briefing.tags.TagAction
 import com.lifeops.briefing.tags.allTags
 import com.lifeops.briefing.tags.cleanTag
 import com.lifeops.briefing.tags.tagEdit
+import com.lifeops.briefing.tags.TagInfo
+import com.lifeops.briefing.pins.chainOf
+import com.lifeops.briefing.pins.isPinned
+import com.lifeops.briefing.pins.pinTask
+import com.lifeops.briefing.pins.pinnedTasks
+import com.lifeops.briefing.pins.showTag
+import com.lifeops.briefing.pins.tagShown
 import com.lifeops.briefing.ui.LocalTags
 import com.lifeops.briefing.ui.TagsDialog
 import androidx.compose.runtime.CompositionLocalProvider
@@ -25,6 +32,7 @@ import com.lifeops.briefing.ai.RefreshState
 import com.lifeops.briefing.ui.RefreshControl
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -148,10 +156,9 @@ enum class Page(
     ROUTINES("Routines", Icons.Default.Refresh),
     BRIEFING("Daily briefing", Icons.Default.Notifications),
     SETTINGS("Settings", Icons.Default.Settings),
-    PARTS("Projects", Icons.Default.Build, PARTS_PAGE_READY),
-    TABLE("Table", Icons.AutoMirrored.Filled.List, TABLE_PAGE_READY),
-    TIMELINE("Timeline", Icons.AutoMirrored.Filled.ArrowForward),
     REPORTS("Reports", Icons.Default.Info),
+    /** One task's goal page, reached from a pin or the task itself, so not listed. */
+    GOAL("Goal", Icons.Default.Star, shown = false),
 }
 
 @Composable
@@ -223,13 +230,30 @@ fun DesktopApp(
     var view by remember { mutableStateOf<TaskView>(TaskView.All) }
     val tags = allTags(shared.stored, shared.tasks.flatMap { it.tags })
     var editingTags by remember { mutableStateOf(false) }
+    // The task whose goal page is open.
+    var goal by remember { mutableStateOf<String?>(null) }
+    // The table, shown in place of the task list.
+    var bulk by remember { mutableStateOf(false) }
+    LaunchedEffect(page) { if (page != Page.TASKS) bulk = false }
+    // The keys for a new task reach the list, not the table.
+    LaunchedEffect(keys.newWanted) { if (keys.newWanted) bulk = false }
+    fun openGoal(id: String) {
+        opened = null
+        goal = id
+        onPage(Page.GOAL)
+    }
+    val pins = PinActions(
+        isPinned = { isPinned(shared.stored, it) },
+        setPinned = { id, pinned -> onHours(pinTask(id, pinned, System.currentTimeMillis())) },
+        openGoal = ::openGoal,
+    )
     LaunchedEffect(tags) {
         if (tagEdit(TagAction.Record, shared.stored, shared.tasks).settings.isNotEmpty()) onTag(TagAction.Record)
     }
     // The set being edited in Settings, and the limit a "short" verdict sent there.
     var openHours by remember { mutableStateOf<String?>(null) }
     var showLimit by remember { mutableStateOf<Limit?>(null) }
-    CompositionLocalProvider(LocalTags provides tags) {
+    CompositionLocalProvider(LocalTags provides tags, LocalPins provides pins.takeIf { commands != null }) {
     if (editingTags) TagsDialog(tags, shared.tasks, shared.hourSets, { action ->
         // The page on show follows its tag.
         val shown = (view as? TaskView.Named)?.name
@@ -238,7 +262,8 @@ fun DesktopApp(
         }
         if (action is TagAction.Delete && action.name == shown) view = TaskView.All
         onTag(action)
-    }) { editingTags = false }
+    }, onDismiss = { editingTags = false }, shown = { tagShown(shared.stored, it) },
+        onShown = { name, shown -> onHours(showTag(name, shown)) })
     Surface(modifier = Modifier.fillMaxSize()) {
         BoxWithConstraints {
         // A narrow window starts with the sidebar put away; crossing the width asks again.
@@ -248,31 +273,38 @@ fun DesktopApp(
         // Only where there is something that could be made.
         val canAdd = if (page == Page.ROUTINES) onRoutineDef != null && phone != null else commands != null
         val add = {
-            opened = null; openHours = null; showLimit = null
+            opened = null; openHours = null; showLimit = null; bulk = false
             keys.askNew(page, onPage)
         }
         Row {
             Sidebar(page, view, collapsed, onNew = add.takeIf { canAdd },
                 onEditTags = { editingTags = true }, onCollapse = { picked = !collapsed },
                 onSearch = { searching.value = true },
-                onPage = { opened = null; openHours = null; showLimit = null; onPage(it) },
-                onView = { opened = null; view = it; onPage(Page.TASKS) })
+                onPage = { opened = null; openHours = null; showLimit = null; bulk = false; onPage(it) },
+                onView = { opened = null; bulk = false; view = it; onPage(Page.TASKS) },
+                pinned = pinnedTasks(shared.stored, shared.tasks).map { task ->
+                    val steps = chainOf(task.id, shared.tasks).drop(1)
+                    PinRow(task.id, task.title, steps.takeIf { it.isNotEmpty() }
+                        ?.let { all -> "${all.count { it.completed }}/${all.size}" })
+                },
+                goal = goal, onGoal = { openHours = null; showLimit = null; openGoal(it) },
+                tags = tags.filter { tagShown(shared.stored, it.name) })
             Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
-                // The calendar, Today and the timeline take the whole window: they need the width.
-                Column(modifier = if (page == Page.CALENDAR || page == Page.TODAY || page == Page.TIMELINE) Modifier else Modifier.widthIn(max = 1100.dp)) {
+                // The calendar, Today and a goal's timeline take the whole window: they need the width.
+                Column(modifier = if (page == Page.CALENDAR || page == Page.TODAY || page == Page.GOAL) Modifier else Modifier.widthIn(max = 1100.dp)) {
                     SyncLine(state, syncProblem, onRefresh, refreshState.takeIf { config.ai.ready }, nowEpochMillis)
                     shared.problem?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                     UnsavedLines(unsaved, onDismissUnsaved)
                     Spacer(Modifier.height(12.dp))
-                    // Tasks, Calendar and Parts offer the same Undo as Today, which draws its own.
+                    // Tasks, Calendar and a goal offer the same Undo as Today, which draws its own.
                     val latest by rememberUpdatedState(shared.tasks)
                     val partsAsk = remember { PartsAsk() }
                     PartsAskDialog(partsAsk)
                     val asking = commands?.let { askingParts(it, { latest }, partsAsk) }
                     val undoable = commands?.let { askingParts(undoable(it, shared.tasks, ticks), { latest }, partsAsk) }
-                    if (page == Page.TASKS || page == Page.CALENDAR || page == Page.PARTS) UndoLine(ticks)
+                    if ((page == Page.TASKS && !bulk) || page == Page.CALENDAR || page == Page.GOAL) UndoLine(ticks)
                     fun openLimit(limit: Limit) {
                         if (limit == Limit.Events) onPage(Page.CALENDAR) else {
                             openHours = (limit as? Limit.Hours)?.ids?.firstOrNull()
@@ -286,7 +318,14 @@ fun DesktopApp(
                             onOpenTask = { opened = it; onPage(Page.TASKS) }, flowSavvy = config.canReachFlowSavvy,
                             breakdowns = breakdowns, events = eventSink(state.snapshot, onEventRequest),
                             comingUpDays = config.comingUpDays)
-                        Page.TASKS -> key(found) { TasksPage(shared.tasks, undoable, config.workHours.including(shared.hourSets),
+                        Page.TASKS -> if (bulk) Column(Modifier.fillMaxSize()) {
+                            TextButton(onClick = { bulk = false }) { Text("Back") }
+                            Box(Modifier.weight(1f)) {
+                                TablePage(shared.tasks, undoable, config.workHours.including(shared.hourSets),
+                                    Instant.ofEpochMilli(nowEpochMillis), state.snapshot?.busyTime().orEmpty(),
+                                    onOpenTask = { opened = it; bulk = false }, saved = savedViews(shared.stored))
+                            }
+                        } else key(found) { TasksPage(shared.tasks, undoable, config.workHours.including(shared.hourSets),
                             Instant.ofEpochMilli(nowEpochMillis),
                             state.snapshot?.busyTime().orEmpty(), shared.timers, breakdowns = breakdowns, shortcuts = keys,
                             events = eventSink(state.snapshot, onEventRequest),
@@ -302,23 +341,18 @@ fun DesktopApp(
                                 proposeOrder(answer, shared.tasks, listed, state.snapshot?.busyTime().orEmpty(),
                                     config.workHours.including(shared.hourSets), at, zone, tasteNote(shared.stored).isNotEmpty())
                             }),
-                            onOpenLimit = ::openLimit, saved = savedViews(shared.stored)) }
+                            onOpenLimit = ::openLimit, saved = savedViews(shared.stored),
+                            onBulkEdit = { opened = null; bulk = true }) }
                         Page.CALENDAR -> CalendarPage(shared.tasks, state.snapshot, config.workHours.including(shared.hourSets),
                             undoable, onEventRequest = onEventRequest, now = Instant.ofEpochMilli(nowEpochMillis),
                             timers = shared.timers, breakdowns = breakdowns,
                             scheduled = { scheduled(it, config.workHours.including(shared.hourSets)) },
                             onOpenLimit = ::openLimit)
-                        Page.PARTS -> PartsPage(shared.tasks, undoable, config.workHours.including(shared.hourSets),
-                            Instant.ofEpochMilli(nowEpochMillis), state.snapshot?.busyTime().orEmpty(),
-                            onOpenTask = { opened = it; onPage(Page.TASKS) })
-                        Page.TABLE -> TablePage(shared.tasks, undoable, config.workHours.including(shared.hourSets),
-                            Instant.ofEpochMilli(nowEpochMillis), state.snapshot?.busyTime().orEmpty(),
-                            onOpenTask = { opened = it; onPage(Page.TASKS) }, saved = savedViews(shared.stored))
-                        Page.TIMELINE -> TimelinePage(shared.tasks, undoable, config.workHours.including(shared.hourSets),
-                            Instant.ofEpochMilli(nowEpochMillis), state.snapshot?.busyTime().orEmpty(),
-                            onOpenTask = { opened = it; onPage(Page.TASKS) })
-                        Page.REPORTS -> ReportsPage(shared.tasks, undoable, Instant.ofEpochMilli(nowEpochMillis),
-                            onOpenTask = { opened = it; onPage(Page.TASKS) })
+                        Page.REPORTS -> ReportsPage(shared.tasks, onOpenTask = { opened = it; onPage(Page.TASKS) })
+                        Page.GOAL -> goal?.let { id ->
+                            GoalPage(id, shared.tasks, undoable, config.workHours.including(shared.hourSets),
+                                Instant.ofEpochMilli(nowEpochMillis), onOpenTask = { opened = it; onPage(Page.TASKS) })
+                        }
                         Page.ROUTINES -> phone?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit, onMoveDone, onRoutineDef, keys) } ?: NothingYet()
                         Page.BRIEFING -> DailyBriefingPage(config, shared, phone)
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours,
@@ -333,8 +367,11 @@ fun DesktopApp(
     }
     // On every page: a timer runs whichever is open.
     IdleTimerPrompt(shared.tasks, shared.timers, commands)
-    TaskSearch(shared.tasks, searching, keys, onPage = { opened = null; openHours = null; showLimit = null; onPage(it) },
-        events = snapshotEvents(state.snapshot)) {
+    TaskSearch(shared.tasks, searching, keys, onPage = { opened = null; openHours = null; showLimit = null; bulk = false; onPage(it) },
+        events = snapshotEvents(state.snapshot),
+        // Hidden tags are still found by name.
+        tags = tags.map { it.name }, onTag = { opened = null; bulk = false; view = TaskView.Named(it); onPage(Page.TASKS) }) {
+        bulk = false
         opened = it
         view = TaskView.All
         found++
@@ -350,6 +387,9 @@ internal fun TaskSearch(
     /** Search finds pages by name as well as tasks. */
     onPage: (Page) -> Unit = {},
     events: List<CalEvent> = emptyList(),
+    /** Search finds tags by name too. */
+    tags: List<String> = emptyList(),
+    onTag: (String) -> Unit = {},
     onPick: (String) -> Unit,
 ) {
     LaunchedEffect(shortcuts?.searchWanted) {
@@ -360,7 +400,8 @@ internal fun TaskSearch(
     }
     if (searching.value) SearchDialog(
         tasks, onDismiss = { searching.value = false }, events = events,
-        places = Page.entries.filter { it.shown }.map { page -> page.label to { searching.value = false; onPage(page) } },
+        places = Page.entries.filter { it.shown }.map { page -> page.label to { searching.value = false; onPage(page) } } +
+            tags.map { tag -> tag to { searching.value = false; onTag(tag) } },
         onPick = {
             searching.value = false
             onPick(it)
@@ -372,15 +413,21 @@ private val SIDEBAR = 240.dp
 private val NARROW = 900.dp
 
 /** The pages listed after the task views. */
-private val MORE_PAGES = listOf(Page.PARTS, Page.TABLE, Page.TIMELINE, Page.REPORTS)
+private val MORE_PAGES = listOf(Page.REPORTS)
 
-/** Task views and tags among the other pages. Collapsed, the pages as icons. */
+/** A pinned task in the sidebar, with "done/all" of what it waits for when it waits for anything. */
+private data class PinRow(val id: String, val title: String, val progress: String?)
+
+/** Task views, pins and tags among the other pages. Collapsed, the pages and pins as icons. */
 @Composable
 private fun Sidebar(
     page: Page, view: TaskView, collapsed: Boolean, onEditTags: () -> Unit, onCollapse: () -> Unit,
     onSearch: () -> Unit, onPage: (Page) -> Unit, onView: (TaskView) -> Unit,
     /** Null where nothing can be added. */
     onNew: (() -> Unit)?,
+    pinned: List<PinRow>, goal: String?, onGoal: (String) -> Unit,
+    /** The tags not hidden. */
+    tags: List<TagInfo>,
 ) {
     val board = Modifier.fillMaxHeight().background(Signboard.Charcoal)
     if (collapsed) {
@@ -404,6 +451,9 @@ private fun Sidebar(
                             if (destination == Page.TASKS) onView(view) else onPage(destination)
                         }
                     }
+                pinned.forEach { pin ->
+                    TipIcon(pin.title, Page.GOAL.icon, page == Page.GOAL && goal == pin.id) { onGoal(pin.id) }
+                }
             }
             PageIcon(Page.SETTINGS, page == Page.SETTINGS) { onPage(Page.SETTINGS) }
         }
@@ -435,9 +485,14 @@ private fun Sidebar(
         show(TaskView.Completed)
         to(Page.CALENDAR)
         MORE_PAGES.filter { it.shown }.forEach { to(it) }
-        val tags = LocalTags.current
-        if (tags.isNotEmpty()) Text("Tags", Modifier.padding(start = 18.dp, top = 16.dp, bottom = 4.dp),
+        @Composable
+        fun heading(name: String) = Text(name, Modifier.padding(start = 18.dp, top = 16.dp, bottom = 4.dp),
             color = Signboard.BoardMuted, style = MaterialTheme.typography.labelMedium)
+        if (pinned.isNotEmpty()) heading("Pinned")
+        pinned.forEach { pin ->
+            SidebarRow(pin.title, page == Page.GOAL && goal == pin.id, trailing = pin.progress) { onGoal(pin.id) }
+        }
+        if (tags.isNotEmpty()) heading("Tags")
         tags.forEach { show(TaskView.Named(it.name), it.argb) }
         SidebarRow("Edit tags", false, onClick = onEditTags)
         HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Signboard.BoardLine)
@@ -460,17 +515,21 @@ private fun Sidebar(
 }
 
 /** A page in the collapsed sidebar, named on hover. */
+@Composable
+private fun PageIcon(destination: Page, selected: Boolean, onClick: () -> Unit) =
+    TipIcon(destination.label, destination.icon, selected, onClick)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PageIcon(destination: Page, selected: Boolean, onClick: () -> Unit) {
+private fun TipIcon(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
     TooltipArea(tooltip = {
         Surface(shape = MaterialTheme.shapes.small, shadowElevation = 4.dp) {
-            Text(destination.label, Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            Text(label, Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 style = MaterialTheme.typography.bodySmall)
         }
     }) {
         IconButton(onClick = onClick) {
-            Icon(destination.icon, contentDescription = destination.label,
+            Icon(icon, contentDescription = label,
                 tint = if (selected) Signboard.Yellow else Signboard.BoardMuted)
         }
     }
@@ -480,12 +539,15 @@ private fun PageIcon(destination: Page, selected: Boolean, onClick: () -> Unit) 
 private fun newLabel(page: Page) = if (page == Page.ROUTINES) "New routine  N" else "New task  N"
 
 @Composable
-private fun SidebarRow(label: String, selected: Boolean, dot: Long? = null, onClick: () -> Unit) {
+private fun SidebarRow(
+    label: String, selected: Boolean, dot: Long? = null, trailing: String? = null, onClick: () -> Unit,
+) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         dot?.let { Box(Modifier.size(10.dp).background(Color(it), CircleShape)) }
         Text(label, color = if (selected) Signboard.Yellow else Signboard.BoardMuted, fontWeight = FontWeight.Bold,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        trailing?.let { Text(it, color = Signboard.BoardMuted, style = MaterialTheme.typography.bodySmall) }
     }
 }
 

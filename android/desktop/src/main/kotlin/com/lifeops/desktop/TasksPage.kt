@@ -21,6 +21,8 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarVisuals
 import com.lifeops.briefing.tasks.cleanTitle
+import com.lifeops.briefing.pins.chainOf
+import androidx.compose.runtime.compositionLocalOf
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import com.lifeops.briefing.ui.LocalTags
@@ -190,6 +192,8 @@ fun TasksPage(
     events: EventSink? = null,
     /** The views the user saved, offered beside the built-in ones. */
     saved: List<SavedView> = emptyList(),
+    /** Opens the table; null where there is none to open. */
+    onBulkEdit: (() -> Unit)? = null,
 ) {
     var adding by remember { mutableStateOf(false) }
     // The built-in or saved view shown instead of the list, by id.
@@ -366,6 +370,7 @@ fun TasksPage(
                     Text(custom?.name ?: view.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                     if (sweepTasks(tasks, verdicts, now).isNotEmpty()) TextButton(onClick = { sweeping = true }) { Text("Sweep") }
                     if (!selecting && anyHere) TextButton(onClick = { selecting = true }) { Text("Select") }
+                    if (!selecting) onBulkEdit?.let { TextButton(onClick = it) { Text("Bulk edit") } }
                 }
                 ViewChips(offered, custom?.id) { chosenView = it }
                 RiskBanner(Planned(tasks, hours, now, zone, busy), verdicts, null, onWay = ::choose) { commands?.setCompleted(it, true) }
@@ -490,6 +495,16 @@ private fun Crossing.apply(commands: TaskCommands?, changes: Map<String, (SyncTa
     choice?.let { commands?.remember(listOf(it)) }
 }
 
+/** Pinning a task and opening its goal page, as the window does them. */
+internal class PinActions(
+    val isPinned: (String) -> Boolean,
+    val setPinned: (String, Boolean) -> Unit,
+    val openGoal: (String) -> Unit,
+)
+
+/** Null where nothing can be pinned. */
+internal val LocalPins = compositionLocalOf<PinActions?> { null }
+
 /** Where a task stands and what can be done with it: the verdict, Done, Start and the steps. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -543,6 +558,16 @@ internal fun TaskPanel(
                 // Timing starts from the menu; while it runs, this is where it ends.
                 OutlinedButton(onClick = { commands?.stopTimer(task.id, null, null) }) { Text("Stop") }
                 OutlinedButton(onClick = { onSession(true) }) { Text("Part done") }
+            }
+            LocalPins.current?.let { pins ->
+                val pinned = pins.isPinned(task.id)
+                // A finished task drops off the sidebar, so it is only unpinned.
+                if (!done || pinned) OutlinedButton(onClick = { pins.setPinned(task.id, !pinned) }) {
+                    Text(if (pinned) "Unpin" else "Pin")
+                }
+                if (chainOf(task.id, tasks).size > 1) {
+                    OutlinedButton(onClick = { pins.openGoal(task.id) }) { Text("Open goal") }
+                }
             }
         }
         TaskBreakdown(task, learning.plan(task),

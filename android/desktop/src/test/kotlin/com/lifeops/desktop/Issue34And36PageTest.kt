@@ -9,7 +9,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
@@ -92,17 +91,10 @@ class Issue34And36PageTest {
     }
 
     @Test
-    fun `reports open on progress`() = runComposeUiTest {
-        setContent { LifeOpsTheme { ReportsPage(tasks, null, now) {} } }
-        onNodeWithText("No projects yet.").assertExists()
-    }
-
-    @Test
-    fun `the burn-up chart names its lines`() = runComposeUiTest {
-        setContent { LifeOpsTheme { ReportsPage(tasks, null, now) {} } }
-        onNodeWithText("Burn-up").performClick()
-        onNodeWithTag("burn-up-legend").assertExists()
-        onNodeWithText("Total").assertExists()
-        onNodeWithText("Finished").assertExists()
+    fun `reports show estimate against time spent`() = runComposeUiTest {
+        val done = tasks[0].copy(completed = true, completedDurationMillis = 600_000)
+        setContent { LifeOpsTheme { ReportsPage(listOf(done)) {} } }
+        onNodeWithText("Essay").assertExists()
+        onNodeWithText("10 min spent", substring = true, useUnmergedTree = true)
     }
 }

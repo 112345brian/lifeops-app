@@ -54,8 +54,8 @@ class AvailabilityCallersTest {
         assertEquals(
             listOf(
                 "CalendarPage.kt", "DesktopApp.kt", "Main.kt", "McpServer.kt", "OwnedTaskRepository.kt",
-                // The board asks boardDrop first; its circle and the table's Undo only reopen otherwise.
-                "PartsPage.kt", "TableModel.kt", "TablePage.kt", "TaskCompletion.kt",
+                // The table's Undo only reopens.
+                "TableModel.kt", "TablePage.kt", "TaskCompletion.kt",
                 "TaskStore.kt", "TasksPage.kt",
             ),
             using("""setCompleted\("""),

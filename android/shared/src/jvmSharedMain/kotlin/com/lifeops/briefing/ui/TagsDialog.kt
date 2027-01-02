@@ -74,6 +74,10 @@ private data class TagValues(val name: String, val colour: String, val hours: St
 @Composable
 fun TagsDialog(
     tags: List<TagInfo>, tasks: List<SyncTask>, sets: HourSets, onAction: (TagAction) -> Unit, onDismiss: () -> Unit,
+    /** Whether the sidebar lists a tag. */
+    shown: (String) -> Boolean = { true },
+    /** Null where there is no sidebar to hide a tag from. */
+    onShown: ((String, Boolean) -> Unit)? = null,
 ) {
     var editing by remember { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
@@ -91,13 +95,13 @@ fun TagsDialog(
     }
     DisposableEffect(Unit) { onDispose { commit() } }
 
-    val shown = tags.filter { it.name != pending?.name }
+    val kept = tags.filter { it.name != pending?.name }
     Dialog(onDismissRequest = onDismiss) {
         Surface(Modifier.widthIn(max = 520.dp).fillMaxWidth(), shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(16.dp)) {
                 Text("Tags", style = MaterialTheme.typography.titleLarge)
                 Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                    shown.forEach { tag ->
+                    kept.forEach { tag ->
                         val open = tasks.count { tag.name in it.tags && !it.completed }
                         Row(Modifier.fillMaxWidth().clickable {
                             creating = false
@@ -108,6 +112,10 @@ fun TagsDialog(
                             Text(tag.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                             Text("$open", style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            onShown?.let { set ->
+                                val on = shown(tag.name)
+                                TextButton(onClick = { set(tag.name, !on) }) { Text(if (on) "Hide" else "Show") }
+                            }
                         }
                         if (editing == tag.name) TagForm(
                             tag, tags, sets, sets.tags[tag.name].orEmpty(),

@@ -28,8 +28,6 @@ dependencies {
     implementation("org.json:json:20250517")
     // Windows DPAPI, to keep the FlowSavvy token encrypted at rest.
     implementation("net.java.dev.jna:jna-platform:5.17.0")
-    // Dragging cards between the columns of a task's parts (docs/compose_dnd_verdict.md).
-    implementation("com.mohamedrejeb.dnd:compose-dnd:1.0.0-alpha02")
     testImplementation("junit:junit:4.13.2")
     testImplementation(compose.desktop.uiTestJUnit4)
 }
