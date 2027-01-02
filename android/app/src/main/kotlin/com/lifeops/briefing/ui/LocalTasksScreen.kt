@@ -464,7 +464,8 @@ fun LocalTasksScreen(
         TaskEditorHost(editing, tasks, now, verdicts, limits,
             onDelete = { deletion.offer(it.id, deletedWords(it.toSync())) },
             follows = tasks.find { it.id == after }, inTag = view.newTag,
-            onAddNext = { after = it; editing = null; adding = true },
+            // The next one waits for this one, so it lands in Upcoming.
+            onAddNext = { after = it; editing = null; adding = true; showUpcoming = true },
             onOpenLimit = { adding = false; editing = null; onOpenLimit(it) },
             onClose = { adding = false; editing = null; after = null })
     }

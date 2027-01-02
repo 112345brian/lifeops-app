@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lifeops.briefing.calendar.*
@@ -349,10 +350,14 @@ internal fun HourGrid(
                         val item = piece.item
                         if (item.task != null && !item.preview && dragging?.item?.key != item.key) key(item.key, day) {
                             val slot = width / piece.columns
-                            val short = dp(piece.end - piece.start) < SHORT_BLOCK
+                            val height = dp(piece.end - piece.start)
                             // Centred on the mark's place inside the block.
                             val x = GUTTER + width * column + slot * piece.column + TICK_X
-                            val y = dp(piece.start) + if (short) TICK_Y_SHORT else TICK_Y
+                            val y = dp(piece.start) + when {
+                                height < TINY_BLOCK -> height / 2
+                                height < SHORT_BLOCK -> TICK_Y_SHORT
+                                else -> TICK_Y
+                            }
                             Box(Modifier.offset(x = x - TICK_TARGET / 2, y = y - TICK_TARGET / 2)) {
                                 RoundCheck(item.done, itemColour(item), "Done: ${item.title}", enabled = true,
                                     compact = true, target = TICK_TARGET) { act.tick(item) }
@@ -394,8 +399,9 @@ internal fun HourGrid(
             val above = placed.count { it.end <= top }
             val below = placed.count { it.start >= bottom }
             @Composable
-            fun hint(text: String, y: Dp) = Box(Modifier.offset(x = GUTTER + width * column, y = y).width(width),
-                contentAlignment = Alignment.Center) {
+            // At the right of its column: titles start at the left, and are not covered.
+            fun hint(text: String, y: Dp) = Box(Modifier.offset(x = GUTTER + width * column, y = y).width(width)
+                .padding(end = 2.dp), contentAlignment = Alignment.CenterEnd) {
                 Text(text, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(accent).padding(horizontal = 6.dp))
             }
@@ -406,6 +412,8 @@ internal fun HourGrid(
 }
 
 private val SHORT_BLOCK = 34.dp
+/** Too low for the usual line of text: a quarter hour at the usual zoom. */
+private val TINY_BLOCK = 18.dp
 private val TICK_TARGET = 48.dp
 /** The centre of a block's tick, from the block's own top left. */
 private val TICK_X = 20.dp
@@ -469,6 +477,7 @@ private fun Block(
             onDelete?.let { delete -> DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; delete() }) }
         }
         val short = height < SHORT_BLOCK
+        val tiny = height < TINY_BLOCK
         Column(Modifier.padding(start = 7.dp, end = 3.dp, top = if (short) 0.dp else 3.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 // A later occurrence cannot be ticked; the others' ticks are drawn by the grid.
@@ -477,7 +486,8 @@ private fun Block(
                 } else if (item.task != null) {
                     Spacer(Modifier.size(24.dp))
                 }
-                Text(item.title, style = MaterialTheme.typography.labelMedium, lineHeight = 15.sp,
+                Text(item.title, style = MaterialTheme.typography.labelMedium,
+                    fontSize = if (tiny) 10.sp else TextUnit.Unspecified, lineHeight = if (tiny) 11.sp else 15.sp,
                     maxLines = if (short) 1 else ((height - 20.dp) / 15.dp).toInt().coerceAtLeast(1),
                     overflow = TextOverflow.Ellipsis,
                     textDecoration = if (item.done) TextDecoration.LineThrough else null)

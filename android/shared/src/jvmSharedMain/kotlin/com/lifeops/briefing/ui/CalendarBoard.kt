@@ -71,6 +71,9 @@ class CalendarHost(
     val showDeviceCalendar: (() -> Unit)? = null,
 )
 
+/** A time to bring on screen, such as that of an event just added. Each one is shown once. */
+class CalendarJump(val at: Instant, val allDay: Boolean = false)
+
 /** What the calendar remembers between openings. */
 data class CalendarSettings(val view: CalView, val filter: CalFilter = CalFilter())
 
@@ -120,6 +123,7 @@ fun CalendarBoard(
     touch: Boolean,
     zone: ZoneId = ZoneId.systemDefault(),
     clock: () -> Instant = Instant::now,
+    jump: CalendarJump? = null,
 ) {
     var now by remember { mutableStateOf(clock()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = clock() } }
@@ -167,6 +171,16 @@ fun CalendarBoard(
         scroll.scrollTo(pixels(openingMinute(time.hour * 60 + time.minute, blocks, workStart)))
         placed = scroll.value
         settled = blocks.isNotEmpty()
+    }
+    LaunchedEffect(jump) {
+        val to = jump ?: return@LaunchedEffect
+        val at = to.at.atZone(zone)
+        anchor = at.toLocalDate()
+        if (!to.allDay) {
+            scroll.scrollTo(pixels((at.hour * 60 + at.minute - 60).coerceAtLeast(0)))
+            placed = scroll.value
+            settled = true
+        }
     }
     var opened by remember { mutableStateOf<CalItem?>(null) }
     var dropping by remember { mutableStateOf<Pair<CalItem, TimeSpan>?>(null) }
@@ -452,7 +466,7 @@ private fun Details(
                 // A later occurrence is edited through the one that exists now.
                 TextButton(onClick = { onClose(); host.openTask(task.id) }) { Text("Edit") }
             } else if (event != null && host.openEvent != null) {
-                TextButton(onClick = { onClose(); host.openEvent.invoke(event) }) { Text("Open") }
+                TextButton(onClick = { onClose(); host.openEvent.invoke(event) }) { Text("Edit in calendar") }
             }
         },
     )
