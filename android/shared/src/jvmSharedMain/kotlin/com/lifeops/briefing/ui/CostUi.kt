@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import com.lifeops.briefing.datedCosts
 import com.lifeops.briefing.tonight
+import com.lifeops.briefing.laterToday
 import kotlinx.coroutines.delay
 import java.time.LocalDateTime
 import androidx.compose.runtime.compositionLocalOf
@@ -363,7 +364,7 @@ fun TodayCosts(modifier: Modifier = Modifier) {
     }
 }
 
-/** "Budget for tonight: $120" around a budgeted event; a tap shows each. */
+/** "Budget for tonight: $120", quiet all day and prominent around the event; a tap shows each. */
 @Composable
 fun TonightBudget(modifier: Modifier = Modifier) {
     val host = LocalCosts.current ?: return
@@ -371,10 +372,12 @@ fun TonightBudget(modifier: Modifier = Modifier) {
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = LocalDateTime.now() } }
     var each by remember { mutableStateOf(false) }
     val costs = remember(host.values, host.tasks, now.toLocalDate()) { datedCosts(host.values, host.tasks, now) }
-    val shown = tonight(costs, now) ?: return
+    val on = tonight(costs, now)
+    val shown = on ?: laterToday(costs, now) ?: return
     Column(modifier.fillMaxWidth().clickable { each = !each }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("${shown.title}: ${dollars(shown.dollars)}", style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary)
+        Text("${shown.title}: ${dollars(shown.dollars)}",
+            style = if (on != null) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+            color = if (on != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         if (each) shown.events.forEach {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(it.title, Modifier.weight(1f), maxLines = 1)

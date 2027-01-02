@@ -48,6 +48,12 @@ fun tonight(costs: List<PlannedCost>, now: LocalDateTime): Tonight? {
     return if (on.isEmpty()) null else Tonight(on)
 }
 
+/** Today's budgeted events that [tonight] does not show yet, for a screen to mention quietly. */
+fun laterToday(costs: List<PlannedCost>, now: LocalDateTime): Tonight? {
+    val ahead = costs.filter { it.dollars > 0 && it.day == now.toLocalDate() && now < budgetWindow(it).first }
+    return if (ahead.isEmpty()) null else Tonight(ahead)
+}
+
 /** The next moment what [tonight] says changes; null when nothing is ahead. */
 fun nextTonightChange(costs: List<PlannedCost>, now: LocalDateTime): LocalDateTime? = costs
     .filter { it.dollars > 0 }

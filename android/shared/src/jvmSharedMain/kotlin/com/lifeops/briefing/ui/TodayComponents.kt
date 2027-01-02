@@ -106,6 +106,10 @@ fun TodaySummary(
     missing: List<MissingSource> = emptyList(),
     /** Tasks in [nextTasks] that are not for today, folded away; see [laterTasks]. */
     later: Set<String> = emptySet(),
+    /** Given on a day with no tasks at all: an "Add a task" row, in place of saying all is done. */
+    onAddTask: (() -> Unit)? = null,
+    /** Opens an event at its start, or its date when it has none; null leaves event rows inert. */
+    onOpenEvent: ((String) -> Unit)? = null,
 ) {
     // A new update is shown; until then the page the user turned to stays.
     var page by remember(update) { mutableIntStateOf(if (update != null) 0 else 1) }
@@ -126,7 +130,7 @@ fun TodaySummary(
             (briefing.gymLast7d != null && briefing.gymTarget != null)
         val columns = wide && aside && maxWidth >= 760.dp
         val board: @Composable () -> Unit = {
-            Board(listed, later, notes, completingTaskId, onComplete, onOpenTask, caughtUp)
+            Board(listed, later, notes, completingTaskId, onComplete, onOpenTask, caughtUp, onAddTask, onOpenEvent)
             missing.forEach { MissingRow(it) }
         }
         Column {
@@ -137,13 +141,13 @@ fun TodaySummary(
                     Column(Modifier.weight(1.35f)) { board() }
                     Column(Modifier.weight(1f)) {
                         Gates(briefing, gym)
-                        Lanes(routines, briefing)
+                        Lanes(routines, briefing, onOpenEvent)
                     }
                 }
             } else {
                 board()
                 Gates(briefing, gym)
-                Lanes(routines, briefing)
+                Lanes(routines, briefing, onOpenEvent)
             }
             footer?.takeIf { it.isNotEmpty() }?.let {
                 Text(it, Modifier.padding(16.dp, 12.dp, 16.dp, 6.dp), style = MaterialTheme.typography.bodySmall,
@@ -377,15 +381,17 @@ private fun Board(
     onComplete: ((String) -> Unit)?,
     onOpen: ((String) -> Unit)?,
     caughtUp: Boolean,
+    onAdd: (() -> Unit)?,
+    onOpenEvent: ((String) -> Unit)?,
 ) {
     // Work there is not time for is never folded away.
     val (after, today) = state.tasks.partition { it.id in later && notes[it.id]?.flag == null }
     val rows = state.events.map { Triple(it.start, it.title, null as String?) } +
         today.map { Triple(it.start, it.title, it.id as String?) }
     // With nothing to list and no leave to say so, the heading alone would say nothing.
-    if (rows.isNotEmpty() || caughtUp) {
+    if (rows.isNotEmpty() || caughtUp || onAdd != null) {
         SectionLabel("Today")
-        Departures(rows, notes, completingTaskId, onComplete, onOpen)
+        Departures(rows, notes, completingTaskId, onComplete, onOpen, onAdd, onOpenEvent)
     }
     if (after.isEmpty()) return
     var open by remember { mutableStateOf(false) }
@@ -400,6 +406,8 @@ private fun Departures(
     completingTaskId: String?,
     onComplete: ((String) -> Unit)?,
     onOpen: ((String) -> Unit)?,
+    onAdd: (() -> Unit)? = null,
+    onOpenEvent: ((String) -> Unit)? = null,
 ) {
     // With no times to show, the titles start at the edge.
     val timed = rows.any { it.first != null || it.third == null }
@@ -411,7 +419,11 @@ private fun Departures(
                     if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 12.dp), thickness = 1.dp, color = Signboard.BoardLine)
                     val busy = taskId != null && taskId == completingTaskId
                     val complete = if (taskId != null && onComplete != null && !busy) ({ onComplete(taskId) }) else null
-                    val open = if (taskId != null && onOpen != null) ({ onOpen(taskId) }) else null
+                    val open = when {
+                        taskId != null -> onOpen?.let { { it(taskId) } }
+                        // An all-day event on this board is today's.
+                        else -> onOpenEvent?.let { { it(start ?: LocalDate.now().toString()) } }
+                    }
                     SwipeRow(onDone = complete) {
                         Row(
                             Modifier.fillMaxWidth().background(board).opens(title, open)
@@ -440,7 +452,19 @@ private fun Departures(
                     }
                 }
             }
-            if (rows.isEmpty()) {
+            if (onAdd != null) {
+                if (rows.isNotEmpty()) HorizontalDivider(Modifier.padding(horizontal = 12.dp), thickness = 1.dp, color = Signboard.BoardLine)
+                Row(
+                    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onAdd)
+                        .heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(32.dp).background(Signboard.Yellow, CircleShape), contentAlignment = Alignment.Center) {
+                        Text("+", color = Signboard.Charcoal, fontWeight = FontWeight.Black, fontSize = 20.sp)
+                    }
+                    Text("Add a task", Modifier.padding(start = 12.dp), fontSize = 18.sp, fontWeight = FontWeight.Black)
+                }
+            } else if (rows.isEmpty()) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(32.dp).background(Signboard.Yellow, CircleShape), contentAlignment = Alignment.Center) {
                         Text("✓", color = Signboard.Charcoal, fontWeight = FontWeight.Black, fontSize = 18.sp)
@@ -516,7 +540,7 @@ private fun Gate(label: String, value: String, note: String, modifier: Modifier,
 
 /** Routines and the coming events as ruled lines. */
 @Composable
-private fun Lanes(routines: List<RoutineLane>, briefing: BriefingState) {
+private fun Lanes(routines: List<RoutineLane>, briefing: BriefingState, onOpenEvent: ((String) -> Unit)?) {
     if (routines.isNotEmpty()) {
         SectionLabel("Routines")
         routines.forEach { lane ->
@@ -530,7 +554,8 @@ private fun Lanes(routines: List<RoutineLane>, briefing: BriefingState) {
     if (briefing.notableEvents.isNotEmpty()) {
         SectionLabel("Coming up")
         briefing.notableEvents.forEach { event ->
-            Lane(event.title, listOfNotNull(comingDay(event), notableEventTime(event)).joinToString(" "))
+            Lane(event.title, listOfNotNull(comingDay(event), notableEventTime(event)).joinToString(" "),
+                RowActions(onOpen = onOpenEvent?.let { { it(event.start ?: event.date) } }))
         }
     }
 }

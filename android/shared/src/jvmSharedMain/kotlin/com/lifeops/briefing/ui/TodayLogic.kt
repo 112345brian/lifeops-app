@@ -92,7 +92,8 @@ private val EVENT_LEAD = Duration.ofMinutes(60)
 
 /**
  * The sign's order, by what can still be acted on: tasks short or overdue in the last
- * few days, an event starting within the hour, tasks that are tight, then what is due
+ * few days, the most time missing first (an overdue task misses all that is left of it),
+ * then an event starting within the hour, tasks that are tight, then what is due
  * today. Money, gym and sync never outrank a task.
  *
  * For tasks kept here the live [verdicts] replace what the [stored] summary said of
@@ -116,7 +117,7 @@ fun rankSign(
         reason.due?.let { runCatching { LocalDateTime.parse(it.take(19)) }.getOrNull() }
 
     var oldOverdue = 0
-    val pressed = mutableListOf<AttentionReason>()
+    val missing = mutableListOf<Pair<Duration, AttentionReason>>()
     val tight = mutableListOf<AttentionReason>()
     val today = mutableListOf<AttentionReason>()
     val open = tasks.filter { !it.completed && it.remainingDurationMillis > 0 }
@@ -129,12 +130,14 @@ fun rankSign(
         val due = task.deadlineEpochMillis?.let { at(it - 1).toLocalDate() }
         when {
             fit.overdue && task.deadlineEpochMillis?.let { at(it) < old } == true -> oldOverdue++
-            fit.overdue -> pressed += reason("fucked", "Overdue")
-            fit.short -> pressed += reason("risk", fit.howShort())
+            fit.overdue -> missing += Duration.ofMillis(task.remainingDurationMillis) to reason("fucked", "Overdue")
+            fit.short -> missing += fit.spare.negated() to reason("risk", fit.howShort())
             fit.tight -> tight += reason("watch", "Tight, ${fit.spare.words()} to spare")
             due == here.toLocalDate() -> today += reason("watch", "Due today")
         }
     }
+    // Stable, so equal shortfalls stay overdue first, then by deadline.
+    val pressed = missing.sortedByDescending { it.first }.mapTo(mutableListOf()) { it.second }
     for (reason in theirs) {
         val title = reason.title.orEmpty()
         when {
@@ -151,6 +154,12 @@ fun rankSign(
     }.sortedBy { it.first }.map { it.second }
     return SignItems(pressed + soon + tight + today + others, oldOverdue)
 }
+
+/** When an event row's [at], a local date-time or a bare date, begins; null when it is neither. */
+fun eventMillis(at: String, zone: ZoneId = ZoneId.systemDefault()): Long? = runCatching {
+    val here = if (at.length > 10) LocalDateTime.parse(at.take(19)) else LocalDate.parse(at).atStartOfDay()
+    here.atZone(zone).toInstant().toEpochMilli()
+}.getOrNull()
 
 /**
  * The id of the task a coursework reason names, or null. A reason is "Overdue:
