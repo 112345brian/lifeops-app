@@ -272,7 +272,7 @@ private fun Preview(board: Board, places: List<Place>) {
             }
         }
     }
-    Text("Weather and travel times are the latest read, not a forecast for that time.",
+    Text("Latest weather and travel, not a forecast",
         style = MaterialTheme.typography.bodySmall)
     TextButton(enabled = !fetching, onClick = {
         fetching = true

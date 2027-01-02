@@ -301,7 +301,7 @@ private fun Mechanical(
             loading -> small("Loading")
             notice != null -> {
                 big("Not synced yet")
-                small(notice)
+                if (notice.isNotEmpty()) small(notice)
             }
             else -> nextUp(nextTasks)?.let { small(it) }
         }
@@ -517,19 +517,19 @@ private fun Gates(briefing: BriefingState, gymActions: RowActions) {
                 RowActions(onOpen = { categories = true }.takeIf { briefing.ynabCategoryBalances.isNotEmpty() }))
             if (categories) MoneyCategoriesDialog(briefing, money) { categories = false }
         }
-        if (gym != null && target != null) Gate("Gym, 7 days", "$gym/$target", if (gym >= target) "Target met" else "${target - gym} to go", half, gymActions)
+        if (gym != null && target != null) Gate("Gym, 7 days", "$gym/$target", null, half, gymActions)
     }
 }
 
 @Composable
-private fun Gate(label: String, value: String, note: String, modifier: Modifier, actions: RowActions = RowActions()) {
+private fun Gate(label: String, value: String, note: String?, modifier: Modifier, actions: RowActions = RowActions()) {
     Surface(modifier, color = Signboard.Blue,
         contentColor = Color.White, shape = RoundedCornerShape(6.dp)) {
         Row(Modifier.opens(label, actions.onOpen)) {
             Column(Modifier.weight(1f).padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(label, fontSize = 14.sp)
                 Text(value, fontSize = 32.sp, lineHeight = 34.sp, fontWeight = FontWeight.Black)
-                Text(note, fontSize = 12.sp, lineHeight = 16.sp)
+                note?.let { Text(it, fontSize = 12.sp, lineHeight = 16.sp) }
             }
             actions.onDone?.let {
                 RoundCheck(actions.done, Color.White, "Done: gym today", it)

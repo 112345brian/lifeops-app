@@ -481,7 +481,7 @@ private fun SyncLine(
 
 @Composable
 private fun NothingYet() {
-    Text("This comes from your phone. Nothing has been synced yet.")
+    Text("Not synced yet")
 }
 
 @Composable

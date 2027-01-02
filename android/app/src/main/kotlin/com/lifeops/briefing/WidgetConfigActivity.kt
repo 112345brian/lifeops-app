@@ -417,7 +417,7 @@ private fun WidgetConfigScreen(
                     if (hasMoney) "Compact combo prioritizes what is coming, Weather, and YNAB."
                         else "Compact combo prioritizes what is coming, Weather, and Gym."
                 } else {
-                    "Toggle on/off, reorder with the arrows."
+                    null
                 },
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -467,7 +467,7 @@ private fun WidgetConfigScreen(
                 }
             }
 
-            ConfigCard(title = "Tap targets", subtitle = "Choose what each tile opens.") {
+            ConfigCard(title = "Tap targets") {
                 if (hasMoney) {
                     AppPickerRow(
                         title = "Money",

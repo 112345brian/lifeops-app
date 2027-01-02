@@ -242,10 +242,8 @@ internal fun ImportExportPane(tasks: List<SyncTask>, store: TaskStore = remember
                 }) { Text("Export $kind") }
             }
         }
-        Text("JSON keeps everything; CSV opens in a spreadsheet.", style = MaterialTheme.typography.bodySmall)
 
         Heading("Templates")
-        Text("Copy a task and its parts as new work.")
         OutlinedTextField(
             templateSearch, { templateSearch = it }, label = { Text("Find") }, singleLine = true,
             modifier = Modifier.fillMaxWidth(),

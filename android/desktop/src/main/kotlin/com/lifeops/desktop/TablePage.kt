@@ -295,11 +295,7 @@ internal fun TablePage(
             }
         }
         val chosen = rows.map { it.task.id }.filter { it in selected }.distinct().size
-        Text(
-            if (chosen > 1) "$chosen selected: editing a cell of one of them sets all $chosen. \"Part of\" adds to them."
-            else "Enter edits, Space selects, Ctrl+D finishes, Ctrl+Left and Right move the due date.",
-            style = MaterialTheme.typography.bodySmall,
-        )
+        if (chosen > 1) Text("$chosen selected · edits apply to all", style = MaterialTheme.typography.bodySmall)
         Column(
             Modifier.weight(1f).horizontalScroll(across).focusRequester(table).testTag(TABLE_TAG).onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
