@@ -23,13 +23,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -91,14 +94,21 @@ private val HANDLE_IN = 6.dp
 
 private class Dragging(val id: String, val drag: TimelineDrag, val by: Float)
 
-/** A drag waiting for an answer about the tasks that wait for the one moved. */
+/** A drag waiting for an answer about what it would do. */
 private data class Asked(val id: String, val drag: TimelineDrag, val days: Long)
 
-/** Bars from start to due, with what waits for what. [onOpenTask] shows one on the Tasks page. */
+/**
+ * Bars from start to due, with what waits for what. [onOpenTask] shows one on the Tasks page.
+ *
+ * With [chain], only those tasks are drawn, at the height they need and with no load row; moves
+ * are still worked out over every task. [path] is the run of tasks, last first, whose links are
+ * drawn heavy, and [flagged] tasks are marked with "!".
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TimelinePage(
     tasks: List<SyncTask>, commands: TaskCommands?, hours: WorkHours, now: Instant, busy: List<TimeSpan>,
+    chain: Set<String>? = null, path: List<String> = emptyList(), flagged: Set<String> = emptySet(),
     onOpenTask: (String) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
@@ -108,7 +118,8 @@ internal fun TimelinePage(
     val scale = density.fontScale.coerceAtLeast(1f)
     val rowHeight = ROW_HEIGHT * scale
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val whole = if (chain == null) Modifier.fillMaxSize() else Modifier.fillMaxWidth()
+    BoxWithConstraints(whole) {
     val nameWidth = minOf(NAME_WIDTH * scale, maxWidth * 0.4f)
     val barsWidth = maxWidth - nameWidth
     val days = (barsWidth / (MIN_DAY_WIDTH * scale)).toInt().coerceIn(MIN_DAYS, MAX_DAYS)
@@ -122,10 +133,11 @@ internal fun TimelinePage(
         // A later occurrence of a repeat is drawn on the task that exists now.
         plan.blocks.map { (id, span) -> (plan.source[id]?.id ?: id) to span }
     }
-    val over by computed(tasks, hours, busy, now, initial = emptySet<LocalDate>()) {
-        syncDayLoads(tasks, hours, now, zone, busy).filter { it.due > it.free }.map { it.date }.toSet()
+    val over by computed(tasks, hours, busy, now, chain == null, initial = emptySet<LocalDate>()) {
+        if (chain != null) emptySet() else syncDayLoads(tasks, hours, now, zone, busy).filter { it.due > it.free }.map { it.date }.toSet()
     }
-    val all = remember(tasks, planned) { timelineRows(tasks, planned, zone) }
+    val every = remember(tasks, planned) { timelineRows(tasks, planned, zone) }
+    val all = if (chain == null) every else every.filter { it.task.id in chain }
     val rows = all.filter { it.last >= from && it.first <= to }
     val load = remember(planned, from, days) { plannedPerDay(planned, from, days, zone) }
 
@@ -145,38 +157,56 @@ internal fun TimelinePage(
 
     fun drop(id: String, drag: TimelineDrag, days: Long) {
         if (timelineEdits(id, drag, days, tasks, false, zone).isEmpty()) return
-        if (drag != TimelineDrag.START && dependentsOf(id, tasks).isNotEmpty()) asked = Asked(id, drag, days)
-        else apply(id, drag, days, false)
+        val alone = timelineEdits(id, drag, days, tasks, false, zone)
+        // Asked before saving whenever other tasks are involved: they wait, go short or end up out of order.
+        if ((drag != TimelineDrag.START && dependentsOf(id, tasks).isNotEmpty()) ||
+            becomingShort(tasks, alone, hours, now, zone, busy).isNotEmpty() ||
+            becomingDueAfter(tasks, alone).isNotEmpty()
+        ) {
+            asked = Asked(id, drag, days)
+        } else {
+            apply(id, drag, days, false)
+        }
     }
 
     asked?.let { ask ->
-        val waiting = dependentsOf(ask.id, tasks)
-        val alone = remember(ask, tasks) {
-            becomingShort(tasks, timelineEdits(ask.id, ask.drag, ask.days, tasks, false, zone), hours, now, zone, busy)
+        val waiting = if (ask.drag == TimelineDrag.START) emptyList() else dependentsOf(ask.id, tasks)
+        fun outcome(together: Boolean): List<String> {
+            val edits = timelineEdits(ask.id, ask.drag, ask.days, tasks, together, zone)
+            return shiftWords(tasks, edits, zone) +
+                shortWords(becomingShort(tasks, edits, hours, now, zone, busy)) +
+                becomingDueAfter(tasks, edits)
         }
-        val together = remember(ask, tasks) {
-            becomingShort(tasks, timelineEdits(ask.id, ask.drag, ask.days, tasks, true, zone), hours, now, zone, busy)
-        }
+        val alone = remember(ask, tasks) { outcome(false) }
+        val together = remember(ask, tasks) { outcome(true) }
         AlertDialog(
             onDismissRequest = { asked = null },
-            title = { Text("Move dependents too?") },
+            title = { Text(if (waiting.isEmpty()) "Move?" else "Move dependents too?") },
             text = {
-                Column {
-                    Text("Waiting for this: ${waiting.joinToString(", ") { it.title }}")
-                    Text("Only this task. ${shortWords(alone)}", Modifier.padding(top = 8.dp))
-                    Text("Dependents too. ${shortWords(together)}", Modifier.padding(top = 8.dp))
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (waiting.isEmpty()) {
+                        alone.forEach { Text(it) }
+                    } else {
+                        Text("Waiting for this: ${waiting.joinToString(", ") { it.title }}")
+                        Text("Only this task:", Modifier.padding(top = 8.dp), fontWeight = FontWeight.Bold)
+                        alone.forEach { Text(it) }
+                        Text("Dependents too:", Modifier.padding(top = 8.dp), fontWeight = FontWeight.Bold)
+                        together.forEach { Text(it) }
+                    }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { asked = null; apply(ask.id, ask.drag, ask.days, true) }) {
-                    Text("Move dependents too")
+                TextButton(onClick = { asked = null; apply(ask.id, ask.drag, ask.days, waiting.isNotEmpty()) }) {
+                    Text(if (waiting.isEmpty()) "Move" else "Move dependents too")
                 }
             },
             dismissButton = {
                 Row {
                     TextButton(onClick = { asked = null }) { Text("Cancel") }
-                    TextButton(onClick = { asked = null; apply(ask.id, ask.drag, ask.days, false) }) {
-                        Text("Only this task")
+                    if (waiting.isNotEmpty()) {
+                        TextButton(onClick = { asked = null; apply(ask.id, ask.drag, ask.days, false) }) {
+                            Text("Only this task")
+                        }
                     }
                 }
             },
@@ -194,9 +224,13 @@ internal fun TimelinePage(
     val lineColor = MaterialTheme.colorScheme.tertiary
     val todayColor = MaterialTheme.colorScheme.onBackground
     val monthColor = MaterialTheme.colorScheme.outline
+    // With a run marked, the other links step back.
+    val quietColor = if (path.isEmpty()) lineColor else MaterialTheme.colorScheme.outline
+    val heavy = path.zipWithNext { after, before -> before to after }.toSet()
 
-    Column(Modifier.fillMaxSize()) {
-        ScreenTitle("Timeline")
+    // A goal with nothing dated has no bars to show.
+    if (chain == null || all.isNotEmpty() || step != null) Column(whole) {
+        if (chain == null) ScreenTitle("Timeline")
         FlowRow {
             val middle = Modifier.align(Alignment.CenterVertically)
             TextButton(onClick = { offset -= page }) { Text("Earlier") }
@@ -220,7 +254,7 @@ internal fun TimelinePage(
                 Text(shortWords(short), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
         }
-        if (all.isEmpty()) Text("No task has a due date or planned time.", Modifier.padding(16.dp))
+        if (chain == null && all.isEmpty()) Text("No task has a due date or planned time.", Modifier.padding(16.dp))
         // Months and days stay put above the rows.
         Box(Modifier.padding(start = nameWidth).width(barsWidth).height(rowHeight * 0.75f).clipToBounds()) {
             // The first column names its month unless the next month's name is about to follow.
@@ -247,7 +281,7 @@ internal fun TimelinePage(
             }
         }
         // Planned hours a day, marked where what is due does not fit.
-        Row(Modifier.padding(start = nameWidth).height(rowHeight).testTag("timeline-load")) {
+        if (chain == null) Row(Modifier.padding(start = nameWidth).height(rowHeight).testTag("timeline-load")) {
             load.forEachIndexed { i, sum ->
                 val hoursPlanned = sum.toMinutes() / 60.0
                 val date = from.plusDays(i.toLong())
@@ -273,62 +307,71 @@ internal fun TimelinePage(
                 }
             }
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-            items(rows.size, key = { rows[it].task.id }) { i ->
-                val row = rows[i]
-                Row(Modifier.height(rowHeight)) {
-                    Row(
-                        Modifier.width(nameWidth).fillMaxHeight().clickable { onOpenTask(row.task.id) }
-                            .testTag("timeline-name-${row.task.id}").padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (row.late(today)) {
-                            Text("! ", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Black)
+        val line: @Composable (Int) -> Unit = { i ->
+            val row = rows[i]
+            Row(Modifier.height(rowHeight)) {
+                Row(
+                    Modifier.width(nameWidth).fillMaxHeight().clickable { onOpenTask(row.task.id) }
+                        .testTag("timeline-name-${row.task.id}").padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (row.late(today) || row.task.id in flagged) {
+                        Text("! ", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Black)
+                    }
+                    Text(row.task.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.Bold.takeIf { row.task.id in path })
+                }
+                Box(
+                    Modifier.width(barsWidth).fillMaxHeight().clipToBounds().drawBehind {
+                        months.forEach {
+                            val x = it * dayWidth.toPx()
+                            drawLine(monthColor, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
                         }
-                        Text(row.task.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Box(
-                        Modifier.width(barsWidth).fillMaxHeight().clipToBounds().drawBehind {
-                            months.forEach {
-                                val x = it * dayWidth.toPx()
-                                drawLine(monthColor, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                        if (todayAt in 0 until days) {
+                            val x = todayAt * dayWidth.toPx()
+                            drawLine(todayColor, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
+                        }
+                        // Each row draws its own stretch of every line that passes through it.
+                        links.sortedBy { (j, k) -> (rows[j].task.id to rows[k].task.id) in heavy }.forEach { (j, k) ->
+                            if (i !in minOf(j, k)..maxOf(j, k)) return@forEach
+                            val day = dayWidth.toPx()
+                            val marked = (rows[j].task.id to rows[k].task.id) in heavy
+                            val color = if (marked) lineColor else quietColor
+                            val stroke = (if (marked) 3.5.dp else 1.5.dp).toPx()
+                            val endX = (ChronoUnit.DAYS.between(from, rows[j].last) + 1) * day
+                            val middle = size.height / 2
+                            val top = if (i == minOf(j, k)) middle else 0f
+                            val bottom = if (i == maxOf(j, k)) middle else size.height
+                            drawLine(color, Offset(endX, top), Offset(endX, bottom), stroke)
+                            if (i == k) {
+                                val startX = ChronoUnit.DAYS.between(from, rows[k].first) * day
+                                drawLine(color, Offset(endX, middle), Offset(startX, middle), stroke)
                             }
-                            if (todayAt in 0 until days) {
-                                val x = todayAt * dayWidth.toPx()
-                                drawLine(todayColor, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
-                            }
-                            // Each row draws its own stretch of every line that passes through it.
-                            links.forEach { (j, k) ->
-                                if (i !in minOf(j, k)..maxOf(j, k)) return@forEach
-                                val day = dayWidth.toPx()
-                                val endX = (ChronoUnit.DAYS.between(from, rows[j].last) + 1) * day
-                                val middle = size.height / 2
-                                val top = if (i == minOf(j, k)) middle else 0f
-                                val bottom = if (i == maxOf(j, k)) middle else size.height
-                                drawLine(lineColor, Offset(endX, top), Offset(endX, bottom), 1.5.dp.toPx())
-                                if (i == k) {
-                                    val startX = ChronoUnit.DAYS.between(from, rows[k].first) * day
-                                    drawLine(lineColor, Offset(endX, middle), Offset(startX, middle), 1.5.dp.toPx())
-                                }
-                            }
+                        }
+                    },
+                ) {
+                    Bar(row, ChronoUnit.DAYS.between(from, row.first).toInt(),
+                        ChronoUnit.DAYS.between(from, row.last).toInt(), days, dayWidth, rowHeight,
+                        row.planned.map { ChronoUnit.DAYS.between(from, it).toInt() },
+                        late = row.late(today), words = barWords(row, today, zone),
+                        dragging = dragging?.takeIf { it.id == row.task.id }, dayPx = dayPx,
+                        canDrag = commands != null && row.hasDue,
+                        onDrag = { drag, by -> dragging = Dragging(row.task.id, drag, by) },
+                        onDrop = { drag, by ->
+                            dragging = null
+                            drop(row.task.id, drag, (by / dayPx).roundToInt().toLong())
                         },
-                    ) {
-                        Bar(row, ChronoUnit.DAYS.between(from, row.first).toInt(),
-                            ChronoUnit.DAYS.between(from, row.last).toInt(), days, dayWidth, rowHeight,
-                            row.planned.map { ChronoUnit.DAYS.between(from, it).toInt() },
-                            late = row.late(today), words = barWords(row, today, zone),
-                            dragging = dragging?.takeIf { it.id == row.task.id }, dayPx = dayPx,
-                            canDrag = commands != null && row.hasDue,
-                            onDrag = { drag, by -> dragging = Dragging(row.task.id, drag, by) },
-                            onDrop = { drag, by ->
-                                dragging = null
-                                drop(row.task.id, drag, (by / dayPx).roundToInt().toLong())
-                            },
-                            onCancel = { dragging = null },
-                            onStep = { drag, by -> drop(row.task.id, drag, by) })
-                    }
+                        onCancel = { dragging = null },
+                        onStep = { drag, by -> drop(row.task.id, drag, by) })
                 }
             }
+        }
+        if (chain == null) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                items(rows.size, key = { rows[it].task.id }) { line(it) }
+            }
+        } else {
+            rows.forEachIndexed { i, row -> key(row.task.id) { line(i) } }
         }
     }
     }
