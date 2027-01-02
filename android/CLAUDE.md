@@ -4,6 +4,8 @@ Conventions and gotchas learned the hard way while building the LifeOps
 widgets. Read this before touching `BriefingWidget.kt`, the `Widget*.kt` files,
 or any `res/xml/*_widget_info.xml`.
 
+Before changing what Today or a widget shows, read `../docs/ux_research.md`.
+
 ## Layout: one model, two renderers
 
 What the widget shows and where is decided in `WidgetLayout.kt` (sections),
