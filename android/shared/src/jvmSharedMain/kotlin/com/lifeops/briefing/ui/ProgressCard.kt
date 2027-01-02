@@ -24,7 +24,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.durationWords
 import com.lifeops.briefing.scheduling.Pace
-import com.lifeops.briefing.scheduling.paceWords
 import kotlin.math.roundToLong
 import java.time.Duration
 import java.time.LocalDate

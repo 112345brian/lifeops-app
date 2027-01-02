@@ -5,7 +5,6 @@ import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.tasks.TaskTree
 import com.lifeops.briefing.tasks.taskTree
 import com.lifeops.briefing.tasks.treeHours
-import com.lifeops.briefing.ui.whenLabel
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -130,11 +129,4 @@ fun taskPace(
         Duration.ofMillis(work.totalMillis), Duration.ofMillis(work.spentMillis),
         paceStart(task, zone) ?: return null, dueDay(task.deadlineEpochMillis!!, zone), today, hours.sets.bufferDays,
     ) { hours.on(it) > Duration.ZERO }
-}
-
-/** "12 h by Fri", and how far behind when it is. */
-fun paceWords(pace: Pace, today: LocalDate): String {
-    val day = whenLabel(pace.by.toString(), today).let { if (it == "Today" || it == "Tomorrow") it.lowercase() else it }
-    val behind = if (pace.behind > Duration.ZERO) " \u00b7 ${pace.behind.words()} behind" else ""
-    return "${pace.byWork.words()} by $day$behind"
 }

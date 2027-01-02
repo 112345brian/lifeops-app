@@ -14,7 +14,7 @@ import com.lifeops.briefing.scheduling.rankedTasks
 import com.lifeops.briefing.scheduling.taskRank
 import com.lifeops.briefing.scheduling.howShort
 import com.lifeops.briefing.scheduling.words
-import com.lifeops.briefing.scheduling.paceWords
+import com.lifeops.briefing.scheduling.Pace
 import com.lifeops.briefing.scheduling.realisticDay
 import com.lifeops.briefing.scheduling.taskPace
 import com.lifeops.briefing.sync.SyncTask
@@ -240,4 +240,11 @@ fun reasonTaskId(reason: String, tasks: List<Pair<String, String>>): String? {
     return tasks.filter { (_, title) ->
         title.isNotBlank() && named.startsWith(title) && named.getOrNull(title.length)?.isLetterOrDigit() != true
     }.maxByOrNull { it.second.length }?.first
+}
+
+/** "12 h by Fri", and how far behind when it is. */
+fun paceWords(pace: Pace, today: LocalDate): String {
+    val day = whenLabel(pace.by.toString(), today).let { if (it == "Today" || it == "Tomorrow") it.lowercase() else it }
+    val behind = if (pace.behind > Duration.ZERO) " \u00b7 ${pace.behind.words()} behind" else ""
+    return "${pace.byWork.words()} by $day$behind"
 }

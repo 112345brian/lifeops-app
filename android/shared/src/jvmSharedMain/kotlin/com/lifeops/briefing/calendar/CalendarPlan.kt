@@ -183,7 +183,7 @@ private fun pacedTargets(
         val plan = layOut(tasks, parts, ignored, busy, hours, now, through, zone, horizon, kept, paced)
         return plan.planned.filter { task ->
             val due = parts.deadline(task)?.let(Instant::ofEpochMilli) ?: return@filter false
-            due < horizon && ((plan.left[task.id] ?: Duration.ZERO) > Duration.ZERO || plan.finished[task.id]?.let { it > due } == true)
+            due <= horizon && ((plan.left[task.id] ?: Duration.ZERO) > Duration.ZERO || plan.finished[task.id]?.let { it > due } == true)
         }.mapTo(mutableSetOf()) { paceRoot(it.id, taskTree(tasks)) }
     }
     val anyway = late(emptyMap())
