@@ -95,7 +95,7 @@ class BoardEditorActivity : ComponentActivity() {
     }
 }
 
-private enum class Sheet { NONE, PLACES, TRAVEL, JSON, LEAVE, DELETE }
+private enum class Sheet { NONE, PLACES, TRAVEL, TEXT, JSON, LEAVE, DELETE }
 
 @Composable
 internal fun BoardEditor(widget: Int?, close: () -> Unit, savedForWidget: () -> Unit) {
@@ -183,6 +183,7 @@ internal fun BoardEditor(widget: Int?, close: () -> Unit, savedForWidget: () -> 
         TextButton(onClick = { sheet = Sheet.TRAVEL }) {
             Text("Travel times from: ${BoardStore.commuteSource(context).label}")
         }
+        TextButton(onClick = { sheet = Sheet.TEXT }) { Text("Edit as text") }
         TextButton(onClick = { sheet = Sheet.JSON }) { Text("Edit as JSON") }
         if (boards.any { it.id == draft.id } && boards.size > 1) {
             TextButton(onClick = { sheet = Sheet.DELETE }) { Text("Delete this board") }
@@ -199,7 +200,11 @@ internal fun BoardEditor(widget: Int?, close: () -> Unit, savedForWidget: () -> 
         Sheet.NONE -> Unit
         Sheet.PLACES -> PlacesDialog(places, done)
         Sheet.TRAVEL -> TravelDialog(done)
-        Sheet.JSON -> JsonDialog(draft, done) { edit(it); generation++ }
+        Sheet.TEXT -> SourceDialog("Board as text", ScheduleText.format(draft),
+            { ScheduleText.parse(it, draft.id, draft.name) }, done) { edit(it); generation++ }
+        // The id stays, so the widgets showing this board keep showing it.
+        Sheet.JSON -> SourceDialog("Board as JSON", draft.toJson().toString(2),
+            { Board.fromJson(it).copy(id = draft.id) }, done) { edit(it); generation++ }
         Sheet.LEAVE -> AlertDialog(
             onDismissRequest = done, title = { Text("Leave without saving?") },
             confirmButton = { TextButton(onClick = close) { Text("Discard") } },
@@ -353,12 +358,14 @@ private fun AddBlock(add: (BlockKind) -> Unit) {
 }
 
 @Composable
-private fun JsonDialog(draft: Board, done: () -> Unit, apply: (Board) -> Unit) {
-    var text by rememberSaveable { mutableStateOf(draft.toJson().toString(2)) }
+private fun SourceDialog(
+    title: String, source: String, read: (String) -> Board, done: () -> Unit, apply: (Board) -> Unit,
+) {
+    var text by rememberSaveable { mutableStateOf(source) }
     var error by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = done,
-        title = { Text("Board as JSON") },
+        title = { Text(title) },
         text = {
             Column {
                 if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
@@ -367,8 +374,7 @@ private fun JsonDialog(draft: Board, done: () -> Unit, apply: (Board) -> Unit) {
         },
         confirmButton = {
             TextButton(onClick = {
-                // The id stays, so the widgets showing this board keep showing it.
-                runCatching { Board.fromJson(text).copy(id = draft.id) }
+                runCatching { read(text) }
                     .onSuccess { apply(it); done() }
                     .onFailure { error = it.message ?: "Not a board" }
             }) { Text("Apply") }
