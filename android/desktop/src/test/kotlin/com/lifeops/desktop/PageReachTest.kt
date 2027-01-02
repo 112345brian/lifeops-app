@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
@@ -45,6 +46,21 @@ class PageReachTest {
             compose.onAllNodes(shown and hasClickAction()).onFirst().performClick()
             compose.runOnIdle { assertEquals(page, opened.lastOrNull()) }
         }
+    }
+
+    @Test
+    fun `the collapsed sidebar leads to every page`() {
+        show()
+        compose.onNodeWithContentDescription("Hide sidebar").performClick()
+        for (page in Page.entries.filter { it.shown }) {
+            compose.onAllNodes(hasContentDescription(page.label) and hasClickAction()).onFirst().performClick()
+            compose.runOnIdle { assertEquals(page, opened.lastOrNull()) }
+        }
+    }
+
+    @Test
+    fun `every page has its own icon`() {
+        assertEquals(Page.entries.size, Page.entries.map { it.icon.name }.distinct().size)
     }
 
     @Test

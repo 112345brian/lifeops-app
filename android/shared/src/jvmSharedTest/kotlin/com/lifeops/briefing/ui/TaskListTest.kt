@@ -4,6 +4,8 @@ import java.time.Instant
 import java.time.Duration
 import com.lifeops.briefing.scheduling.Fit
 import com.lifeops.briefing.sync.SyncTask
+import com.lifeops.briefing.tasks.Blocker
+import com.lifeops.briefing.tasks.FakePartRules
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -131,5 +133,29 @@ class TaskListTest {
         assertEquals(setOf("a", "b", "c"), rangePicked(shown, setOf("c"), "c", "a"))
         assertEquals(setOf("c"), rangePicked(shown, emptySet(), null, "c"))
         assertEquals(setOf("x", "c"), rangePicked(shown, setOf("x"), "x", "c"))
+    }
+
+    @Test
+    fun `a row with no work of its own says no duration`() {
+        assertEquals("1 min", rowDuration(task("a")))
+        assertNull(rowDuration(task("a").copy(noOwnWork = true)))
+        assertNull(rowDuration(task("a", done = true)))
+    }
+
+    @Test
+    fun `a blocked row says why`() {
+        fun words(task: SyncTask, vararg blockers: Blocker) =
+            blockedWords(task, listed, FakePartRules(mapOf(task.id to blockers.toList())))
+        val a = listed[0]
+        assertNull(words(a))
+        assertEquals("Blocked: waiting for Task b", words(a, Blocker.WaitsFor("b")))
+        assertEquals("Blocked: waiting for Task b", words(a, Blocker.OpenPart("b"), Blocker.WaitsFor("b")))
+        assertEquals("Blocked: after Task c", words(a, Blocker.EarlierPart("c", "high")))
+        assertEquals("Blocked: waiting on the post", words(a, Blocker.WaitingOn("the post", null)))
+        assertEquals(
+            "Blocked: waiting for Task b, gone; waiting on the post",
+            words(a, Blocker.WaitsFor("b"), Blocker.WaitsFor("gone"), Blocker.EarlierPart("b", "high"),
+                Blocker.WaitingOn("the post", null)),
+        )
     }
 }

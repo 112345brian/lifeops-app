@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
@@ -94,5 +95,14 @@ class Issue34And36PageTest {
     fun `reports open on progress`() = runComposeUiTest {
         setContent { LifeOpsTheme { ReportsPage(tasks, null, now) {} } }
         onNodeWithText("No task has parts yet.").assertExists()
+    }
+
+    @Test
+    fun `the burn-up chart names its lines`() = runComposeUiTest {
+        setContent { LifeOpsTheme { ReportsPage(tasks, null, now) {} } }
+        onNodeWithText("Burn-up").performClick()
+        onNodeWithTag("burn-up-legend").assertExists()
+        onNodeWithText("Total").assertExists()
+        onNodeWithText("Finished").assertExists()
     }
 }
