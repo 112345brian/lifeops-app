@@ -7,6 +7,9 @@ import com.lifeops.briefing.MAX_LOG_MILLIS
 import com.lifeops.briefing.logEntries
 import com.lifeops.briefing.logJson
 import com.lifeops.briefing.STEPS
+import com.lifeops.briefing.tasks.REMOVED_PART
+import com.lifeops.briefing.tasks.partOrder
+import com.lifeops.briefing.tasks.partOrderJson
 import com.lifeops.briefing.UNITS
 import com.lifeops.briefing.itemMap
 import com.lifeops.briefing.itemsJson
@@ -94,6 +97,26 @@ data class SyncTask(
     /** When a repeating task that waits for this comes round again, that one gets a new
      * open copy of this. */
     val freshEachRepeat: Boolean = false,
+    /** This task's parts and their order, {"part id": order}; -1 for one taken out, which stays
+     * so that devices learn of it. Not [partsJson], which is about portions of the work.
+     * Read and write it with [com.lifeops.briefing.tasks.partIds] and its neighbours; on the
+     * wire each part is its own field. */
+    val partOrderJson: String = "{}",
+    /** Each part waits for the one before it. */
+    val partsInOrder: Boolean = false,
+    /** The task takes no time of its own, only its parts do. [estimatedDurationMillis] stays
+     * above zero for builds that require it; planners are to count it as nothing. */
+    val noOwnWork: Boolean = false,
+    /** Something outside the list, in the user's words; null for nothing. */
+    val waitingOn: String? = null,
+    /** When to ask again about [waitingOn]. */
+    val checkAgainEpochMillis: Long? = null,
+    /** Null where it was never noted. */
+    val createdAtEpochMillis: Long? = null,
+    /** When it was finished; null while open, or where it was never noted. */
+    val completedAtEpochMillis: Long? = null,
+    /** [{"at":epoch millis}, {"before":minutes ahead of the due time}]. */
+    val remindersJson: String = "[]",
 ) {
     val spentDurationMillis: Long
         get() = spentMillis(completedDurationMillis, spentJson)
@@ -137,7 +160,14 @@ data class SyncTask(
         "bufferAfterMinutes" to bufferAfterMinutes.toLong(),
         "placedAfter" to placedAfter,
         "freshEachRepeat" to freshEachRepeat,
-    ) + logEntries(spentJson).mapKeys { SPENT + it.key } + partMarks(partsJson).mapKeys { PART + it.key } +
+        "partsInOrder" to partsInOrder,
+        "noOwnWork" to noOwnWork,
+        "waitingOn" to waitingOn,
+        "checkAgainEpochMillis" to checkAgainEpochMillis,
+        "createdAtEpochMillis" to createdAtEpochMillis,
+        "completedAtEpochMillis" to completedAtEpochMillis,
+        "remindersJson" to remindersJson,
+    ) + partOrder(partOrderJson).mapKeys { HAS + it.key } + logEntries(spentJson).mapKeys { SPENT + it.key } + partMarks(partsJson).mapKeys { PART + it.key } +
         itemMap(itemsJson).flatMap { (id, props) -> props.map { "$ITEM$id:${it.key}" to it.value.wire() } }
 
     private fun Any.wire(): Any = if (this is Int) toLong() else this
@@ -145,6 +175,7 @@ data class SyncTask(
 
 private const val SPENT = "spent:"
 private const val PART = "part:"
+private const val HAS = "has:"
 private const val ITEM = "item:"
 /** Lets a repeat that was undone be made again, past its delete. */
 private const val REVIVE = "revive"
@@ -221,16 +252,20 @@ data class TaskOp(
                 "earliestStartEpochMillis" -> number(Long.MIN_VALUE..Long.MAX_VALUE)
                 "deadlineEpochMillis" -> if (raw == null) Checked(null) else number(Long.MIN_VALUE..Long.MAX_VALUE)
                 "priority" -> number(Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong())
-                "completed", "splittable", "estimateGuessed", "wholeBlock", "dropIfMissed", "freshEachRepeat", REVIVE -> flag()
-                "dependenciesJson", "pinnedBlocksJson" -> text()
+                "completed", "splittable", "estimateGuessed", "wholeBlock", "dropIfMissed", "freshEachRepeat",
+                "partsInOrder", "noOwnWork", REVIVE -> flag()
+                "dependenciesJson", "pinnedBlocksJson", "remindersJson" -> text()
+                "checkAgainEpochMillis", "createdAtEpochMillis", "completedAtEpochMillis" ->
+                    if (raw == null) Checked(null) else number(Long.MIN_VALUE..Long.MAX_VALUE)
                 "recurrenceJson", "sourceProvider", "sourceId", "sourceJson", "kind", "shape", "claudeWhy", "sheet", "tags", "listName", "hoursSpec",
-                "notes", "location", "colour", "placedAfter" -> optionalText()
+                "notes", "location", "colour", "placedAfter", "waitingOn" -> optionalText()
                 "bufferBeforeMinutes", "bufferAfterMinutes" -> number(0..1440L)
                 "claudeMillis" -> number(0..Long.MAX_VALUE / 1000)
                 "prioritySource" -> number(PRIORITY_AUTO.toLong()..PRIORITY_PICKED.toLong())
                 else -> when {
                     key.startsWith(SPENT) && key.length > SPENT.length -> number(0..MAX_LOG_MILLIS)
                     key.startsWith(PART) && key.length > PART.length -> text()
+                    key.startsWith(HAS) && key.length > HAS.length -> number(REMOVED_PART..Long.MAX_VALUE)
                     key.startsWith(HOUR_KEY) && key.length > HOUR_KEY.length -> text()
                     key.startsWith(COST_KEY) && key.length > COST_KEY.length -> text()
                     key.startsWith(ITEM) -> when (key.substringAfterLast(':')) {
@@ -320,6 +355,17 @@ fun materialize(ops: Collection<TaskOp>): List<SyncTask> =
             placedAfter = fields["placedAfter"] as? String,
             // Never said: a subtask from before this was a setting had it.
             freshEachRepeat = fields["freshEachRepeat"] as? Boolean ?: isSubtask(id),
+            partOrderJson = partOrderJson(
+                fields.filterKeys { it.startsWith(HAS) }.entries
+                    .associate { it.key.removePrefix(HAS) to it.value as Long },
+            ),
+            partsInOrder = fields["partsInOrder"] as? Boolean ?: false,
+            noOwnWork = fields["noOwnWork"] as? Boolean ?: false,
+            waitingOn = fields["waitingOn"] as? String,
+            checkAgainEpochMillis = fields["checkAgainEpochMillis"] as? Long,
+            createdAtEpochMillis = fields["createdAtEpochMillis"] as? Long,
+            completedAtEpochMillis = fields["completedAtEpochMillis"] as? Long,
+            remindersJson = fields["remindersJson"] as? String ?: "[]",
             itemsJson = itemsJson(
                 fields.entries.filter { it.key.startsWith(ITEM) && it.value != null }
                     .groupBy { it.key.removePrefix(ITEM).substringBeforeLast(':') }

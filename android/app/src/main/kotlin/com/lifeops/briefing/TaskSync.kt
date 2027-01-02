@@ -130,7 +130,8 @@ object TaskSync {
     ): Boolean = mutex.withLock {
         var changed = false
         val table = tableStamp(db)
-        val since = TaskSyncState.load(stateFile).since(remote.id)
+        val stored = TaskSyncState.load(stateFile)
+        val since = stored.since(remote.id)
         var state: TaskSyncState? = null
         // The network stays outside the transaction.
         try {
@@ -142,7 +143,7 @@ object TaskSync {
                 state = merged
                 if (changed) onChange()
                 merged.unsent(remote.id)
-            }, sent = { ops -> state!!.sent(remote.id, ops).save(stateFile) })
+            }, sent = { ops -> state!!.sent(remote.id, ops).save(stateFile) }, reread = stored.reread)
         } catch (e: IOException) {
             // What changed here meanwhile is stamped now; after a merge there is nothing left to note.
             record(db, stateFile, now)
@@ -303,6 +304,14 @@ internal fun OwnedTaskEntity.toSync() = SyncTask(
     bufferAfterMinutes = bufferAfterMinutes,
     placedAfter = placedAfter,
     freshEachRepeat = freshEachRepeat,
+    partOrderJson = partOrderJson,
+    partsInOrder = partsInOrder,
+    noOwnWork = noOwnWork,
+    waitingOn = waitingOn,
+    checkAgainEpochMillis = checkAgainEpochMillis,
+    createdAtEpochMillis = createdAtEpochMillis,
+    completedAtEpochMillis = completedAtEpochMillis,
+    remindersJson = remindersJson,
 )
 
 internal fun SyncTask.toEntity() = OwnedTaskEntity(
@@ -343,4 +352,12 @@ internal fun SyncTask.toEntity() = OwnedTaskEntity(
     bufferAfterMinutes = bufferAfterMinutes,
     placedAfter = placedAfter,
     freshEachRepeat = freshEachRepeat,
+    partOrderJson = partOrderJson,
+    partsInOrder = partsInOrder,
+    noOwnWork = noOwnWork,
+    waitingOn = waitingOn,
+    checkAgainEpochMillis = checkAgainEpochMillis,
+    createdAtEpochMillis = createdAtEpochMillis,
+    completedAtEpochMillis = completedAtEpochMillis,
+    remindersJson = remindersJson,
 )

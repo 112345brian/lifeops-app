@@ -60,6 +60,15 @@ data class OwnedTaskEntity(
     val placedAfter: String? = null,
     /** See [com.lifeops.briefing.sync.SyncTask.freshEachRepeat]. */
     @ColumnInfo(defaultValue = "0") val freshEachRepeat: Boolean = false,
+    /** These are as on [com.lifeops.briefing.sync.SyncTask], field for field. */
+    @ColumnInfo(defaultValue = "'{}'") val partOrderJson: String = "{}",
+    @ColumnInfo(defaultValue = "0") val partsInOrder: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val noOwnWork: Boolean = false,
+    val waitingOn: String? = null,
+    val checkAgainEpochMillis: Long? = null,
+    val createdAtEpochMillis: Long? = null,
+    val completedAtEpochMillis: Long? = null,
+    @ColumnInfo(defaultValue = "'[]'") val remindersJson: String = "[]",
 ) {
     init {
         require(id.isNotBlank()) { "Task ID must not be blank" }

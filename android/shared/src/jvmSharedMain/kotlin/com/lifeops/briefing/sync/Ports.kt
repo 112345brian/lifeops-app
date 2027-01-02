@@ -27,6 +27,12 @@ class Fetched(
     val eventRequests: List<EventRequest> = emptyList(),
 )
 
+/** This, with the operations (only those, and their ids) of [all] too. */
+fun Fetched.withOps(all: Fetched): Fetched = Fetched(
+    all.ops + ops, all.ids + ids, cursor, asks, pushToken, routineEdits, notes, completionMoves, routineDefs,
+    eventRequests,
+)
+
 /** Where operations are shared. Every call throws [IOException] on failure. */
 interface OpsRemote {
     val id: String
@@ -47,8 +53,12 @@ interface OpsRemote {
  */
 inline fun shareOps(
     remote: OpsRemote, since: String?, take: (Fetched) -> List<TaskOp>, sent: (List<TaskOp>) -> Unit,
+    /** Read every operation again; anything else still comes only from after [since]. */
+    reread: Boolean = false,
 ): Int {
-    val unsent = take(remote.fetch(since))
+    var fetched = remote.fetch(since)
+    if (reread && since != null) fetched = fetched.withOps(remote.fetch(null))
+    val unsent = take(fetched)
     if (unsent.isEmpty()) return 0
     remote.create(unsent)
     sent(unsent)

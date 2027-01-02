@@ -123,6 +123,7 @@ fun freshSubtasks(all: List<SyncTask>, previous: SyncTask, next: SyncTask): Rene
             made += renew(sub, sub.copy(
                 id = copyId, completed = false, completedDurationMillis = 0,
                 spentJson = "{}", partsJson = "{}", pinnedBlocksJson = "[]", placedAfter = null,
+                waitingOn = null, checkAgainEpochMillis = null, createdAtEpochMillis = null, completedAtEpochMillis = null,
                 earliestStartEpochMillis = next.earliestStartEpochMillis, deadlineEpochMillis = next.deadlineEpochMillis,
             ))
             copyId

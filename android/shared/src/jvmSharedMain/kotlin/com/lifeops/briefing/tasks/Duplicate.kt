@@ -8,4 +8,5 @@ fun duplicated(task: SyncTask, id: String): SyncTask = task.copy(
     id = id, completed = false, completedDurationMillis = 0, spentJson = "{}", partsJson = "{}",
     itemsJson = freshItems(task.itemsJson), claudeMillis = 0, claudeWhy = null, sheet = null,
     sourceProvider = null, sourceId = null, sourceJson = null, placedAfter = null,
+    waitingOn = null, checkAgainEpochMillis = null, createdAtEpochMillis = null, completedAtEpochMillis = null,
 )

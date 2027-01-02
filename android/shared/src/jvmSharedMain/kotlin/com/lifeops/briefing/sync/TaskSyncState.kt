@@ -28,6 +28,9 @@ data class TaskSyncState(
     val onRemote: Set<String> = emptySet(),
     /** Which database file [base] describes; only the phone has one. */
     val table: Int? = null,
+    /** An earlier version dropped fields of the operations before [cursor], so the next
+     * exchange reads them all once more; see [shareOps]. */
+    val reread: Boolean = false,
 ) {
     fun since(remoteId: String): String? = cursor.takeIf { remote == remoteId }
 
@@ -41,6 +44,7 @@ data class TaskSyncState(
         remote = remoteId,
         cursor = fetched.cursor,
         onRemote = (if (remote == remoteId) onRemote else emptySet()) + fetched.ids,
+        reread = false,
     )
 
     fun sent(remoteId: String, ops: Collection<TaskOp>): TaskSyncState = copy(
@@ -54,6 +58,7 @@ data class TaskSyncState(
     fun save(file: File) {
         val header = JSONObject().put("device", device).put("fmt", FORMAT).putOpt("remote", remote).putOpt("cursor", cursor)
             .putOpt("table", table)
+        if (reread) header.put("reread", true)
         // The base is stored as operations too, so there is one format to read.
         val content = buildString {
             appendLine(header.toString())
@@ -65,8 +70,13 @@ data class TaskSyncState(
     }
 
     companion object {
-        /** 4 reads everything again: earlier versions dropped scheduling hours (3) and tags (4). */
-        private const val FORMAT = 5
+        /** An older one reads again: earlier versions dropped scheduling hours (3), tags (4)
+         * and parts, waiting-on, times and reminders (5). */
+        private const val FORMAT = 6
+
+        /** From this one on the cursor stays and only operations are read again, so that
+         * requests and changes already acted on are not acted on twice. */
+        private const val KEEPS_CURSOR = 5
 
         fun fresh() = TaskSyncState(UUID.randomUUID().toString().take(12))
 
@@ -89,12 +99,15 @@ data class TaskSyncState(
             val base = lines.drop(1).filter { it.startsWith("base ") }.mapNotNull { TaskOp.parse(it.removePrefix("base ")) }
             val log = lines.drop(1).filter { !it.startsWith("base ") }.mapNotNull(TaskOp::parse).toSet()
             val sent = lines.filter { it.startsWith("sent ") }.mapTo(mutableSetOf()) { it.removePrefix("sent ") }
+            val format = header.optInt("fmt")
+            val cursor = header.optString("cursor").takeIf { it.isNotEmpty() && format >= KEEPS_CURSOR }
             return TaskSyncState(
                 device, log, materialize(base),
                 header.optString("remote").takeIf { it.isNotEmpty() },
-                header.optString("cursor").takeIf { it.isNotEmpty() && header.optInt("fmt") >= FORMAT },
+                cursor,
                 sent,
                 header.optInt("table").takeIf { it != 0 },
+                reread = cursor != null && (format < FORMAT || header.optBoolean("reread")),
             )
         }
     }

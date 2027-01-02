@@ -287,6 +287,7 @@ fun nextInstance(task: SyncTask, now: Long, zone: ZoneId = ZoneId.systemDefault(
         itemsJson = freshItems(task.itemsJson), claudeMillis = 0, claudeWhy = null, sheet = null,
         earliestStartEpochMillis = start, deadlineEpochMillis = deadline,
         pinnedBlocksJson = moved?.let { encodePins(it) } ?: "[]", sourceProvider = null, sourceId = null, placedAfter = null,
+        waitingOn = null, checkAgainEpochMillis = null, createdAtEpochMillis = null, completedAtEpochMillis = null,
         sourceJson = JSONObject().put("repeatDeadline", deadline ?: -1L).toString(),
     )
 }
@@ -303,6 +304,7 @@ fun isUntouchedSuccessor(previous: SyncTask, successor: SyncTask): Boolean {
         successor.title == previous.title && successor.priority == previous.priority &&
         (successor.estimateGuessed || successor.estimatedDurationMillis == previous.estimatedDurationMillis) &&
         sameRule(previous.recurrenceJson, successor.recurrenceJson) && successor.details == previous.details &&
+        successor.waitingOn == null && successor.partOrderJson == previous.partOrderJson &&
         (successor.deadlineEpochMillis ?: -1L) == made
 }
 

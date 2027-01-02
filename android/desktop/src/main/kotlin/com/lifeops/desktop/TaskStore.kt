@@ -139,9 +139,10 @@ class TaskStore(
      */
     fun sync(remote: OpsRemote): Int {
         // Saved once, so the device keeps one name.
-        val since = locked {
-            TaskSyncState.load(stateFile).also { if (!stateFile.exists()) it.save(stateFile) }.since(remote.id)
+        val stored = locked {
+            TaskSyncState.load(stateFile).also { if (!stateFile.exists()) it.save(stateFile) }
         }
+        val since = stored.since(remote.id)
         return shareOps(remote, since, take = { fetched ->
             val unsent = locked {
                 // Before the cursor moves past them, so a crash cannot lose a request.
@@ -154,7 +155,8 @@ class TaskStore(
             }
             stopRolled()
             unsent
-        }, sent = { ops -> locked { TaskSyncState.load(stateFile).sent(remote.id, ops).save(stateFile) } })
+        }, sent = { ops -> locked { TaskSyncState.load(stateFile).sent(remote.id, ops).save(stateFile) } },
+            reread = stored.reread)
     }
 
     /**

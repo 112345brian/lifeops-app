@@ -1,0 +1,1 @@
+Tasks can now store ordered parts, "in order", no work of their own, what they are waiting on, created and completed times and reminders, synced between devices; each device re-reads task operations once after updating. No screen sets them yet.
