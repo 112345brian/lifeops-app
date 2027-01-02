@@ -33,6 +33,12 @@ import org.json.JSONObject
  * last), "months", "wkst", and the series' end: "until" a date or "count"
  * instances left including this one. "except" lists dates with no instance.
  *
+ * "times" (2 or more, on a plain count of days counted from done only) makes it
+ * "times in every that many rolling days": finishing one opens the next the
+ * following day while fewer days than that are done, and otherwise on the day
+ * the oldest of them leaves the window. "doneOn" holds those days, carried from
+ * each instance to the next; one day counts once. It has no lead.
+ *
  * A missed one of a fixed schedule is ignored (see [isIgnored]) unless "keep"
  * is set. One counted "from":"done" is a habit: owed until it is done. */
 data class Recurrence(
@@ -50,7 +56,8 @@ data class Recurrence(
     val until: LocalDate? = null,
     val count: Int? = null,
     val except: Set<LocalDate> = emptySet(),
-    /** Auto-ignore turned off: a missed one stays to be done. */
+    val times: Int = 1,
+    val doneOn: Set<LocalDate> = emptySet(),
 ) {
     enum class Unit { DAY, WEEK, MONTH, YEAR }
 
@@ -68,7 +75,26 @@ data class Recurrence(
             until?.let { put("until", it.toString()) }
             count?.let { put("count", it) }
             if (except.isNotEmpty()) put("except", JSONArray(except.sorted().map(LocalDate::toString)))
+            if (times > 1) put("times", times)
+            if (doneOn.isNotEmpty()) put("doneOn", JSONArray(doneOn.sorted().map(LocalDate::toString)))
         }.toString()
+
+    /** This rule as [count] times in every [every] days; 1 is a plain repeat again.
+     * Only a plain count of days can be done several times. */
+    fun timesPer(count: Int): Recurrence {
+        require(unit == Unit.DAY && !weekdays) { "Only a count of days can have times" }
+        val wanted = count.coerceIn(1, MAX_TIMES)
+        return if (wanted == 1) copy(times = 1, doneOn = emptySet())
+        else copy(times = wanted, afterDone = true, leadMinutes = null)
+    }
+
+    /** With a [times] count: the days counted once one is done [today], and the
+     * day the next opens. */
+    internal fun window(today: LocalDate): Pair<Set<LocalDate>, LocalDate> {
+        val recent = (doneOn + today).filter { it > today.minusDays(every.toLong()) }.sorted()
+        val opens = if (recent.size < times) today.plusDays(1) else recent[recent.size - times].plusDays(every.toLong())
+        return recent.toSet() to opens
+    }
 
     fun step(date: LocalDate): LocalDate = when (unit) {
         Unit.DAY -> if (weekdays) nextWeekdays(date) else date.plusDays(every.toLong())
@@ -141,6 +167,12 @@ data class Recurrence(
                 if (every !in 1..1000 || unit == null) null
                 else Recurrence(
                     every, unit, o.optInt("day").takeIf { it in 1..31 },
+                    times = o.optInt("times", 1).takeIf {
+                        unit == Unit.DAY && !o.optBoolean("weekdays") && o.optString("from") == "done"
+                    }?.coerceIn(1, MAX_TIMES) ?: 1,
+                    doneOn = o.optJSONArray("doneOn")?.let { list ->
+                        (0 until list.length()).map { LocalDate.parse(list.getString(it)) }.toSet()
+                    }.orEmpty(),
                     afterDone = o.optString("from") == "done",
                     weekdays = unit == Unit.DAY && o.optBoolean("weekdays"),
                     days = o.optJSONArray("days")?.takeIf { unit != Unit.DAY }?.let { list ->
@@ -172,8 +204,12 @@ data class Recurrence(
 
         private const val MAX_EMPTY_PERIODS = 500
         private const val MAX_LEAD_MINUTES = 10L * 366 * 24 * 60
+        private const val MAX_TIMES = 999
     }
 }
+
+/** Whether this task comes round again: what a "Repeats" filter shows. */
+val SyncTask.isRepeating: Boolean get() = Recurrence.parse(recurrenceJson) != null
 
 /** The repeat rule with the offset from "available from" to the due time written
  * into it, so that every later instance keeps it. Null [availableFrom] drops it. */
@@ -215,7 +251,15 @@ fun nextInstance(task: SyncTask, now: Long, zone: ZoneId = ZoneId.systemDefault(
     fun local(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone)
     /** How many instances of a counted series this move passes. */
     var used = 0
+    val window = if (rule.times > 1) rule.window(local(now).toLocalDate()) else null
     fun following(from: LocalDate, stepper: Recurrence = rule): LocalDate? {
+        if (window != null) {
+            used = 1
+            if (rule.count != null && used >= rule.count) return null
+            var opens = window.second
+            while (opens in rule.except) opens = opens.plusDays(1)
+            return opens.takeIf { rule.until == null || it <= rule.until }
+        }
         var date = from
         do {
             date = stepper.step(date)
@@ -242,7 +286,7 @@ fun nextInstance(task: SyncTask, now: Long, zone: ZoneId = ZoneId.systemDefault(
     }
     // Not to be started before the period it belongs to, or as long before the
     // due time as the user chose.
-    val lead = rule.leadMinutes
+    val lead = rule.leadMinutes.takeIf { window == null }
     val locked = pins(task.pinnedBlocksJson)
     val fixed = locked.takeIf { spans ->
         spans.sumOf { it.duration.toMillis() } >= maxOf(1, task.estimatedDurationMillis)
@@ -260,7 +304,10 @@ fun nextInstance(task: SyncTask, now: Long, zone: ZoneId = ZoneId.systemDefault(
             date
         }
     }
-    val start = if (lead != null && deadline != null) {
+    val start = if (window != null) {
+        // Not before the day the count drops below [times].
+        (deadline?.let { local(it).toLocalDate() } ?: undated!!).atStartOfDay(zone).toInstant().toEpochMilli()
+    } else if (lead != null && deadline != null) {
         local(deadline).toLocalDateTime().minusMinutes(lead).atZone(zone).toInstant().toEpochMilli()
     } else if (lead != null) {
         undated!!.atTime(local(task.earliestStartEpochMillis).toLocalTime())
@@ -283,7 +330,8 @@ fun nextInstance(task: SyncTask, now: Long, zone: ZoneId = ZoneId.systemDefault(
         }
     }
     return task.copy(
-        recurrenceJson = rule.count?.let { rule.copy(count = it - used).toJson() } ?: task.recurrenceJson,
+        recurrenceJson = if (rule.count == null && window == null) task.recurrenceJson else
+            rule.copy(count = rule.count?.let { it - used }, doneOn = window?.first.orEmpty()).toJson(),
         id = nextInstanceId(task.id), completed = false, completedDurationMillis = 0, spentJson = "{}", partsJson = "{}",
         itemsJson = freshItems(task.itemsJson), claudeMillis = 0, claudeWhy = null, sheet = null, assessment = null,
         earliestStartEpochMillis = start, deadlineEpochMillis = deadline,
@@ -309,11 +357,12 @@ fun isUntouchedSuccessor(previous: SyncTask, successor: SyncTask): Boolean {
         (successor.deadlineEpochMillis ?: -1L) == made
 }
 
-/** Equal but for the instances left, which each repeat counts down. */
+/** Equal but for what each repeat changes: the instances left and the days done. */
 private fun sameRule(a: String?, b: String?): Boolean {
     if (a == b) return true
     val first = Recurrence.parse(a) ?: return false
-    return first.copy(count = null) == Recurrence.parse(b)?.copy(count = null)
+    fun Recurrence.asSet() = copy(count = null, doneOn = emptySet())
+    return first.asSet() == Recurrence.parse(b)?.asSet()
 }
 
 /** The instance [id] repeats, or null if it is the first. */

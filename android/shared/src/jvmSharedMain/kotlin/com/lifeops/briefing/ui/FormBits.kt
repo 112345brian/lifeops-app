@@ -100,3 +100,20 @@ fun EveryStepper(every: Int, unit: String, onChange: (Int) -> Unit) {
         Text(if (every == 1) unit else "${unit}s")
     }
 }
+
+/** How many times in those days, for a repeat counted in days; 1 is an ordinary repeat. */
+@Composable
+fun TimesStepper(times: Int, onChange: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text("Times", Modifier.weight(1f))
+        IconButton(enabled = times > 1, onClick = { onChange(times - 1) },
+            modifier = Modifier.semantics { contentDescription = "Fewer times" }) {
+            Text("\u2212", style = MaterialTheme.typography.titleLarge)
+        }
+        Text("$times")
+        IconButton(enabled = times < 999, onClick = { onChange(times + 1) }) {
+            Icon(Icons.Default.Add, contentDescription = "More times")
+        }
+    }
+}

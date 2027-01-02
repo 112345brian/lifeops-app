@@ -405,7 +405,7 @@ private suspend fun createHourSets(
 }
 
 private fun Recurrence.pattern() =
-    copy(dayOfMonth = null, leadMinutes = null, count = null, until = null, except = emptySet())
+    copy(dayOfMonth = null, leadMinutes = null, count = null, until = null, except = emptySet(), doneOn = emptySet())
 
 private const val PAGE_SIZE = 200
 private const val MAX_PAGES = 500

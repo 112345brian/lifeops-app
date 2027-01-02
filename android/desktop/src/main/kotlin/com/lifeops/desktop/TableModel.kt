@@ -5,6 +5,7 @@ import com.lifeops.briefing.calendar.pinned
 import com.lifeops.briefing.cleanLocation
 import com.lifeops.briefing.cleanNotes
 import com.lifeops.briefing.data.Recurrence
+import com.lifeops.briefing.ui.timesSentence
 import com.lifeops.briefing.data.dueAt
 import com.lifeops.briefing.data.withLead
 import com.lifeops.briefing.durationWords
@@ -207,6 +208,7 @@ internal fun repeatText(rule: Recurrence?): String {
     if (rule == null) return ""
     val unit = rule.unit.name.lowercase()
     val base = when {
+        rule.times > 1 -> timesSentence(rule)
         rule.weekdays -> "weekdays"
         rule.every == 1 -> if (rule.unit == Recurrence.Unit.DAY) "daily" else "${unit}ly"
         else -> "every ${rule.every} ${unit}s"
@@ -214,15 +216,20 @@ internal fun repeatText(rule: Recurrence?): String {
     // What a cell cannot say is marked, and stays unless the cell is typed over.
     val custom = rule.days.isNotEmpty() || rule.monthDays.isNotEmpty() || rule.positions.isNotEmpty() ||
         rule.months.isNotEmpty() || rule.until != null || rule.count != null
-    return base + (if (rule.afterDone) " after done" else "") + (if (custom) " (custom)" else "")
+    return base + (if (rule.afterDone && rule.times == 1) " after done" else "") + (if (custom) " (custom)" else "")
 }
 
+private val TIMES = Regex("""(\d{1,3}) +times in +(\d{1,3}) +days?""")
 private val EVERY = Regex("""every(?: +(\d{1,3}))? +(day|week|month|year)s?""")
 
 /** The rule [text] names; null for none. */
 internal fun typedRepeat(text: String): Recurrence? {
     var typed = text.trim().lowercase()
     if (typed.isEmpty() || typed == "none") return null
+    TIMES.matchEntire(typed.removeSuffix(" (custom)"))?.destructured?.let { (times, days) ->
+        require(times.toInt() >= 1 && days.toInt() >= 1) { "A repeat is every 1 or more" }
+        return Recurrence(days.toInt(), Recurrence.Unit.DAY, afterDone = true).timesPer(times.toInt())
+    }
     val afterDone = typed.endsWith(" after done")
     typed = typed.removeSuffix(" after done").trim()
     if (typed == "weekdays") return Recurrence(1, Recurrence.Unit.DAY, afterDone = afterDone, weekdays = true)

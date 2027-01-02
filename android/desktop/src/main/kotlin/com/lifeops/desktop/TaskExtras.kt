@@ -1,6 +1,7 @@
 package com.lifeops.desktop
 
 import com.lifeops.briefing.ui.EveryStepper
+import com.lifeops.briefing.ui.TimesStepper
 import com.lifeops.briefing.ui.ReadTint
 import com.lifeops.briefing.ui.REPEAT_PRESETS
 import com.lifeops.briefing.ui.HabitChoices
@@ -84,7 +85,9 @@ internal fun repeatFor(picked: String, old: String?, oldDeadline: Long?, deadlin
     val kept = if (unmoved) rule.dayOfMonth ?: before?.takeIf { it.unit == Recurrence.Unit.MONTH }?.dayOfMonth else null
     return rule.copy(
         dayOfMonth = if (rule.unit == Recurrence.Unit.MONTH) kept ?: deadline?.let { date(it).dayOfMonth } ?: rule.dayOfMonth else null,
-        leadMinutes = rule.leadMinutes ?: before?.leadMinutes,
+        leadMinutes = (rule.leadMinutes ?: before?.leadMinutes).takeIf { rule.times == 1 },
+        // A typed or picked rule does not say what was already done.
+        doneOn = if (rule.times > 1) rule.doneOn.ifEmpty { before?.doneOn.orEmpty() } else emptySet(),
     ).toJson()
 }
 
@@ -107,6 +110,7 @@ internal fun RepeatFields(
     val rule = repeat ?: return
     HabitChoices(rule, start, hasDeadline, offerNotBefore, onAfterDone = { onPick(rule.copy(afterDone = it)) }, onStart = onStart)
     if (!rule.weekdays) EveryStepper(rule.every, rule.unit.name.lowercase()) { onPick(rule.copy(every = it)) }
+    if (rule.unit == Recurrence.Unit.DAY && !rule.weekdays) TimesStepper(rule.times) { onPick(rule.timesPer(it)) }
     if (rule.unit == Recurrence.Unit.WEEK) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DayOfWeek.values().forEach { day ->

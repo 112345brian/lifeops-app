@@ -1,5 +1,6 @@
 package com.lifeops.briefing.tasks
 
+import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.freshItems
 import com.lifeops.briefing.sync.SyncTask
 
@@ -10,4 +11,7 @@ fun duplicated(task: SyncTask, id: String): SyncTask = task.copy(
     sourceProvider = null, sourceId = null, sourceJson = null, placedAfter = null,
     partOrderJson = "{}", noOwnWork = false,
     waitingOn = null, checkAgainEpochMillis = null, createdAtEpochMillis = null, completedAtEpochMillis = null,
+    // The days counted towards "times in N days" are the original's work.
+    recurrenceJson = Recurrence.parse(task.recurrenceJson)?.takeIf { it.doneOn.isNotEmpty() }
+        ?.copy(doneOn = emptySet())?.toJson() ?: task.recurrenceJson,
 )
