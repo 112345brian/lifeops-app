@@ -42,7 +42,11 @@ fun TodayEditor(board: Board, onChange: (Board) -> Unit, onClose: () -> Unit) {
     // Fields keep their own text, so they are made again when parts change places.
     var generation by remember { mutableIntStateOf(0) }
 
+    // What a removal or a reset took away, until the next change.
+    var undo by remember { mutableStateOf<Board?>(null) }
+
     fun save(scenes: List<Scene>) {
+        undo = null
         val next = board.copy(scenes = scenes)
         BoardStore.saveToday(context, next)
         onChange(next)
@@ -50,19 +54,27 @@ fun TodayEditor(board: Board, onChange: (Board) -> Unit, onClose: () -> Unit) {
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.statusBarsPadding().navigationBarsPadding().imePadding()
-                .verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.statusBarsPadding().navigationBarsPadding().imePadding()) {
+                Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Edit Today", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+                    undo?.let { before ->
+                        TextButton(onClick = { generation++; save(before.scenes) }) { Text("Undo") }
+                    }
                     TextButton(onClick = onClose) { Text("Done") }
                 }
+              Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+                  verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 key(generation) {
                     board.scenes.forEachIndexed { index, scene ->
                         Part(
                             scene, places, index, board.scenes.lastIndex,
                             onChange = { save(board.scenes.replaced(index, it)) },
                             onMove = { by -> generation++; save(board.scenes.moved(index, by)) },
-                            onRemove = { generation++; save(board.scenes.filterIndexed { i, _ -> i != index }) },
+                            onRemove = {
+                                generation++
+                                save(board.scenes.filterIndexed { i, _ -> i != index })
+                                undo = board
+                            },
                         )
                         HorizontalDivider()
                     }
@@ -73,9 +85,11 @@ fun TodayEditor(board: Board, onChange: (Board) -> Unit, onClose: () -> Unit) {
                 }
                 TextButton(onClick = {
                     generation++
+                    undo = board
                     BoardStore.resetToday(context)
                     onChange(BoardStore.today(context))
                 }) { Text("Reset to default") }
+              }
             }
         }
     }
@@ -97,7 +111,9 @@ private fun Part(
     fun set(next: Block) = onChange(scene.copy(blocks = scene.blocks.replaced(0, next)))
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { open = !open }, Modifier.weight(1f)) { Text(name, Modifier.fillMaxWidth()) }
+            TextButton(onClick = { open = !open }, Modifier.weight(1f)) {
+                Text(if (open) "▾  $name" else "▸  $name", Modifier.fillMaxWidth())
+            }
             TextButton(onClick = { onMove(-1) }, enabled = index > 0) {
                 Text("↑", Modifier.semantics { contentDescription = "Move $name up" })
             }

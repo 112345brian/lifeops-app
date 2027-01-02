@@ -69,3 +69,15 @@ Proposed, not built:
 3. Routines as one compact row each, not a card each.
 4. Small tiles (money, gym) that the user picks and orders.
 5. Anything with nothing to act on is hidden; a pinned item never is.
+
+## Editing Today
+
+Checked 2027-01-01, from search results rather than a full read of each source.
+
+- Reordering needs a way without dragging. Step-by-step up and down buttons satisfy it
+  ([WCAG 2.5.7](https://www.w3.org/WAI/WCAG22/Understanding/dragging-movements),
+  [G219](https://w3c.github.io/wcag/techniques/general/G219)). A drag handle is an extra.
+- Undo is preferred to a confirmation where a change can be reversed
+  ([WCAG G210](https://www.w3.org/WAI/WCAG22/Techniques/general/G210.html)).
+- Not researched: where the entry to editing belongs, how to offer a long list of block types,
+  and whether to preview while editing.
