@@ -2,6 +2,8 @@ package com.lifeops.briefing.board
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -79,9 +82,9 @@ fun TodayEditor(board: Board, onChange: (Board) -> Unit, onClose: () -> Unit) {
                         HorizontalDivider()
                     }
                 }
-                AddBlock { kind ->
+                AddPart { kind ->
                     generation++
-                    save(board.scenes + Scene(kind.label, blocks = listOf(Block(kind.start()))))
+                    save(board.scenes + Scene(kind.todayLabel, blocks = listOf(Block(kind.start()))))
                 }
                 TextButton(onClick = {
                     generation++
@@ -92,6 +95,32 @@ fun TodayEditor(board: Board, onChange: (Board) -> Unit, onClose: () -> Unit) {
               }
             }
         }
+    }
+}
+
+/** What is likely wanted on Today; the rest is behind "More". */
+private val COMMON = listOf(
+    BlockKind.AGENDA, BlockKind.TASKS, BlockKind.HABITS, BlockKind.MONEY, BlockKind.GYM, BlockKind.COMING_UP,
+)
+
+/** Today's names for them, where a widget's would mislead. */
+private val BlockKind.todayLabel: String
+    get() = when (this) {
+        BlockKind.TASKS -> "Filtered tasks"
+        BlockKind.HABITS -> "Routines"
+        else -> label
+    }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddPart(add: (BlockKind) -> Unit) {
+    var more by rememberSaveable { mutableStateOf(false) }
+    Text("Add a block", style = MaterialTheme.typography.labelLarge)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        (if (more) COMMON + (BlockKind.entries - COMMON.toSet()) else COMMON).forEach { kind ->
+            FilterChip(false, { add(kind) }, label = { Text(kind.todayLabel) })
+        }
+        TextButton(onClick = { more = !more }) { Text(if (more) "Less" else "More") }
     }
 }
 

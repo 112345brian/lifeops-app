@@ -42,7 +42,7 @@ Copilot Money. Those were not re-checked here.
 
 - **Spending pace:** a bar for money left with a tick for how much of the month
   is left. Needs a monthly total, which the Today tile does not have.
-- **Customize Today:** reorder and hide sections, possibly reusing the
+- **Customize Today:** built, see "Editing Today". It reuses the
   scheduled widgets' blocks and conditions.
 
 ## One screen, several domains
@@ -62,7 +62,7 @@ ranking logic is published, and no usability study turned up.
 
 ### What this means for Today
 
-Proposed, not built:
+Built on `feat/today-board`:
 
 1. The lead item (the yellow sign).
 2. One list for tasks and events.
@@ -79,5 +79,10 @@ Checked 2027-01-01, from search results rather than a full read of each source.
   [G219](https://w3c.github.io/wcag/techniques/general/G219)). A drag handle is an extra.
 - Undo is preferred to a confirmation where a change can be reversed
   ([WCAG G210](https://www.w3.org/WAI/WCAG22/Techniques/general/G210.html)).
-- Not researched: where the entry to editing belongs, how to offer a long list of block types,
-  and whether to preview while editing.
+- The entry to editing sits at the foot of the screen, as Garmin Connect's
+  ["Edit Home"](https://www8.garmin.com/manuals/webhelp/GUID-D3BE589F-1A6C-4B6F-9ABC-07DB9AA6C739/EN-US/GUID-33E5BD92-FD31-4EDA-ADD1-73BA64AC0AA6.html) does.
+- Offer a few likely block types first and the rest on request
+  ([NN/g, progressive disclosure](https://www.nngroup.com/articles/progressive-disclosure/)).
+- Many people never customise, so the default has to be good on its own
+  ([NN/g, customization](https://www.nngroup.com/articles/customization-of-uis-and-products/)).
+- No live preview while editing: nothing authoritative turned up either way, so it was left out.

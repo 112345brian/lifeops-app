@@ -365,7 +365,7 @@ private fun SceneCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun AddBlock(add: (BlockKind) -> Unit) {
+private fun AddBlock(add: (BlockKind) -> Unit) {
     Text("Add a block", style = MaterialTheme.typography.labelLarge)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         BlockKind.entries.forEach { kind -> FilterChip(false, { add(kind) }, label = { Text(kind.label) }) }
