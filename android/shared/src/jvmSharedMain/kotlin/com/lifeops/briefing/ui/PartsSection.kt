@@ -4,8 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -17,7 +15,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -28,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.availability.dependencyChoices
@@ -39,10 +35,7 @@ import com.lifeops.briefing.tasks.Blocker
 import com.lifeops.briefing.tasks.DefaultPartRules
 import com.lifeops.briefing.tasks.LinkResult
 import com.lifeops.briefing.tasks.parseDueAt
-import com.lifeops.briefing.tasks.partIds
-import com.lifeops.briefing.tasks.linkIds
-import com.lifeops.briefing.tasks.withPart
-import com.lifeops.briefing.tasks.withoutPart
+import com.lifeops.briefing.tasks.taskTree
 import org.json.JSONArray
 import java.time.Instant
 import java.time.LocalDate
@@ -59,8 +52,14 @@ interface PartsActions {
     /** Saves a change to any task, the shown one or another. */
     fun change(id: String, edit: (SyncTask) -> SyncTask)
 
-    /** Makes a new task titled [title] as the last part of [wholeId]. */
-    fun add(wholeId: String, title: String)
+    /** Makes a new task titled [title] as the last subtask of [parentId]. */
+    fun add(parentId: String, title: String)
+
+    /** A change to where subtasks are, worked out from every task as it is saved. */
+    fun tree(edit: (List<SyncTask>) -> List<SyncTask>)
+
+    /** Finishes or reopens any task, asking first where subtasks are still open. */
+    fun setDone(id: String, done: Boolean)
 
     /** Shows another task. */
     fun open(id: String)
@@ -93,30 +92,35 @@ fun blockerWords(blockers: List<Blocker>, tasks: List<SyncTask>): List<String> {
         blockers.filterIsInstance<Blocker.WaitingOn>().map { "Waiting on ${it.text}" }
 }
 
-/** Everything [task] waits for, however the link is stored, done ones too. */
+/** What [task] is set to wait for, done ones too. Its subtasks are listed apart. */
 internal fun waitedFor(task: SyncTask, tasks: List<SyncTask>): List<SyncTask> {
     val byId = tasks.associateBy { it.id }
-    val ids = task.linkIds
-    return ids.distinct().filter { it != task.id }.mapNotNull { byId[it] }
+    return dependencyIds(task.dependenciesJson).filter { it != task.id }.mapNotNull { byId[it] }
 }
 
-/** Open tasks that [task] could also wait for; none that would make a loop. */
+/** Open tasks that [task] could also wait for; none that would make a loop, and none below it. */
 internal fun waitCandidates(task: SyncTask, tasks: List<SyncTask>): List<SyncTask> {
     val had = waitedFor(task, tasks).mapTo(HashSet()) { it.id }
-    return dependencyChoices(task.id, tasks).filter { !it.completed && it.id != task.id && it.id !in had }
+    val below = taskTree(tasks).descendants(task.id).toSet()
+    return dependencyChoices(task.id, tasks)
+        .filter { !it.completed && it.id != task.id && it.id !in had && it.id !in below }
 }
 
-/** [this] no longer waiting for [id], however the link is stored. */
-internal fun SyncTask.withoutWait(id: String): SyncTask = withoutPart(id)
+/** [this] no longer waiting for [id]. */
+internal fun SyncTask.withoutWait(id: String): SyncTask {
+    val waits = dependencyIds(dependenciesJson)
+    return if (id in waits) copy(dependenciesJson = JSONArray(waits - id).toString()) else this
+}
 
-/** Why the parts of [whole] cannot be put in order, or null when they can: an open part that
+/** Why the subtasks of [whole] cannot be put in order, or null when they can: an open one that
  * already waits for a later one would then make a loop. */
 internal fun inOrderRefusal(whole: String, tasks: List<SyncTask>): String? {
     val open = tasks.filterNot { it.completed }
-    val links = open.associate { it.id to dependencyIds(it.dependenciesJson) + it.partIds }
-    val parts = DefaultPartRules.parts(whole, open).map { it.id }
+    val tree = taskTree(open)
+    val links = open.associate { it.id to tree.links(it.id) }
+    val parts = tree.children(whole)
     for (i in parts.indices) for (j in i + 1 until parts.size) {
-        val later = listOf(parts[j]) + DefaultPartRules.allParts(parts[j], open).map { it.id }
+        val later = listOf(parts[j]) + tree.descendants(parts[j])
         if (later.any { it != parts[i] && reaches(parts[i], it, links) }) return "That would make a loop"
     }
     return null
@@ -144,35 +148,25 @@ private fun WaitedFor(task: SyncTask, tasks: List<SyncTask>, actions: PartsActio
     val choices = remember(task, tasks) { waitCandidates(task, tasks) }
     var refused by remember(task.id) { mutableStateOf<String?>(null) }
 
-    fun addExisting(id: String) {
-        when (val result = DefaultPartRules.addPart(task.id, id, tasks)) {
-            is LinkResult.Refused -> refused = result.why
-            is LinkResult.Done -> {
-                // Added to the task as it is when saved, so that nothing else is undone.
-                if (result.changed.isNotEmpty()) actions.change(task.id) { it.withPart(id) }
-                refused = null
-            }
-        }
-    }
-
     val count = if (held.isEmpty()) "" else " \u00B7 ${held.count { it.completed }} of ${held.size} done"
     WaitsList(
         task.id, "Waits for$count", held, choices,
         onRemove = { gone -> refused = null; actions.change(task.id) { it.withoutWait(gone.id) } },
-        onPick = { addExisting(it.id) },
-        onOpen = actions::open,
-        onNew = { refused = null; actions.add(task.id, it) },
-    )
-    if (held.size > 1) Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(task.partsInOrder, role = Role.Switch) { wanted ->
-            refused = if (wanted) inOrderRefusal(task.id, tasks) else null
-            if (refused == null) actions.change(task.id) { it.copy(partsInOrder = wanted) }
+        onPick = { picked ->
+            val wanted = dependencyIds(task.dependenciesJson) + picked.id
+            when (val result = DefaultPartRules.setWaitsFor(task.id, wanted, tasks)) {
+                is LinkResult.Refused -> refused = result.why
+                // Added to the task as it is when saved, so that nothing else is undone.
+                is LinkResult.Done -> {
+                    refused = null
+                    actions.change(task.id) {
+                        it.copy(dependenciesJson = JSONArray((dependencyIds(it.dependenciesJson) + picked.id).distinct()).toString())
+                    }
+                }
+            }
         },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("In order", Modifier.weight(1f))
-        Switch(task.partsInOrder, onCheckedChange = null)
-    }
+        onOpen = actions::open,
+    )
     refused?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 }
 

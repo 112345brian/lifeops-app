@@ -42,33 +42,36 @@ class Issue23PartRulesTest {
         assertEquals(loop, rules.setWaitsFor("a", listOf("b"), tasks))
         val waiting = listOf(task("w", "a", ordered = true), task("a", after = listOf("b")), task("b"))
         assertEquals(loop, rules.addPart("w", "b", waiting))
-        assertEquals(listOf("b", "a"), changed(rules.addPart("w", "b", waiting, before = "a")).single().partIds)
+        assertEquals(listOf("b", "a"), changed(rules.addPart("w", "b", waiting, before = "a")).single { it.id == "w" }.partIds)
     }
 
     @Test
-    fun `a loop two devices made is ignored by every reading`() {
+    fun `a loop two devices made is broken the same way by every reading`() {
         val both = listOf(task("a", "b"), task("b", "a"))
-        assertTrue(rules.parts("a", both).isEmpty())
+        // The smallest id comes out to the top level.
+        assertEquals(listOf("b"), ids(rules.parts("a", both)))
         assertTrue(rules.wholes("a", both).isEmpty())
-        assertTrue(rules.allParts("a", both).isEmpty())
-        assertTrue(rules.blockers("a", both).isEmpty())
-        assertTrue(rules.openParts("a", both).isEmpty())
+        assertEquals(listOf("b"), ids(rules.allParts("a", both.reversed())))
+        assertTrue(rules.parts("b", both).isEmpty())
+        assertTrue(rules.blockers("b", both).isEmpty())
         val mixed = listOf(task("w", "p"), task("p", after = listOf("w")))
-        assertTrue(waitingOn(mixed).isEmpty())
-        assertTrue(rules.blockers("w", mixed).isEmpty())
+        // The subtask link stands and the wait against it is ignored.
+        assertEquals(mapOf("w" to listOf("p")), waitingOn(mixed))
+        assertEquals(listOf(Blocker.OpenPart("p")), rules.blockers("w", mixed))
         assertTrue(rules.blockers("p", mixed).isEmpty())
         val orders = listOf(
             task("x", "a", "b", ordered = true), task("y", "b", "a", ordered = true), task("a"), task("b"),
         )
+        // Both are x's, so only x's order counts.
         assertTrue(rules.blockers("a", orders).isEmpty())
-        assertTrue(rules.blockers("b", orders).isEmpty())
+        assertEquals(listOf(Blocker.EarlierPart("a", "x")), rules.blockers("b", orders))
     }
 
     @Test
-    fun `a task in two wholes is counted once`() {
+    fun `a task claimed by two wholes has one parent`() {
         val tasks = listOf(task("top", "x", "y"), task("x", "s"), task("y", "s"), task("s", done = true))
         assertEquals(listOf("x", "y", "s"), ids(rules.allParts("top", tasks)))
-        assertEquals(listOf("x", "y"), ids(rules.wholes("s", tasks)))
+        assertEquals(listOf("x"), ids(rules.wholes("s", tasks)))
         assertEquals(listOf("x", "y"), ids(rules.openParts("top", tasks)))
     }
 
@@ -97,24 +100,27 @@ class Issue23PartRulesTest {
 
     @Test
     fun `parts are added, moved and removed`() {
-        var whole = task("w")
-        val others = listOf(task("a"), task("b"), task("c"), task("d"))
-        fun add(part: String, before: String? = null) {
-            changed(rules.addPart("w", part, others + whole, before)).forEach { whole = it }
+        var all = listOf(task("w"), task("a"), task("b"), task("c"), task("d"))
+        fun apply(result: LinkResult) {
+            val by = changed(result).associateBy { it.id }
+            all = all.map { by[it.id] ?: it }
         }
+        fun whole() = all.first()
+        fun add(part: String, before: String? = null) = apply(rules.addPart("w", part, all, before))
         add("a")
         add("b")
         add("c", before = "a")
         add("d", before = "a")
-        assertEquals(listOf("c", "d", "a", "b"), whole.partIds)
+        assertEquals(listOf("c", "d", "a", "b"), whole().partIds)
         add("c")
-        assertEquals(listOf("d", "a", "b", "c"), whole.partIds)
+        assertEquals(listOf("d", "a", "b", "c"), whole().partIds)
         add("c", before = "gone")
         add("a", before = "a")
-        assertEquals(listOf("d", "a", "b", "c"), whole.partIds)
-        whole = changed(rules.removePart("w", "a", others + whole)).single()
-        assertEquals(listOf("d", "b", "c"), whole.partIds)
-        assertTrue(changed(rules.removePart("w", "a", others + whole)).isEmpty())
+        assertEquals(listOf("d", "a", "b", "c"), whole().partIds)
+        apply(rules.removePart("w", "a", all))
+        assertEquals(listOf("d", "b", "c"), whole().partIds)
+        assertEquals(null, all.single { it.id == "a" }.parentId)
+        assertTrue(changed(rules.removePart("w", "a", all)).isEmpty())
     }
 
     @Test

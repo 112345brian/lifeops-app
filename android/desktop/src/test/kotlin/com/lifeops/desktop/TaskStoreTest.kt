@@ -331,7 +331,7 @@ class TaskStoreTest {
     }
 
     @Test
-    fun `steps become tasks the bigger one waits for, on both computers`() {
+    fun `steps become subtasks of the bigger one, on both computers`() {
         val desk = store("desk")
         val task = desk.add("Essay", 180)
         desk.update(task.id) { asSteps(it, listOf(NewStep("Outline", 30)), byClaude = false) }
@@ -340,7 +340,8 @@ class TaskStoreTest {
         val parent = tasks.single { it.id == task.id }
         assertEquals("Outline", child.title)
         assertNull(parent.shape)
-        assertEquals("""["${child.id}"]""", parent.dependenciesJson)
+        assertEquals(parent.id, child.parentId)
+        assertEquals("[]", parent.dependenciesJson)
     }
 
     @Test

@@ -171,7 +171,7 @@ class TableModelTest {
     @Test
     fun `parts are put in the order typed`() {
         val ctx = ctx(task("w").withPart("a").withPart("b"), task("a"), task("b"), task("c"))
-        val whole = changes(listOf("w"), TableColumn.PARTS, "c; b", ctx).single().second
+        val whole = changes(listOf("w"), TableColumn.PARTS, "c; b", ctx).single { it.first.id == "w" }.second
         assertEquals(listOf("c", "b"), whole.partIds)
     }
 

@@ -15,7 +15,7 @@ class OpenPartsAndStampsTest {
 
     @Test
     fun `only open parts left behind are asked about`() {
-        assertEquals("1 part is still open: a. They stay on your list.", openPartsQuestion(listOf("w"), tasks))
+        assertEquals("1 subtask is still open: a. It is finished too.", openPartsQuestion(listOf("w"), tasks))
         assertNull(openPartsQuestion(listOf("a"), tasks))
         // Going with its whole, a part is not left behind.
         assertNull(openPartsQuestion(listOf("w", "a"), tasks))

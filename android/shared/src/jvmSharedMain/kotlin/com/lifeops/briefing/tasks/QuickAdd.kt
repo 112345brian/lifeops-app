@@ -26,7 +26,7 @@ data class QuickWhole(val id: String, val title: String)
 
 /** The tasks of [tasks] that "+name" may name: the open ones that already have parts. */
 fun wholesIn(tasks: List<SyncTask>): List<QuickWhole> =
-    tasks.filter { !it.completed && it.linkIds.isNotEmpty() }.map { QuickWhole(it.id, it.title) }
+    tasks.filter { !it.completed && taskTree(tasks).children(it.id).isNotEmpty() }.map { QuickWhole(it.id, it.title) }
 
 /** What one typed line says. A null field was not in the line. [priority] is -1 to 2. */
 data class QuickAdd(

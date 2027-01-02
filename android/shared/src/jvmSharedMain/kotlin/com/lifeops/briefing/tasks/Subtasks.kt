@@ -16,12 +16,7 @@ private const val WRAP_UP = 5 * 60_000L
 /** The same on every device, so two that split one task make one set of subtasks. */
 private fun subtaskId(parent: String, item: String) = subtasksOf(parent) + item
 
-private fun subtasksOf(parent: String) = "local:sub-${parent.removePrefix("local:")}-"
-
-/** The ids of the tasks in [tasks] that [id] was made from as a step. */
-internal fun subtaskWholes(id: String, tasks: List<SyncTask>): List<String> =
-    if (!isSubtask(id)) emptyList()
-    else tasks.filter { it.id != id && id.startsWith(subtasksOf(it.id)) }.map { it.id }.sorted()
+internal fun subtasksOf(parent: String) = "local:sub-${parent.removePrefix("local:")}-"
 
 internal fun isSubtask(id: String) = id.startsWith("local:sub-")
 
@@ -30,10 +25,10 @@ internal fun isRepeatSubtask(id: String) = isSubtask(id) && '~' in id
 
 /** Whether [task] is one whose list was just made into subtasks. */
 internal fun wasSplit(task: SyncTask) =
-    task.shape == null && dependencyIds(task.dependenciesJson).any { it.startsWith(subtasksOf(task.id)) }
+    task.shape == null && partOrder(task.partOrderJson).keys.any { it.startsWith(subtasksOf(task.id)) }
 
 /**
- * A subtask is a task of its own that the bigger one waits for, so each step of a
+ * A subtask is a task of its own under the bigger one, so each step of a
  * list becomes one. [tasks] with every open list split that way; the new tasks
  * come last. A set of similar items stays a count.
  */
@@ -45,7 +40,7 @@ fun splitSteps(tasks: List<SyncTask>): List<SyncTask> {
     val made = mutableListOf<SyncTask>()
     val parents = splitting.associate { parent ->
         // A list given again adds only what is not already a subtask.
-        val held = parent.linkIds.mapNotNull { there[it]?.title?.lowercase() }.toSet()
+        val held = taskTree(tasks).children(parent.id).mapNotNull { there[it]?.title?.lowercase() }.toSet()
         val rows = learning.plan(parent).items.filter { itemLabel(parent.shape, it.item).lowercase() !in held }
         // Time already tracked on a step goes with it.
         val timed = partDurations(parent.spentJson, parent.partsJson)
@@ -65,7 +60,7 @@ fun splitSteps(tasks: List<SyncTask>): List<SyncTask> {
                 priority = parent.priority, prioritySource = parent.prioritySource,
                 dependenciesJson = parent.dependenciesJson, kind = parent.kind, tags = parent.tags,
                 hoursSpec = parent.hoursSpec, location = parent.location, freshEachRepeat = true,
-                syncCalendar = parent.syncCalendar,
+                syncCalendar = parent.syncCalendar, parentId = parent.id,
             )
         }
         made += children.filter { it.id !in there }
@@ -76,9 +71,8 @@ fun splitSteps(tasks: List<SyncTask>): List<SyncTask> {
         val own = (parent.estimatedDurationMillis - parent.spentDurationMillis - inSubtasks).coerceAtLeast(WRAP_UP)
         var out = parent.copy(
             shape = null, estimatedDurationMillis = parent.spentDurationMillis + own, estimateGuessed = false,
-            dependenciesJson = JSONArray((dependencyIds(parent.dependenciesJson) + children.map { it.id }).distinct())
-                .toString(),
         )
+        children.forEach { out = out.withPart(it.id) }
         itemMap(parent.itemsJson).keys.filter { !it.startsWith("_") }.forEach { out = out.withItem(it, "gone" to true) }
         parent.id to out
     }
@@ -89,14 +83,15 @@ fun splitSteps(tasks: List<SyncTask>): List<SyncTask> {
  * the ids of those of the instance before. */
 data class Renewed(val next: SyncTask, val made: List<SyncTask>, val old: Set<String>)
 
-/** Whether "fresh each repeat" means anything for [id]: a repeating task waits for it,
- * directly or through others, and it does not repeat by itself. */
+/** Whether "fresh each repeat" means anything for [id]: a repeating task is above it or waits
+ * for it, directly or through others, and it does not repeat by itself. */
 fun repeatsWaitFor(id: String, tasks: List<SyncTask>): Boolean {
     if (tasks.any { it.id == id && it.recurrenceJson != null }) return false
+    val tree = taskTree(tasks)
     val seen = mutableSetOf(id)
     var under = setOf(id)
     while (under.isNotEmpty()) {
-        val waiters = tasks.filter { task -> !task.completed && task.linkIds.any { it in under } }
+        val waiters = tasks.filter { task -> !task.completed && tree.links(task.id).any { it in under } }
         if (waiters.any { it.recurrenceJson != null }) return true
         under = waiters.map { it.id }.filterTo(mutableSetOf()) { seen.add(it) }
     }
@@ -104,46 +99,57 @@ fun repeatsWaitFor(id: String, tasks: List<SyncTask>): Boolean {
 }
 
 /**
- * [next], the repeat of [previous], with new copies of what it waits for that is
- * [SyncTask.freshEachRepeat], and of what those wait for that is too. One that
- * repeats by itself comes round on its own and is left alone.
+ * [next], the repeat of [previous], with new open copies of the subtasks below it and of what it
+ * waits for, each where it is [SyncTask.freshEachRepeat], and so on down. One that repeats by
+ * itself comes round on its own and is left alone.
  */
 fun freshSubtasks(all: List<SyncTask>, previous: SyncTask, next: SyncTask): Renewed {
-    val byId = all.associateBy { it.id }
+    val tree = TaskTree(all)
+    val byId = tree.byId
     val made = mutableListOf<SyncTask>()
     val old = mutableSetOf<String>()
     // Each is copied once, however many wait for it.
     val copies = mutableMapOf<String, String>()
     fun renew(from: SyncTask, to: SyncTask): SyncTask {
         val prefix = subtasksOf(from.id)
-        // What [to] is to be linked to in place of [id]; null for nothing.
-        fun renewed(id: String): String? {
-            copies[id]?.let { return it }
-            val sub = byId[id]
-            // One of its own that was deleted since is not brought back.
-            if (sub == null) return id.takeUnless { it.startsWith(prefix) }
-            if (!sub.freshEachRepeat || sub.recurrenceJson != null) return id
-            old += id
+        // The id of the new copy of [sub], made along with all it needs.
+        fun copy(sub: SyncTask, parent: String?): String {
+            old += sub.id
             // The same on every device that makes it.
-            val copyId = copyId(id, from.id, to.id)
-            copies[id] = copyId
+            val copyId = copyId(sub.id, from.id, to.id)
+            copies[sub.id] = copyId
             made += renew(sub, sub.copy(
-                id = copyId, completed = false, completedDurationMillis = 0,
+                id = copyId, parentId = parent, completed = false, completedDurationMillis = 0,
                 spentJson = "{}", partsJson = "{}", pinnedBlocksJson = "[]", placedAfter = null,
                 waitingOn = null, checkAgainEpochMillis = null, createdAtEpochMillis = null, completedAtEpochMillis = null,
                 earliestStartEpochMillis = next.earliestStartEpochMillis, deadlineEpochMillis = next.deadlineEpochMillis,
             ))
             return copyId
         }
-        val waits = dependencyIds(to.dependenciesJson).mapNotNull(::renewed)
-        var order = partOrder(to.partOrderJson)
-        to.partIds.forEach { id ->
-            val now = renewed(id)
-            if (now != null && now != id) order = order - id + (now to order.getValue(id))
+        fun isFresh(task: SyncTask) = task.freshEachRepeat && task.recurrenceJson == null
+        val children = tree.children(from.id)
+        children.mapNotNull(byId::get).filter(::isFresh).forEach { if (it.id !in copies) copy(it, to.id) }
+        // What [to] is to wait for in place of [id]; null for nothing.
+        fun renewed(id: String): String? {
+            copies[id]?.let { return it }
+            val sub = byId[id]
+            // One of its own that was deleted since is not brought back.
+            if (sub == null) return id.takeUnless { it.startsWith(prefix) }
+            if (!isFresh(sub)) return id
+            return copy(sub, tree.parent(id)?.let { copies[it] ?: it })
+        }
+        val waits = dependencyIds(to.dependenciesJson).filter { it !in children }.mapNotNull(::renewed)
+        // Only the order of what came along: the rest stays with the one before.
+        val had = partOrder(to.partOrderJson)
+        val order = buildMap {
+            had.forEach { (id, place) ->
+                val now = copies[id]
+                if (now != null) put(now, place) else if (id !in children) put(id, place)
+            }
         }
         return to.copy(
             dependenciesJson = JSONArray(waits).toString(),
-            partOrderJson = if (order == partOrder(to.partOrderJson)) to.partOrderJson else partOrderJson(order),
+            partOrderJson = if (order == had) to.partOrderJson else partOrderJson(order),
         )
     }
     return Renewed(renew(previous, next), made, old)
@@ -155,21 +161,20 @@ private fun copyId(id: String, from: String, to: String): String {
     return subtasksOf(to) + (if (id.startsWith(prefix)) id.removePrefix(prefix) else id.removePrefix("local:"))
 }
 
-/** Whether [successor] still has the ordered parts of [previous], or their copies. */
+/** Whether [successor] has no order in it that did not come from [previous]. */
 internal fun partsKept(previous: SyncTask, successor: SyncTask): Boolean {
-    val before = partOrder(previous.partOrderJson).filterValues { it >= 0 }
-    val after = partOrder(successor.partOrderJson).filterValues { it >= 0 }
-    return before.size == after.size && before.all { (id, order) ->
-        after[id] == order || after[copyId(id, previous.id, successor.id)] == order
-    }
+    val before = partOrder(previous.partOrderJson)
+    val copied = before.mapKeys { copyId(it.key, previous.id, successor.id) }
+    return partOrder(successor.partOrderJson).all { (id, order) -> before[id] == order || copied[id] == order }
 }
 
 /** [next] and its subtasks as [all] has them, if nobody touched any; null otherwise. */
 fun untouchedSubtasks(all: List<SyncTask>, next: SyncTask): Set<String>? {
-    val byId = all.associateBy { it.id }
+    val tree = TaskTree(all)
     val found = mutableSetOf<String>()
-    fun walk(task: SyncTask): Boolean = task.linkIds
-        .filter { it.startsWith(subtasksOf(task.id)) }.mapNotNull(byId::get).all {
+    fun walk(task: SyncTask): Boolean = (tree.children(task.id) +
+        dependencyIds(task.dependenciesJson).filter { it.startsWith(subtasksOf(task.id)) })
+        .mapNotNull(tree.byId::get).all {
             found += it.id
             !it.completed && it.spentDurationMillis == 0L && walk(it)
         }

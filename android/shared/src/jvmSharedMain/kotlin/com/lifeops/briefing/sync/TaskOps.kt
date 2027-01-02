@@ -1,6 +1,8 @@
 package com.lifeops.briefing.sync
 
 import com.lifeops.briefing.tasks.routine
+import com.lifeops.briefing.tasks.adopted
+import com.lifeops.briefing.tasks.settled
 import com.lifeops.briefing.tasks.wasSplit
 import com.lifeops.briefing.tasks.isSubtask
 import com.lifeops.briefing.tasks.isRepeatSubtask
@@ -106,6 +108,8 @@ data class SyncTask(
      * Read and write it with [com.lifeops.briefing.tasks.partIds] and its neighbours; on the
      * wire each part is its own field. */
     val partOrderJson: String = "{}",
+    /** The task this is a subtask of; null at top level. Ask [com.lifeops.briefing.tasks.TaskTree]. */
+    val parentId: String? = null,
     /** Each part waits for the one before it. */
     val partsInOrder: Boolean = false,
     /** The task takes no time of its own, only its parts do. [estimatedDurationMillis] stays
@@ -175,6 +179,7 @@ data class SyncTask(
         "placedAfter" to placedAfter,
         "freshEachRepeat" to freshEachRepeat,
         "syncCalendar" to syncCalendar,
+        "parentId" to parentId,
         "partsInOrder" to partsInOrder,
         "noOwnWork" to noOwnWork,
         "waitingOn" to waitingOn,
@@ -289,7 +294,7 @@ data class TaskOp(
                 "checkAgainEpochMillis", "createdAtEpochMillis", "completedAtEpochMillis" ->
                     if (raw == null) Checked(null) else number(Long.MIN_VALUE..Long.MAX_VALUE)
                 "recurrenceJson", "sourceProvider", "sourceId", "sourceJson", "kind", "shape", "claudeWhy", "sheet", "tags", "listName", "hoursSpec",
-                "notes", "location", "colour", "placedAfter", "waitingOn", "syncCalendar", "assessment", "routineJson" -> optionalText()
+                "notes", "location", "colour", "placedAfter", "parentId", "waitingOn", "syncCalendar", "assessment", "routineJson" -> optionalText()
                 "bufferBeforeMinutes", "bufferAfterMinutes" -> number(0..1440L)
                 "claudeMillis" -> number(0..Long.MAX_VALUE / 1000)
                 "prioritySource" -> number(PRIORITY_AUTO.toLong()..PRIORITY_PICKED.toLong())
@@ -329,7 +334,7 @@ fun materialize(ops: Collection<TaskOp>): List<SyncTask> {
             if (key.startsWith(DAY) && value is String) series[key.removePrefix(DAY)] = value
         }
     }
-    return ops.groupBy { it.id }.toSortedMap().mapNotNull { (id, forTask) ->
+    val tasks = ops.groupBy { it.id }.toSortedMap().mapNotNull { (id, forTask) ->
         if (isDeleted(forTask)) return@mapNotNull null
         val fields = mutableMapOf<String, Any?>()
         var tags = emptyList<String>()
@@ -404,6 +409,7 @@ fun materialize(ops: Collection<TaskOp>): List<SyncTask> {
                 fields.filterKeys { it.startsWith(HAS) }.entries
                     .associate { it.key.removePrefix(HAS) to it.value as Long },
             ),
+            parentId = fields["parentId"] as? String,
             partsInOrder = fields["partsInOrder"] as? Boolean ?: false,
             noOwnWork = fields["noOwnWork"] as? Boolean ?: false,
             waitingOn = fields["waitingOn"] as? String,
@@ -420,6 +426,7 @@ fun materialize(ops: Collection<TaskOp>): List<SyncTask> {
             ),
         )
     }
+    return settled(adopted(tasks))
 }
 
 /** [tags] once a device with lists moved the task from the list [was] to [now]:

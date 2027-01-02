@@ -34,7 +34,7 @@ class PartSeamsTest {
 
     @Test
     fun `only open tasks with parts can be named, and plus names one`() {
-        val tasks = listOf(task("plain"), task("w").withPart("a"), task("old", done = true).withPart("b"))
+        val tasks = listOf(task("plain"), task("w").withPart("a"), task("old", done = true).withPart("b"), task("a"), task("b"))
         val wholes = wholesIn(tasks)
         assertEquals(listOf(QuickWhole("w", "w")), wholes)
         val read = parseQuickAdd("C++ +1 review +w", now, wholes)

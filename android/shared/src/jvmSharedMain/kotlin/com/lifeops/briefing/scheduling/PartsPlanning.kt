@@ -1,12 +1,11 @@
 package com.lifeops.briefing.scheduling
 
+import com.lifeops.briefing.tasks.taskTree
 import com.lifeops.briefing.availability.waitingOn
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.tasks.Blocker
 import com.lifeops.briefing.tasks.DefaultPartRules
 import com.lifeops.briefing.tasks.PartRules
-import com.lifeops.briefing.tasks.linkIds
-import com.lifeops.briefing.tasks.partIds
 
 /**
  * [fits] and [dayPlan] plan what this returns, which is what they were given: parts reach the
@@ -23,7 +22,8 @@ fun planParts(tasks: List<Due>): List<Due> = tasks
  */
 class PartsPlan(private val tasks: List<SyncTask>, private val rules: PartRules = DefaultPartRules) {
     private val open = tasks.filterNot { it.completed }
-    private val linked = tasks.any { it.linkIds.isNotEmpty() }
+    private val tree = taskTree(tasks)
+    private val linked = tasks.any { tree.links(it.id).isNotEmpty() }
     private val blockers: Map<String, List<Blocker>> =
         if (linked) open.associate { it.id to rules.blockers(it.id, tasks) } else emptyMap()
 
@@ -35,7 +35,7 @@ class PartsPlan(private val tasks: List<SyncTask>, private val rules: PartRules 
 
     private fun inherited(): Map<String, Long> {
         val byId = open.associateBy { it.id }
-        val parts = open.flatMapTo(mutableSetOf()) { it.linkIds }
+        val parts = open.flatMapTo(mutableSetOf()) { tree.children(it.id) }
         val found = HashMap<String, Long?>()
         // Remembered before it is worked out, so that a loop ends.
         fun due(task: SyncTask): Long? {
@@ -116,7 +116,7 @@ class PartsPlan(private val tasks: List<SyncTask>, private val rules: PartRules 
         if (!linked) return waits.values.flatten().toSet()
         val byId = open.associateBy { it.id }
         val out = waits.flatMapTo(mutableSetOf()) { (id, before) ->
-            val parts = byId[id]?.partIds.orEmpty()
+            val parts = tree.children(id)
             before.filter { it !in parts }
         }
         do {

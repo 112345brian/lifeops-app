@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.tasks.taskTree
 import com.lifeops.briefing.tasks.openPartsQuestion
 import com.lifeops.briefing.availability.dependencyIds
 import com.lifeops.briefing.tags.cleanTags
@@ -19,7 +20,6 @@ import com.lifeops.briefing.sync.writeAtomically
 import com.lifeops.briefing.tasks.DefaultPartRules
 import com.lifeops.briefing.tasks.PartRules
 import com.lifeops.briefing.tasks.cleanTitle
-import com.lifeops.briefing.tasks.linkIds
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -139,10 +139,12 @@ class Feeds(
                 val task = entry.text("task") ?: return@forEach
                 val here = store.list().tasks.find { it.id == task }
                 // One the user hung open parts under stays: a feed cannot ask them.
-                // What the source itself said it waits for does not hold it.
-                if (here != null && openPartsQuestion(listOf(task), withoutWaits(task, entry)) != null) return@forEach
+                if (here != null && openPartsQuestion(listOf(task), store.list().tasks, deleting = true) != null) return@forEach
+                // So does one the user made wait for a task still open.
+                if (here != null && userWaits(here, entry)) return@forEach
                 if (here != null) {
-                    store.delete(task)
+                    // Subtasks the user added stay, at top level.
+                    store.delete(task, below = false)
                     tasks++
                 }
                 // What the user finished or deleted stays that way, even if offered again.
@@ -168,14 +170,12 @@ class Feeds(
         JSONObject().put("tasks_removed", tasks).put("events_removed", events)
     }
 
-    /** Every task, [task] without the waits-for links its source wrote as such. */
-    private fun withoutWaits(task: String, entry: JSONObject): List<SyncTask> {
+    /** Whether [task] waits for an open task that its source did not write as such. */
+    private fun userWaits(task: SyncTask, entry: JSONObject): Boolean {
         val array = entry.optJSONObject("written")?.optJSONArray("waits_for")
         val given = (0 until (array?.length() ?: 0)).mapTo(mutableSetOf()) { array!!.getString(it) }
-        return store.list().tasks.map {
-            if (it.id != task || given.isEmpty()) it
-            else it.copy(dependenciesJson = JSONArray(dependencyIds(it.dependenciesJson) - given).toString())
-        }
+        val mine = dependencyIds(task.dependenciesJson).toSet() - given
+        return store.list().tasks.any { it.id in mine && !it.completed }
     }
 
     /** What [source] has here; with no source, the names of those that have anything. */
@@ -286,17 +286,15 @@ class Feeds(
         link.parts?.let { externals ->
             val wanted = externals.mapNotNull(resolve)
             val before = given("parts")
-            val have = graph.first { it.id == whole }.linkIds
-            // One the source still says it waits for stays linked.
-            val waited = link.waits.orEmpty().mapNotNull(resolve)
-            before.filter { it !in wanted && it in have && it !in waited }.forEach { part ->
+            val have = taskTree(graph).children(whole)
+            before.filter { it !in wanted && it in have }.forEach { part ->
                 if (graph.any { it.id == part }) graph = graph.applied(rules.removePart(whole, part, graph))
             }
             wanted.filter { it !in before && it !in have }.forEach {
                 graph = graph.applied(rules.addPart(whole, it, graph))
             }
             if (before != wanted) {
-                val order = graph.first { it.id == whole }.linkIds
+                val order = taskTree(graph).children(whole)
                 val mine = wanted.filter { it in order }
                 if (order.filter { it in mine } != mine) graph = orderParts(rules, graph, whole, mine)
             }

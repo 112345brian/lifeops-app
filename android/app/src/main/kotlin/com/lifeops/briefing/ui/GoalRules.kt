@@ -5,7 +5,6 @@ import com.lifeops.briefing.pins.chainOf
 import com.lifeops.briefing.scheduling.Prefer
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.tasks.DefaultPartRules
-import com.lifeops.briefing.tasks.linkIds
 import com.lifeops.briefing.views.PartTaskViews
 import com.lifeops.briefing.views.SavedView
 import com.lifeops.briefing.views.Status
@@ -42,7 +41,7 @@ internal fun goalOf(id: String, tasks: List<SyncTask>, now: Long): Goal? {
 
 /** The open tasks that wait for others, by name. */
 internal fun wholesWithParts(tasks: List<SyncTask>): List<SyncTask> = tasks
-    .filter { !it.completed && it.linkIds.isNotEmpty() && DefaultPartRules.parts(it.id, tasks).isNotEmpty() }
+    .filter { !it.completed && DefaultPartRules.parts(it.id, tasks).isNotEmpty() }
     .sortedWith(compareBy<SyncTask, String>(String.CASE_INSENSITIVE_ORDER) { it.title }.thenBy { it.id })
 
 /** The parts of [whole] that can be worked on now, in the order tasks are listed. */

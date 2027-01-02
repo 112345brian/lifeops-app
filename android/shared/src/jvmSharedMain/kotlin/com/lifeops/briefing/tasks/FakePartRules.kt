@@ -13,10 +13,10 @@ class FakePartRules(
 ) : PartRules {
     override fun parts(id: String, tasks: List<SyncTask>): List<SyncTask> {
         val byId = tasks.associateBy { it.id }
-        return byId[id]?.linkIds.orEmpty().mapNotNull(byId::get)
+        return TaskTree(tasks).children(id).mapNotNull(byId::get)
     }
 
-    override fun wholes(id: String, tasks: List<SyncTask>): List<SyncTask> = tasks.filter { id in it.linkIds }
+    override fun wholes(id: String, tasks: List<SyncTask>): List<SyncTask> = TaskTree(tasks).let { tree -> tasks.filter { id in tree.children(it.id) } }
 
     override fun allParts(id: String, tasks: List<SyncTask>): List<SyncTask> = parts(id, tasks)
 

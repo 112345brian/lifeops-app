@@ -1,11 +1,11 @@
 package com.lifeops.briefing.io
 
+import com.lifeops.briefing.tasks.TaskTree
 import com.lifeops.briefing.availability.dependencyIds
 import com.lifeops.briefing.cleanNotes
 import com.lifeops.briefing.sync.decodeTask
 import com.lifeops.briefing.tags.cleanTags
 import com.lifeops.briefing.tasks.cleanTitle
-import com.lifeops.briefing.tasks.partIds
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -63,11 +63,12 @@ private fun parseLifeOps(json: JSONObject): ImportBundle {
     val records = json.objects("tasks")
     val tasks = records.mapNotNull { decodeTask(it.toString()) }.distinctBy { it.id }
     val bad = records.size - tasks.size
+    val tree = TaskTree(tasks)
     return ImportBundle(
         "LifeOps export",
         tasks.map {
             ImportedTask(
-                it.id, it.title, deadline = it.deadlineEpochMillis, completed = it.completed, parts = it.partIds,
+                it.id, it.title, deadline = it.deadlineEpochMillis, completed = it.completed, parts = tree.children(it.id),
                 waitsFor = dependencyIds(it.dependenciesJson), full = it,
             )
         },

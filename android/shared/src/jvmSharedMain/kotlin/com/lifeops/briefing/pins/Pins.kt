@@ -1,7 +1,7 @@
 package com.lifeops.briefing.pins
 
+import com.lifeops.briefing.tasks.taskTree
 import com.lifeops.briefing.sync.SyncTask
-import com.lifeops.briefing.tasks.linkIds
 
 /* What the sidebar shows, kept in the synced settings. Tags show until hidden;
  * a task shows only once pinned, and drops off when finished. */
@@ -29,6 +29,7 @@ fun showTag(tag: String, shown: Boolean): Map<String, String> = mapOf(HIDDEN_TAG
  * Empty when there is no such task. Loops and links to deleted tasks are ignored. */
 fun chainOf(taskId: String, tasks: List<SyncTask>): List<SyncTask> {
     val byId = tasks.associateBy { it.id }
+    val tree = taskTree(tasks)
     val seen = LinkedHashMap<String, SyncTask>()
     val next = ArrayDeque(listOf(taskId))
     while (next.isNotEmpty()) {
@@ -36,7 +37,7 @@ fun chainOf(taskId: String, tasks: List<SyncTask>): List<SyncTask> {
         if (id in seen) continue
         val task = byId[id] ?: continue
         seen[id] = task
-        next.addAll(task.linkIds)
+        next.addAll(tree.links(task.id))
     }
     return seen.values.toList()
 }

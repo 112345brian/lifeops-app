@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.tasks.TaskTree
+import com.lifeops.briefing.tasks.taskTree
 import com.lifeops.briefing.calendar.encodePins
 import com.lifeops.briefing.calendar.pinned
 import com.lifeops.briefing.cleanLocation
@@ -28,7 +30,6 @@ import com.lifeops.briefing.tasks.partOrder
 import com.lifeops.briefing.tasks.wholesIn
 import com.lifeops.briefing.tasks.withPart
 import com.lifeops.briefing.tasks.withoutPart
-import com.lifeops.briefing.tasks.linkIds
 import com.lifeops.briefing.toPastTask
 import com.lifeops.briefing.ui.PRIORITIES
 import com.lifeops.briefing.ui.savedIgnore
@@ -97,7 +98,8 @@ internal class TableContext(
 ) {
     val byId: Map<String, SyncTask> = tasks.associateBy { it.id }
     val wholesOf: Map<String, List<String>> = buildMap<String, MutableList<String>> {
-        tasks.forEach { whole -> whole.linkIds.forEach { getOrPut(it) { mutableListOf() }.add(whole.id) } }
+        val tree = TaskTree(tasks)
+        tasks.forEach { whole -> tree.children(whole.id).forEach { getOrPut(it) { mutableListOf() }.add(whole.id) } }
     }
 
     fun with(changed: List<SyncTask>) = TableContext(changed, sets, now, zone, knownTags, rules)
@@ -125,7 +127,7 @@ internal fun cellText(task: SyncTask, column: TableColumn, ctx: TableContext): S
     TableColumn.PLACE -> task.location.orEmpty()
     TableColumn.DETAIL -> task.notes.orEmpty()
     TableColumn.PART_OF -> ctx.titles(ctx.wholesOf[task.id].orEmpty())
-    TableColumn.PARTS -> ctx.titles(task.linkIds)
+    TableColumn.PARTS -> ctx.titles(taskTree(ctx.tasks).children(task.id))
     TableColumn.IN_ORDER -> if (task.partsInOrder) "yes" else ""
     TableColumn.WAITING_ON -> task.waitingOn.orEmpty()
     TableColumn.CHECK_AGAIN -> task.checkAgainEpochMillis?.let { stamp(it, ctx) }.orEmpty()
@@ -395,7 +397,7 @@ private fun partOfEdit(task: SyncTask, text: String, ctx: TableContext, keep: Bo
 
 /** The parts of [whole] become those named, in the order named. */
 private fun partsEdit(whole: SyncTask, text: String, ctx: TableContext): List<SyncTask> {
-    val had = whole.linkIds.filter { it in ctx.byId }
+    val had = taskTree(ctx.tasks).children(whole.id)
     val wanted = named(text, had, ctx)
     var now = ctx
     fun apply(result: LinkResult) {
@@ -404,13 +406,13 @@ private fun partsEdit(whole: SyncTask, text: String, ctx: TableContext): List<Sy
     }
     (had - wanted.toSet()).forEach { apply(now.rules.removePart(whole.id, it, now.tasks)) }
     (wanted - had.toSet()).forEach { apply(now.rules.addPart(whole.id, it, now.tasks)) }
-    fun order() = now.byId.getValue(whole.id).linkIds.filter { it in now.byId }
+    fun order() = taskTree(now.tasks).children(whole.id)
     if (order() != wanted) {
         for (i in wanted.indices.reversed()) {
             apply(now.rules.addPart(whole.id, wanted[i], now.tasks, before = wanted.getOrNull(i + 1)))
         }
     }
-    return listOf(now.byId.getValue(whole.id)).filter { it != whole }
+    return now.tasks.filter { it != ctx.byId[it.id] }
 }
 
 /** The due time of each of [ids] moved by [days]; one with none counts from today. */
@@ -455,6 +457,7 @@ internal fun SyncTask.patched(from: SyncTask, to: SyncTask, guarded: Boolean): S
         partsInOrder = pick { it.partsInOrder },
         waitingOn = pick { it.waitingOn },
         checkAgainEpochMillis = pick { it.checkAgainEpochMillis },
+        parentId = pick { it.parentId },
     )
     // Part links one by one: each is merged on its own.
     val old = partOrder(from.partOrderJson)
@@ -505,12 +508,13 @@ internal data class TableStep(
 internal fun finishOrder(ids: List<String>, tasks: List<SyncTask>): List<String> {
     val by = tasks.associateBy { it.id }
     val wanted = ids.toSet()
+    val tree = taskTree(tasks)
     val seen = mutableSetOf<String>()
     val order = mutableListOf<String>()
     fun visit(id: String) {
         val task = by[id] ?: return
         if (!seen.add(id)) return
-        task.linkIds.forEach(::visit)
+        tree.links(id).forEach(::visit)
         if (id in wanted) order += id
     }
     ids.forEach(::visit)
@@ -569,8 +573,9 @@ internal data class TableRow(
 internal fun tableRows(shown: List<SyncTask>, collapsed: Set<String>, partOrder: Boolean = true): List<TableRow> {
     val by = shown.associateBy { it.id }
     val place = shown.withIndex().associate { it.value.id to it.index }
+    val tree = taskTree(shown)
     val children = shown.associate { task ->
-        val parts = task.linkIds.filter { it != task.id && it in by }
+        val parts = tree.children(task.id)
         task.id to if (partOrder) parts else parts.sortedBy { place.getValue(it) }
     }
     val under = children.values.flatten().toSet()

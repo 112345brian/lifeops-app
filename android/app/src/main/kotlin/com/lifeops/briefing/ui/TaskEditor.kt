@@ -122,6 +122,8 @@ fun TaskEditor(
     progress: (@Composable () -> Unit)? = null,
     /** An existing task's "Waits for" list, which saves at once; null leaves the form's own field. */
     waitsList: (@Composable () -> Unit)? = null,
+    /** A saved task's subtask card. */
+    subtasks: (@Composable () -> Unit)? = null,
     /** Asks Claude for the total; null where nothing can. */
     spark: (() -> Unit)? = null,
     /** Whether a new task can be sent to be broken down. */
@@ -566,6 +568,7 @@ fun TaskEditor(
             onBefore = { pickedBefore = it; details = details.copy(bufferBeforeMinutes = it) },
             onAfter = { pickedAfter = it; details = details.copy(bufferAfterMinutes = it) })
         progress?.invoke()
+        subtasks?.invoke()
         waitsList?.let { list -> SettingCard(FormIcons.Waits) { list() } }
         if (shows(waitsSection)) SettingCard(FormIcons.Waits) {
             DependencyField(taskId, synced, waits) { waitsPicked = it.joinToString("\n") }

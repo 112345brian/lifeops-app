@@ -36,22 +36,22 @@ class PartsSectionTest {
     }
 
     @Test
-    fun `never offered is the task, one it waits for either way, a finished one or a loop`() {
+    fun `never offered is the task, one it waits for, a subtask of it, a finished one or a loop`() {
         val whole = task("box").withPart("part").copy(dependenciesJson = """["waited"]""")
         val tasks = listOf(
             whole, task("part"), task("waited"), task("free"), task("done").copy(completed = true),
             task("after").copy(dependenciesJson = """["box"]"""),
         )
         assertEquals(listOf("free"), waitCandidates(whole, tasks).map { it.id })
-        assertEquals(setOf("part", "waited"), waitedFor(whole, tasks).mapTo(HashSet()) { it.id })
+        assertEquals(listOf("waited"), waitedFor(whole, tasks).map { it.id })
     }
 
     @Test
-    fun `removing a wait takes out both kinds of link`() {
-        val whole = task("w").withPart("a").copy(dependenciesJson = """["a","b"]""")
-        val tasks = listOf(whole, task("a"), task("b"))
-        assertEquals(listOf("b"), waitedFor(whole.withoutWait("a"), tasks).map { it.id })
-        assertEquals(listOf("a"), waitedFor(whole.withoutWait("b"), tasks).map { it.id })
+    fun `removing a wait leaves the subtasks`() {
+        val whole = task("w").withPart("a").copy(dependenciesJson = """["b"]""")
+        val without = whole.withoutWait("b")
+        assertEquals("[]", without.dependenciesJson)
+        assertEquals(whole.partOrderJson, without.partOrderJson)
         assertEquals(whole, whole.withoutWait("gone"))
     }
 

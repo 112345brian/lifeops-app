@@ -40,6 +40,8 @@ class AvailabilityCallersTest {
                 "RoutineCarryOver.kt",
                 // A removed routine's last instance stays as a finished task, to hold its history.
                 "RoutineStore.kt",
+                // The gate's caller: ticks the subtasks and an emptied parent along with a task.
+                "TaskRules.kt",
                 // Copies a row field for field between the table and sync.
                 "TaskSync.kt",
                 // Draws the gym count; changes nothing stored.
@@ -65,6 +67,8 @@ class AvailabilityCallersTest {
                 "RoutineStore.kt",
                 // The table's Undo only reopens.
                 "TableModel.kt", "TablePage.kt", "TaskCompletion.kt",
+                // A subtask's circle, through the asking commands.
+                "TaskEditorHost.kt",
                 "TaskStore.kt", "TasksPage.kt",
             ),
             using("""setCompleted\("""),

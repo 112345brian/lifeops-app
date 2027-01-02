@@ -1,12 +1,12 @@
 package com.lifeops.briefing.io
 
+import com.lifeops.briefing.tasks.TaskTree
 import com.lifeops.briefing.availability.dependencyIds
 import com.lifeops.briefing.availability.reaches
 import com.lifeops.briefing.defaultEstimateMillis
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.tags.PRIORITY_AUTO
 import com.lifeops.briefing.tags.PRIORITY_PICKED
-import com.lifeops.briefing.tasks.linkIds
 import com.lifeops.briefing.tasks.withPart
 import org.json.JSONArray
 
@@ -39,12 +39,13 @@ fun planImport(
     val added = fresh.mapTo(linkedSetOf()) { it.id }
     fresh.forEach { graph[it.id] = it.full ?: it.asTask(now, bufferMinutes) }
 
-    val links = graph.mapValuesTo(mutableMapOf()) { (_, task) -> task.linkIds }
+    val tree = TaskTree(graph.values)
+    val links = graph.keys.associateWithTo(mutableMapOf(), tree::links)
     var refused = 0
     fun allowed(from: String, to: String) = (from != to && !reaches(to, from, links)).also { if (!it) refused++ }
     fun link(whole: String, part: String) {
         val task = graph[whole] ?: return
-        if (part !in graph || (whole !in added && part !in added) || part in task.linkIds) return
+        if (part !in graph || (whole !in added && part !in added) || part in links.getValue(whole)) return
         if (!allowed(whole, part)) return
         graph[whole] = task.withPart(part)
         links[whole] = links.getValue(whole) + part
@@ -94,13 +95,14 @@ private fun ImportedTask.asTask(now: Long, bufferMinutes: Int) = SyncTask(
 /** The titles of what [plan] would add, each part under its first whole. */
 fun previewLines(plan: ImportPlan): List<String> {
     val byId = plan.add.associateBy { it.id }
-    val held = plan.add.flatMapTo(mutableSetOf()) { it.linkIds }
+    val tree = TaskTree(plan.add)
+    val held = plan.add.flatMapTo(mutableSetOf()) { tree.children(it.id) }
     val shown = mutableSetOf<String>()
     val out = mutableListOf<String>()
     fun show(task: SyncTask, depth: Int) {
         if (!shown.add(task.id)) return
         out += "    ".repeat(depth.coerceAtMost(8)) + task.title + if (task.completed) " (done)" else ""
-        task.linkIds.mapNotNull(byId::get).forEach { show(it, depth + 1) }
+        tree.children(task.id).mapNotNull(byId::get).forEach { show(it, depth + 1) }
     }
     plan.add.filter { it.id !in held }.forEach { show(it, 0) }
     plan.add.forEach { show(it, 0) }

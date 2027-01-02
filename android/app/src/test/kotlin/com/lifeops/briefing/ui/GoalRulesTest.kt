@@ -57,11 +57,12 @@ class GoalRulesTest {
     fun `only open tasks with a part that exists are offered to the widget`() {
         val tasks = listOf(
             whole("a"), task("a"), task("empty"), task("lost").withPart("gone"),
-            task("over").withPart("a").copy(completed = true),
+            task("over").withPart("b").copy(completed = true), task("b"),
         )
         assertEquals(listOf("w"), wholesWithParts(tasks).map { it.id })
         val waits = listOf(task("v").copy(dependenciesJson = """["a"]"""), task("a"))
-        assertEquals(listOf("v"), wholesWithParts(waits).map { it.id })
+        // Waiting for a task does not make it a part.
+        assertEquals(emptyList<String>(), wholesWithParts(waits).map { it.id })
     }
 
     @Test

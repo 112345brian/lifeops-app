@@ -1,5 +1,6 @@
 package com.lifeops.briefing.views
 
+import com.lifeops.briefing.tasks.taskTree
 import com.lifeops.briefing.tasks.routine
 import com.lifeops.briefing.data.isRepeating
 import com.lifeops.briefing.isDone
@@ -9,7 +10,6 @@ import com.lifeops.briefing.scheduling.inTaskOrder
 import com.lifeops.briefing.scheduling.listGroup
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.tasks.PartRules
-import com.lifeops.briefing.tasks.linkIds
 import com.lifeops.briefing.ui.PRIORITIES
 import com.lifeops.briefing.ui.matchesSearch
 import java.time.Instant
@@ -93,7 +93,7 @@ class PartTaskViews(private val rules: PartRules, private val prefer: Prefer = P
                 asked(filter.repeats) { task.isRepeating } &&
                 // What it was set to wait for, met or not: a milestone stays one when it is ready.
                 asked(filter.waits) {
-                    !task.waitingOn.isNullOrBlank() || task.linkIds.any { it in ids }
+                    !task.waitingOn.isNullOrBlank() || taskTree(tasks).links(task.id).any { it in ids }
                 } &&
                 matchesSearch(words, task.title, null, null) &&
                 (under == null || task.id in under) &&

@@ -158,6 +158,8 @@ fun main() = application {
                 override fun stopTimer(id: String, part: String?, minutes: Long?) = run { stopTimer(id, part, minutes) }
                 override fun fixLast(id: String, minutes: Long) = run { fixLast(id, minutes) }
                 override fun change(id: String, edit: (SyncTask) -> SyncTask) = run { update(id, edit) }
+                override fun addSubtask(parentId: String, title: String) = run { addSubtask(parentId, title) }
+                override fun editTree(edit: (List<SyncTask>) -> List<SyncTask>) = run { editTree(edit) }
                 // One change, so the two cannot run out of order.
                 override fun finish(id: String, edit: (SyncTask) -> SyncTask) = run { update(id, edit); setCompleted(id, true) }
                 override fun remember(made: List<Choice>) = run { changeHours(remembering(storedHours(), made)) }
@@ -166,7 +168,7 @@ fun main() = application {
                 override fun changeAll(edits: Map<String, (SyncTask) -> SyncTask>) =
                     run { eachOf(edits.keys) { update(it, edits.getValue(it)) } }
                 override fun completeAll(ids: List<String>) = run { eachOf(ids) { setCompleted(it, true) } }
-                override fun deleteAll(ids: List<String>) = run { eachOf(ids) { delete(it) } }
+                override fun deleteAll(ids: List<String>) = run { deleteAll(ids) }
             }
         }
         LaunchedEffect(store) {

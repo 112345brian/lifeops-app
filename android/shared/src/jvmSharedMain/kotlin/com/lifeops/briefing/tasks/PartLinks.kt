@@ -6,10 +6,9 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-/* A task has one kind of link: what it waits for, which are its parts. It is stored in two
- * places that older builds read: [SyncTask.partOrderJson] for those put in order, and
- * [SyncTask.dependenciesJson]. Only the stored links are here: loops, ordering rules and what
- * blocks what are in Parts.kt. */
+/* How the order of subtasks is stored, [SyncTask.partOrderJson]. Which tasks are subtasks is
+ * each one's [SyncTask.parentId]; see TaskTree.kt. A task waits for others separately, in
+ * [SyncTask.dependenciesJson]. */
 
 /** The order kept for a part that was taken out. */
 const val REMOVED_PART = -1L
@@ -34,15 +33,10 @@ fun partOrderJson(links: Map<String, Long>): String = links.toSortedMap().entrie
     .joinToString(",", "{", "}") { (id, order) -> JSONObject.quote(id) + ":" + order }
 
 /** The ids in [SyncTask.partOrderJson], first to last: only the parts given an order. To ask
- * what a task's parts are, use [linkIds]. */
+ * what a task's subtasks are, use [TaskTree]. */
 val SyncTask.partIds: List<String>
     get() = partOrder(partOrderJson).entries.filter { it.value >= 0 }
         .sortedWith(compareBy<Map.Entry<String, Long>> { it.value }.thenBy { it.key }).map { it.key }
-
-/** The ids of all the task's parts, which are what it waits for: those put in order first,
- * then the rest of what it waits for. May name tasks that are gone. */
-val SyncTask.linkIds: List<String>
-    get() = (partIds + dependencyIds(dependenciesJson)).distinct().filter { it != id }
 
 /** With [part] as its last ordered part, or at [order]. One already there stays unless [order] is given.
  * Refuses nothing: a task that could make a loop is checked by [PartRules.addPart]. */

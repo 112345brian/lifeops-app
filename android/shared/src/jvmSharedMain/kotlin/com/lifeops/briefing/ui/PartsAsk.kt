@@ -20,7 +20,7 @@ class PartsAsk {
 
     /** Runs [action] at once when no part of [ids] is left open, else only once the user says so. */
     fun before(ids: List<String>, tasks: List<SyncTask>, verb: String, action: () -> Unit) {
-        val words = openPartsQuestion(ids, tasks) ?: return action()
+        val words = openPartsQuestion(ids, tasks, deleting = verb == "Delete") ?: return action()
         waiting += Question(words, verb, action)
     }
 
