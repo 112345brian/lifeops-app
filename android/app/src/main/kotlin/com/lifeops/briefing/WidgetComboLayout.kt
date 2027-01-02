@@ -105,9 +105,10 @@ internal fun comboCells(
     }
 }
 
-/** The tight layout's three cells: weather, money and gym first. */
+/** The tight layout's three cells: a headline, which was asked for, then weather, money and gym. */
 private fun compactTwoByTwoCells(cells: List<ComboCell>): List<ComboCell> {
     val preferred = listOfNotNull(
+        cells.firstOrNull { it.section == WidgetSection.NEWS },
         cells.firstOrNull { it.section == WidgetSection.WEATHER },
         cells.firstOrNull { it.section == WidgetSection.MONEY_TILE },
         cells.firstOrNull { it.section == WidgetSection.GYM_RING },

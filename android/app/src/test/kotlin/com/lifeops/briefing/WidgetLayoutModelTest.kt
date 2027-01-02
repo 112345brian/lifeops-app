@@ -67,6 +67,15 @@ class WidgetLayoutModelTest {
         assertEquals(story, news(story).single().headline)
     }
 
+    @Test fun aSmallSquareStillShowsTheHeadline() {
+        val board = comboBoard(
+            cells(WidgetSection.WEATHER, WidgetSection.NEWS, WidgetSection.MONEY_TILE, WidgetSection.GYM_RING),
+            DpSize(180.dp, 180.dp), stripLayout = false, hasNudges = false,
+        )!!
+        val column = board.row.single() as ComboNode.Column
+        assertEquals(WidgetSection.NEWS, (column.children.first() as ComboNode.Cell).cell.section)
+    }
+
     @Test fun compactSquarePutsWeatherOverMoneyAndGym() {
         val board = comboBoard(
             cells(WidgetSection.SLEEP_TILE, WidgetSection.GYM_RING, WidgetSection.MONEY_TILE, WidgetSection.WEATHER),

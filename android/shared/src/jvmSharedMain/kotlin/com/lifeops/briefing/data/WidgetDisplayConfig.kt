@@ -204,6 +204,14 @@ data class WidgetDisplayConfig(
             stripLayout = true,
         )
 
+        /** [order] with News after the first combo cell that shows: last in the
+         * order, a widget with other cells would have no room for it. */
+        fun withNewsUp(order: List<WidgetSection>, hidden: Set<WidgetSection>): List<WidgetSection> {
+            val rest = order - WidgetSection.NEWS
+            val first = rest.indexOfFirst { it in COMBO_GRID_SUPPORTED_SECTIONS && it !in hidden }
+            return rest.take(first + 1) + WidgetSection.NEWS + rest.drop(first + 1)
+        }
+
         /** Unknown/removed enum values (e.g. an older or newer app version's
          * section that this build doesn't recognize) are silently dropped
          * rather than throwing -- forward/backward compatibility across app

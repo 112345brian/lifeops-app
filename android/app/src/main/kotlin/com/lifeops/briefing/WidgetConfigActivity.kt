@@ -426,6 +426,9 @@ private fun WidgetConfigScreen(
                             label = sectionLabel(section),
                             enabled = section !in hidden,
                             onToggle = { checked ->
+                                if (checked && section == WidgetSection.NEWS) {
+                                    order = WidgetDisplayConfig.withNewsUp(order, hidden)
+                                }
                                 hidden = if (checked) hidden - section else hidden + section
                             },
                             onMoveUp = { order = order.moved(index, index - 1) },

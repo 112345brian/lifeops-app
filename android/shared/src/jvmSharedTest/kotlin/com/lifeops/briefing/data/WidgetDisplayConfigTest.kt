@@ -172,4 +172,13 @@ class WidgetDisplayConfigTest : PlatformTest() {
         val on = WidgetDisplayConfig.comboGrid().let { it.copy(hiddenSections = it.hiddenSections - WidgetSection.NEWS) }
         assertTrue(WidgetSection.NEWS !in WidgetDisplayConfig.fromJson(on.toJson()).hiddenSections)
     }
+
+    @Test
+    fun turningNewsOnMovesItUpSoThatItIsSeen() {
+        val combo = WidgetDisplayConfig.comboGrid()
+        val order = WidgetDisplayConfig.withNewsUp(combo.sectionOrder, combo.hiddenSections)
+        assertEquals(listOf(WidgetSection.WEATHER, WidgetSection.NEWS, WidgetSection.GYM_RING), order.take(3))
+        assertEquals(combo.sectionOrder.toSet(), order.toSet())
+        assertEquals(combo.sectionOrder.size, order.size)
+    }
 }
