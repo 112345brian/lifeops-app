@@ -48,7 +48,7 @@ class MoveDoneDayUiTest {
             LifeOpsTheme {
                 TodaySummary(
                     briefing = BriefingState.empty(), nextTasks = NextTasksState(tasks = emptyList()),
-                    routines = listOf(RoutineLane("partner", "Partner", "On track", lastDone = yesterday,
+                    routines = listOf(RoutineLane("partner", "Partner", "Due", due = true, lastDone = yesterday,
                         onMove = { from, to -> moves += from to to })),
                 )
             }

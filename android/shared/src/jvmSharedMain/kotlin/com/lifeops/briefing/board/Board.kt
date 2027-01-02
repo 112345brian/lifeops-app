@@ -145,6 +145,14 @@ data class Block(val content: Content, val title: String = "", val showIf: Condi
         data class Pushed(val key: String = "") : Content
         /** JavaScript defining `function show(input)`, returning a string, a list, or {title, lines}. */
         data class Script(val code: String) : Content
+        /** Today's events and tasks as one list. Today itself lists them all; [count] is for widgets. */
+        data class Agenda(val count: Int = 8) : Content
+        /** What is left to spend. */
+        data object Money : Content
+        /** Gym sessions against the target. */
+        data object Gym : Content
+        /** The notable events ahead that the computer picked out. */
+        data class ComingUp(val count: Int = 20) : Content
     }
 
     fun toJson(): JSONObject {
@@ -162,6 +170,10 @@ data class Block(val content: Content, val title: String = "", val showIf: Condi
             is Content.Text -> json.put("type", "text").put("text", c.text)
             is Content.Pushed -> json.put("type", "pushed").put("key", c.key)
             is Content.Script -> json.put("type", "script").put("code", c.code)
+            is Content.Agenda -> json.put("type", "agenda").put("count", c.count)
+            Content.Money -> json.put("type", "money")
+            Content.Gym -> json.put("type", "gym")
+            is Content.ComingUp -> json.put("type", "comingUp").put("count", c.count)
         }
         return json.put("title", title).put("showIf", showIf?.toJson())
     }
@@ -184,6 +196,10 @@ data class Block(val content: Content, val title: String = "", val showIf: Condi
                 "text" -> Content.Text(json.optString("text"))
                 "pushed" -> Content.Pushed(json.optString("key"))
                 "script" -> Content.Script(json.getString("code"))
+                "agenda" -> Content.Agenda(count(8))
+                "money" -> Content.Money
+                "gym" -> Content.Gym
+                "comingUp" -> Content.ComingUp(count(20))
                 else -> throw IllegalArgumentException("Unknown block \"$type\"")
             }
             Block(

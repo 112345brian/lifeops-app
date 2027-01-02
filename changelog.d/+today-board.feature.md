@@ -1,0 +1,1 @@
+Today is now a board you can change: **Edit Today** switches its parts on and off, reorders them, adds more blocks and sets when each shows. Money, gym, one list of tasks and events, and coming up are blocks widgets can use too. By default Today lists only the routines with something to do.

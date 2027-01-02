@@ -1,6 +1,12 @@
 package com.lifeops.briefing.ui
 
 import com.lifeops.briefing.data.tasteSettings
+import com.lifeops.briefing.board.Block
+import com.lifeops.briefing.board.BoardData
+import com.lifeops.briefing.board.BoardRefresh
+import com.lifeops.briefing.board.BoardStore
+import com.lifeops.briefing.board.Moment
+import com.lifeops.briefing.board.TodayEditor
 import com.lifeops.briefing.ui.PartsAsk
 import com.lifeops.briefing.ui.PartsAskDialog
 import androidx.compose.material3.MaterialTheme
@@ -368,6 +374,33 @@ fun TodayScreen(
         })
     }
 
+    var layout by remember { mutableStateOf(BoardStore.today(context)) }
+    var editingToday by rememberSaveable { mutableStateOf(false) }
+    val sections by produceState(
+        initialValue = todaySections(
+            layout.scenes.filter { it.enabled && it.condition == null }.flatMap { it.blocks }.filter { it.showIf == null },
+            Moment(LocalDateTime.now()),
+        ),
+        layout, saved, sending, data, calendarOn, now.epochSecond / 60,
+    ) {
+        suspend fun read(): Pair<List<Block>, List<TodaySection>> {
+            // A ticked task leaves a list of its own at once, as it does the main one.
+            val moment = BoardData.moment(context).let { m -> m.copy(tasks = m.tasks.filterNot { it.id in sending }) }
+            val fetched = withContext(Dispatchers.IO) { BoardData.fetched(context) }
+            return BoardData.resolver.active(layout, moment).second to
+                resolveToday(layout, moment, BoardData.resolver, fetched)
+        }
+        if (with(BoardRefresh) { layout.looksAtPlace() }) BoardData.locate(context)
+        val (blocks, first) = read()
+        value = first
+        // Travel times and headlines are only as new as the last time someone asked.
+        if (blocks.any { it.content is Block.Content.Commute || it.content is Block.Content.News }) {
+            BoardData.fetch(context, blocks)
+            value = read().second
+        }
+    }
+    if (editingToday) TodayEditor(layout, { layout = it }) { editingToday = false }
+
     shownRemote?.let { task ->
         AlertDialog(
             onDismissRequest = { shownRemote = null },
@@ -447,8 +480,10 @@ fun TodayScreen(
                     onAddTask = { adding = true }
                         .takeIf { saved != null && owned.isEmpty() && !loading && shownTasks.tasks.isEmpty() },
                     onOpenEvent = ::openEvent,
+                    sections = sections,
                 )
                 TodayCosts(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                TextButton(onClick = { editingToday = true }, Modifier.padding(horizontal = 8.dp)) { Text("Edit Today") }
                 // The last row scrolls clear of the add button.
                 Spacer(Modifier.height(88.dp))
             }

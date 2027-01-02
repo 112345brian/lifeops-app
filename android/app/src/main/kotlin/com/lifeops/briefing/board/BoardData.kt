@@ -22,6 +22,7 @@ import com.lifeops.briefing.scheduling.mergeCalendar
 import com.lifeops.briefing.upcomingBusy
 import com.lifeops.briefing.withLocalTasks
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.coroutines.cancellation.CancellationException
@@ -55,7 +56,9 @@ object BoardData {
         val zone = ZoneId.systemDefault()
         fun local(millis: Long) = LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), zone)
         val at = now.atZone(zone).toInstant()
-        val synced = part("the synced tasks") { BriefingStore.read(context).nextTasks } ?: NextTasksState.empty()
+        val stored = part("the synced tasks") { BriefingStore.read(context) }
+        val synced = stored?.nextTasks ?: NextTasksState.empty()
+        val briefing = stored?.briefing
         val events = part("the calendar") {
             mergeCalendar(PhoneCalendar.ahead(context, now.toLocalDate(), 15), synced.upcoming)
                 .map { BoardEvent(it.title, local(it.span.start.toEpochMilli()), local(it.span.end.toEpochMilli())) }
@@ -68,8 +71,8 @@ object BoardData {
             fun start(text: String?) = text?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
             val mine = owned.map { it.id }.toSet()
             owned.filterNot { it.completed }.map {
-                BoardTask(it.title, it.deadlineEpochMillis?.let(::local), start(placed[it.id]), it.priority)
-            } + synced.tasks.filterNot { it.id in mine }.map { BoardTask(it.title, start = start(it.start)) }
+                BoardTask(it.title, it.deadlineEpochMillis?.let(::local), start(placed[it.id]), it.priority, it.id)
+            } + synced.tasks.filterNot { it.id in mine }.map { BoardTask(it.title, start = start(it.start), id = it.id) }
         }.orEmpty()
         val habits = part("habits") {
             RoutineRules.load(context, now = now).first.map { view ->
@@ -85,8 +88,13 @@ object BoardData {
         val weather = (readCachedPhoneWeather(context) ?: synced.weather)?.let { w ->
             w.temperatureF?.let { BoardWeather(it, w.highF, w.lowF, w.condition) }
         }
+        val notable = briefing?.notableEvents.orEmpty().mapNotNull { event ->
+            runCatching { BoardEvent(event.title, LocalDate.parse(event.date).atStartOfDay()) }.getOrNull()
+        }
         return Moment(now, events, tasks, habits, weather, lastLocation(context), BoardStore.places(context),
-            BoardStore.pushed(context)?.showing(now, zone).orEmpty())
+            BoardStore.pushed(context)?.showing(now, zone).orEmpty(),
+            money = briefing?.discretionaryDollars ?: briefing?.discretionaryCurrentDollars,
+            gymDone = briefing?.gymLast7d, gymTarget = briefing?.gymTarget, notable = notable)
     }
 
     /** One unreadable source leaves the rest of the widget drawing. */

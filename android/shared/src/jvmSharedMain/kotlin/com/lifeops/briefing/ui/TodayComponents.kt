@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lifeops.briefing.board.Card
 import com.lifeops.briefing.data.AttentionReason
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.NotableEvent
@@ -112,6 +113,8 @@ fun TodaySummary(
     onAddTask: (() -> Unit)? = null,
     /** Opens an event at its start, or its date when it has none; null leaves event rows inert. */
     onOpenEvent: ((String) -> Unit)? = null,
+    /** What goes under the sign, in order; see [todaySections]. */
+    sections: List<TodaySection> = defaultTodaySections(),
 ) {
     // A new update is shown; until then the page the user turned to stays.
     var page by remember(update) { mutableIntStateOf(if (update != null) 0 else 1) }
@@ -125,31 +128,60 @@ fun TodaySummary(
         events = nextTasks.events.filterNot { lead?.domain == "event" && it.title == lead.title },
     )
     val caughtUp = allCaughtUp(loading, notice, missing, briefing, routines)
+    // The gym tile already says what the gym routine's row would.
+    val gymTiled = briefing.gymLast7d != null && briefing.gymTarget != null &&
+        sections.any { section -> section is TodaySection.Tiles && section.tiles.any { it.kind == TileKind.GYM } }
+    val today = LocalDate.now()
+    val shown: @Composable (TodaySection) -> Unit = { section ->
+        when (section) {
+            is TodaySection.Agenda -> {
+                Board(section.title, listed, later, notes, completingTaskId, onComplete, onOpenTask, caughtUp,
+                    onAddTask, onOpenEvent)
+                missing.forEach { MissingRow(it) }
+            }
+            is TodaySection.Tasks -> {
+                SectionLabel(section.title)
+                Departures(section.rows.filterNot { it.id == leadTask }.map { Triple(it.start, it.title, it.id as String?) },
+                    notes, completingTaskId, onComplete, onOpenTask)
+            }
+            is TodaySection.Tiles -> Gates(section.tiles, briefing, gym)
+            is TodaySection.Routines ->
+                Routines(section.title, routineRows(section.filter, routines, today, gymTiled))
+            is TodaySection.ComingUp ->
+                ComingUp(section.title, briefing.notableEvents.take(section.count), onOpenEvent)
+            is TodaySection.Cards -> section.cards.forEach { BlockCard(it) }
+        }
+    }
     BoxWithConstraints {
         // A second column only when there is something to put in it.
-        val aside = routines.isNotEmpty() || briefing.notableEvents.isNotEmpty() ||
-            briefing.discretionaryDollars != null || briefing.discretionaryCurrentDollars != null ||
-            (briefing.gymLast7d != null && briefing.gymTarget != null)
-        val columns = wide && aside && maxWidth >= 760.dp
-        val board: @Composable () -> Unit = {
-            Board(listed, later, notes, completingTaskId, onComplete, onOpenTask, caughtUp, onAddTask, onOpenEvent)
-            missing.forEach { MissingRow(it) }
+        val (main, side) = sections.partition { it.inMainColumn }
+        val aside = side.any { section ->
+            when (section) {
+                is TodaySection.Tiles -> section.tiles.any { tile ->
+                    when (tile.kind) {
+                        TileKind.MONEY -> briefing.discretionaryDollars != null || briefing.discretionaryCurrentDollars != null
+                        TileKind.GYM -> briefing.gymLast7d != null && briefing.gymTarget != null
+                    }
+                }
+                is TodaySection.Routines -> routineRows(section.filter, routines, today, gymTiled).isNotEmpty()
+                is TodaySection.ComingUp -> briefing.notableEvents.isNotEmpty()
+                else -> false
+            }
         }
+        val columns = wide && aside && maxWidth >= 760.dp
+        // What cannot be seen is said under the day's list, or first when that list is off.
+        val noList = sections.none { it is TodaySection.Agenda }
         Column {
             AttentionSign(briefing, oldOverdue, nextTasks, loading, notice, reasonActions, update, refresh, shownPage) { page = it }
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (noList) missing.forEach { MissingRow(it) }
             if (columns) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Column(Modifier.weight(1.35f)) { board() }
-                    Column(Modifier.weight(1f)) {
-                        Gates(briefing, gym)
-                        Lanes(routines, briefing, onOpenEvent)
-                    }
+                    Column(Modifier.weight(1.35f)) { main.forEach { shown(it) } }
+                    Column(Modifier.weight(1f)) { side.forEach { shown(it) } }
                 }
             } else {
-                board()
-                Gates(briefing, gym)
-                Lanes(routines, briefing, onOpenEvent)
+                sections.forEach { shown(it) }
             }
             footer?.takeIf { it.isNotEmpty() }?.let {
                 Text(it, Modifier.padding(16.dp, 12.dp, 16.dp, 6.dp), style = MaterialTheme.typography.bodySmall,
@@ -376,6 +408,7 @@ private val BOARD_SHORT = Color(0xFFFF8A7A)
 /** The departure board: today's events and tasks, soonest first, and the other tasks folded under "Later". */
 @Composable
 private fun Board(
+    title: String,
     state: NextTasksState,
     later: Set<String>,
     notes: Map<String, TaskNote>,
@@ -392,7 +425,7 @@ private fun Board(
         today.map { Triple(it.start, it.title, it.id as String?) }
     // With nothing to list and no leave to say so, the heading alone would say nothing.
     if (rows.isNotEmpty() || caughtUp || onAdd != null) {
-        SectionLabel("Today")
+        SectionLabel(title)
         Departures(rows, notes, completingTaskId, onComplete, onOpen, onAdd, onOpenEvent)
     }
     if (after.isEmpty()) return
@@ -509,26 +542,38 @@ private fun Segments(done: Int, of: Int) {
     }
 }
 
-/** The blue panels for money and gym. */
+/** The blue panels for money and gym, in the order picked. */
 @Composable
-private fun Gates(briefing: BriefingState, gymActions: RowActions) {
+private fun Gates(tiles: List<TodayTile>, briefing: BriefingState, gymActions: RowActions) {
     val money = briefing.discretionaryDollars ?: briefing.discretionaryCurrentDollars
     val gym = briefing.gymLast7d
     val target = briefing.gymTarget
-    if (money == null && (gym == null || target == null)) return
+    val shown = tiles.filter {
+        when (it.kind) {
+            TileKind.MONEY -> money != null
+            TileKind.GYM -> gym != null && target != null
+        }
+    }
+    if (shown.isEmpty()) return
     Row(
         Modifier.padding(start = 10.dp, end = 10.dp, top = 12.dp).height(IntrinsicSize.Max),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         val half = Modifier.weight(1f).fillMaxHeight()
-        if (money != null) {
-            val age = briefing.moneyAsOfEpochMillis?.let { staleMoneyAge(it, System.currentTimeMillis()) }
-            var categories by remember { mutableStateOf(false) }
-            Gate("Left to spend", formatMoney(money), age, half,
-                RowActions(onOpen = { categories = true }.takeIf { briefing.ynabCategoryBalances.isNotEmpty() }))
-            if (categories) MoneyCategoriesDialog(briefing, money) { categories = false }
+        shown.forEach { tile ->
+            when (tile.kind) {
+                TileKind.MONEY -> if (money != null) {
+                    val age = briefing.moneyAsOfEpochMillis?.let { staleMoneyAge(it, System.currentTimeMillis()) }
+                    var categories by remember { mutableStateOf(false) }
+                    Gate(tile.title, formatMoney(money), age, half,
+                        RowActions(onOpen = { categories = true }.takeIf { briefing.ynabCategoryBalances.isNotEmpty() }))
+                    if (categories) MoneyCategoriesDialog(briefing, money) { categories = false }
+                }
+                TileKind.GYM -> if (gym != null && target != null) {
+                    Gate(tile.title, "$gym/$target", null, half, gymActions, gym to target)
+                }
+            }
         }
-        if (gym != null && target != null) Gate("Gym", "$gym/$target", null, half, gymActions, gym to target)
     }
 }
 
@@ -551,25 +596,37 @@ private fun Gate(label: String, value: String, note: String?, modifier: Modifier
     }
 }
 
-/** Routines and the coming events as ruled lines. */
+/** Routines as ruled lines, one each. */
 @Composable
-private fun Lanes(routines: List<RoutineLane>, briefing: BriefingState, onOpenEvent: ((String) -> Unit)?) {
-    if (routines.isNotEmpty()) {
-        SectionLabel("Routines")
-        routines.forEach { lane ->
-            key(lane.id) {
-                SwipeRow(onDone = lane.actions.onDone, onSkip = lane.actions.onSkip) {
-                    Lane(lane.title, lane.state, lane.actions, lane.lastDone, lane.onMove)
-                }
+private fun Routines(title: String, routines: List<RoutineLane>) {
+    if (routines.isEmpty()) return
+    SectionLabel(title)
+    routines.forEach { lane ->
+        key(lane.id) {
+            SwipeRow(onDone = lane.actions.onDone, onSkip = lane.actions.onSkip) {
+                Lane(lane.title, lane.state, lane.actions, lane.lastDone, lane.onMove)
             }
         }
     }
-    if (briefing.notableEvents.isNotEmpty()) {
-        SectionLabel("Coming up")
-        briefing.notableEvents.forEach { event ->
-            Lane(event.title, listOfNotNull(comingDay(event), notableEventTime(event)).joinToString(" "),
-                RowActions(onOpen = onOpenEvent?.let { { it(event.start ?: event.date) } }))
-        }
+}
+
+@Composable
+private fun ComingUp(title: String, events: List<NotableEvent>, onOpenEvent: ((String) -> Unit)?) {
+    if (events.isEmpty()) return
+    SectionLabel(title)
+    events.forEach { event ->
+        Lane(event.title, listOfNotNull(comingDay(event), notableEventTime(event)).joinToString(" "),
+            RowActions(onOpen = onOpenEvent?.let { { it(event.start ?: event.date) } }))
+    }
+}
+
+/** A block with no rows of its own on Today, drawn as the text a widget would show. */
+@Composable
+private fun BlockCard(card: Card) {
+    if (card.title.isNotEmpty()) SectionLabel(card.title)
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+        card.headline?.let { Text(it, fontSize = 32.sp, lineHeight = 34.sp, fontWeight = FontWeight.Black) }
+        card.lines.forEach { Text(it) }
     }
 }
 

@@ -101,7 +101,7 @@ class TodayGestureTest {
     fun `a routine is ticked, opened and swiped both ways`() = rowDoesAll({ said ->
         TodaySummary(
             BriefingState.empty(), NextTasksState.empty(), loading = true,
-            routines = listOf(RoutineLane("meal", "Meal prep", "Due", actions(said))),
+            routines = listOf(RoutineLane("meal", "Meal prep", "Due", actions(said), due = true)),
         )
     }, check = 374f)
 

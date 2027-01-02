@@ -239,9 +239,9 @@ internal fun BoardEditor(widget: Int?, close: () -> Unit, savedForWidget: () -> 
     }
 }
 
-private fun <T> List<T>.replaced(at: Int, value: T) = mapIndexed { i, old -> if (i == at) value else old }
+internal fun <T> List<T>.replaced(at: Int, value: T) = mapIndexed { i, old -> if (i == at) value else old }
 
-private fun <T> List<T>.moved(at: Int, by: Int): List<T> {
+internal fun <T> List<T>.moved(at: Int, by: Int): List<T> {
     val to = (at + by).coerceIn(indices)
     return toMutableList().apply { add(to, removeAt(at)) }
 }
@@ -365,7 +365,7 @@ private fun SceneCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AddBlock(add: (BlockKind) -> Unit) {
+internal fun AddBlock(add: (BlockKind) -> Unit) {
     Text("Add a block", style = MaterialTheme.typography.labelLarge)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         BlockKind.entries.forEach { kind -> FilterChip(false, { add(kind) }, label = { Text(kind.label) }) }
