@@ -36,6 +36,9 @@ class TaskTree(tasks: Collection<SyncTask>) {
 
     val isEmpty: Boolean get() = parents.isEmpty()
 
+    /** Whether the parent [id] names took it out, as a build that ignores parentId does. */
+    fun disowned(id: String): Boolean = byId[id]?.let { disowned(it, byId) } == true
+
     /** Null for a task at top level, which one whose parent is gone is. */
     fun parent(id: String): String? = parents[id]
 
@@ -86,13 +89,13 @@ private fun parentsOf(byId: Map<String, SyncTask>): Map<String, String> {
         val split = dependencyIds(whole.dependenciesJson).filter { it in subtaskWholesPrefix(whole.id) && order[it] != REMOVED_PART }
         for (part in order.filterValues { it >= 0 }.keys + split) {
             val task = byId[part] ?: continue
-            if (task.parentId == null && part != whole.id) claimed.putIfAbsent(part, whole.id)
+            if ((task.parentId == null || disowned(task, byId)) && part != whole.id) claimed.putIfAbsent(part, whole.id)
         }
     }
     val parents = HashMap<String, String>(claimed)
     byId.values.forEach { task ->
         val said = task.parentId ?: return@forEach
-        if (said != task.id && said in byId) parents[task.id] = said
+        if (said != task.id && said in byId && !disowned(task, byId)) parents[task.id] = said
     }
     // A loop two devices made: the one with the smallest id comes out to the top level.
     val settled = HashSet<String>()
@@ -106,6 +109,11 @@ private fun parentsOf(byId: Map<String, SyncTask>): Map<String, String> {
         settled += path
     }
     return parents
+}
+
+private fun disowned(task: SyncTask, byId: Map<String, SyncTask>): Boolean {
+    val said = task.parentId?.let(byId::get) ?: return false
+    return said.partOrderJson != "{}" && partOrder(said.partOrderJson)[task.id] == REMOVED_PART
 }
 
 /** The ids that are steps split out of [whole], for `in`. */
@@ -126,7 +134,12 @@ fun adopted(tasks: List<SyncTask>): List<SyncTask> {
     return tasks.map { task ->
         var out = task
         val parent = tree.parent(task.id)
-        if (task.parentId == null && parent != null) out = out.copy(parentId = parent)
+        if (task.parentId == null || tree.disowned(task.id)) {
+            // Parts of older builds never held a finish back, so one still open under a
+            // finished task is not written down: [settled] tells it apart by that.
+            val said = parent?.takeUnless { !task.completed && tree.byId.getValue(it).completed }
+            if (said != task.parentId) out = out.copy(parentId = said)
+        }
         val children = tree.children(task.id)
         val waits = dependencyIds(task.dependenciesJson)
         val also = partOrder(task.partOrderJson).filter { (id, place) ->
@@ -148,12 +161,22 @@ fun adopted(tasks: List<SyncTask>): List<SyncTask> {
 }
 
 /** A parent is done only when all below it is: one ticked while a subtask was added elsewhere
- * reads as open until that subtask is done. */
+ * reads as open until that subtask is done. A subtask that does not name its parent is an older
+ * build's part under a task finished then, which stays finished. */
 fun settled(tasks: List<SyncTask>): List<SyncTask> {
     if (tasks.none { it.completed }) return tasks
     val tree = TaskTree(tasks)
     if (tree.isEmpty) return tasks
-    val open = tasks.filterNot { it.completed }.flatMapTo(HashSet()) { tree.ancestors(it.id) }
+    val open = HashSet<String>()
+    for (task in tasks) {
+        if (task.completed) continue
+        var at = task
+        while (true) {
+            val parent = tree.parent(at.id)?.takeIf { it == at.parentId } ?: break
+            if (!open.add(parent)) break
+            at = tree.byId.getValue(parent)
+        }
+    }
     return tasks.map { if (it.completed && it.id in open) it.copy(completed = false, completedAtEpochMillis = null) else it }
 }
 
@@ -193,10 +216,20 @@ fun withSubtask(all: List<SyncTask>, parentId: String, child: SyncTask): List<Sy
     return settled(all.map { if (it.id == parentId) whole else it } + child.copy(parentId = parentId, freshEachRepeat = true))
 }
 
-/** A new open subtask of [parent] titled [title], taking after it. */
+/** [withSubtask] for the new task [childId] already saved among [all], as quick add and voice
+ * make one. Nothing changes if either is gone. */
+fun madeSubtask(all: List<SyncTask>, parentId: String, childId: String): List<SyncTask> {
+    val child = all.find { it.id == childId } ?: return all
+    if (all.none { it.id == parentId }) return all
+    return withSubtask(all.filterNot { it.id == childId }, parentId, child)
+}
+
+/** A new open subtask of [parent] titled [title], taking after it: it starts no sooner and
+ * waits for what the parent waits for. */
 fun newSubtask(parent: SyncTask, id: String, title: String, estimateMillis: Long, now: Long): SyncTask = SyncTask(
     id = id, title = cleanTitle(title), estimatedDurationMillis = estimateMillis, estimateGuessed = true,
-    earliestStartEpochMillis = minOf(parent.earliestStartEpochMillis, now), priority = parent.priority,
+    earliestStartEpochMillis = parent.earliestStartEpochMillis, dependenciesJson = parent.dependenciesJson,
+    priority = parent.priority,
     prioritySource = parent.prioritySource, tags = parent.tags, hoursSpec = parent.hoursSpec, kind = parent.kind,
     syncCalendar = parent.syncCalendar, bufferBeforeMinutes = parent.bufferBeforeMinutes,
     bufferAfterMinutes = parent.bufferAfterMinutes, createdAtEpochMillis = now,

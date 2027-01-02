@@ -248,8 +248,16 @@ fun mergedRanges(ranges: List<DailyHours>): List<DailyHours> {
         // An overnight range runs into the next day.
         val to = minutes(range.end) + if (range.end < range.start) 1440 else 0
         val last = found.lastOrNull()
-        if (last != null && from <= last.last) found[found.lastIndex] = last.first..maxOf(last.last, to)
-        else found += from..to
+        when {
+            last == null || from > last.last -> found += from..to
+            // Longer than a day is not one range: the overnight one keeps its next morning,
+            // and the one before it ends where that begins.
+            maxOf(last.last, to) - last.first > 1440 -> {
+                found[found.lastIndex] = last.first..from
+                found += from..maxOf(last.last, to)
+            }
+            else -> found[found.lastIndex] = last.first..maxOf(last.last, to)
+        }
     }
     return found.map {
         val start = LocalTime.ofSecondOfDay(it.first * 60L)

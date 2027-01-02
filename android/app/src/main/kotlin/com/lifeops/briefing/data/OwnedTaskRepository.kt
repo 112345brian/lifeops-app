@@ -25,6 +25,8 @@ import com.lifeops.briefing.tasks.withPart
 import com.lifeops.briefing.tasks.settled
 import com.lifeops.briefing.tasks.newSubtask
 import com.lifeops.briefing.tasks.withSubtask
+import com.lifeops.briefing.tasks.madeSubtask
+import com.lifeops.briefing.tasks.TaskTree
 import com.lifeops.briefing.toEntity
 import com.lifeops.briefing.toSync
 import com.lifeops.briefing.tasks.duplicated
@@ -82,16 +84,9 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
         requireNotNull(database.ownedTaskDao().getById(copy.id))
     }
 
-    /** Makes a task just made a subtask of [wholeId]; nothing if that one is gone. A new
-     * task can make no loop, so no rule is asked. */
-    suspend fun addPart(wholeId: String, partId: String) = database.withTransaction {
-        if (!exists(wholeId) || !exists(partId)) return@withTransaction
-        change(partId) { it.copy(parentId = wholeId, freshEachRepeat = true) }
-        change(wholeId) { it.withPart(partId) }
-        // A done parent with an open subtask is open.
-        val held = database.ownedTaskDao().getAll().map { it.toSync() }
-        write(held, settled(held))
-    }
+    /** Makes a task just made a subtask of [wholeId], as [madeSubtask] does; nothing if that
+     * one is gone. A new task can make no loop, so no rule is asked. */
+    suspend fun addPart(wholeId: String, partId: String) = changeTree { madeSubtask(it, wholeId, partId) }
 
     /** A new task titled [title] as the last subtask of [parentId]; nothing if that one is gone. */
     suspend fun addSubtask(parentId: String, title: String) {
@@ -275,18 +270,28 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
     /** Repeats that drop when missed move on to the next one. Returns how many did. */
     suspend fun rollMissed(now: Long, running: Set<String> = emptySet()): Int = database.withTransaction {
         var rolled = 0
-        for (task in database.ownedTaskDao().getAll()) {
+        for (id in database.ownedTaskDao().getAll().map { it.id }) {
+            // As it is now: rolling another may have moved or replaced it.
+            val task = database.ownedTaskDao().getById(id) ?: continue
             val deadline = task.deadlineEpochMillis ?: continue
             if (!task.dropIfMissed || task.completed || deadline >= now || task.id in running) continue
             val made = nextInstance(task, now) ?: continue
             val renewed = freshSubtasks(
                 database.ownedTaskDao().getAll().map { it.toSync() }, task.toSync(), made.toSync())
             val next = renewed.next.toEntity().copy(createdAtEpochMillis = now)
+            // Subtasks that are the same task in each repeat go on to the next one.
+            val all = database.ownedTaskDao().getAll().map { it.toSync() }
+            val kept = TaskTree(all).children(task.id).filter { it !in renewed.old }
+            val places = partOrder(task.partOrderJson)
             database.ownedTaskDao().deleteById(task.id)
             // The missed one's subtasks go with it.
             renewed.old.forEach { database.ownedTaskDao().deleteById(it) }
             database.ownedTaskDao().insertIfAbsent(
                 listOf(next) + renewed.made.map { it.toEntity().copy(createdAtEpochMillis = now) })
+            for (id in kept) {
+                change(id) { it.copy(parentId = next.id) }
+                change(next.id) { it.withPart(id, places[id]?.takeIf { place -> place >= 0 }) }
+            }
             // What waited for the missed one now waits for the one that replaced it.
             for (waiter in database.ownedTaskDao().getAll()) {
                 val before = dependencyIds(waiter.dependenciesJson)

@@ -107,9 +107,14 @@ fun workedOn(id: String, tasks: Collection<SyncTask>, day: LocalDate, zone: Zone
 }
 
 /** Whether [task] with its subtasks is long enough, and sized by the user, to be paced.
- * A subtask is paced with the one above it. [tasks] is the list [task] is one of. */
-fun isPaced(task: SyncTask, daily: Duration, tasks: Collection<SyncTask> = listOf(task)): Boolean {
+ * A subtask is paced with the one above it. [tasks] is the list [task] is one of. One to be
+ * done as soon as possible or in one block is not spread out, nor one in [ignored] (see
+ * [com.lifeops.briefing.calendar.ignoredIds]). */
+fun isPaced(
+    task: SyncTask, daily: Duration, tasks: Collection<SyncTask> = listOf(task), ignored: Set<String> = emptySet(),
+): Boolean {
     if (task.completed || task.deadlineEpochMillis == null) return false
+    if (task.priority >= PRIORITY_ASAP || task.wholeBlock || task.id in ignored) return false
     val tree = taskTree(tasks)
     if (paceRoot(task.id, tree) != task.id) return false
     val below = tree.descendants(task.id).mapNotNull(tree.byId::get)
@@ -121,9 +126,9 @@ fun isPaced(task: SyncTask, daily: Duration, tasks: Collection<SyncTask> = listO
 /** [pace] of one task; null for one that is not [isPaced]. */
 fun taskPace(
     task: SyncTask, hours: WorkHours, today: LocalDate, zone: ZoneId = ZoneId.systemDefault(),
-    tasks: Collection<SyncTask> = listOf(task),
+    tasks: Collection<SyncTask> = listOf(task), ignored: Set<String> = emptySet(),
 ): Pace? {
-    if (!isPaced(task, hours.perDay, tasks)) return null
+    if (!isPaced(task, hours.perDay, tasks, ignored)) return null
     val work = treeHours(task.id, tasks)
     return pace(
         Duration.ofMillis(work.totalMillis), Duration.ofMillis(work.spentMillis),

@@ -426,7 +426,7 @@ internal fun TaskForm(
                     }
                 })
             if (!asEvent) pinned?.invoke()
-            if (!asEvent) read?.partOfTitle?.let { Text("$it waits for this", style = MaterialTheme.typography.bodySmall) }
+            if (!asEvent) read?.partOfTitle?.let { Text("Part of $it", style = MaterialTheme.typography.bodySmall) }
             if (writable.isNotEmpty() && (task == null || asEvent)) KindSwitch(asEvent) {
                 asEvent = it
                 if (it) event = event.tagged(tags, knownTags)

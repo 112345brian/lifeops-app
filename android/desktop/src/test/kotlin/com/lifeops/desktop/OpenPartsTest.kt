@@ -105,6 +105,6 @@ class OpenPartsTest {
             MaterialTheme { TaskForm(null, emptyList(), HourSets(), emptyList(), {}, tasks = tasks) {} }
         }
         onNode(hasSetTextAction() and hasContentDescription("Task name")).performTextInput("Pack +Move")
-        onNode(hasText("Move waits for this")).assertExists()
+        onNode(hasText("Part of Move")).assertExists()
     }
 }

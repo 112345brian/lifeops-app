@@ -585,6 +585,11 @@ fun changes(
         }
         // The two halves of each of these are read together, so they are said together.
         val all = task.fields()
+        // An older build's part is also in what the log says the parent waits for, which the
+        // list here no longer shows: taking it out says that too, or the parent waits for it.
+        if (previous != null && own.any { (key, value) -> key.startsWith(HAS) && value == REMOVED_PART }) {
+            own = own + ("dependenciesJson" to all["dependenciesJson"])
+        }
         if ("priority" in own || "prioritySource" in own) {
             own = own + ("priority" to all["priority"]) + ("prioritySource" to all["prioritySource"])
         }

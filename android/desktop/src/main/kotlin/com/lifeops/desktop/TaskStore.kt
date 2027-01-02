@@ -261,8 +261,8 @@ class TaskStore(
             val sort = if (kind == null) suggestKind(name, past)?.kind else cleanKind(kind)
             // A new task can make no loop, so no rule is asked before linking it.
             val whole = extras.partOf?.takeIf { at -> tasks.any { it.id == at } }
-            tasks.map { if (it.id == whole) it.withPart(id) else it } + task.copy(
-                parentId = whole, freshEachRepeat = whole != null,
+            val made = task.copy(
+                parentId = whole,
                 kind = sort,
                 estimatedDurationMillis = if (minutes == null) suggestDuration(name, sort, past).millis
                     else task.estimatedDurationMillis,
@@ -270,6 +270,7 @@ class TaskStore(
                 dependenciesJson = checkedDependencies(id, (waitsFor + extras.waitsFor.orEmpty()).distinct(), dependencyLinks(tasks),
                     partLinks(tasks.map { if (it.id == whole) it.withPart(id) else it } + task.copy(parentId = whole))),
             )
+            if (whole == null) tasks + made else withSubtask(tasks, whole, made)
         }
         return saved.tasks.first { it.id == id }
     }

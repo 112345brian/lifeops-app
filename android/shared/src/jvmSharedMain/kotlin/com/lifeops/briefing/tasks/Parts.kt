@@ -127,9 +127,10 @@ object DefaultPartRules : PartRules {
         val waits = dependencyIds(parent.dependenciesJson)
         if (part in waits) parent = parent.copy(dependenciesJson = JSONArray(waits - part).toString())
         val before2 = tree.parent(part)?.takeIf { it != whole }?.let(tree.byId::get)
-        return checked(
-            tasks, listOfNotNull(parent, child.copy(parentId = whole), before2?.withoutPart(part)),
-        )
+        // One that becomes a subtask is made fresh each repeat, as a new one is; its estimate
+        // is its own work and was never the parent's, so the parent keeps what it had.
+        val moved = child.copy(parentId = whole, freshEachRepeat = child.freshEachRepeat || tree.parent(part) == null)
+        return checked(tasks, listOfNotNull(parent, moved, before2?.withoutPart(part)))
     }
 
     override fun removePart(whole: String, part: String, tasks: List<SyncTask>): LinkResult {
