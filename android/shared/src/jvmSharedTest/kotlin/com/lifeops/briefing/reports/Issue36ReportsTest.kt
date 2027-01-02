@@ -1,5 +1,7 @@
 package com.lifeops.briefing.reports
 
+import java.time.ZoneOffset
+
 import com.lifeops.briefing.sync.SyncTask
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -7,6 +9,7 @@ import org.junit.Test
 import java.time.Instant
 
 class Issue36ReportsTest {
+    private val zone = ZoneOffset.UTC
     private fun at(text: String) = Instant.parse("${text}T12:00:00Z").toEpochMilli()
     private val minute = 60_000L
 
@@ -27,6 +30,33 @@ class Issue36ReportsTest {
         val listed = estimateVsSpent(tasks + tasks)
         assertEquals(listOf("new", "old"), listed.map { it.id })
         assertEquals(WorkTotals(2, 2, 90 * minute, 25 * minute), totals(listed + listed))
+    }
+
+    @Test
+    fun `the worklog adds up to the time spent and can be edited`() {
+        val logged = task("t").copy(
+            completedDurationMillis = 5 * minute,
+            spentJson = """{"timer:${at("2027-01-10")}":600000,"log:${at("2027-01-11")}:ab":1200000}""",
+        )
+        val sessions = worklog(listOf(logged))
+        assertEquals(logged.spentDurationMillis, sessions.sumOf { it.millis })
+        assertEquals(listOf("logged", "timer", "earlier"), sessions.map(::sessionKind))
+        assertEquals("unknown", sessionWhen(sessions.last(), zone))
+
+        val entry = sessions.first().entry!!
+        assertEquals(20 * minute, logged.withSession(entry, 5 * minute).spentDurationMillis)
+        val without = logged.withSession(entry, 0)
+        assertEquals(2, worklog(listOf(without)).size)
+        assertEquals(logged, logged.withSession("log:0:none", minute))
+    }
+
+    @Test
+    fun `csv has a header and guards formulas`() {
+        val sessions = listOf(Session("local:1", "=1+1", "log:${at("2027-01-11")}:a", at("2027-01-11"), 2 * minute))
+        assertEquals(
+            "when,task,minutes,kind,task id\r\n2027-01-11 12:00,'=1+1,2,logged,local:1\r\n",
+            worklogCsv(sessions, zone),
+        )
     }
 
     @Test

@@ -351,7 +351,7 @@ fun DesktopApp(
                             timers = shared.timers, breakdowns = breakdowns,
                             scheduled = { scheduled(it, config.workHours.including(shared.hourSets)) },
                             onOpenLimit = ::openLimit)
-                        Page.REPORTS -> ReportsPage(shared.tasks, onOpenTask = { opened = it; onPage(Page.TASKS) })
+                        Page.REPORTS -> ReportsPage(shared.tasks, undoable, onOpenTask = { opened = it; onPage(Page.TASKS) })
                         Page.GOAL -> goal?.let { id ->
                             GoalPage(id, shared.tasks, undoable, config.workHours.including(shared.hourSets),
                                 Instant.ofEpochMilli(nowEpochMillis), onOpenTask = { opened = it; onPage(Page.TASKS) },

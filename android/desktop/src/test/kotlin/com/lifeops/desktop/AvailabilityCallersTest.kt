@@ -31,8 +31,6 @@ class AvailabilityCallersTest {
             listOf(
                 // The gate itself.
                 "Availability.kt",
-                // Start time of a step whose blockers are checked beside it.
-                "GoalRules.kt",
                 // Mirrors a task already finished in FlowSavvy.
                 "FlowSavvyImport.kt",
                 // Adds tasks a file says are done; tasks already here keep their own state.
@@ -73,6 +71,8 @@ class AvailabilityCallersTest {
         assertEquals(
             listOf(
                 "Availability.kt",
+                // Start time of a step whose blockers are checked beside it.
+                "GoalRules.kt",
                 // Words the "available from" date.
                 "McpServer.kt",
                 "OwnedTaskFits.kt",

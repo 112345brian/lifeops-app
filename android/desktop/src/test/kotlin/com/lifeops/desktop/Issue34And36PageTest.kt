@@ -93,7 +93,7 @@ class Issue34And36PageTest {
     @Test
     fun `reports show estimate against time spent`() = runComposeUiTest {
         val done = tasks[0].copy(completed = true, completedDurationMillis = 600_000)
-        setContent { LifeOpsTheme { ReportsPage(listOf(done)) {} } }
+        setContent { LifeOpsTheme { ReportsPage(listOf(done), null) {} } }
         onNodeWithText("Essay").assertExists()
         onNodeWithText("10 min spent", substring = true, useUnmergedTree = true)
     }
