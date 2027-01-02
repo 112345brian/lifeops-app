@@ -1,0 +1,1 @@
+- The planner handles parts: a task is planned after its parts, which are owed by its due date; a task with no work of its own takes no time; tasks waiting on something outside the list are not planned until released.

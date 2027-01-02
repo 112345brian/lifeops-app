@@ -1,6 +1,5 @@
 package com.lifeops.briefing.scheduling
 
-import com.lifeops.briefing.availability.waitingOn
 import com.lifeops.briefing.calendar.pinned
 import com.lifeops.briefing.calendar.ignoredIds
 import com.lifeops.briefing.calendar.planDays
@@ -15,18 +14,28 @@ import java.time.temporal.ChronoUnit
  * a task that priority order, the day's hours or a wait pushes past its due time
  * says so, and one the plan finishes in time is not called short. An auto-ignored
  * task (see [ignoredIds]) takes no time from anything else; Inbox tasks get none.
+ * One held by a wait outside the list (see [PartsPlan.held]) has a verdict only
+ * once it is overdue.
  */
 fun syncFits(
     tasks: List<SyncTask>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan> = emptyList(),
 ): Map<String, Fit> {
     val ignored = ignoredIds(tasks, busy, hours, now, zone)
+    val parts = PartsPlan(tasks)
     val verdicts = agreeing(
-        fits(owedTasks(tasks, ignored), now, hours, zone, busy), tasks, ignored, hours, now, zone, busy,
+        fits(owedTasks(tasks, ignored, parts), now, hours, zone, busy), tasks, parts, ignored, hours, now, zone, busy,
     )
-    return verdicts + tasks.filter { it.id in ignored }.associate {
+    val overdueHeld = tasks.filter {
+        it.id in parts.held && it.id !in ignored && !isInbox(it.tags) &&
+            parts.deadline(it)?.let { due -> due < now.toEpochMilli() } == true
+    }.associate {
+        val needed = Duration.ofMillis(it.plannedMillis)
+        it.id to Fit(needed.negated(), needed, overdue = true)
+    }
+    return verdicts + overdueHeld + tasks.filter { it.id in ignored }.associate {
         val overdue = it.deadlineEpochMillis!! < now.toEpochMilli()
         // One not yet due needs nothing, so that nothing calls it short or tight.
-        val needed = if (overdue) Duration.ofMillis(it.remainingDurationMillis) else Duration.ZERO
+        val needed = if (overdue) Duration.ofMillis(it.plannedMillis) else Duration.ZERO
         it.id to Fit(Duration.ZERO, needed, overdue = overdue, ignored = true)
     }
 }
@@ -37,17 +46,19 @@ private const val LOOK_PAST_DAYS = 14L
 
 /** [verdicts] by capacity, corrected to what the plan does. */
 private fun agreeing(
-    verdicts: Map<String, Fit>, tasks: List<SyncTask>, ignored: Set<String>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan>,
+    verdicts: Map<String, Fit>, tasks: List<SyncTask>, parts: PartsPlan, ignored: Set<String>,
+    hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan>,
 ): Map<String, Fit> {
     val open = tasks.filter { it.remainingDurationMillis > 0 && !isInbox(it.tags) }
     val byId = open.associateBy { it.id }
     val followers = mutableMapOf<String, MutableList<String>>()
-    waitingOn(tasks).forEach { (id, before) -> before.forEach { followers.getOrPut(it) { mutableListOf() } += id } }
+    val waits = parts.waits(tasks)
+    waits.forEach { (id, before) -> before.forEach { followers.getOrPut(it) { mutableListOf() } += id } }
     val due = mutableMapOf<String, Instant?>()
     // A task is also owed by whatever waits for it. Remembered first, so that a loop ends.
     fun owed(id: String): Instant? {
         if (id in due) return due[id]
-        val own = byId[id]?.deadlineEpochMillis?.let(Instant::ofEpochMilli)
+        val own = byId[id]?.let(parts::deadline)?.let(Instant::ofEpochMilli)
         due[id] = own
         return (listOfNotNull(own) + followers[id].orEmpty().mapNotNull(::owed)).minOrNull().also { due[id] = it }
     }
@@ -62,8 +73,11 @@ private fun agreeing(
         val task = byId[id] ?: return@mapValues verdict
         val deadline = owed(id) ?: return@mapValues verdict
         if (verdict.overdue || deadline >= horizon) return@mapValues verdict
-        val unplaced = plan.left[id] ?: Duration.ZERO
-        val end = listOfNotNull(plan.finished[id], task.pinned.lastOrNull()?.end).maxOrNull()
+        // A task with no work of its own is done when what it is planned after is.
+        val counted = if (task.noOwnWork) listOf(id) + waits[id].orEmpty() else listOf(id)
+        val unplaced = counted.fold(Duration.ZERO) { sum, other -> sum + (plan.left[other] ?: Duration.ZERO) }
+        val pinned = counted.flatMap { byId[it]?.pinned.orEmpty() }
+        val end = (counted.mapNotNull { plan.finished[it] } + pinned.map { it.end }).maxOrNull()
         @Suppress("NAME_SHADOWING")
         val verdict = verdict.copy(finish = end)
         // Behind a task that is late, as much as by itself.
@@ -73,7 +87,7 @@ private fun agreeing(
             if (!verdict.short || behind) verdict
             else verdict.copy(spare = Duration.ZERO, lateDays = null, move = null)
         } else {
-            val over = plan.blocks.filter { it.first == id }.map { it.second }.plus(task.pinned)
+            val over = plan.blocks.filter { it.first in counted }.map { it.second }.plus(pinned)
                 .fold(unplaced) { sum, span ->
                     sum + maxOf(Duration.ZERO, Duration.between(maxOf(span.start, deadline), span.end))
                 }
@@ -102,12 +116,13 @@ fun syncDayLoads(
 ): List<DayLoad> = dayLoads(owedTasks(tasks, ignoredIds(tasks, busy, hours, now, zone)), now, hours, zone, busy)
 
 /** Every open task that takes time; one without a deadline is owed at no time. */
-internal fun owedTasks(tasks: List<SyncTask>, ignored: Set<String>): List<Due> {
-    val waiting = waitingOn(tasks)
-    val unplanned = tasks.filter { it.id in ignored || isInbox(it.tags) }.mapTo(mutableSetOf()) { it.id }
+internal fun owedTasks(tasks: List<SyncTask>, ignored: Set<String>, parts: PartsPlan = PartsPlan(tasks)): List<Due> {
+    val waiting = parts.waits(tasks)
+    val unplanned = tasks.filter { it.id in ignored || it.id in parts.held || isInbox(it.tags) }
+        .mapTo(mutableSetOf()) { it.id }
     return tasks.filter { it.remainingDurationMillis > 0 && it.id !in unplanned }.map { task ->
         task.toDue(
-            task.deadlineEpochMillis?.let(Instant::ofEpochMilli) ?: Instant.MAX, waiting[task.id].orEmpty() - unplanned,
+            parts.deadline(task)?.let(Instant::ofEpochMilli) ?: Instant.MAX, waiting[task.id].orEmpty() - unplanned,
         )
     }
 }
