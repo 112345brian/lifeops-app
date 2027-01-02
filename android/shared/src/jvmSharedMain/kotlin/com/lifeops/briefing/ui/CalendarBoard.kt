@@ -15,7 +15,14 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -79,6 +86,10 @@ data class CalendarSettings(val view: CalView, val filter: CalFilter = CalFilter
 private val MONTH = DateTimeFormatter.ofPattern("MMM yyyy", Locale.US)
 private val SHORT_MONTH = DateTimeFormatter.ofPattern("MMM", Locale.US)
 private val DAY = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
+private val YEAR = Regex("\\d{4}")
+private val HEADER_SHAPE = RoundedCornerShape(8.dp)
+/** The narrowest width that holds the whole header in one row. */
+private val ONE_ROW_WIDTH = 760.dp
 
 /** The month and year of the days on screen, or the range of months they span. */
 internal fun periodTitle(first: LocalDate, last: LocalDate): String = when {
@@ -307,25 +318,52 @@ private fun Header(
         }
     }
 
+    // The month opens the date picker; its years are set lighter than its months.
     @Composable
-    fun title() = HeaderAction(onMonth, narrow = touch) {
-        Text(periodTitle(first, last), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+    fun title(wide: Boolean, modifier: Modifier = Modifier) = HeaderAction(onMonth, modifier) {
+        val text = periodTitle(first, last)
+        val year = SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Normal)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                buildAnnotatedString {
+                    append(text)
+                    YEAR.findAll(text).forEach { addStyle(year, it.range.first, it.range.last + 1) }
+                },
+                Modifier.weight(1f, fill = false),
+                style = if (wide) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                // A range of two years takes two lines on a narrow phone rather than being cut.
+                maxLines = 2,
+            )
+            Icon(Icons.Filled.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 
     @Composable
     fun pager() {
-        HeaderAction(onPrevious, narrow = touch) { Text("‹") }
-        HeaderAction(onToday, narrow = touch) { HeaderText("Today") }
-        HeaderAction(onNext, narrow = touch) { Text("›") }
-        if (late > 0) LateTriangle(late, onLate)
+        @Composable
+        fun arrow(glyph: String, name: String, onClick: () -> Unit) =
+            HeaderAction(onClick, Modifier.semantics { contentDescription = name }) {
+                Text(glyph, style = MaterialTheme.typography.headlineSmall)
+            }
+        arrow("‹", "Previous", onPrevious)
+        HeaderAction(onToday) { HeaderText("Today") }
+        arrow("›", "Next", onNext)
     }
 
     @Composable
     fun choices() {
         // A touch screen has a round button at the bottom instead.
-        if (!touch) HeaderAction(onAdd) { Text("+", style = MaterialTheme.typography.titleLarge) }
+        if (!touch) HeaderAction(onAdd) { Text("+", style = MaterialTheme.typography.headlineSmall) }
         Box {
-            HeaderAction({ views = true }, narrow = touch) { HeaderText(settings.view.label) }
+            OutlinedButton(
+                onClick = { views = true },
+                shape = HEADER_SHAPE,
+                contentPadding = PaddingValues(start = 12.dp, end = 4.dp),
+            ) {
+                HeaderText(settings.view.label)
+                Icon(Icons.Filled.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             DropdownMenu(views, onDismissRequest = { views = false }) {
                 CalView.entries.forEach {
                     DropdownMenuItem(text = { Text(it.label) }, onClick = { views = false; onSettings(settings.copy(view = it)) })
@@ -345,33 +383,36 @@ private fun Header(
 
     @Composable
     fun recalculate() {
-        if (touch) {
-            HeaderAction(onRecalculate, Modifier.semantics { contentDescription = "Recalculate" }) {
-                HeaderText("↻ Recalculate")
-            }
-        } else {
-            Button(onClick = onRecalculate, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                Text("Recalculate", maxLines = 1, softWrap = false)
-            }
+        Button(
+            onClick = onRecalculate,
+            modifier = Modifier.padding(start = 8.dp).semantics { contentDescription = "Recalculate" },
+            shape = HEADER_SHAPE,
+            contentPadding = PaddingValues(horizontal = 12.dp),
+        ) {
+            Icon(Icons.Filled.Refresh, null, Modifier.size(18.dp))
+            Text("Recalculate", Modifier.padding(start = 6.dp), maxLines = 1, softWrap = false)
         }
     }
 
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-        // Too narrow for one row: the title and menus above, moving about below.
-        if (touch || maxWidth < 700.dp) Column {
+        // Too narrow for one row: the month and moving about above, the rest below.
+        if (touch || maxWidth < ONE_ROW_WIDTH) Column {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                title()
+                // Weighted so that the arrows are measured first and always fit.
+                title(wide = false, Modifier.weight(1f, fill = false))
+                pager()
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (late > 0) LateTriangle(late, onLate)
                 Spacer(Modifier.weight(1f))
                 choices()
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                pager()
-                Spacer(Modifier.weight(1f))
                 recalculate()
             }
-        } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            title()
+        } else Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            title(wide = true)
+            Spacer(Modifier.width(16.dp))
             pager()
+            if (late > 0) LateTriangle(late, onLate)
             Spacer(Modifier.weight(1f))
             choices()
             recalculate()
@@ -379,21 +420,18 @@ private fun Header(
     }
 }
 
-/** A header word that is only as wide as it needs to be; a text button's minimum width pushed the last one off. */
 @Composable
-private fun HeaderAction(
-    onClick: () -> Unit, modifier: Modifier = Modifier, narrow: Boolean = false, content: @Composable () -> Unit,
-) {
+private fun HeaderAction(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(
-        modifier.defaultMinSize(minWidth = if (narrow) 36.dp else 40.dp, minHeight = 48.dp)
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = if (narrow) 4.dp else 6.dp),
+        modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center,
     ) { content() }
 }
 
 @Composable
 private fun HeaderText(text: String) =
-    Text(text, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+    Text(text, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge, maxLines = 1)
 
 @Composable
 private fun Details(
