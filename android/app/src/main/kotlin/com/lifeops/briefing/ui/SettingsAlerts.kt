@@ -40,6 +40,7 @@ import com.lifeops.briefing.ReminderOutputs
 import com.lifeops.briefing.ReminderSettings
 import com.lifeops.briefing.data.DeviceCalendar
 import com.lifeops.briefing.data.PhoneCalendar
+import com.lifeops.briefing.scheduling.COMING_UP_CHOICES
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -48,6 +49,22 @@ import kotlinx.coroutines.withContext
 private fun openAppSettings(context: Context) = context.startActivity(
     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).setData(Uri.fromParts("package", context.packageName, null)),
 )
+
+private fun comingUpLabel(days: Int) = if (days == 1) "1 day" else "$days days"
+
+/** How far ahead the "Coming up" list on Today and the widgets looks. */
+@Composable
+internal fun ComingUpGroup(context: Context) {
+    var days by remember { mutableStateOf(PhoneCalendar.comingUpDays(context)) }
+    Group {
+        ChoiceRow("Coming up shows the next", COMING_UP_CHOICES.map { it to comingUpLabel(it) }, days) {
+            days = it
+            PhoneCalendar.setComingUpDays(context, it)
+            // Widgets show what the last tick worked out.
+            LifeOpsComputeWorker.enqueueOnce(context)
+        }
+    }
+}
 
 /** Events read from the phone's calendar, and reminders written to it. Permission is asked on switching on. */
 @Composable

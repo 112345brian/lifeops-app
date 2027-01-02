@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.scheduling.COMING_UP_CHOICES
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.data.hourSets
 import com.lifeops.briefing.data.offIds
@@ -29,11 +30,14 @@ import java.time.ZoneId
 object SnapshotExport {
     private fun prefs(context: Context) = context.getSharedPreferences("snapshot_sync", Context.MODE_PRIVATE)
 
-    /** Today and the 13 days after it; empty while the phone calendar is off. */
+    /** Today and the 14 after it, the longest "Coming up" can show on the computer. */
+    private val EVENT_DAYS = COMING_UP_CHOICES.max() + 1L
+
+    /** Today and the days after it; empty while the phone calendar is off. */
     internal fun events(context: Context, today: LocalDate = LocalDate.now()): List<CalendarEvent> {
         val zone = ZoneId.systemDefault()
         return PhoneCalendar.events(
-            context, today.atStartOfDay(zone).toInstant(), today.plusDays(14).atStartOfDay(zone).toInstant(), zone,
+            context, today.atStartOfDay(zone).toInstant(), today.plusDays(EVENT_DAYS).atStartOfDay(zone).toInstant(), zone,
         )
     }
 
@@ -41,14 +45,14 @@ object SnapshotExport {
     internal fun later(context: Context, today: LocalDate = LocalDate.now()): List<TimeSpan> {
         val zone = ZoneId.systemDefault()
         return PhoneCalendar.busy(
-            context, today.plusDays(14).atStartOfDay(zone).toInstant(), today.plusDays(180).atStartOfDay(zone).toInstant(),
+            context, today.plusDays(EVENT_DAYS).atStartOfDay(zone).toInstant(), today.plusDays(180).atStartOfDay(zone).toInstant(),
         )
     }
 
     private fun upcoming(next: NextTasksState, day: LocalDate = LocalDate.now()): List<CalendarEvent> {
         val zone = ZoneId.systemDefault()
         val from = day.atStartOfDay(zone).toInstant()
-        val until = day.plusDays(14).atStartOfDay(zone).toInstant()
+        val until = day.plusDays(EVENT_DAYS).atStartOfDay(zone).toInstant()
         return next.upcoming.filter { it.span.start >= from && it.span.start < until }
     }
 

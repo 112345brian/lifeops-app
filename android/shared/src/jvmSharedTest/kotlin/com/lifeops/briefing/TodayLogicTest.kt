@@ -61,6 +61,18 @@ class TodayLogicTest {
     }
 
     @Test
+    fun comingUpCoversTheNextSevenDaysUnlessToldOtherwise() {
+        val events = listOf(
+            event("Seventh", "2027-01-03T23:00:00"),
+            event("Eighth", "2027-01-04T00:00:00", allDay = true),
+        )
+        val now = at("2026-12-27T12:00:00")
+        assertEquals(listOf("Seventh"), comingUp(events, now, zone).map { it.title })
+        assertEquals(listOf("Seventh", "Eighth"), comingUp(events, now, zone, days = 8).map { it.title })
+        assertEquals(emptyList<String>(), comingUp(events, now, zone, days = 1).map { it.title })
+    }
+
+    @Test
     fun anEventBothSourcesHaveIsOneEvent() {
         val merged = mergeCalendar(
             listOf(event("Dentist", "2026-12-29T09:00:00")),

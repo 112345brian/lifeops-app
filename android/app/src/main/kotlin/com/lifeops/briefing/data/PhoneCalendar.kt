@@ -68,6 +68,12 @@ object PhoneCalendar {
 
     fun setOn(context: Context, on: Boolean) = prefs(context).edit().putBoolean("on", on).apply()
 
+    /** How many days after today "Coming up" covers. */
+    fun comingUpDays(context: Context): Int =
+        prefs(context).getInt("comingUpDays", com.lifeops.briefing.scheduling.COMING_UP_DAYS)
+
+    fun setComingUpDays(context: Context, days: Int) = prefs(context).edit().putInt("comingUpDays", days).apply()
+
     /** Calendars the user unticked; a calendar added later counts. */
     fun excluded(context: Context): Set<Long> =
         prefs(context).getStringSet("excluded", emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
@@ -442,8 +448,10 @@ object PhoneCalendar {
         tagSettings: Map<String, String> = emptyMap(),
     ): List<NotableEvent> {
         val zone = ZoneId.systemDefault()
-        val phone = days(context, now.atZone(zone).toLocalDate(), 14, zone)
-        return com.lifeops.briefing.scheduling.comingUp(mergeCalendar(phone, next.upcoming), now, zone,
+        val ahead = comingUpDays(context)
+        // Today plus the days after it.
+        val phone = days(context, now.atZone(zone).toLocalDate(), ahead + 1, zone)
+        return com.lifeops.briefing.scheduling.comingUp(mergeCalendar(phone, next.upcoming), now, zone, ahead,
             priorityOf = priorityFrom(tagSettings))
     }
 

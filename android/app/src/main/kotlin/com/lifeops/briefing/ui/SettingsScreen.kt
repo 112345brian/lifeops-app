@@ -143,7 +143,10 @@ fun SettingsScreen(
                 SettingsPage.HOME -> SettingsHome(context, open)
                 SettingsPage.ADVANCED -> AdvancedPage(context, open, onOpenSystem, onOpenRules)
                 SettingsPage.PANEL -> WebPanelPage(context)
-                SettingsPage.CALENDARS -> CalendarGroup(context) { open(SettingsPage.DEVICE_CALENDARS) }
+                SettingsPage.CALENDARS -> {
+                    CalendarGroup(context) { open(SettingsPage.DEVICE_CALENDARS) }
+                    ComingUpGroup(context)
+                }
                 SettingsPage.EVENTS -> EventsPage(context, open)
                 SettingsPage.APPEARANCE -> Group {
                     ChoiceRow("Theme", ThemePref.Mode.entries.map { it to it.name }, ThemePref.mode) { ThemePref.set(context, it) }
