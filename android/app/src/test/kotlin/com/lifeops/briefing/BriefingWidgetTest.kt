@@ -85,7 +85,7 @@ class BriefingWidgetTest {
         }
 
         onNode(hasText("just now", true)).assertExists()
-        onNode(hasText("⚠", true)).assertDoesNotExist()
+        onNode(hasText("Stale", true)).assertDoesNotExist()
     }
 
     @Test
@@ -100,7 +100,7 @@ class BriefingWidgetTest {
             }
         }
 
-        onNode(hasText("⚠ stale, as of 3h ago", true)).assertExists()
+        onNode(hasText("Stale, as of 3h ago", true)).assertExists()
     }
 
     private val fullState = BriefingState(
@@ -610,7 +610,7 @@ class BriefingWidgetTest {
     }
 
     @Test
-    fun severityDots_renderOneGlyphPerDomain() = runGlanceAppWidgetUnitTest {
+    fun severityDots_nameTheDomainsWithProblems() = runGlanceAppWidgetUnitTest {
         setAppWidgetSize(DpSize(120.dp, 90.dp))
         provideComposable {
             GlanceTheme {
@@ -628,16 +628,15 @@ class BriefingWidgetTest {
             }
         }
 
-        onNode(hasContentDescription("coursework: risk")).assertExists()
-        onNode(hasContentDescription("money: watch")).assertExists()
-        onNode(hasContentDescription("system: ok")).assertExists()
-        onNode(hasContentDescription("gym: ok")).assertExists()
+        // Worst first; a healthy domain is not named.
+        onNode(hasText("Coursework risk · Money watch", true)).assertExists()
+        onNode(hasText("System ok", true)).assertDoesNotExist()
     }
 
     private val eightTasks = (1..8).map { NextTask(id = "$it", title = "Task $it", start = null) }
 
     @Test
-    fun upNext_showsOnlyThreeTasksAtBaseLargeHeight() = runGlanceAppWidgetUnitTest {
+    fun upNext_showsOnlyTwoTasksAtBaseLargeHeight() = runGlanceAppWidgetUnitTest {
         setAppWidgetSize(DpSize(250.dp, 250.dp))
         provideComposable {
             GlanceTheme {
@@ -646,8 +645,8 @@ class BriefingWidgetTest {
         }
 
         onNode(hasText("Task 1", true)).assertExists()
-        onNode(hasText("Task 3", true)).assertExists()
-        onNode(hasText("Task 4", true)).assertDoesNotExist()
+        onNode(hasText("Task 2", true)).assertExists()
+        onNode(hasText("Task 3", true)).assertDoesNotExist()
     }
 
     @Test
@@ -1307,7 +1306,7 @@ class BriefingWidgetTest {
         // not be lost -- but since GYM_RING (the only thing ahead of them)
         // is hidden, they should render even at the SMALL bucket (i.e.
         // inline with the badge, which is the only path reachable at SMALL).
-        onNode(hasContentDescription("coursework: risk")).assertExists()
+        onNode(hasText("Coursework risk", true)).assertExists()
     }
 
     @Test
@@ -1395,7 +1394,7 @@ class BriefingWidgetTest {
             }
         }
 
-        onNode(hasContentDescription("coursework: risk")).assertExists()
+        onNode(hasText("Coursework risk", true)).assertExists()
     }
 
     @Test
@@ -1421,7 +1420,7 @@ class BriefingWidgetTest {
         // to LARGE bucket since a standalone (non-badge-attached) section
         // only renders past the SMALL-bucket gate, same as every other
         // section.
-        onNode(hasContentDescription("coursework: risk")).assertExists()
+        onNode(hasText("Coursework risk", true)).assertExists()
     }
 
     @Test

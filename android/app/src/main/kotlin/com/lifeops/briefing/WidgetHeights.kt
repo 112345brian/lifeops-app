@@ -17,7 +17,7 @@ internal const val NUDGE_BOX_DP = 16
 internal fun systemFontScale(): Float = Resources.getSystem().configuration.fontScale
 
 private fun notableRowDp(scale: Float, fontScale: Float) =
-    8 + lineDp(NOTABLE_TITLE_SP * scale, fontScale) + lineDp(NOTABLE_WHEN_SP * scale, fontScale)
+    8 + lineDp(scaledSp(NOTABLE_TITLE_SP, scale), fontScale) + lineDp(scaledSp(NOTABLE_WHEN_SP, scale), fontScale)
 
 /** Rows a widget that holds only the events has room for. */
 internal fun soloEventRows(heightDp: Int, scale: Float, fontScale: Float): Int =
@@ -47,11 +47,13 @@ internal class SectionHeights(
             return Block(4 + tallest, compactDp = 4 + group.maxOf { tileDp(it, compact = true) })
         }
         return when (group.first()) {
-            WidgetSection.SEVERITY_DOTS ->
-                Block(if (state.reasons.isEmpty()) 0 else 4 + (BASE_DOT_SIZE_DP * scale).toInt())
+            // Two lines once there are more problems than one line holds.
+            WidgetSection.SEVERITY_DOTS -> problemDomains(state.reasons)?.let {
+                Block(4 + line(scaledSp(DOMAIN_FONT_SP, scale)) * if (it.count { c -> c == '·' } > 1) 2 else 1)
+            } ?: Block(0)
             WidgetSection.BRIEFING_PARAGRAPH -> Block(if (large) paragraphDp(state.text) else 0)
             WidgetSection.TODAY_EVENTS -> if (!large || nextTasks.events.isEmpty()) Block(0) else
-                list(16, plain, nextTasks.events.size, MIN_EVENTS_SHOWN, EVENTS_HARD_CEILING)
+                list(16 + line(HEADING_FONT_SP), plain, nextTasks.events.size, MIN_EVENTS_SHOWN, EVENTS_HARD_CEILING)
             WidgetSection.NOTABLE_EVENTS -> when {
                 !(large || solo) -> Block(0)
                 state.notableEvents.isEmpty() -> Block(16 + 2 * plain)
@@ -59,7 +61,7 @@ internal class SectionHeights(
                     MIN_EVENTS_SHOWN, EVENTS_HARD_CEILING)
             }
             WidgetSection.UP_NEXT -> if (bucket == WidgetSizeBucket.SMALL || nextTasks.tasks.isEmpty()) Block(0) else
-                list(16 + plain, TASK_ROW_HEIGHT_DP, nextTasks.tasks.size, MIN_TASKS_SHOWN,
+                list(16 + line(HEADING_FONT_SP), TASK_ROW_HEIGHT_DP, nextTasks.tasks.size, MIN_TASKS_SHOWN,
                     minOf(config.maxTasksOverride ?: MAX_TASKS_HARD_CEILING, MAX_TASKS_HARD_CEILING))
             WidgetSection.WEATHER -> if (!hasWeather) Block(0) else Block(
                 fixedDp = weatherDp(bucket == WidgetSizeBucket.SMALL), compactDp = weatherDp(true))
@@ -91,8 +93,8 @@ internal class SectionHeights(
     /** Long lines wrap, at about half the type size to a character. */
     private fun paragraphDp(text: String?): Int {
         if (text == null) return 0
-        val sp = BASE_PARAGRAPH_FONT_SP * scale
+        val sp = scaledSp(BASE_PARAGRAPH_FONT_SP, scale)
         val perLine = ((widthDp - 16) / (sp * fontScale * 0.52f)).coerceAtLeast(1f)
-        return text.split("\n").sumOf { if (it.isBlank()) 4 else ceil(it.length / perLine).toInt() * line(sp) }
+        return text.split("\n").sumOf { if (it.isBlank()) 4 else ceil(paragraphLine(it).first.length / perLine).toInt() * line(sp) }
     }
 }

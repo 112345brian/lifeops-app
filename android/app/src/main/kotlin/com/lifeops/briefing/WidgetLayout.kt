@@ -73,6 +73,9 @@ internal fun effectiveWidgetScale(
     )
 }
 
+/** [sp] at the widget's scale, never under the smallest readable text. */
+internal fun scaledSp(sp: Float, scale: Float): Float = maxOf(WIDGET_MIN_TEXT_SP, sp * scale)
+
 // ---- Sections ----
 
 /** Tiles that share a row when they are adjacent in
@@ -133,7 +136,8 @@ internal fun sectionPlan(
 
 // ---- How many rows each list gets ----
 
-internal const val TASK_ROW_HEIGHT_DP = 34
+// A finger's worth: each row has a tick, and a ticked one an Undo.
+internal const val TASK_ROW_HEIGHT_DP = WIDGET_TOUCH_DP
 internal const val MIN_TASKS_SHOWN = 3
 internal const val MIN_EVENTS_SHOWN = 2
 internal const val EVENTS_HARD_CEILING = 5  // matches today_events_input(n=5)'s own server-side cap
