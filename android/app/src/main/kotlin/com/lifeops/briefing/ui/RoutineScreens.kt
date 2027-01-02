@@ -189,25 +189,13 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
 
     fun toggleDay(routine: RoutineEntity, day: LocalDate, done: Boolean) {
         scope.launch {
-            val change = try {
+            try {
                 RoutineLog.setDay(context, routine.id, day, done, routines.firstOrNull { it.routine.id == routine.id }?.gate)
             } catch (e: NotAvailableException) {
-                reload()
                 snackbar.currentSnackbarData?.dismiss()
                 snackbar.showSnackbar(e.message.orEmpty())
-                return@launch
             }
             reload()
-            if (change == null) return@launch
-            snackbar.currentSnackbarData?.dismiss()
-            val answer = snackbar.showSnackbar(
-                "${if (done) "Ticked" else "Unticked"} ${pastDayName(day, LocalDate.now())}",
-                actionLabel = "Undo", duration = SnackbarDuration.Long,
-            )
-            if (answer == SnackbarResult.ActionPerformed) {
-                RoutineLog.undoDay(context, routine.id, change)
-                reload()
-            }
         }
     }
 
