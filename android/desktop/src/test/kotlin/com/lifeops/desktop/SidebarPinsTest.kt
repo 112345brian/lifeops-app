@@ -143,7 +143,7 @@ class SidebarPinsTest {
     fun `the key for a new task leaves the table for the form`() {
         show()
         compose.onNodeWithText("Bulk edit").performClick()
-        compose.runOnIdle { shortcuts.askNew(page) { page = it } }
+        compose.runOnIdle { shortcuts.askNew { page = it } }
         compose.waitForIdle()
         compose.onNodeWithTag(TABLE_TAG).assertDoesNotExist()
         compose.runOnIdle { assertEquals(false, shortcuts.newWanted) }
