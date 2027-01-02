@@ -33,8 +33,16 @@ const val MAX_PROPOSED = 100
 private const val MAX_MINUTES = 6000L
 private const val MAX_QUESTIONS = 5
 
-/** [minutes] is what is shown and may be edited; [claude] is what was proposed, 0 for a step the user added. */
-data class ProposedStep(val name: String, val minutes: Long, val why: String = "", val claude: Long = minutes)
+/**
+ * One node of a draft tree. [minutes] is what is shown and may be edited, 0 for no
+ * estimate; [claude] is what was proposed, 0 for a step the user added. [parent] is
+ * the [id] of the node it is part of, blank for a direct step of the task. Siblings
+ * are in list order.
+ */
+data class ProposedStep(
+    val name: String, val minutes: Long, val why: String = "", val claude: Long = minutes,
+    val id: String = "", val parent: String = "",
+)
 
 /** The shape of a proposal for the task's total alone: one step, its minutes. */
 const val TOTAL = "total"
@@ -57,7 +65,8 @@ data class Proposal(
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("task", task).put("at", at).put("shape", shape)
         .put("steps", JSONArray(steps.map {
-            JSONObject().put("name", it.name).put("minutes", it.minutes).put("why", it.why)
+            JSONObject().put("name", it.name).put("why", it.why).put("id", it.id).put("parent", it.parent)
+                .also { o -> if (it.minutes > 0) o.put("minutes", it.minutes) }
         }))
         .put("questions", JSONArray(questions)).put("signature", signature).put("state", state.name)
 
@@ -76,13 +85,36 @@ data class Proposal(
     }
 }
 
-private fun proposedSteps(array: JSONArray?): List<ProposedStep> = (0 until (array?.length() ?: 0)).mapNotNull { i ->
-    val o = array!!.optJSONObject(i) ?: return@mapNotNull null
-    val name = cleanPart(clipWords(cleanLine(o.optString("name"), Int.MAX_VALUE), 40))
-    val minutes = o.optLong("minutes")
-    if (name.isEmpty() || minutes <= 0) null
-    else ProposedStep(name, stepMinutes(minutes.coerceAtMost(MAX_MINUTES)), clipWords(cleanLine(o.optString("why"), Int.MAX_VALUE), MAX_WHY))
-}.take(MAX_PROPOSED)
+/**
+ * The tree in [array], flattened in reading order. A node's parts are in its own
+ * "steps" (a reply) or name it in "parent" (what [Proposal.toJson] stored). A step
+ * with no "minutes" has no estimate; one given as none or less is dropped, unless it
+ * has parts. At most [MAX_PROPOSED] nodes, however deep.
+ */
+private fun proposedSteps(array: JSONArray?): List<ProposedStep> {
+    val out = mutableListOf<ProposedStep>()
+    var next = 0
+    fun walk(array: JSONArray?, parent: String) {
+        var i = 0
+        while (i < (array?.length() ?: 0) && out.size < MAX_PROPOSED) {
+            val o = array!!.optJSONObject(i++) ?: continue
+            val name = cleanPart(clipWords(cleanLine(o.optString("name"), Int.MAX_VALUE), 40))
+            val parts = o.optJSONArray("steps")?.takeIf { it.length() > 0 }
+            val estimated = o.has("minutes") && !o.isNull("minutes")
+            val minutes = o.optLong("minutes")
+            if (name.isEmpty() || (estimated && minutes <= 0 && parts == null)) continue
+            val id = o.optString("id").ifEmpty { "n${++next}" }
+            out += ProposedStep(
+                name, if (minutes <= 0) 0 else stepMinutes(minutes.coerceAtMost(MAX_MINUTES)),
+                clipWords(cleanLine(o.optString("why"), Int.MAX_VALUE), MAX_WHY),
+                id = id, parent = o.optString("parent").ifEmpty { parent },
+            )
+            walk(parts, id)
+        }
+    }
+    walk(array, "")
+    return out
+}
 
 private fun questions(array: JSONArray?): List<String> =
     (0 until (array?.length() ?: 0)).map { cleanLine(array!!.optString(it), 200) }.filter { it.isNotEmpty() }.take(MAX_QUESTIONS)
@@ -100,10 +132,12 @@ fun parseProposal(reply: String, task: String, at: Long, signature: String, id: 
     } catch (e: JSONException) {
         return null
     }
-    val steps = proposedSteps(o.optJSONArray("steps"))
+    val all = proposedSteps(o.optJSONArray("steps"))
     val questions = questions(o.optJSONArray("questions"))
+    // Counted items are flat and each has its time; anything else is a list of steps.
+    val shape = if (o.optString("shape") == UNITS && all.none { it.parent.isNotEmpty() }) UNITS else STEPS
+    val steps = if (shape == UNITS) all.filter { it.minutes > 0 } else all
     if (steps.isEmpty() && questions.isEmpty()) return null
-    val shape = if (o.optString("shape") == UNITS) UNITS else STEPS
     return Proposal(id, task, at, shape, steps, questions, signature)
 }
 

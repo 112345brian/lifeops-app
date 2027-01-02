@@ -160,6 +160,17 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
         requireNotNull(database.ownedTaskDao().getById(id))
     }
 
+    /** A change to several tasks at once, such as an accepted breakdown. */
+    suspend fun changeAll(edit: (List<SyncTask>) -> List<SyncTask>) = database.withTransaction {
+        val held = database.ownedTaskDao().getAll().map { it.toSync() }
+        val before = held.associateBy { it.id }
+        stamped(held, edit(held), System.currentTimeMillis()).forEach { task ->
+            if (before[task.id] == null) database.ownedTaskDao().insert(task.toEntity())
+            else if (before[task.id] != task) database.ownedTaskDao().update(task.toEntity())
+        }
+        applyLearned()
+    }
+
     /** Back to the one plain task [id] was before it was broken down; see [com.lifeops.briefing.unbreak]. */
     suspend fun unbreak(id: String, recovered: Long? = null): OwnedTaskEntity = database.withTransaction {
         val all = database.ownedTaskDao().getAll().map { it.toSync() }

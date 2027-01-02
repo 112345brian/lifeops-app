@@ -168,7 +168,7 @@ class TaskPanelTest {
         assertTrue(screen.has("Yours 10 h"))
         assertTrue(screen.has("→ 50 min"))
         screen.press("Accept")
-        screen.press("Claude 12 h")
+        screen.press("Claude ~12 h")
         screen.press("Accept")
         assertEquals(listOf(true, false), accepted)
     }

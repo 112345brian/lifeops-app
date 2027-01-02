@@ -513,6 +513,11 @@ class TaskStore(
         }
     }
 
+    /** A change to several tasks at once, such as an accepted breakdown. */
+    fun updateAll(edit: (List<SyncTask>) -> List<SyncTask>) {
+        change(edit)
+    }
+
     /** A change to the steps, items or whose estimate counts. */
     fun update(id: String, edit: (SyncTask) -> SyncTask): SyncTask {
         editOne(id) { task, _ -> edit(task) }

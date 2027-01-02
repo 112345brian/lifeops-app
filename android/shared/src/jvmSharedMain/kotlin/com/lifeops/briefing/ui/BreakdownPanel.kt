@@ -7,7 +7,23 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
-import com.lifeops.briefing.attach.fittedMinutes
+import com.lifeops.briefing.STEPS
+import com.lifeops.briefing.ai.draftMinutes
+import com.lifeops.briefing.ai.draftTotal
+import com.lifeops.briefing.ai.keyed
+import com.lifeops.briefing.ai.moved
+import com.lifeops.briefing.ai.namedDraft
+import com.lifeops.briefing.ai.outline
+import com.lifeops.briefing.ai.withStep
+import com.lifeops.briefing.ai.withoutBranch
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import kotlin.math.abs
 import com.lifeops.briefing.attach.TOTAL
 import com.lifeops.briefing.acceptedTotal
 import com.lifeops.briefing.sync.SyncTask
@@ -54,6 +70,8 @@ fun breakdownStatus(ask: Ask?, status: AskStatus?, now: Long, watcherRunning: Bo
     status == null && now - ask.at >= ASK_SILENCE_MS -> BreakdownStatus("Computer off, or watcher not running.", true)
     else -> BreakdownStatus(askLine(ask, status, now), status?.state == AskState.FAILED)
 }
+
+private const val MAX_INDENT = 4
 
 /** One attachment as shown; [note] says where it is while it is not there yet. */
 data class AttachmentRow(val attachment: Attachment, val note: String? = null)
@@ -117,8 +135,6 @@ fun BreakdownPanel(
     }
 }
 
-private data class ProposalLine(val name: String, val minutes: String, val why: String, val claude: Long)
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProposalReview(task: SyncTask, proposal: Proposal, actions: BreakdownActions) {
@@ -128,49 +144,80 @@ private fun ProposalReview(task: SyncTask, proposal: Proposal, actions: Breakdow
     }
     // A total the user gave is kept unless they take Claude's.
     var keep by remember { mutableStateOf(!task.estimateGuessed) }
-    var lines by remember { mutableStateOf(proposal.steps.map { ProposalLine(it.name, "${it.minutes}", it.why, it.claude) }) }
+    val tree = proposal.shape == STEPS
+    var steps by remember { mutableStateOf(keyed(proposal.steps)) }
+    // What is in each minutes field; blank is no estimate.
+    var typed by remember {
+        mutableStateOf(steps.associate { it.id to if (it.minutes > 0) "${it.minutes}" else "" })
+    }
     var answer by remember { mutableStateOf("") }
-    val kept = lines.mapNotNull { line ->
-        val minutes = line.minutes.trim().toLongOrNull()?.takeIf { it in 1..100_000 } ?: return@mapNotNull null
-        ProposedStep(line.name.trim(), minutes, line.why, line.claude).takeIf { it.name.isNotEmpty() }
+    val edited = steps.map { step ->
+        step.copy(name = step.name.trim(), minutes = typed[step.id].orEmpty().trim().toLongOrNull()?.takeIf { it in 1..100_000 } ?: 0)
     }
-    fun change(index: Int, line: ProposalLine) {
-        lines = lines.mapIndexed { i, old -> if (i == index) line else old }
-    }
-    val fitted = fittedMinutes(task, kept, keep)
+    // Counted items each need a time; a step of a list may share its parent's.
+    val kept = namedDraft(edited).filter { tree || it.minutes > 0 }
+    // A blank name must not take its parts with it unnoticed.
+    val ready = kept.isNotEmpty() && edited.none { node -> node.name.isEmpty() && edited.any { it.parent == node.id } }
+    val fitted = draftMinutes(task, kept, keep)
+    val parents = steps.mapTo(mutableSetOf()) { it.parent }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (kept.isNotEmpty()) {
             val mine = acceptedTotal(task)
+            val drafted = draftTotal(kept, draftMinutes(task, kept, false)) * 60_000
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = keep, onClick = { keep = true }, label = {
                     Text("${if (task.estimateGuessed) "Default" else "Yours"} ${durationWords(mine)}")
                 })
                 FilterChip(selected = !keep, onClick = { keep = false }, label = {
-                    Text("Claude ${durationWords(fittedMinutes(task, kept, false).sum() * 60_000)}")
+                    Text("Claude ~${durationWords(drafted)}")
                 })
             }
+            if (!task.estimateGuessed && drafted != mine) {
+                Text("Draft ${durationWords(abs(drafted - mine))} ${if (drafted > mine) "over" else "under"}",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
             // More steps than the total has room for.
-            if (keep && fitted.sum() * 60_000 > mine) {
-                Text("Needs ${durationWords(fitted.sum() * 60_000)}", style = MaterialTheme.typography.bodySmall)
+            val needed = draftTotal(kept, fitted) * 60_000
+            if (keep && needed > mine) {
+                Text("Needs ${durationWords(needed)}", style = MaterialTheme.typography.bodySmall)
             }
         }
-        var shown = 0
-        lines.forEachIndexed { index, line ->
-            val valid = line.name.isNotBlank() && line.minutes.trim().toLongOrNull()?.let { it in 1..100_000 } == true
-            val share = if (valid) fitted.getOrNull(shown++) else null
-            // The name has its own row and wraps, so all of it can be read.
-            OutlinedTextField(line.name, { change(index, line.copy(name = it.replace("\n", " "))) },
-                modifier = Modifier.fillMaxWidth())
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                OutlinedTextField(line.minutes, { change(index, line.copy(minutes = it)) }, singleLine = true,
-                    label = { Text("Min") }, modifier = Modifier.width(112.dp))
-                if (keep && share != null) Text("→ ${durationWords(share * 60_000)}")
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { lines = lines.filterIndexed { i, _ -> i != index } }) { Text("✕") }
+        outline(steps).forEach { (step, depth) ->
+            key(step.id) {
+                val text = typed[step.id].orEmpty()
+                val share = fitted[step.id]
+                // Deeper than this keeps the same indent, so that a phone has room for the fields.
+                Column(Modifier.padding(start = 16.dp * minOf(depth, MAX_INDENT))) {
+                    // The name has its own row and wraps, so all of it can be read.
+                    OutlinedTextField(step.name, { name ->
+                        steps = steps.map { if (it.id == step.id) it.copy(name = name.replace("\n", " ")) else it }
+                    }, modifier = Modifier.fillMaxWidth())
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val guess = step.claude > 0 && text == "${step.claude}"
+                        OutlinedTextField(text, { typed = typed + (step.id to it) }, singleLine = true,
+                            label = { Text(if (guess) "Min (guess)" else "Min") }, modifier = Modifier.width(120.dp))
+                        // What it comes to, where the field does not say: a share, a fitted figure or a sum.
+                        if (share != null && (keep || text.isBlank() || step.id in parents)) {
+                            Text("→ ${if (text.isBlank()) "~" else ""}${durationWords(share * 60_000)}",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                        Spacer(Modifier.weight(1f))
+                        if (tree) StepMenu(
+                            step.name,
+                            add = {
+                                steps = withStep(steps, step.id)
+                            },
+                            move = { steps = moved(steps, step.id, it) },
+                        )
+                        IconButton(onClick = { steps = withoutBranch(steps, step.id) }) {
+                            Icon(Icons.Default.Close, contentDescription = "Remove ${step.name}".trim())
+                        }
+                    }
+                    if (step.why.isNotEmpty()) Text(step.why, style = MaterialTheme.typography.bodySmall)
+                }
             }
-            if (line.why.isNotEmpty()) Text(line.why, style = MaterialTheme.typography.bodySmall)
         }
-        TextButton(onClick = { lines = lines + ProposalLine("", "30", "", 0) }) { Text("Add step") }
+        TextButton(onClick = { steps = withStep(steps, "") }) { Text("Add step") }
         if (proposal.questions.isNotEmpty()) {
             proposal.questions.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
             OutlinedTextField(answer, { answer = it }, label = { Text("Answer") }, modifier = Modifier.fillMaxWidth())
@@ -181,8 +228,23 @@ private fun ProposalReview(task: SyncTask, proposal: Proposal, actions: Breakdow
             }) { Text("Send") }
         }
         Row {
-            TextButton(enabled = kept.isNotEmpty(), onClick = { actions.accept(proposal, kept, keep) }) { Text("Accept") }
+            TextButton(enabled = ready, onClick = { actions.accept(proposal, kept, keep) }) { Text("Accept") }
             TextButton(onClick = { actions.reject(proposal) }) { Text("Reject") }
+        }
+    }
+}
+
+@Composable
+private fun StepMenu(name: String, add: () -> Unit, move: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(Icons.Default.MoreVert, contentDescription = "More for $name".trim())
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("Add subtask") }, onClick = { open = false; add() })
+            DropdownMenuItem(text = { Text("Move up") }, onClick = { open = false; move(-1) })
+            DropdownMenuItem(text = { Text("Move down") }, onClick = { open = false; move(1) })
         }
     }
 }

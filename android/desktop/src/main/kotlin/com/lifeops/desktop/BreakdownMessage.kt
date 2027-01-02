@@ -9,6 +9,7 @@ import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.Learning
 import com.lifeops.briefing.attach.Attachment
 import com.lifeops.briefing.attach.Kind
+import com.lifeops.briefing.attach.MAX_PROPOSED
 import com.lifeops.briefing.isDone
 import com.lifeops.briefing.itemLabel
 import com.lifeops.briefing.items
@@ -122,9 +123,14 @@ fun breakdownMessage(
             appendLine("\"minutes\" is what the whole task will really take this person, time already spent included,")
             appendLine("judged from the attachments and the history below. \"why\" is one short line, in your own words.")
         } else {
-            appendLine("""{"shape":"steps","steps":[{"name":"...","minutes":30,"why":"..."}],"questions":["..."],""" +
+            appendLine("""{"shape":"steps","steps":[{"name":"...","why":"...","steps":[{"name":"...","minutes":30,""" +
+                """"why":"..."}]}],"questions":["..."],""" +
                 """"assessment":"...","read":[1]}""")
             appendLine("Use \"units\" as the shape when the work is a set of similar problems or items, one step each.")
+            appendLine("A step made of smaller ones holds them in its own \"steps\", to any depth, in the order to do them;")
+            appendLine("a small one has none. At most $MAX_PROPOSED steps in all. Put minutes on the smallest ones, and leave")
+            appendLine("them out where you cannot guess. End with what finishes the work, such as submit or send, as a step")
+            appendLine("of its own, so the task cannot close early.")
             appendLine("A name is at most 40 characters. \"minutes\" is what it will really take this person, judged from the")
             appendLine("attachments and the history below. \"why\" is one short line for that number, in your own words.")
             appendLine("Keep steps that are already done, under the same names. If the brief is unclear, add up to 5 short")

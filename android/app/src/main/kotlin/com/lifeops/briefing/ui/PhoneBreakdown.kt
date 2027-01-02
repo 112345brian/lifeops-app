@@ -19,6 +19,8 @@ import com.lifeops.briefing.Resources
 import com.lifeops.briefing.attach.Proposal
 import com.lifeops.briefing.attach.ProposalState
 import com.lifeops.briefing.attach.ProposedStep
+import com.lifeops.briefing.STEPS
+import com.lifeops.briefing.ai.applyDraft
 import com.lifeops.briefing.attach.acceptProposal
 import com.lifeops.briefing.data.OwnedTaskRepository
 import com.lifeops.briefing.localTasksChanged
@@ -63,7 +65,11 @@ internal fun PhoneBreakdown(shown: SyncTask, repository: OwnedTaskRepository) {
         override fun accept(proposal: Proposal, kept: List<ProposedStep>, keepTotal: Boolean) {
             scope.launch {
                 try {
-                    repository.change(task) { acceptProposal(it, proposal.shape, kept, keepTotal) }
+                    if (proposal.shape == STEPS) {
+                        repository.changeAll { applyDraft(it, task, proposal.id, kept, keepTotal) }
+                    } else {
+                        repository.change(task) { acceptProposal(it, proposal.shape, kept, keepTotal) }
+                    }
                     PhoneBreakdowns.decide(context, proposal, ProposalState.ACCEPTED)
                     problem = null
                     localTasksChanged(context)

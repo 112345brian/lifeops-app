@@ -19,6 +19,8 @@ import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.attach.Proposal
 import com.lifeops.briefing.attach.ProposalState
 import com.lifeops.briefing.attach.ProposedStep
+import com.lifeops.briefing.STEPS
+import com.lifeops.briefing.ai.applyDraft
 import com.lifeops.briefing.attach.acceptProposal
 import com.lifeops.briefing.ui.BreakdownActions
 import androidx.compose.ui.awt.ComposeWindow
@@ -206,7 +208,11 @@ fun main() = application {
                 store.ask(task, System.currentTimeMillis(), breakdown = true, estimate = true)
             }
             override fun accept(proposal: Proposal, kept: List<ProposedStep>, keepTotal: Boolean) = attaching(task) {
-                store.update(task) { acceptProposal(it, proposal.shape, kept, keepTotal) }
+                if (proposal.shape == STEPS) {
+                    store.updateAll { applyDraft(it, task, proposal.id, kept, keepTotal) }
+                } else {
+                    store.update(task) { acceptProposal(it, proposal.shape, kept, keepTotal) }
+                }
                 attachments.decide(proposal.id, ProposalState.ACCEPTED)
             }
             override fun reject(proposal: Proposal) = attaching(task) {
