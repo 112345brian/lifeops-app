@@ -6,6 +6,8 @@ val STARTER_SCRIPT = """
 // input: now, today, routines, history, removed, facts, state
 // helpers: doneDays(id) lastDone(id) daysSince(id) doneToday(id) countSince(id, days)
 //   isBlocked(day) eventsOn(day) addDays(day, n) daysBetween(a, b)
+// input.facts.blockedTasks: [{ id, title, due, by: [{ type, id, text }] }]
+// input.facts.wholes: [{ id, title, due, open, done, stalled, parts }]
 // return { routines: { gym: { due, skipped, next, label, priority, window, notBefore } },
 //   nudges: [{ key, text }], actions: [{ key, type, args }] }
 // window = "mon 18:00-07:00"  shown Monday evening, due Tuesday 7:00

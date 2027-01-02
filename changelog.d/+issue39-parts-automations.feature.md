@@ -1,0 +1,1 @@
+The phone now says when a task is unblocked, reminds you to check again on a waiting one and reviews stalled tasks with parts each Monday, each with its own switch under Rules. Rule scripts can read `input.facts.blockedTasks` and `input.facts.wholes`.

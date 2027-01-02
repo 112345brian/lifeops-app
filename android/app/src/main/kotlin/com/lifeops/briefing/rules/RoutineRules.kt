@@ -1,6 +1,7 @@
 package com.lifeops.briefing.rules
 
 import com.lifeops.briefing.tasks.openPartsQuestion
+import com.lifeops.briefing.PartsAutomations
 import com.lifeops.briefing.toSync
 import com.lifeops.briefing.TaskCompletion
 import com.lifeops.briefing.TaskDeletion
@@ -186,7 +187,8 @@ object RoutineRules {
             Log.e("RoutineRules", "rule actions failed", e)
         }
         ruled
-    }
+    // After the actions, with or without a script, so it sees what they changed.
+    }.also { PartsAutomations.run(context, db, now.atZone(ZoneId.systemDefault()).toInstant()) }
 
     /** Tries [script] without saving it or carrying out anything. */
     suspend fun preview(
@@ -308,7 +310,7 @@ object RoutineRules {
         }
         val balances = JSONObject()
         briefing.ynabCategoryBalances.forEach { balances.put(it.name, it.dollars) }
-        return JSONObject()
+        val json = JSONObject()
             .put("blockedDays", JSONArray(db.blockedDayDao().getAll().map { it.date }))
             .put("events", JSONArray(
                 PhoneCalendar.addToRules(context, list("events").filter { it.optString("date") >= today }, now.toLocalDate()),
@@ -327,6 +329,7 @@ object RoutineRules {
             .put("temperatureF", briefing.temperatureF ?: JSONObject.NULL)
             .put("weather", briefing.weatherCondition ?: JSONObject.NULL)
             .put("courseworkHours", briefing.courseworkHoursNext7d ?: JSONObject.NULL)
+        return addPartsFacts(json, owned.map { it.toSync() }, now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
     }
 
     private fun day(epochMillis: Long): String =
