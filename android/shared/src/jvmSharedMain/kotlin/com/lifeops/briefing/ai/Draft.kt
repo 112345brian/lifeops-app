@@ -143,9 +143,13 @@ fun applyDraft(
         val parent = all.getValue(parentId)
         val title = cleanPart(node.name)
         val parts = under[node.id].orEmpty()
-        val held = TaskTree(all.values).links(parentId).mapNotNull { all[it] }.find { it.title.equals(title, ignoreCase = true) }
+        val held = TaskTree(all.values).children(parentId).mapNotNull { all[it] }
+            .find { it.title.equals(title, ignoreCase = true) }
         if (held != null) {
+            val had = all.size
             parts.forEach { add(held.id, it) }
+            // Its estimate was the work its new parts now hold.
+            if (all.size > had) all[held.id] = all.getValue(held.id).copy(noOwnWork = true)
             return
         }
         val child = subtaskId(parentId, sha256Hex("$seed:${node.id}".toByteArray()).take(8))
@@ -169,11 +173,17 @@ fun applyDraft(
         )
         parts.forEach { add(child, it) }
     }
-    // What its subtasks already hold, at every depth.
-    val before = TaskTree(tasks)
-    val heldMillis = before.descendants(id).mapNotNull(before.byId::get)
-        .sumOf { if (it.completed || it.noOwnWork) 0L else it.estimatedDurationMillis }
     under[""].orEmpty().forEach { add(id, it) }
+    // What its subtasks already held, at every depth. One that gained parts holds only its time.
+    val before = TaskTree(tasks)
+    val heldMillis = before.descendants(id).mapNotNull(all::get).sumOf {
+        when {
+            it.completed -> 0L
+            !it.noOwnWork -> it.estimatedDurationMillis
+            before.byId.getValue(it.id).noOwnWork -> 0L
+            else -> it.spentDurationMillis
+        }
+    }
 
     // The total stays the user's unless they took the draft's; what no subtask holds is the task's own.
     val sum = draftTotal(nodes, minutes) * 60_000

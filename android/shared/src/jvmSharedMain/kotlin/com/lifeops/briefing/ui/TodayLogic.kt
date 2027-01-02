@@ -124,7 +124,9 @@ private val EVENT_TIME = DateTimeFormatter.ofPattern("H:mm")
  * A long task behind its pace under [hours] is flagged, unless it is already short. */
 fun taskNotes(
     tasks: List<SyncTask>, verdicts: Map<String, Fit>, today: LocalDate, zone: ZoneId, hours: WorkHours,
-): Map<String, TaskNote> = tasks.filterNot { it.completed }.mapNotNull { task ->
+): Map<String, TaskNote> {
+    val ignored = verdicts.filterValues { it.ignored }.keys
+    return tasks.filterNot { it.completed }.mapNotNull { task ->
     val due = task.deadlineEpochMillis?.let {
         // A deadline at midnight belongs to the day it ends.
         val day = whenLabel(Instant.ofEpochMilli(it - 1).atZone(zone).toLocalDate().toString(), today)
@@ -135,9 +137,10 @@ fun taskNotes(
     val text = listOfNotNull(due, left).joinToString(" \u00b7 ")
     val short = verdicts[task.id]?.takeIf { it.short }
     val flag = short?.let { if (it.overdue) "Overdue" else it.howShort() }
-        ?: taskPace(task, hours, today, zone, tasks)?.takeIf { it.behind > Duration.ZERO }?.let { paceWords(it, today) }
+        ?: taskPace(task, hours, today, zone, tasks, ignored)?.takeIf { it.behind > Duration.ZERO }?.let { paceWords(it, today) }
     if (text.isEmpty()) null else task.id to TaskNote(text, short != null, flag)
-}.toMap()
+    }.toMap()
+}
 
 /** What attention reasons advise; the title already says what is wrong. */
 private val ADVICE = setOf("Go next chance", "Do or reschedule", "Start soon", "Pause spending", "Check upcoming costs", "Refresh")
