@@ -1,5 +1,11 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.tasks.routine
+import com.lifeops.briefing.routines.routine
+import com.lifeops.briefing.routines.routines
+import com.lifeops.briefing.routines.routineSeries
+import com.lifeops.briefing.routines.currentRoutineTask
+import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.data.OwnedTaskRepository
 import android.content.Context
 import android.util.Log
@@ -73,24 +79,24 @@ internal object RoutineRemoval {
     private fun pending(context: Context) =
         context.getSharedPreferences("lifeops_routine_removals", Context.MODE_PRIVATE)
 
-    private suspend fun completions(db: LifeOpsDatabase, entity: RoutineEntity, until: Long): Int =
-        db.historyEventDao().getForDomain(entity.id)
-            .count { it.timestampEpochMillis in (entity.endCountFrom ?: 0)..until }
-
+    /** The last completion wanted has been made. */
     suspend fun countReached(db: LifeOpsDatabase, entity: RoutineEntity): Boolean {
-        val wanted = entity.endAfter ?: return false
-        return completions(db, entity, Long.MAX_VALUE) >= wanted
+        val last = db.currentRoutineTask(entity.id) ?: return false
+        return last.completed && Recurrence.parse(last.recurrenceJson)?.count == 1
     }
 
     /** Nothing more should be asked of it, though it may not be removed yet. */
-    suspend fun isOver(db: LifeOpsDatabase, entity: RoutineEntity, today: LocalDate): Boolean =
-        entity.endsOn?.let { today.toString() > it } == true || countReached(db, entity)
+    suspend fun isOver(db: LifeOpsDatabase, entity: RoutineEntity, today: LocalDate): Boolean {
+        if (entity.endsOn?.let { today.toString() > it } == true || countReached(db, entity)) return true
+        return entity.endsOn != null && db.currentRoutineTask(entity.id)?.completed == true
+    }
 
     private suspend fun isDueForRemoval(db: LifeOpsDatabase, entity: RoutineEntity, now: Instant, zone: ZoneId): Boolean {
         if (!RoutineLog.canDelete(entity.id)) return false
         if (entity.endsOn?.let { now.atZone(zone).toLocalDate().toString() > it } == true) return true
-        val wanted = entity.endAfter ?: return false
-        return completions(db, entity, now.toEpochMilli() - UNDO_MS) >= wanted
+        if (!countReached(db, entity)) return false
+        val at = db.currentRoutineTask(entity.id)?.completedAtEpochMillis ?: return true
+        return at <= now.toEpochMilli() - UNDO_MS
     }
 
     /** Removes what has ended and retries FlowSavvy. Never throws. */
@@ -113,7 +119,7 @@ internal object RoutineRemoval {
         context: Context, db: LifeOpsDatabase, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(),
     ): Boolean {
         var removed = false
-        for (entity in db.routineDao().getAll()) {
+        for (entity in db.routines()) {
             if (!isDueForRemoval(db, entity, now, zone)) continue
             try {
                 remove(context, db, entity.id, now, zone)
@@ -137,6 +143,7 @@ internal object RoutineRemoval {
         takeBack(context, db, id, now, zone) { entity ->
             remember(context, entity)
             forgetScriptValues(context, id)
+            db.routineSeries(id).filter { !it.completed }.forEach { removeTask(context, db, it.id) }
             RoutineLog.delete(db, id)
         }
     }
@@ -159,7 +166,8 @@ internal object RoutineRemoval {
 
     /** A task finished on the computer must arrive as finished before anything is deleted. */
     suspend fun syncBeforeDeleting(context: Context, db: LifeOpsDatabase, id: String) {
-        if (db.ownedTaskDao().getAll().any { !it.completed && isFrom(it, id) }) TaskSync.syncIfConfigured(context)
+        val open = db.ownedTaskDao().getAll().any { !it.completed && (isFrom(it, id) || it.toSync().routine?.id == id) }
+        if (open) TaskSync.syncIfConfigured(context)
     }
 
     private suspend fun takeBack(
@@ -169,7 +177,7 @@ internal object RoutineRemoval {
         val gone = mutableSetOf<String>()
         lock.withLock {
             RoutineRules.withoutActions {
-                val entity = db.routineDao().getById(id) ?: return@withoutActions
+                val entity = db.routine(id) ?: return@withoutActions
                 pending(context).edit().putBoolean(id, true).commit()
                 db.ownedTaskDao().getAll().filter { !it.completed && isFrom(it, id) }.forEach {
                     removeTask(context, db, it.id)

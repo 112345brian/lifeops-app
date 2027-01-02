@@ -1,5 +1,7 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.routines.routineSkipTimes
+import com.lifeops.briefing.routines.routineDoneTimes
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
@@ -147,8 +149,7 @@ internal object ReminderOutputs {
         val today = now.atZone(zone).toLocalDate().toString()
         for (key in posted) {
             val id = key.removePrefix(ROUTINE)
-            val settled = id !in known || (db.historyEventDao().getTimestampsIsoForDomain(id) +
-                db.historyEventDao().getTimestampsIsoForDomain("${id}_skip")).any { it.startsWith(today) }
+            val settled = id !in known || (db.routineDoneTimes(id) + db.routineSkipTimes(id)).any { it.startsWith(today) }
             if (settled) Reminders.cancel(context, key)
         }
     }

@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.routines.observeRoutines
 import com.lifeops.briefing.ui.AboutMeSettings
 import androidx.compose.material3.Checkbox
 import com.lifeops.briefing.localTasksChanged
@@ -226,7 +227,7 @@ private fun AdvancedPage(
 private fun EventsPage(context: Context, open: (SettingsPage) -> Unit) {
     val db = remember(context) { LifeOpsDatabase.getInstance(context) }
     Group {
-        val saved by remember(db) { db.routineDao().observeAll() }.collectAsState(emptyList())
+        val saved by remember(db) { db.observeRoutines() }.collectAsState(emptyList())
         val off = RoutineDefaults.ALL.count { default -> saved.firstOrNull { it.id == default.id }?.off == true }
         NavRow("Built-in routines", "${RoutineDefaults.ALL.size - off} of ${RoutineDefaults.ALL.size} on") {
             open(SettingsPage.ROUTINES)
@@ -376,7 +377,7 @@ internal fun CategoryPicker(
 @Composable
 private fun BuiltInRoutines(context: Context) {
     val db = remember(context) { LifeOpsDatabase.getInstance(context) }
-    val saved by remember(db) { db.routineDao().observeAll() }.collectAsState(emptyList())
+    val saved by remember(db) { db.observeRoutines() }.collectAsState(emptyList())
     RoutineDefaults.ALL.forEach { default ->
         val routine = saved.firstOrNull { it.id == default.id } ?: default
         val on = !routine.off

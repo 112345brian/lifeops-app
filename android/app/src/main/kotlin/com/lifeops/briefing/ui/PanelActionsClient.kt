@@ -5,7 +5,6 @@ import com.lifeops.briefing.LifeOpsComputeWorker
 import com.lifeops.briefing.computeGymRing
 import com.lifeops.briefing.data.HistoryEventEntity
 import com.lifeops.briefing.data.LifeOpsDatabase
-import com.lifeops.briefing.refreshGymStateForAllWidgets
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -32,7 +31,7 @@ object PanelActionsClient {
         val db = LifeOpsDatabase.getInstance(context)
         val now = LocalDateTime.now()
         RoutineLog.record(db, "gym", skipped = false, atEpochMillis = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
-        refreshGymStateForAllWidgets(context, db, now)
+        RoutineLog.changed(context, db, "gym")
         val ring = computeGymRing(db, now)
         JSONObject().apply {
             put("ok", true)

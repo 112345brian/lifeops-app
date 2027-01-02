@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.routines.allHistory
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,7 +40,7 @@ fun HistoryScreen(modifier: Modifier = Modifier) {
     var events by remember { mutableStateOf(emptyList<HistoryEventEntity>()) }
 
     LaunchedEffect(Unit) {
-        events = LifeOpsDatabase.getInstance(context).historyEventDao().getAll().sortedByDescending { it.timestampEpochMillis }
+        events = LifeOpsDatabase.getInstance(context).allHistory().sortedByDescending { it.timestampEpochMillis }
     }
 
     Scaffold(topBar = { TopAppBar(title = { Text("History") }) }) { padding ->

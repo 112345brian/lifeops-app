@@ -1,5 +1,7 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.routines.observeRoutines
+import com.lifeops.briefing.routines.routines
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import androidx.compose.runtime.Composable
@@ -98,9 +100,9 @@ class BriefingWidget : GlanceAppWidget() {
         val ownedDao = LifeOpsDatabase.getInstance(context).ownedTaskDao()
         val ownedNow = ownedDao.getAll()
         val ownedFlow = ownedDao.observeAll()
-        val routineDao = LifeOpsDatabase.getInstance(context).routineDao()
-        val routinesNow = routineDao.getAll()
-        val routinesFlow = routineDao.observeAll()
+        val routineDb = LifeOpsDatabase.getInstance(context)
+        val routinesNow = routineDb.routines()
+        val routinesFlow = routineDb.observeRoutines()
         // The summary is app-wide, so a newly placed widget shows it at once.
         val summaryFlow = BriefingStore.flow(context)
         val summaryNow = BriefingStore.read(context)

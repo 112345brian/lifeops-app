@@ -1,5 +1,8 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.routines.routineSkipTimes
+import com.lifeops.briefing.routines.routineDoneTimes
+import com.lifeops.briefing.routines.routine
 import com.lifeops.briefing.data.LifeOpsDatabase
 import org.json.JSONArray
 import org.json.JSONObject
@@ -371,7 +374,7 @@ internal suspend fun runGymPlanCycle(
     val windowDays = 14
     val horizon = (0 until 7).map { today.plusDays(it.toLong()) }.toSet() // matches gym_input's own 7-day scheduling horizon for `scheduled`
 
-    val persistedGym = db.routineDao().getById("gym")
+    val persistedGym = db.routine("gym")
     // Off: books, deletes and warns about nothing. RoutineSwitch takes out what was booked.
     if (persistedGym?.off == true) return GymPlan()
     val rules = gymRulesFrom(persistedGym)
@@ -384,8 +387,8 @@ internal suspend fun runGymPlanCycle(
     val doneInFlowSavvy = fetched.completedGymTasks.mapNotNull { dateOf(it.startDateTime) }
         .filter { it >= today.minusDays(6) && it <= today.plusDays(6) }
     val completedDates = gymCompletedInTrailingWindow(db, today) + doneInFlowSavvy
-    val done = db.historyEventDao().getTimestampsIsoForDomain("gym")
-    val skipped = isSkipped(rules.target, 7, db.historyEventDao().getTimestampsIsoForDomain("gym_skip"), done, now)
+    val done = db.routineDoneTimes("gym")
+    val skipped = isSkipped(rules.target, 7, db.routineSkipTimes("gym"), done, now)
     // A skip of a several-times routine is for today only.
     val skippedToday = skipped && rules.target > 1
     val stopped = silenced || (skipped && !skippedToday)

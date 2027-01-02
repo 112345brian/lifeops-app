@@ -1,6 +1,8 @@
 package com.lifeops.briefing
 
-import com.lifeops.briefing.data.offIds
+import com.lifeops.briefing.routines.allHistory
+import com.lifeops.briefing.routines.routine
+import com.lifeops.briefing.routines.offRoutineIds
 import android.content.Context
 import android.util.Log
 import com.lifeops.briefing.ai.provider
@@ -79,19 +81,19 @@ internal suspend fun buildDigestFacts(db: LifeOpsDatabase, now: LocalDateTime): 
     val startMillis = monday.atStartOfDay(zone).toInstant().toEpochMilli()
     val endMillis = sundayEndExclusive.atStartOfDay(zone).toInstant().toEpochMilli()
 
-    suspend fun daysWith(domain: String): Int =
-        db.historyEventDao().getForDomainSince(domain, startMillis)
-            .asSequence()
-            .filter { it.timestampEpochMillis < endMillis }
+    val history = db.allHistory()
+    fun daysWith(domain: String): Int =
+        history.asSequence()
+            .filter { it.domain == domain && it.timestampEpochMillis >= startMillis && it.timestampEpochMillis < endMillis }
             .map { Instant.ofEpochMilli(it.timestampEpochMillis).atZone(zone).toLocalDate() }
             .distinct()
             .count()
 
-    val off = db.routineDao().offIds()
+    val off = db.offRoutineIds()
     return JSONObject().apply {
         if ("gym" !in off) {
             put("gym_done", daysWith("gym"))
-            put("gym_target", db.routineDao().getById("gym")?.timesPerWindow ?: GYM_DEFAULT_TARGET)
+            put("gym_target", db.routine("gym")?.timesPerWindow ?: GYM_DEFAULT_TARGET)
         }
         put("chores_done", daysWith("laundry") + daysWith("clean_room") + daysWith("clean_bathroom"))
         if ("partner" !in off) put("saw_partner", daysWith("partner"))

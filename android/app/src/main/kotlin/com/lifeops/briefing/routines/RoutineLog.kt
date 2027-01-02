@@ -1,16 +1,15 @@
 package com.lifeops.briefing.routines
 
+import kotlin.coroutines.cancellation.CancellationException
+import android.util.Log
 import com.lifeops.briefing.data.hourSets
-import com.lifeops.briefing.data.activeRoutines
 import android.content.Context
 import com.lifeops.briefing.RoutineStatus
 import com.lifeops.briefing.localTasksChanged
 import com.lifeops.briefing.movedMillis
-import com.lifeops.briefing.data.HistoryEventEntity
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.data.RoutineEntity
-import com.lifeops.briefing.data.toIsoLocalDateTime
 import com.lifeops.briefing.data.toRoutine
 import com.lifeops.briefing.RoutineSummary
 import com.lifeops.briefing.routineSummary
@@ -68,14 +67,11 @@ fun BriefingState.quietFor(routines: List<RoutineView>, today: LocalDate = Local
 
 /** Reads and records routine history on this phone. Nothing here writes to an account. */
 object RoutineLog {
-    private fun skipDomain(routineId: String) = "${routineId}_skip"
-
     suspend fun load(db: LifeOpsDatabase, now: LocalDateTime = LocalDateTime.now()): List<RoutineView> {
-        db.routineDao().insertIfAbsent(RoutineDefaults.ALL)
         val sets = db.hourSets()
-        return db.routineDao().activeRoutines().map { routine ->
-            val done = db.historyEventDao().getTimestampsIsoForDomain(routine.id)
-            val skips = db.historyEventDao().getForDomain(skipDomain(routine.id)).map { it.toIsoLocalDateTime() }
+        return db.liveRoutines().map { routine ->
+            val done = db.routineDoneTimes(routine.id)
+            val skips = db.routineSkipTimes(routine.id)
             val gate = RoutineGate.of(routine.constraintsJson, sets)
             val span = gate.span(now)
             // A window starts over each time it opens, whatever the count says.
@@ -109,148 +105,144 @@ object RoutineLog {
     /** Removes the routine and keeps its history. Throws for a built-in. */
     suspend fun delete(db: LifeOpsDatabase, routineId: String) {
         require(canDelete(routineId)) { "$routineId cannot be deleted" }
-        db.routineDao().deleteById(routineId)
+        db.dropRoutine(routineId)
     }
 
     fun order(today: LocalDate): Comparator<RoutineView> =
         compareBy({ it.skipped || !it.status.due || today in it.doneDays }, { -it.priority }, { it.routine.title })
 
-    /** The one way a routine is ticked or skipped here. Returns the new event's id,
-     * for undo. Throws [com.lifeops.briefing.availability.NotAvailableException]
+    /** The one way a routine is ticked or skipped here. Returns the mark for [undo],
+     * or [NOTHING] when that day already had it. Throws
+     * [com.lifeops.briefing.availability.NotAvailableException]
      * outside its window or before its start. [gate] carries what a rule script set. */
     suspend fun record(
         db: LifeOpsDatabase, routineId: String, skipped: Boolean, atEpochMillis: Long = System.currentTimeMillis(),
         gate: RoutineGate? = null,
     ): Long {
-        val routine = db.routineDao().getById(routineId)
+        val routine = db.routine(routineId)
         (gate ?: RoutineGate.of(routine?.constraintsJson, db.hourSets())).require(
             routine?.title ?: routineId,
             LocalDateTime.ofInstant(Instant.ofEpochMilli(atEpochMillis), ZoneId.systemDefault()),
         )
-        return db.historyEventDao().insert(
-            HistoryEventEntity(
-                domain = if (skipped) skipDomain(routineId) else routineId,
-                timestampEpochMillis = atEpochMillis,
-                eventType = if (skipped) HistoryEventEntity.EVENT_SKIPPED else HistoryEventEntity.EVENT_COMPLETED,
-            ),
-        )
+        val recorded = if (skipped) db.skipRoutine(routineId, dayOf(atEpochMillis))
+        else db.tickRoutine(routineId, atEpochMillis)
+        return if (recorded) atEpochMillis else NOTHING
+    }
+
+    /** Takes back what [record] returned [mark] for. */
+    suspend fun undo(db: LifeOpsDatabase, routineId: String, mark: Long) {
+        if (mark <= NOTHING) return
+        val day = dayOf(mark)
+        if (db.routineSeries(routineId).any { it.completed && it.completedAtEpochMillis == mark }) {
+            db.untickRoutine(routineId, day)
+        } else {
+            db.unskipRoutineDay(routineId, day)
+        }
     }
 
     /** Removes the newest skip, and older ones while history still holds the routine skipped. */
     suspend fun unskip(db: LifeOpsDatabase, routineId: String, now: LocalDateTime = LocalDateTime.now()) {
         do {
-            val newest = db.historyEventDao().getForDomain(skipDomain(routineId))
-                .maxByOrNull { it.timestampEpochMillis } ?: return
-            db.historyEventDao().deleteById(newest.id)
+            val newest = db.routineSkipTimes(routineId).maxOrNull() ?: return
+            db.unskipRoutineDay(routineId, LocalDate.parse(newest.take(10)))
         } while (load(db, now).any { it.routine.id == routineId && it.loggedSkip })
     }
 
     suspend fun unskip(context: Context, routineId: String) {
         val db = LifeOpsDatabase.getInstance(context)
         unskip(db, routineId)
-        refreshWidgets(context, db, routineId)
+        changed(context, db, routineId)
     }
 
     /** A completion's time before and after [moveTo]. */
     data class Moved(val from: Long, val to: Long)
 
-    /** Moves the newest completion made on [from] to [to]. Null when there is none, or nothing changes. */
+    /** Moves the completion made on [from] to [to]. Null when there is none, or nothing changes. */
     suspend fun moveDay(
         db: LifeOpsDatabase, routineId: String, from: LocalDate, to: LocalDate,
         now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(),
     ): Moved? {
-        val event = db.historyEventDao().getForDomain(routineId)
-            .lastOrNull { Instant.ofEpochMilli(it.timestampEpochMillis).atZone(zone).toLocalDate() == from } ?: return null
-        val moved = Moved(event.timestampEpochMillis, movedMillis(event.timestampEpochMillis, to, now, zone))
+        val done = db.routineDoneTimes(routineId).map {
+            LocalDateTime.parse(it).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        }.lastOrNull { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() == from } ?: return null
+        val moved = Moved(done, movedMillis(done, to, now, zone))
         return moved.takeIf { from != to && moveTo(db, routineId, moved.from, moved.to) }
     }
 
     /**
-     * Changes the time of the completion made at exactly [from]: no new event, so
-     * nothing is counted or done twice. False when there is no such completion,
-     * which makes a repeat of the same move do nothing. A window or start date is
-     * not asked about, as this corrects the record.
+     * Changes the time of the completion made at exactly [from], so nothing is
+     * counted or done twice. False when there is no such completion, which makes
+     * a repeat of the same move do nothing. A window or start date is not asked
+     * about, as this corrects the record.
      */
-    suspend fun moveTo(db: LifeOpsDatabase, routineId: String, from: Long, to: Long): Boolean {
-        if (from == to) return false
-        val events = db.historyEventDao().getForDomain(routineId)
-        val event = events.firstOrNull { it.timestampEpochMillis == from } ?: return false
-        db.historyEventDao().update(event.copy(timestampEpochMillis = to))
-        // An ending by count keeps counting it. Not when that would also take in
-        // older completions, which could remove the routine early.
-        val routine = db.routineDao().getById(routineId) ?: return true
-        val since = routine.endCountFrom ?: return true
-        if (from >= since && to < since && events.none { it.id != event.id && it.timestampEpochMillis in to until since }) {
-            db.routineDao().upsert(routine.copy(endCountFrom = to))
-        }
-        return true
-    }
+    suspend fun moveTo(db: LifeOpsDatabase, routineId: String, from: Long, to: Long): Boolean =
+        db.moveRoutineDone(routineId, from, to)
 
     suspend fun move(context: Context, routineId: String, from: LocalDate, to: LocalDate): Moved? {
         val db = LifeOpsDatabase.getInstance(context)
         val moved = moveDay(db, routineId, from, to) ?: return null
-        movedOn(context, db, routineId)
+        changed(context, db, routineId)
         return moved
     }
 
     suspend fun moveBack(context: Context, routineId: String, moved: Moved) {
         val db = LifeOpsDatabase.getInstance(context)
-        if (moveTo(db, routineId, moved.to, moved.from)) movedOn(context, db, routineId)
-    }
-
-    /** Reminders, the computer's copy and the rules catch up as after any change. */
-    private suspend fun movedOn(context: Context, db: LifeOpsDatabase, routineId: String) {
-        refreshWidgets(context, db, routineId)
-        localTasksChanged(context)
+        if (moveTo(db, routineId, moved.to, moved.from)) changed(context, db, routineId)
     }
 
     /**
      * Makes [day] done or not done; false when it already is. Ticking today asks
      * the window like any other tick; a past day is a correction, so it does not.
-     * Unticking removes every completion made that day.
      */
     suspend fun setDay(
         db: LifeOpsDatabase, routineId: String, day: LocalDate, done: Boolean, gate: RoutineGate? = null,
         now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(),
     ): Boolean {
-        val dao = db.historyEventDao()
-        val onDay = dao.getForDomain(routineId)
-            .filter { Instant.ofEpochMilli(it.timestampEpochMillis).atZone(zone).toLocalDate() == day }
-        if (done == onDay.isNotEmpty()) return false
+        val isDone = db.routineDoneTimes(routineId).any { LocalDate.parse(it.take(10)) == day }
+        if (done == isDone) return false
         if (!done) {
-            onDay.forEach { dao.deleteById(it.id) }
+            db.untickRoutine(routineId, day)
         } else if (day == Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) {
             record(db, routineId, skipped = false, atEpochMillis = now, gate = gate)
         } else {
-            val at = movedMillis(now, day, now, zone)
-            dao.insert(HistoryEventEntity(domain = routineId, timestampEpochMillis = at, eventType = HistoryEventEntity.EVENT_COMPLETED))
+            db.tickRoutine(routineId, movedMillis(now, day, now, zone))
         }
         return true
     }
 
     suspend fun setDay(context: Context, routineId: String, day: LocalDate, done: Boolean, gate: RoutineGate? = null) {
         val db = LifeOpsDatabase.getInstance(context)
-        if (setDay(db, routineId, day, done, gate)) movedOn(context, db, routineId)
+        if (setDay(db, routineId, day, done, gate)) changed(context, db, routineId)
     }
 
     suspend fun mark(context: Context, routineId: String, skipped: Boolean, gate: RoutineGate? = null): Long {
         val db = LifeOpsDatabase.getInstance(context)
         val id = record(db, routineId, skipped, gate = gate)
-        refreshWidgets(context, db, routineId)
+        changed(context, db, routineId)
         return id
     }
 
     suspend fun undo(context: Context, routineId: String, eventId: Long) {
         val db = LifeOpsDatabase.getInstance(context)
-        db.historyEventDao().deleteById(eventId)
-        refreshWidgets(context, db, routineId)
+        undo(db, routineId, eventId)
+        changed(context, db, routineId)
     }
 
-    private suspend fun refreshWidgets(context: Context, db: LifeOpsDatabase, routineId: String) {
+    /** Widgets, reminders, the computer's copy and the rules catch up. */
+    internal suspend fun changed(context: Context, db: LifeOpsDatabase, routineId: String) {
         when (routineId) {
             "gym" -> refreshGymStateForAllWidgets(context, db, LocalDateTime.now())
             "partner", "friends" -> refreshSocialStateForAllWidgets(context, db, LocalDateTime.now())
         }
-        com.lifeops.briefing.board.BoardRefresh.redraw(context)
+        try {
+            localTasksChanged(context)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Recorded already; the next tick catches up.
+            Log.w("RoutineLog", "could not refresh after a routine change", e)
+        }
     }
+
+    const val NOTHING = 0L
 }

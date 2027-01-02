@@ -1,7 +1,7 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.routines.offRoutineIds
 import com.lifeops.briefing.data.LifeOpsDatabase
-import com.lifeops.briefing.data.offIds
 import android.content.Context
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
@@ -40,7 +40,7 @@ fun withLocalTasks(
 object TodayRepository {
     suspend fun load(context: Context): TodayData = withContext(Dispatchers.IO) {
         val stored = BriefingStore.read(context)
-        val off = LifeOpsDatabase.getInstance(context).routineDao().offIds()
+        val off = LifeOpsDatabase.getInstance(context).offRoutineIds()
         TodayData(
             (stored.briefing ?: BriefingState.empty()).withoutRoutines(off),
             (stored.nextTasks ?: NextTasksState(tasks = emptyList())).withoutRoutines(off),

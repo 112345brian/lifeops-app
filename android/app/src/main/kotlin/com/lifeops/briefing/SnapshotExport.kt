@@ -1,9 +1,11 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.routines.allHistory
+import com.lifeops.briefing.routines.liveRoutines
+import com.lifeops.briefing.routines.offRoutineIds
 import com.lifeops.briefing.scheduling.COMING_UP_CHOICES
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.data.hourSets
-import com.lifeops.briefing.data.offIds
 import android.content.Context
 import android.util.Log
 import kotlin.coroutines.cancellation.CancellationException
@@ -72,18 +74,18 @@ object SnapshotExport {
             }
             val db = LifeOpsDatabase.getInstance(context)
             val ruled = RoutineRules.current(context, db, LocalDateTime.now())
-            val off = db.routineDao().offIds()
+            val off = db.offRoutineIds()
             val sets = db.hourSets()
             val snapshot = PhoneSnapshot(
                 exportedAtEpochMillis = System.currentTimeMillis(),
                 briefing = today.briefing,
                 nextTasks = today.nextTasks,
-                routines = db.routineDao().getAll().filterNot { it.off }.map {
+                routines = db.liveRoutines().map {
                     // A script's window or start date wins over the stored one.
                     val gate = ruled.states[it.id]?.gate(sets) ?: RoutineGate.of(it.constraintsJson, sets)
                     SnapshotRoutine(it.id, it.title, it.timesPerWindow, it.perDays, it.anchor, gate.window, gate.notBefore?.toString(), it.onDue)
                 },
-                history = db.historyEventDao().getAll().filterNot { it.domain.removeSuffix("_skip") in off }.map { SnapshotEvent(it.domain, it.timestampEpochMillis) },
+                history = db.allHistory().filterNot { it.domain.removeSuffix("_skip") in off }.map { SnapshotEvent(it.domain, it.timestampEpochMillis) },
                 rules = ruled.forSnapshot(),
                 calendar = events,
                 calendarOn = on,

@@ -240,7 +240,7 @@ internal class VoiceActions(
         val event = RoutineLog.record(db, id, skipped, clock(), view.gate)
         // Done already beats a skip, so there is nothing to record.
         if (skipped && routines().none { it.routine.id == id && it.loggedSkip }) {
-            db.historyEventDao().deleteById(event)
+            RoutineLog.undo(db, id, event)
             return VoiceReply("$title is already done")
         }
         journal(JSONObject().put("type", "routine").put("id", id).put("event", event).put("label", title))
@@ -313,7 +313,7 @@ internal class VoiceActions(
                 repository.delete(id)
             }
             "done" -> if (repository.exists(id)) TaskCompletion.set(context, db, id, false)
-            "routine" -> db.historyEventDao().deleteById(entry.getLong("event"))
+            "routine" -> RoutineLog.undo(db, id, entry.getLong("event"))
             "start" -> {
                 TaskTimers.discard(context, id)
                 Pomodoro.stopped(context, id)

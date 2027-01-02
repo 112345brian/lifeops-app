@@ -1,9 +1,13 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.routines.offRoutineIds
+import com.lifeops.briefing.routines.isRoutineOff
+import com.lifeops.briefing.routines.routineLastDone
+import com.lifeops.briefing.routines.routineSkipTimes
+import com.lifeops.briefing.routines.routineDoneTimes
+import com.lifeops.briefing.routines.routine
 import com.lifeops.briefing.news.refreshHeadlinesIfDue
 import kotlinx.coroutines.CancellationException
-import com.lifeops.briefing.data.offIds
-import com.lifeops.briefing.data.isOff
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.data.PhoneCalendar
 import java.time.LocalDate
@@ -18,7 +22,6 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.lifeops.briefing.data.toIsoLocalDateTime
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.GymRing
 import com.lifeops.briefing.data.LifeOpsDatabase
@@ -231,9 +234,9 @@ internal fun courseworkHoursNext7d(assignments: List<Assignment>): Double =
  * the persisted "gym" [RoutineEntity] row's target when one exists,
  * falling back to `routine_store.py`'s own default (`times=4`) otherwise. */
 internal suspend fun computeGymRing(db: LifeOpsDatabase, now: LocalDateTime): GymRing {
-    val persistedGym = db.routineDao().getById("gym")
+    val persistedGym = db.routine("gym")
     val target = persistedGym?.timesPerWindow ?: GYM_DEFAULT_TARGET
-    val timestamps = db.historyEventDao().getTimestampsIsoForDomain("gym")
+    val timestamps = db.routineDoneTimes("gym")
     // Anchor/perDays are pinned to WINDOW/7 here regardless of what a
     // persisted "gym" RoutineEntity's own anchor field says -- gym's ring is
     // inherently a WINDOW computation (see GymSchedule.kt's own gymRoutine()),
@@ -244,7 +247,7 @@ internal suspend fun computeGymRing(db: LifeOpsDatabase, now: LocalDateTime): Gy
     val gymStatus = status(routine, timestamps, now) as RoutineStatus.Window
     val todayDone = timestamps.any { runCatching { LocalDateTime.parse(it).toLocalDate() }.getOrNull() == now.toLocalDate() }
     val gymLast7d = gymStatus.timesThisWindow
-    val skips = db.historyEventDao().getForDomain("gym_skip").map { it.toIsoLocalDateTime() }
+    val skips = db.routineSkipTimes("gym")
     val skipped = isSkipped(routine.times, routine.perDays, skips, timestamps, now)
     val color = gymRingColorName(gymLast7d, target, todayDone, skipped)
     return GymRing(
@@ -258,11 +261,11 @@ internal suspend fun computeGymRing(db: LifeOpsDatabase, now: LocalDateTime): Gy
 
 /** [computeGymRing], or null while the gym routine is off. */
 internal suspend fun gymRingIfOn(db: LifeOpsDatabase, now: LocalDateTime): GymRing? =
-    if (db.routineDao().isOff("gym")) null else computeGymRing(db, now)
+    if (db.isRoutineOff("gym")) null else computeGymRing(db, now)
 
 /** Days since [id] was last logged; null if never, or while it is off. */
 private suspend fun socialDays(db: LifeOpsDatabase, id: String, now: LocalDateTime): Int? =
-    if (db.routineDao().isOff(id)) null else daysSince(db.historyEventDao().getLastTimestampForDomain(id), now)
+    if (db.isRoutineOff(id)) null else daysSince(db.routineLastDone(id), now)
 
 /** Updates today's partner and friends counts as soon as one is logged. */
 internal suspend fun refreshSocialStateForAllWidgets(context: Context, db: LifeOpsDatabase, now: LocalDateTime) {
@@ -313,7 +316,7 @@ internal suspend fun refreshGymStateForAllWidgets(context: Context, db: LifeOpsD
 internal suspend fun computeGymPlanRespectingBlocks(
     db: LifeOpsDatabase, now: LocalDateTime, busyEvenings: Set<LocalDate> = emptySet(),
 ): GymPlan {
-    val persistedGym = db.routineDao().getById("gym")
+    val persistedGym = db.routine("gym")
     // Off: nothing to plan and no alert.
     if (persistedGym?.off == true) return GymPlan()
     val rules = gymRulesFrom(persistedGym)
@@ -339,7 +342,7 @@ internal suspend fun computeGymPlanRespectingBlocks(
  * exact same way instead of two independently-drifting copies. */
 internal suspend fun gymCompletedInTrailingWindow(db: LifeOpsDatabase, today: java.time.LocalDate): Set<java.time.LocalDate> {
     val windowStart = today.minusDays(6)
-    return db.historyEventDao().getTimestampsIsoForDomain("gym")
+    return db.routineDoneTimes("gym")
         .mapNotNull { runCatching { LocalDateTime.parse(it).toLocalDate() }.getOrNull() }
         .filter { !it.isBefore(windowStart) }
         .toSet()
@@ -350,12 +353,12 @@ private fun daysSince(lastEpochMillis: Long?, now: LocalDateTime): Int? =
 
 /** The saved routine for [id], or [default] when none is saved or it is unreadable; null while it is off. */
 private suspend fun persistedRoutine(db: LifeOpsDatabase, id: String, default: Routine): Routine? {
-    val saved = db.routineDao().getById(id) ?: return default
+    val saved = db.routine(id) ?: return default
     return if (saved.off) null else runCatching { saved.toRoutine() }.getOrNull() ?: default
 }
 
 private suspend fun isRoutineSkipped(db: LifeOpsDatabase, routine: Routine, done: List<String>, now: LocalDateTime): Boolean =
-    isSkipped(routine.times, routine.perDays, db.historyEventDao().getTimestampsIsoForDomain("${routine.id}_skip"), done, now)
+    isSkipped(routine.times, routine.perDays, db.routineSkipTimes(routine.id), done, now)
 
 /** Social nudges: real days-since-last for "partner"/"friends" from
  * [HistoryEventDao], fed through `SocialSchedule.kt`'s `plan`. Uses
@@ -371,9 +374,9 @@ internal suspend fun computeSocialNudges(
     val friends = persistedRoutine(db, "friends", friendsRoutine())
     suspend fun days(routine: Routine?): Int? {
         if (routine == null || routine.id in silenced) return null
-        val done = db.historyEventDao().getTimestampsIsoForDomain(routine.id)
+        val done = db.routineDoneTimes(routine.id)
         if (isRoutineSkipped(db, routine, done, now)) return null
-        return daysSince(db.historyEventDao().getLastTimestampForDomain(routine.id), now)
+        return daysSince(db.routineLastDone(routine.id), now)
     }
     return plan(
         days(partner), days(friends),
@@ -385,7 +388,7 @@ internal suspend fun computeSocialNudges(
  * (`MealSchedule.kt`'s default otherwise). A skip silences it. */
 internal suspend fun computeMealNudge(db: LifeOpsDatabase, now: LocalDateTime): String? {
     val routine = persistedRoutine(db, "meal", mealRoutine()) ?: return null
-    val done = db.historyEventDao().getTimestampsIsoForDomain("meal")
+    val done = db.routineDoneTimes("meal")
     if (isRoutineSkipped(db, routine, done, now)) return null
     return if (status(routine, done, now).due) "Meal prep due" else null
 }
@@ -510,7 +513,7 @@ internal suspend fun runComputeTick(
         nudges = nudges,
         partnerDaysSince = socialDays(db, "partner", now),
         friendDaysSince = socialDays(db, "friends", now),
-        off = db.routineDao().offIds(),
+        off = db.offRoutineIds(),
         hasLocalTasks = owned.any { it.remainingDurationMillis > 0 },
     )
 }

@@ -1,8 +1,9 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.routines.saveRoutine
+import com.lifeops.briefing.routines.routine
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.RoutineEntity
-import com.lifeops.briefing.data.everyRoutine
 import com.lifeops.briefing.sync.RoutineDef
 import com.lifeops.briefing.sync.RoutineShape
 import java.io.File
@@ -18,7 +19,7 @@ internal suspend fun applyRoutineDefs(db: LifeOpsDatabase, defs: List<RoutineDef
     var changed = false
     defs.sortedBy { it.at }.filterNot { it.id in applied }.forEach { def ->
         // Off ones too: the change is kept for when it is on again.
-        val routine = db.routineDao().everyRoutine().find { it.id == def.routine }
+        val routine = db.routine(def.routine)
         val shape = def.shape
         val next = when {
             def.was == null && routine == null -> RoutineEntity(
@@ -33,7 +34,7 @@ internal suspend fun applyRoutineDefs(db: LifeOpsDatabase, defs: List<RoutineDef
             else -> null
         }
         if (next != null) {
-            db.routineDao().upsert(next)
+            db.saveRoutine(next)
             changed = true
         }
         done.appendText(def.id + "\n")
