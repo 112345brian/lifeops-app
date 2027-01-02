@@ -9,6 +9,14 @@ import com.lifeops.briefing.tags.cleanTag
 import com.lifeops.briefing.tags.cleanTags
 import com.lifeops.briefing.scheduling.ANY_TIME
 import com.lifeops.briefing.ui.savedIgnore
+import com.lifeops.briefing.ui.TaskView
+import com.lifeops.briefing.ui.viewFilter
+import com.lifeops.briefing.views.GroupBy
+import com.lifeops.briefing.views.PartTaskViews
+import com.lifeops.briefing.views.SavedView
+import com.lifeops.briefing.views.offeredView
+import com.lifeops.briefing.views.offeredViews
+import com.lifeops.briefing.views.savedViews
 import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.scheduling.syncFits
 import com.lifeops.briefing.scheduling.inTaskOrder
@@ -173,13 +181,30 @@ class McpServer(
             val wanted = cleanTag(args.text("tag") ?: args.text("list"))
             val waiting = waitingOn(list.tasks)
             val narrowed = McpParts.narrows(args)
-            val shown = inTaskOrder(list.tasks, hours().sets.prefer)
-                .filter { all || it.remainingDurationMillis > 0 }
-                .filter { upcoming || narrowed || it.completed || it.isAvailable(at, waiting) }
-                .filter { task -> wanted == null || task.tags.any { it.equals(wanted, ignoreCase = true) } }
+            val view = args.text("view")?.takeIf { it.isNotBlank() }?.let { viewAsked(it.trim()) }
+            // A view says itself what it holds, so that it holds the same here as in the apps.
+            val groups = view?.let {
+                PartTaskViews(rules, hours().sets.prefer).apply(it, list.tasks, now(), zone)
+            }
+            val shown = (
+                groups?.flatMap { it.tasks }?.distinctBy { it.id }
+                    ?: inTaskOrder(list.tasks, hours().sets.prefer)
+                        .filter { all || it.remainingDurationMillis > 0 }
+                        .filter { upcoming || narrowed || it.completed || it.isAvailable(at, waiting) }
+                ).filter { task -> wanted == null || task.tags.any { it.equals(wanted, ignoreCase = true) } }
             val tasks = McpParts.filter(args, shown, list.tasks, rules)
             val learning = Learning(list.tasks)
-            JSONObject().put("tasks", JSONArray(tasks.map { json(it, list.tasks, learning, list.hourSets) })).putOpt("sync_problem", problem).toString()
+            val answer = JSONObject().put("tasks", JSONArray(tasks.map { json(it, list.tasks, learning, list.hourSets) }))
+                .putOpt("sync_problem", problem)
+            view?.let { answer.put("view", it.name) }
+            if (view != null && view.group != GroupBy.NONE) {
+                val kept = tasks.mapTo(HashSet()) { it.id }
+                answer.put("groups", JSONArray(groups.orEmpty().mapNotNull { group ->
+                    val ids = group.tasks.map { it.id }.filter { it in kept }
+                    if (ids.isEmpty()) null else JSONObject().put("title", group.title).put("ids", JSONArray(ids))
+                }))
+            }
+            answer.toString()
         }
         "add_task" -> addTask(args)
         "start_task" -> {
@@ -659,7 +684,19 @@ class McpServer(
         return text("list")?.let { cleanTags(relisted(held, held.firstOrNull(), it)) }
     }
 
-    private fun JSONObject.id(): String = text("id") ?: throw IllegalArgumentException("A task id is needed")
+    /** A task list by its key ("inbox", "all", "done", "list:<tag>"), else a built-in or saved view. */
+    private fun viewAsked(asked: String): SavedView {
+        val listKey = asked == TaskView.Inbox.key || asked == TaskView.All.key ||
+            asked == TaskView.Completed.key || asked.startsWith("list:")
+        if (listKey) return TaskView.of(asked).let { SavedView(it.key, it.title, it.viewFilter) }
+        val saved = savedViews(store.storedHours())
+        return requireNotNull(offeredView(asked, saved)) {
+            "No view called $asked. Views: inbox, all, done, list:<tag>, " +
+                offeredViews(saved).joinToString { it.name }
+        }
+    }
+
+    private fun JSONObject.id(): String =text("id") ?: throw IllegalArgumentException("A task id is needed")
 
     private fun JSONObject.text(name: String): String? {
         if (!has(name) || isNull(name)) return null
@@ -748,7 +785,10 @@ class McpServer(
                 tool("list_tasks", "Tasks shared with the phone, with their steps or items. Read a task's sheet and use rate_items when items are unrated", emptyList(),
                     "include_done" to field("boolean", "Also list finished tasks"),
                     "include_upcoming" to field("boolean", "Also list tasks not yet available or waiting"),
-                    "tag" to field("string", "Only tasks with this tag"), *McpParts.listFields(::field)),
+                    "tag" to field("string", "Only tasks with this tag"),
+                    "view" to field("string", "Exactly what the apps show in a view, done and waiting tasks included: " +
+                        "inbox, all, done, list:<tag>, Projects, Milestones, Board or a saved view's name"),
+                    *McpParts.listFields(::field)),
                 tool("add_task", "Add a task: a title, or one typed line", emptyList(),
                     "line" to field("string", "Instead of title, e.g. essay 2h @friday !high every week from monday"),
                     title, minutes, due, priority, kind, sheet, from, tags, hours, oneSitting, shortest, dropMissed,

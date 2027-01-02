@@ -16,10 +16,7 @@ class SettingsSavedViewStore(
     private val values: () -> Map<String, String>,
     private val write: (key: String, value: String) -> Unit,
 ) : SavedViewStore {
-    override fun all(): List<SavedView> = values().entries
-        .filter { it.key.startsWith(SAVED_VIEW_KEY) }
-        .mapNotNull { savedViewOf(it.key.removePrefix(SAVED_VIEW_KEY), it.value) }
-        .sortedWith(compareBy<SavedView> { it.name }.thenBy { it.id })
+    override fun all(): List<SavedView> = savedViews(values())
 
     override fun save(view: SavedView) = write(SAVED_VIEW_KEY + view.id, savedViewJson(view))
 
@@ -43,6 +40,7 @@ fun savedViewJson(view: SavedView): String {
     filter.repeats?.let { o.put("repeats", it) }
     filter.partOf?.let { o.put("partOf", it) }
     if (filter.text.isNotEmpty()) o.put("text", filter.text)
+    if (filter.untagged) o.put("untagged", true)
     return o.toString()
 }
 
@@ -66,6 +64,7 @@ fun savedViewOf(id: String, json: String): SavedView? = try {
             repeats = flag("repeats"),
             partOf = if (o.has("partOf")) o.getString("partOf") else null,
             text = o.optString("text"),
+            untagged = o.optBoolean("untagged"),
         ),
         group = GroupBy.valueOf(o.getString("group")),
         sort = SortBy.valueOf(o.getString("sort")),

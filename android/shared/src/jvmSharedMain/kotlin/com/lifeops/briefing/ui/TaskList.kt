@@ -11,6 +11,9 @@ import com.lifeops.briefing.scheduling.listGroup
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.tags.PRIORITY_PICKED
 import com.lifeops.briefing.tags.cleanTag
+import com.lifeops.briefing.views.Status
+import com.lifeops.briefing.views.TaskFilter
+import com.lifeops.briefing.views.holdsTags
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -27,12 +30,8 @@ sealed class TaskView(val key: String, val title: String) {
 
     fun holds(task: SyncTask): Boolean = holds(task.tags, task.completed)
 
-    fun holds(tags: List<String>, completed: Boolean): Boolean = when (this) {
-        Inbox -> tags.isEmpty()
-        All -> true
-        Completed -> completed
-        is Named -> name in tags
-    }
+    fun holds(tags: List<String>, completed: Boolean): Boolean =
+        viewFilter.holdsTags(tags) && (completed || Status.DONE !in viewFilter.statuses)
 
     /** The tag a task added here gets when none is chosen. */
     val newTag: String? get() = (this as? Named)?.name
@@ -47,6 +46,15 @@ sealed class TaskView(val key: String, val title: String) {
         }
     }
 }
+
+/** The shared filter behind a list, so that it holds the same tasks wherever it is asked for. */
+val TaskView.viewFilter: TaskFilter
+    get() = when (this) {
+        TaskView.Inbox -> TaskFilter(untagged = true)
+        TaskView.All -> TaskFilter()
+        TaskView.Completed -> TaskFilter(statuses = setOf(Status.DONE))
+        is TaskView.Named -> TaskFilter(tags = setOf(name))
+    }
 
 fun tagNames(tasks: List<SyncTask>): List<String> = tasks.flatMap { it.tags }.distinct().sorted()
 

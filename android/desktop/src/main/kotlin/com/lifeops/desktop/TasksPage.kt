@@ -84,6 +84,10 @@ import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.scheduling.isLingering
 import com.lifeops.briefing.scheduling.label
 import com.lifeops.briefing.sync.SyncTask
+import com.lifeops.briefing.tasks.DefaultPartRules
+import com.lifeops.briefing.views.PartTaskViews
+import com.lifeops.briefing.views.SavedView
+import com.lifeops.briefing.views.offeredViews
 import com.lifeops.briefing.ui.PartsActions
 import com.lifeops.briefing.ui.PartsSection
 import androidx.compose.foundation.background
@@ -185,15 +189,19 @@ fun TasksPage(
     shortcuts: Shortcuts? = null,
     /** Where the form can put an event. */
     events: EventSink? = null,
+    /** The views the user saved, offered beside the built-in ones. */
+    saved: List<SavedView> = emptyList(),
 ) {
     var adding by remember { mutableStateOf(false) }
+    // The built-in or saved view shown instead of the list, by id.
+    var chosenView by remember(view) { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf(open) }
     /** The task a new one is being added after. */
     var after by remember { mutableStateOf<String?>(null) }
     var showUpcoming by remember { mutableStateOf(false) }
     var showDone by remember { mutableStateOf(false) }
-    var selecting by remember(view) { mutableStateOf(false) }
-    var picked by remember(view) { mutableStateOf(emptySet<String>()) }
+    var selecting by remember(view, chosenView) { mutableStateOf(false) }
+    var picked by remember(view, chosenView) { mutableStateOf(emptySet<String>()) }
     // A drag waiting for the answer about the due date.
     var crossing by remember { mutableStateOf<Crossing?>(null) }
     var putBack by remember { mutableStateOf(0) }
@@ -225,7 +233,7 @@ fun TasksPage(
     }
     // The rows as they are on screen, which a Shift click picks a run of.
     val order = remember { mutableListOf<String>() }
-    var anchor by remember(view) { mutableStateOf<String?>(null) }
+    var anchor by remember(view, chosenView) { mutableStateOf<String?>(null) }
     val zone = ZoneId.systemDefault()
     // A task being deleted is gone from the page while Undo is offered.
     val tasks = all.filter { it.id !in deletion.hidden }
@@ -272,7 +280,7 @@ fun TasksPage(
                 tone = dueTone(task.completed, task.deadlineEpochMillis, now.toEpochMilli(), fit, hours.sets.bufferDays),
                 duration = durationWords(task.remainingDurationMillis).takeIf { !task.completed },
                 rest = listOfNotNull(
-                    task.tags.filter { it != (view as? TaskView.Named)?.name }
+                    task.tags.filter { chosenView != null || it != (view as? TaskView.Named)?.name }
                         .joinToString(" ") { "#$it" }.takeIf { it.isNotEmpty() },
                     opens?.let { "Later: opens " + shortStamp(Instant.ofEpochMilli(it), zone) },
                     waiting[task.id]?.takeIf { later }
@@ -307,7 +315,13 @@ fun TasksPage(
         val move = crossing(listed, drop, System.currentTimeMillis())
         if (move.due == null) move.apply(commands, move.changes) else crossing = move
     }
-    val onPage = listed.filter(::here) + upcomingHere + finished.takeIf { showDone || allDone }.orEmpty()
+    val offered = offeredViews(saved)
+    val custom = offered.find { it.id == chosenView }
+    // The view's own groups and order, the same here as on the phone and in MCP.
+    val groups = custom?.let { PartTaskViews(DefaultPartRules, hours.sets.prefer).apply(it, tasks, now, zone) }
+    val inCustom = groups?.flatMap { it.tasks }?.distinctBy { it.id }
+    val onPage = inCustom ?: (listed.filter(::here) + upcomingHere + finished.takeIf { showDone || allDone }.orEmpty())
+    val anyHere = inCustom?.isNotEmpty() ?: tasks.any(::here)
     // Tasks gone since they were picked are not counted.
     val chosen = picked.intersect(tasks.mapTo(HashSet()) { it.id })
     fun bulk(action: Bulk) {
@@ -338,8 +352,8 @@ fun TasksPage(
         }
     }
     order.clear()
-    (listed.filter(::here) + upcomingHere.takeIf { showUpcoming }.orEmpty() +
-        finished.takeIf { showDone || allDone }.orEmpty()).forEach { order += it.id }
+    (inCustom ?: (listed.filter(::here) + upcomingHere.takeIf { showUpcoming }.orEmpty() +
+        finished.takeIf { showDone || allDone }.orEmpty())).forEach { order += it.id }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
         if (selecting) SelectionBar(chosen.size, tagNames, commands != null,
@@ -350,31 +364,43 @@ fun TasksPage(
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item("summary") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(view.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    Text(custom?.name ?: view.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                     if (sweepTasks(tasks, verdicts, now).isNotEmpty()) TextButton(onClick = { sweeping = true }) { Text("Sweep") }
-                    if (!selecting && tasks.any(::here)) TextButton(onClick = { selecting = true }) { Text("Select") }
+                    if (!selecting && anyHere) TextButton(onClick = { selecting = true }) { Text("Select") }
                 }
+                ViewChips(offered, custom?.id) { chosenView = it }
                 RiskBanner(Planned(tasks, hours, now, zone, busy), verdicts, null, onWay = ::choose) { commands?.setCompleted(it, true) }
-                if (tasks.none(::here)) Text(if (tasks.isEmpty()) "No tasks yet." else "Nothing here.")
-                if (propose != null) ProposeOrder(listed, ask = propose, decide = { offered, accepted ->
+                if (if (custom == null) tasks.none(::here) else !anyHere) Text(if (tasks.isEmpty()) "No tasks yet." else "Nothing here.")
+                if (custom == null && propose != null) ProposeOrder(listed, ask = propose, decide = { offered, accepted ->
                     if (accepted) offered.changes.forEach { (id, edit) -> commands?.change(id, edit) }
                     commands?.remember(offered.choices(accepted))
                 })
             } }
-            movableRows(movable, heading = { heading ->
-                Column {
-                    Text(heading.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
-                    HorizontalDivider()
-                }
-            }) { id, handle -> listed.find { it.id == id }?.let { row(it, handle = handle) } }
-            if (upcomingHere.isNotEmpty()) item("upcoming") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { showUpcoming = !showUpcoming }) { Text("Upcoming (${upcomingHere.size})") }
-                if (showUpcoming) upcomingHere.forEach { row(it, later = true) }
-            } }
-            if (finished.isNotEmpty()) item("completed") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (!allDone) TextButton(onClick = { showDone = !showDone }) { Text("Completed (${finished.size})") }
-                if (showDone || allDone) finished.forEach { row(it) }
-            } }
+            if (custom == null) {
+                movableRows(movable, heading = { heading ->
+                    Column {
+                        Text(heading.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+                        HorizontalDivider()
+                    }
+                }) { id, handle -> listed.find { it.id == id }?.let { row(it, handle = handle) } }
+                if (upcomingHere.isNotEmpty()) item("upcoming") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { showUpcoming = !showUpcoming }) { Text("Upcoming (${upcomingHere.size})") }
+                    if (showUpcoming) upcomingHere.forEach { row(it, later = true) }
+                } }
+                if (finished.isNotEmpty()) item("completed") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (!allDone) TextButton(onClick = { showDone = !showDone }) { Text("Completed (${finished.size})") }
+                    if (showDone || allDone) finished.forEach { row(it) }
+                } }
+            } else groups.orEmpty().forEachIndexed { index, group ->
+                // Not movable: the view says the order. Keyed by place, as two wholes can share a title.
+                item("view:$index") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (group.title.isNotEmpty()) {
+                        Text(group.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+                        HorizontalDivider()
+                    }
+                    group.tasks.forEach { row(it, later = !it.completed && !it.isAvailable(now.toEpochMilli(), waiting)) }
+                } }
+            }
         }
         }
         FloatingActionButton(onClick = { adding = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
@@ -418,6 +444,18 @@ fun TasksPage(
             onChange = { move.apply(commands, move.withDue(zone)); crossing = null },
             onKeep = { move.apply(commands, move.changes); crossing = null },
             onCancel = { crossing = null; putBack++ })
+    }
+}
+
+/** The built-in and saved views; pressing the chosen one goes back to the list. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ViewChips(views: List<SavedView>, chosen: String?, onChoose: (String?) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        views.forEach { view ->
+            FilterChip(selected = view.id == chosen, onClick = { onChoose(view.id.takeIf { it != chosen }) },
+                label = { Text(view.name) })
+        }
     }
 }
 

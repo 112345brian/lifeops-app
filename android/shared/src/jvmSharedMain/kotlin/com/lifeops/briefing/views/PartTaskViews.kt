@@ -83,7 +83,7 @@ class PartTaskViews(private val rules: PartRules, private val prefer: Prefer = P
         val words = filter.text.replace("\u0000", "")
         // The cheap conditions first: parts and status are asked of the rules.
         return { task ->
-            (filter.tags.isEmpty() || task.tags.any { it in filter.tags }) &&
+            filter.holdsTags(task.tags) &&
                 (filter.priorities.isEmpty() || listGroup(task.priority) in filter.priorities) &&
                 asked(filter.hasDue) { task.deadlineEpochMillis != null } &&
                 asked(filter.noOwnWork) { task.noOwnWork } &&

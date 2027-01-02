@@ -27,7 +27,13 @@ data class TaskFilter(
     val partOf: String? = null,
     /** Words in the title. */
     val text: String = "",
+    /** Only tasks with no tag. */
+    val untagged: Boolean = false,
 )
+
+/** What the filter asks of the tags alone. */
+fun TaskFilter.holdsTags(held: List<String>): Boolean =
+    (tags.isEmpty() || held.any { it in tags }) && (!untagged || held.isEmpty())
 
 enum class GroupBy { NONE, STATUS, TAG, PRIORITY, DUE_DAY, WHOLE }
 
