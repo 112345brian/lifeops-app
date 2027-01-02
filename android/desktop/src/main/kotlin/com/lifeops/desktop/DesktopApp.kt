@@ -1,6 +1,10 @@
 package com.lifeops.desktop
 
 import com.lifeops.briefing.ui.ScreenTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.border
 import com.lifeops.briefing.ui.PartsAsk
 import com.lifeops.briefing.ui.PartsAskDialog
 import androidx.compose.runtime.rememberUpdatedState
@@ -361,7 +365,9 @@ fun DesktopApp(
                                 Instant.ofEpochMilli(nowEpochMillis), onOpenTask = { opened = it; onPage(Page.TASKS) },
                                 busy = state.snapshot?.busyTime().orEmpty())
                         }
-                        Page.ROUTINES -> phone?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit, onMoveDone, onRoutineDef, keys) } ?: NothingYet()
+                        Page.ROUTINES -> phone?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit, onMoveDone, onRoutineDef, keys) }
+                            // Settings opens on Connections, where the phone is added.
+                            ?: NoRoutines { openHours = null; showLimit = null; onPage(Page.SETTINGS) }
                         Page.BRIEFING -> DailyBriefingPage(config, shared, phone)
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours,
                             routines = state.snapshot?.routines.orEmpty().map { it.title to it.window },
@@ -421,12 +427,12 @@ private val SIDEBAR = 240.dp
 private val NARROW = 900.dp
 
 /** The pages listed after the task views. */
-private val MORE_PAGES = listOf(Page.REPORTS)
+private val MORE_PAGES = listOf(Page.ROUTINES, Page.REPORTS)
 
 /** A pinned task in the sidebar, with "done/all" of what it waits for when it waits for anything. */
 private data class PinRow(val id: String, val title: String, val progress: String?)
 
-/** Task views, pins and tags among the other pages. Collapsed, the pages and pins as icons. */
+/** Task views, pins and tags among the other pages. Collapsed: page icons, pins' initials and tags' dots. */
 @Composable
 private fun Sidebar(
     page: Page, view: TaskView, collapsed: Boolean, onEditTags: () -> Unit, onCollapse: () -> Unit,
@@ -451,7 +457,7 @@ private fun Sidebar(
             // The icons scroll; Settings stays put under them.
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                (listOf(Page.TODAY, Page.BRIEFING, Page.TASKS, Page.CALENDAR) + MORE_PAGES + Page.ROUTINES)
+                (listOf(Page.TODAY, Page.BRIEFING, Page.TASKS, Page.CALENDAR) + MORE_PAGES)
                     .filter { it.shown }
                     .forEach { destination ->
                         PageIcon(destination, page == destination) {
@@ -459,8 +465,25 @@ private fun Sidebar(
                             if (destination == Page.TASKS) onView(view) else onPage(destination)
                         }
                     }
+                @Composable
+                fun line() = HorizontalDivider(Modifier.width(24.dp).padding(vertical = 8.dp), color = Signboard.BoardLine)
+                if (pinned.isNotEmpty()) line()
                 pinned.forEach { pin ->
-                    TipIcon(pin.title, Page.GOAL.icon, page == Page.GOAL && goal == pin.id) { onGoal(pin.id) }
+                    TipButton(pin.title, { onGoal(pin.id) }) {
+                        Text(initials(pin.title), Modifier.clearAndSetSemantics { contentDescription = pin.title },
+                            color = if (page == Page.GOAL && goal == pin.id) Signboard.Yellow else Signboard.BoardMuted,
+                            fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+                if (tags.isNotEmpty()) line()
+                tags.forEach { tag ->
+                    val of = TaskView.Named(tag.name)
+                    TipButton(tag.name, { onView(of) }) {
+                        // The page on show is ringed, the dot keeping its own colour.
+                        val ring = if (page == Page.TASKS && view == of) Signboard.Yellow else Color.Transparent
+                        Box(Modifier.size(20.dp).border(2.dp, ring, CircleShape).padding(5.dp)
+                            .background(Color(tag.argb), CircleShape).semantics { contentDescription = tag.name })
+                    }
                 }
             }
             PageIcon(Page.SETTINGS, page == Page.SETTINGS) { onPage(Page.SETTINGS) }
@@ -503,8 +526,6 @@ private fun Sidebar(
         if (tags.isNotEmpty()) heading("Tags")
         tags.forEach { show(TaskView.Named(it.name), it.argb) }
         SidebarRow("Edit tags", false, onClick = onEditTags)
-        HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Signboard.BoardLine)
-        to(Page.ROUTINES)
         }
         // Says there is more below in a short window; the default thumb is lost on the dark board.
         VerticalScrollbar(
@@ -525,21 +546,34 @@ private fun Sidebar(
 /** A page in the collapsed sidebar, named on hover. */
 @Composable
 private fun PageIcon(destination: Page, selected: Boolean, onClick: () -> Unit) =
-    TipIcon(destination.label, destination.icon, selected, onClick)
+    TipButton(destination.label, onClick) {
+        Icon(destination.icon, contentDescription = destination.label,
+            tint = if (selected) Signboard.Yellow else Signboard.BoardMuted)
+    }
 
+/** An icon-sized button named on hover; [content] carries the same name for screen readers. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TipIcon(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
+private fun TipButton(label: String, onClick: () -> Unit, content: @Composable () -> Unit) {
     TooltipArea(tooltip = {
         Surface(shape = MaterialTheme.shapes.small, shadowElevation = 4.dp) {
             Text(label, Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 style = MaterialTheme.typography.bodySmall)
         }
     }) {
-        IconButton(onClick = onClick) {
-            Icon(icon, contentDescription = label,
-                tint = if (selected) Signboard.Yellow else Signboard.BoardMuted)
-        }
+        IconButton(onClick = onClick, content = content)
+    }
+}
+
+/** Two letters for a title: the first of its first two words, or a lone word's first two. */
+internal fun initials(title: String): String {
+    val words = title.split(Regex("\\s+")).map { word -> word.dropWhile { !it.isLetterOrDigit() } }.filter { it.isNotEmpty() }
+    return when {
+        words.size > 1 -> "${words[0][0]}${words[1][0]}".uppercase()
+        words.size == 1 -> words[0].take(2).uppercase()
+        // Only symbols, perhaps an emoji: its first character, kept whole.
+        title.isBlank() -> "?"
+        else -> title.trim().let { it.substring(0, it.offsetByCodePoints(0, 1)) }
     }
 }
 
@@ -601,8 +635,12 @@ private fun SyncLine(
 }
 
 @Composable
-private fun NothingYet() {
-    Text("Not synced yet")
+private fun NoRoutines(onConnect: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(Page.ROUTINES.label, style = MaterialTheme.typography.titleLarge)
+        Text("No phone data yet")
+        Button(onClick = onConnect) { Text("Connect phone") }
+    }
 }
 
 @Composable
@@ -857,12 +895,13 @@ private fun RoutinesPage(
         isoLocalDateTime(snapshot.exportedAtEpochMillis).take(10) == now.toLocalDate().toString()
     }.orEmpty()
     LazyColumn {
-        if (onDefine != null) item("add") {
-            Row(Modifier.fillMaxWidth()) {
-                Spacer(Modifier.weight(1f))
-                Button(onClick = { form = null to null }) { Text("New routine") }
+        item("title") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(Page.ROUTINES.label, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                if (onDefine != null) Button(onClick = { form = null to null }) { Text("New routine") }
             }
         }
+        if (snapshot.routines.isEmpty()) item("none") { Text("No routines") }
         items(snapshot.openRoutines(now, hours).sortedByDescending { rules[it.id]?.priority ?: 0 }, key = { it.id }) { routine ->
             val rule = rules[routine.id]
             val day = snapshot.routineDay(routine, now, hours)
