@@ -2,6 +2,9 @@
 
 Status: drafts for the owner's review. Nothing here is approved or built.
 
+**Read `07-attributes.md` first.** The owner since chose one object, the task, with
+attributes. It replaces the separate project types described below.
+
 Trello/Jira/GitHub Projects depth for one person: Projects with Stages,
 Milestones, Subtasks, Saved views, and Kanban, Table and Timeline views. A task
 in a project stays an ordinary task, scheduled and shown in widgets as now.
