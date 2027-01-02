@@ -106,13 +106,22 @@ class TodayGestureTest {
     }, check = 374f)
 
     private val reasons = BriefingState.empty().copy(
-        reasons = listOf(AttentionReason("gym", "watch", "Gym is behind", "Go today.", null)),
+        reasons = listOf(AttentionReason("coursework", "watch", "Essay", "Due today", null)),
     )
 
     @Test
     fun `a reason on the sign is ticked, opened and swiped both ways`() = rowDoesAll({ said ->
         TodaySummary(reasons, NextTasksState.empty(), reasonActions = { actions(said) })
     }, check = 360f)
+
+    @Test
+    fun `being behind at the gym is not ticked off like a task`() {
+        val behind = BriefingState.empty().copy(reasons = listOf(AttentionReason("gym", "watch", "Gym behind", "Go next chance", null)))
+        val content: @Composable (MutableList<String>) -> Unit = { said ->
+            TodaySummary(behind, NextTasksState.empty(), reasonActions = { actions(said) })
+        }
+        assertEquals(null, find(content, "done") { tap(360f, it) })
+    }
 
     @Test
     fun `the gym card is ticked and opened`() {

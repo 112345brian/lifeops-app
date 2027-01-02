@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.ui.detail
 import com.lifeops.briefing.data.AttentionReason
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.NextTasksState
@@ -34,6 +35,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TodayLogicTest {
+    @Test
+    fun `a reason says a fact under its title, never advice`() {
+        fun line(words: String) = AttentionReason("gym", "watch", "Gym behind", words).detail()
+        assertEquals(null, line("Go next chance"))
+        assertEquals("Due today", line("Due today"))
+    }
+
     private val zone = ZoneId.of("UTC")
     private val now = LocalDateTime.parse("2026-12-27T12:00:00")
 

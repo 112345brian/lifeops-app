@@ -18,6 +18,7 @@ class MoneyWatchTest {
     }
     private val on = WatcherConfig(enabled = true, judge = true)
     private val hour = 3_600_000L
+    private val minute = 60_000L
     private var at = 1_000_000_000L
     private var reads = 0
     private var sends = 0
@@ -28,8 +29,10 @@ class MoneyWatchTest {
         "text", """{"categories":[{"categories":[{"category_name":"Fun","available":"$available"}]}]}""",
     ).toString()
 
+    private var held: String? = null
+
     private val watch by lazy {
-        MoneyWatch(folder.root, { reads++; answer }, { sends++; if (online) null else "offline" }, { at }, cipher)
+        MoneyWatch(folder.root, { reads++; answer }, { sends++; if (online) null else "offline" }, { at }, cipher) { held }
     }
 
     private fun dollars() = moneyReport(folder.root, cipher)?.reading?.categories
@@ -74,12 +77,54 @@ class MoneyWatchTest {
         answer = """{"status":"failed","reason":"Claude did not answer."}"""
         assertEquals("Money: Claude did not answer.", watch.tick(on))
         assertEquals(first, moneyReport(folder.root, cipher))
-        at += hour - 1
+        // A first failure is often a passing one: looked at again soon, then hourly.
+        at += 5 * minute - 1
         watch.tick(on)
         assertEquals(2, reads)
         at += 1
         watch.tick(on)
         assertEquals(3, reads)
+        at += hour - 1
+        watch.tick(on)
+        assertEquals(3, reads)
+        at += 1
+        watch.tick(on)
+        assertEquals(4, reads)
+    }
+
+    @Test
+    fun aReadThatWorksStartsTheShortRetryAgain() {
+        answer = """{"status":"failed"}"""
+        watch.tick(on)
+        at += 5 * minute
+        watch.tick(on)
+        at += hour
+        answer = ok("$1.00")
+        watch.tick(on)
+        at += 4 * hour
+        answer = """{"status":"failed"}"""
+        watch.tick(on)
+        at += 5 * minute
+        watch.tick(on)
+        assertEquals(5, reads)
+    }
+
+    @Test
+    fun figuresThatAreNotSentAreSaidOnceForEachRead() {
+        held = "not sent"
+        assertEquals("Money: not sent", watch.tick(on))
+        assertNull(watch.tick(on))
+        at += 4 * hour
+        assertEquals("Money: not sent", watch.tick(on))
+    }
+
+    @Test
+    fun aScriptThatCannotRunSaysWhy() {
+        val missing = readMoneyByScript(folder.root.resolve("Read-Money.ps1"), folder.root)
+        assertEquals("Read-Money.ps1 is missing", JSONObject(missing).getString("reason"))
+        val script = folder.newFile("Read-Money.ps1")
+        val noShell = readMoneyByScript(script, folder.root, shell = "no-such-shell")
+        assertEquals("PowerShell could not be started", JSONObject(noShell).getString("reason"))
     }
 
     @Test

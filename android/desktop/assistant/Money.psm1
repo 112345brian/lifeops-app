@@ -54,10 +54,20 @@ function New-MoneyArguments([string]$SettingsFile, [string]$Model) {
 # The connector connects in the background, so a short run has to wait for it.
 function Get-MoneyEnvironment { @{ MCP_CONNECTION_NONBLOCKING = 'false'; ENABLE_TOOL_SEARCH = 'false' } }
 
+# One line that is safe to log: no address, key or amount.
+function Protect-MoneyDetail([string]$Text) {
+    $line = "$(@($Text -split "`n" | Where-Object { $_.Trim() }) | Select-Object -First 1)".Trim()
+    $line = $line -replace '\S+@\S+\.\w+', '<address>' -replace '[A-Za-z0-9_\-]{24,}', '<id>' `
+        -replace '\$\s?-?[\d,.]+|-?\d[\d,]*\.\d+|\d{1,3}(,\d{3})+|\d{4,}', '#'
+    if ($line.Length -gt 200) { $line.Substring(0, 200) } else { $line }
+}
+
 # @{ status = 'ok'; text } with the tool's own result, 'unavailable' when this
-# computer has no signed-in YNAB connector, or 'failed' when it could not be read now.
-function ConvertFrom-MoneyOutput([string]$Output) {
+# computer has no signed-in YNAB connector, or 'failed' when it could not be read now,
+# with why. The model's reply and the tool's result are never part of a reason.
+function ConvertFrom-MoneyOutput([string]$Output, [string]$ErrorOutput = '', [int]$ExitCode = 0) {
     $server = $null; $started = $false; $call = $null; $text = $null
+    $answered = $false; $toolFailed = $false; $retry = $null; $end = $null
     foreach ($line in $Output -split "`n") {
         try { $event = $line | ConvertFrom-Json -AsHashtable } catch { continue }
         if ($event -isnot [Collections.IDictionary]) { continue }
@@ -65,10 +75,14 @@ function ConvertFrom-MoneyOutput([string]$Output) {
             $started = $true
             $server = $event['mcp_servers'] | Where-Object { $_['name'] -ceq $script:Server } | Select-Object -First 1
         }
+        if ($event['type'] -eq 'system' -and $event['subtype'] -eq 'api_retry') { $retry = $event }
+        if ($event['type'] -eq 'result') { $end = $event }
         foreach ($part in @($event['message']?['content'])) {
             if ($part -isnot [Collections.IDictionary]) { continue }
             if ($part['type'] -eq 'tool_use' -and $part['name'] -cin $script:MoneyTools) { $call = $part['id'] }
-            if ($part['type'] -eq 'tool_result' -and $call -and $part['tool_use_id'] -eq $call -and -not $part['is_error']) {
+            if ($part['type'] -eq 'tool_result' -and $call -and $part['tool_use_id'] -eq $call) {
+                $answered = $true
+                if ($part['is_error']) { $toolFailed = $true; continue }
                 $content = $part['content']
                 $text = if ($content -is [string]) { $content } else { -join @($content | ForEach-Object { $_['text'] }) }
             }
@@ -78,7 +92,19 @@ function ConvertFrom-MoneyOutput([string]$Output) {
     if ($started -and (-not $server -or $server['status'] -eq 'needs-auth')) {
         return @{ status = 'unavailable'; reason = 'Connect YNAB in Claude.' }
     }
-    @{ status = 'failed'; reason = 'Claude did not read YNAB.' }
+    # An error's result is Claude Code's own message, such as a usage limit.
+    $why = if ($end -and $end['is_error'] -and $end['result']) { Protect-MoneyDetail "$($end['result'])" }
+    elseif ($toolFailed) { 'the YNAB tool returned an error' }
+    elseif ($call -and -not $answered) { 'the YNAB call did not return' }
+    elseif ($retry) { Protect-MoneyDetail "retrying the API ($($retry['error']) $($retry['error_status']))" }
+    elseif (-not $started) {
+        Protect-MoneyDetail "Claude did not start (exit $ExitCode) $(@($ErrorOutput -split "`n")[0])"
+    }
+    elseif ($server -and $server['status'] -ne 'connected') { "the YNAB connector was $($server['status'])" }
+    elseif ($end -and $end['is_error']) { "$($end['subtype'])" }
+    elseif (-not $call) { 'Claude did not call the tool' }
+    else { 'the YNAB tool returned nothing' }
+    @{ status = 'failed'; reason = "Claude did not read YNAB: $why" }
 }
 
 function Invoke-Money {
@@ -100,8 +126,14 @@ function Invoke-Money {
     New-MoneySettings $ScriptDir | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $settings
     $run = Invoke-WithInput $Claude (New-MoneyArguments $settings $Model) `
         'Call list_current_month once, with no arguments. Then reply with only: done' $work $TimeoutSeconds (Get-MoneyEnvironment)
-    if (-not $run -or $run.timedOut) { return @{ status = 'failed'; reason = 'Claude did not answer.' } }
-    ConvertFrom-MoneyOutput $run.out
+    if (-not $run) { return @{ status = 'failed'; reason = 'Claude could not be started.' } }
+    $result = ConvertFrom-MoneyOutput $run.out $run.err $run.code
+    # A read that got the figures before it was stopped still counts.
+    if ($run.timedOut -and $result.status -ne 'ok') {
+        $why = "$($result['reason'])" -replace '^Claude did not read YNAB: ', ''
+        return @{ status = 'failed'; reason = "Claude did not answer in $TimeoutSeconds s: $why" }
+    }
+    $result
 }
 
 Export-ModuleMember -Function *-*

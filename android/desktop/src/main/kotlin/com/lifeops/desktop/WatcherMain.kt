@@ -569,6 +569,7 @@ fun main(args: Array<String>) {
         stateDir,
         read = { readMoneyByScript(script.resolveSibling("Read-Money.ps1"), stateDir) },
         publish = cloud::publishSuggestion,
+        held = cloud::moneyHeld,
     )
     var lastProblem: String? = null
     while (true) {

@@ -81,6 +81,15 @@ fun taskNotes(
     if (text.isEmpty()) null else task.id to TaskNote(text, short != null, flag)
 }.toMap()
 
+/** What attention reasons advise; the title already says what is wrong. */
+private val ADVICE = setOf("Go next chance", "Do or reschedule", "Start soon", "Pause spending", "Check upcoming costs", "Refresh")
+
+/** The line under a reason's title: a fact such as a time or a shortfall, never advice. */
+fun AttentionReason.detail(): String? = recommendedAction?.takeUnless { it in ADVICE }
+
+/** Whether a reason can be ticked off: being behind at the gym is a state, not a task. */
+fun AttentionReason.isTask(): Boolean = domain != "gym"
+
 private val DUE_TODAY_COUNT = Regex("""\d+ tasks due today""")
 
 /** What the sign has to say: [items], the one to act on first, and how much was left overdue too long to lead. */
