@@ -1,7 +1,9 @@
 package com.lifeops.briefing.board
 
 import com.lifeops.briefing.rules.JavaScriptRuntime
+import java.time.DayOfWeek
 import java.time.LocalDateTime
+import java.time.LocalTime
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -45,7 +47,11 @@ class BoardResolverNextTest {
 
     @Test
     fun fridayNightLastsPastMidnight() {
-        val board = ScheduleText.parse("fri 22-2\n  text out", "a")
+        val night = Condition.All(listOf(
+            Condition.Days(setOf(DayOfWeek.FRIDAY)),
+            Condition.Time(LocalTime.of(22, 0), LocalTime.of(2, 0)),
+        ))
+        val board = Board("a", "a", listOf(Scene("out", night)))
         fun shows(time: String) =
             runBlocking { resolver.resolve(board, Moment(at(time))).scenes.isNotEmpty() }
         // 2027-01-08 is a Friday.

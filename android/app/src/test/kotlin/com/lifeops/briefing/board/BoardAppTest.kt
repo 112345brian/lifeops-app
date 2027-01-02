@@ -200,7 +200,7 @@ class BoardAppTest {
         assertTrue(nodes(screen).count { it.text() == "Add a condition" } >= exampleBoard().scenes.size)
         // Each kind of block, added to the first scene.
         BlockKind.entries.forEach { kind -> press(screen, { it == kind.label }) }
-        for (dialog in listOf("Places", "Travel times from", "Edit as text", "Edit as JSON")) {
+        for (dialog in listOf("Places", "Travel times from", "Edit as JSON")) {
             press(screen, { it.startsWith(dialog) })
             val window = ShadowDialog.getLatestDialog().window!!
             press(window.decorView, { it == "Cancel" || it == "Done" })

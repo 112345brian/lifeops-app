@@ -31,7 +31,8 @@ fun newsValues(ops: Collection<TaskOp>): Map<String, HourValue> {
  * which can hold a subscriber's token.
  */
 internal fun withoutPrivateOps(ops: Collection<TaskOp>): List<TaskOp> = ops.filter { op ->
-    op.id != MONEY_OPS_ID && !(op.id == NEWS_ID && op.set.orEmpty().any { (key, value) ->
+    // widgets.yaml can hold feed addresses too, so all of it stays.
+    op.id != MONEY_OPS_ID && op.id != BOARDS_ID && !(op.id == NEWS_ID && op.set.orEmpty().any { (key, value) ->
         key.startsWith(NEWS_KEY + "feed:") || "added:" in key || "added:" in value.toString()
     })
 }

@@ -58,7 +58,7 @@ private fun Section(title: String) {
 /** The pages of the Settings list; the phone's, less what this computer has nothing of. */
 private enum class Pane(val title: String) {
     CONNECTIONS("Connections"), CALENDARS("Calendars"), EVENTS("Events and tasks"), HOURS("Scheduling hours"),
-    APPEARANCE("Appearance"), ADVANCED("Advanced"), IMPORT("Import and export")
+    APPEARANCE("Appearance"), WIDGETS("Phone widgets"), ADVANCED("Advanced"), IMPORT("Import and export")
 }
 
 /** The phone's Settings, for what this computer holds. */
@@ -119,6 +119,7 @@ internal fun SettingsPage(
                         }
                     }
                     Pane.IMPORT -> ImportExportPane(shared.tasks)
+                    Pane.WIDGETS -> WidgetsPane(isEncryptedSyncKey(syncKey))
                     Pane.ADVANCED -> OutlinedButton(onClick = { docs = true }) { Text("Script docs") }
                     Pane.EVENTS -> TasteSettings(shared.stored, onHours)
                     Pane.HOURS -> HoursScreen(

@@ -34,60 +34,33 @@ The editor covers flat conditions; deeper nesting is written with "Edit as JSON"
 ]}
 ```
 
-## Writing it as text
+## Writing it on the computer
 
-"Edit as text" shows the whole board in this form, and takes it back:
+In the desktop app, Settings > Phone widgets > Edit file opens `widgets.yaml` (in
+`%APPDATA%\LifeOps\tasks`). It holds a list of boards with the keys of the JSON above:
 
-```
-name: My day
-
-"Morning" weekdays 5am-11am
-  weather
-  calendar 12h
-  tasks today 3
-
-"Going home" weekdays 17:00-19:00
-  commute Home
-  weather
-
-"The rest of the day" otherwise
-  calendar
-  tasks
+```yaml
+boards:
+  - name: My day
+    scenes:
+      - name: Morning
+        when: {type: time, from: "05:00", to: "11:00"}
+        blocks:
+          - {type: weather}
+          - {type: calendar, hours: 12}
+      - name: The rest
+        blocks:
+          - {type: tasks}
 ```
 
-A line that is not indented says **when**; the indented lines under it say **what**, top to
-bottom. The first scene that matches shows, so put the narrow times first, or add the line
-`show: every match`.
+- It is sent at the next sync, and only with an encrypted sync key.
+- A file with a mistake, including a key nothing reads, is not sent; the settings page says what
+  is wrong and the phone keeps what it had.
+- While the file has boards, the phone shows them and does not edit them. Empty the file to go
+  back to the boards made on the phone.
+- Places and travel-time keys are still set on the phone.
 
-When: a quoted name (optional), then `off` (optional), then any of these. Hours, days and dates
-must all hold; several stretches of hours mean any one of them.
-
-| Write | Meaning |
-|---|---|
-| `5-11`, `17:00-19:30`, `5pm-7pm` | from the first up to the second; may cross midnight |
-| `9-12 13-17` | either stretch |
-| `except fri`, `except 2027-01-18` | not then |
-| `weekdays`, `weekends`, `daily`, `mon,wed`, `fri-mon` | days |
-| `2027-01-04`, `2027-01-04..2027-01-08` | dates |
-| `always`, `otherwise`, `else` | no condition (`otherwise` is refused with `show: every match`) |
-| `if {...}` (last on the line) | any other condition, as the JSON above |
-
-Hours that cross midnight keep the day they began on: `fri 22-2` is Friday 22:00 to Saturday 02:00.
-
-| What | Options |
-|---|---|
-| `weather` | |
-| `commute Home`, `commute Work to Home by transit 25min` | `by car`, `transit`, `bike` or `walk` |
-| `calendar 12h 3` | hours ahead, and how many |
-| `tasks today 3 matching lab` | `overdue`, `today` or `open`; how many; title text |
-| `habits due 5 matching gym` | `due` or `all`; how many; title text |
-| `news 3 https://example.com/feed` | how many, then one or more feeds |
-| `text It is {time}` | |
-| `server bus` | the card your server pushed; no key shows every card |
-| `{...}` | any block as JSON, for scripts and `showIf` |
-
-End a block with `as "Heading"` to change its heading. A line starting with `#` is a comment,
-and applying the text drops comments.
+Hours that cross midnight keep the day they began on: Friday with 22:00 to 02:00 is Friday night.
 
 ## The "Next" card
 

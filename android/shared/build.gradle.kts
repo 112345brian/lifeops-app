@@ -53,6 +53,8 @@ kotlin {
         // Runs the user's routine and hours scripts, all JavaScript.
         jvmSharedMain.dependencies {
             implementation("io.github.dokar3:quickjs-kt:1.1.4")
+            // Reads the computer's widgets.yaml.
+            implementation("org.snakeyaml:snakeyaml-engine:2.9")
         }
         // Encrypts what is synced (SyncCrypto.kt). Android stays on the version
         // security-crypto already brings, which holds the stored tokens.

@@ -21,8 +21,32 @@ object BoardStore {
     private fun prefs(context: Context) = context.getSharedPreferences("lifeops_boards", Context.MODE_PRIVATE)
     private fun private(context: Context) = context.getSharedPreferences("lifeops_board_private", Context.MODE_PRIVATE)
 
-    /** The saved boards, or the example one while none was saved. A damaged entry is skipped, not erased. */
-    fun boards(context: Context): List<Board> {
+    private fun synced(context: Context): List<Board> = prefs(context).getString("synced_yaml", null)
+        ?.let { runCatching { readBoards(it) }.getOrNull() }.orEmpty()
+
+    /** Whether the boards are the computer's, and so not edited here. */
+    fun isSynced(context: Context): Boolean = synced(context).isNotEmpty()
+
+    /**
+     * The computer's widgets.yaml, made at [at]; blank when it has none any more. True when it
+     * was taken. The phone's own boards are kept for then.
+     */
+    fun takeSynced(context: Context, yaml: String, at: Long): Boolean {
+        if (at <= prefs(context).getLong("synced_at", 0)) return false
+        // From a newer version of the app, perhaps: the last good one stays.
+        if (yaml.isNotEmpty() && runCatching { readBoards(yaml) }.isFailure) return false
+        prefs(context).edit().putString("synced_yaml", yaml).putLong("synced_at", at).commit()
+        changed()
+        return true
+    }
+
+    /**
+     * The computer's boards if it sends any, else the ones saved here, or the example one while
+     * there are none. A damaged entry is skipped, not erased.
+     */
+    fun boards(context: Context): List<Board> = synced(context).ifEmpty { local(context) }
+
+    private fun local(context: Context): List<Board> {
         val saved = prefs(context).getString("boards", null) ?: return listOf(exampleBoard())
         val boards = try {
             JSONArray(saved).let { a ->

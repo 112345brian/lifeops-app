@@ -95,7 +95,7 @@ class BoardEditorActivity : ComponentActivity() {
     }
 }
 
-private enum class Sheet { NONE, PLACES, TRAVEL, TEXT, JSON, LEAVE, DELETE }
+private enum class Sheet { NONE, PLACES, TRAVEL, JSON, LEAVE, DELETE }
 
 @Composable
 internal fun BoardEditor(widget: Int?, close: () -> Unit, savedForWidget: () -> Unit) {
@@ -145,6 +145,24 @@ internal fun BoardEditor(widget: Int?, close: () -> Unit, savedForWidget: () -> 
     Column(Modifier.statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())
         .padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Scheduled widget", style = MaterialTheme.typography.headlineSmall)
+        if (BoardStore.isSynced(context)) {
+            Text("This schedule comes from widgets.yaml on your computer. Change it there.")
+            Pick("Showing", draft.id, boards.map { it.id }, { id -> boards.find { it.id == id }?.name ?: draft.name }) { id ->
+                boards.find { it.id == id }?.let(::open)
+            }
+            Preview(draft, places)
+            TextButton(onClick = { sheet = Sheet.PLACES }) { Text("Places (${places.size})") }
+            TextButton(onClick = { sheet = Sheet.TRAVEL }) {
+                Text("Travel times from: ${BoardStore.commuteSource(context).label}")
+            }
+            if (widget != null) {
+                Button(onClick = { BoardStore.assign(context, widget, draft.id); savedForWidget() }) {
+                    Text("Use for this widget")
+                }
+            }
+            TextButton(onClick = close) { Text("Close") }
+            return@Column
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Pick("Editing", draft.id, (boards.map { it.id } + draft.id).distinct(),
                 { id -> if (id == draft.id) draft.name else boards.first { it.id == id }.name }) { id ->
@@ -183,7 +201,6 @@ internal fun BoardEditor(widget: Int?, close: () -> Unit, savedForWidget: () -> 
         TextButton(onClick = { sheet = Sheet.TRAVEL }) {
             Text("Travel times from: ${BoardStore.commuteSource(context).label}")
         }
-        TextButton(onClick = { sheet = Sheet.TEXT }) { Text("Edit as text") }
         TextButton(onClick = { sheet = Sheet.JSON }) { Text("Edit as JSON") }
         if (boards.any { it.id == draft.id } && boards.size > 1) {
             TextButton(onClick = { sheet = Sheet.DELETE }) { Text("Delete this board") }
@@ -200,8 +217,6 @@ internal fun BoardEditor(widget: Int?, close: () -> Unit, savedForWidget: () -> 
         Sheet.NONE -> Unit
         Sheet.PLACES -> PlacesDialog(places, done)
         Sheet.TRAVEL -> TravelDialog(done)
-        Sheet.TEXT -> SourceDialog("Board as text", ScheduleText.format(draft),
-            { ScheduleText.parse(it, draft.id, draft.name) }, done) { edit(it); generation++ }
         // The id stays, so the widgets showing this board keep showing it.
         Sheet.JSON -> SourceDialog("Board as JSON", draft.toJson().toString(2),
             { Board.fromJson(it).copy(id = draft.id) }, done) { edit(it); generation++ }
