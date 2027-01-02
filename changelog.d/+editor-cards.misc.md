@@ -1,0 +1,1 @@
+The task and event editor is laid out as separate cards, with Add or Save at the top, a large title, and blue tappable values. A saved task shows every setting, including progress, what it waits for, a colour, and notes with formatting buttons. Buffers can be cleared with one tap, and deadlines from inside the calendar.

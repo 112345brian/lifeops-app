@@ -136,6 +136,9 @@ class TaskEditorStateTest {
     private fun FormHost.has(label: String) =
         nodes(this).any { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true }
 
+    private fun FormHost.described(label: String) =
+        nodes(this).any { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true }
+
     /** Focus and opening come from Compose's shared dispatcher, which one [idle] does not always drain. */
     private fun await(done: () -> Boolean) {
         var tries = 0
@@ -149,29 +152,31 @@ class TaskEditorStateTest {
         idle()
         await { host.field().config.getOrNull(SemanticsProperties.Focused) == true }
         assertEquals("the name has focus", true, host.field().config.getOrNull(SemanticsProperties.Focused))
-        for (shown in listOf("Task name", "I need", "during", "Due by", "Priority", "Add")) {
+        for (shown in listOf("I need", "during", "Due by", "Normal priority", "Auto-schedule", "Tags", "Colour", "Add")) {
             assertTrue(shown, host.has(shown))
         }
-        val folded = listOf("Repeat", "Splittable", "Buffer before", "Location", "Waits for", "Notes", "Colour", "Kind")
+        assertTrue(host.described("Task name"))
+        assertTrue(host.described("Notes"))
+        val folded = listOf("Repeat", "Splittable", "Buffer before", "Can be started", "Waits for", "Kind")
         for (label in folded) assertTrue(label, !host.has(label))
-        // Each is waited for: a press before the last one is drawn would close it again.
-        for ((part, inside) in listOf("Notes" to "Notes", "Repeat" to "Repeat", "Waits for" to "Waits for",
-            "Location" to "Location", "More options" to "Splittable")) {
-            host.open(part)
-            await { host.has(inside) }
-        }
-        for (label in folded - listOf("Colour", "Kind")) assertTrue(label, host.has(label))
-        assertTrue(!host.has("Colour") && !host.has("Kind"))
+        assertTrue(!host.described("Location"))
+        host.press("More options")
+        await { host.has("Splittable") }
+        for (label in folded - "Kind") assertTrue(label, host.has(label))
+        assertTrue(host.described("Location"))
+        assertTrue(!host.has("Kind"))
     }
 
     @Test
-    fun `notes a task already has stay in view`() {
+    fun `a saved task shows everything without being asked`() {
         val task = OwnedTaskEntity("local:n", "Essay", 60_000L, earliestStartEpochMillis = 0, notes = "Draft")
         FormHost.content = { TaskEditor(task, busy = false, onBadInput = {}, onClose = {}) {} }
         val host = Robolectric.buildActivity(FormHost::class.java).setup().get()
         idle()
-        assertTrue(host.has("Notes"))
-        assertTrue(!host.has("Repeat"))
+        for (shown in listOf("Repeat", "Splittable", "Buffer before", "Can be started", "Waits for", "Colour")) {
+            assertTrue(shown, host.has(shown))
+        }
+        assertTrue(!host.has("More options"))
     }
 
     @Test

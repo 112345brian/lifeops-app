@@ -46,13 +46,9 @@ private val WHEEL_ROW = 40.dp
 private fun ownWords(spec: String) =
     TIME.replace(spec) { clockText(LocalTime.of(it.groupValues[1].toInt() % 24, it.groupValues[2].toInt() % 60)) }
 
-/**
- * A task's hours as a wheel: scroll or tap, and the middle row is what is picked.
- * A value the wheel does not offer (several sets, or typed hours) has a row of its
- * own, so opening the form changes nothing.
- */
-@Composable
-fun HourWheel(sets: HourSets, value: String, onPick: (String) -> Unit) {
+/** The hours one of which can be picked, and which is picked now. A value not offered (several sets,
+ * or typed hours) has a row of its own. */
+internal fun hourOptions(sets: HourSets, value: String): Pair<List<Pair<String, String>>, Int> {
     val picked = if (namesSets(value)) sets.picked(value) else emptyList()
     val plain = listOf("" to "Default") + sets.sets.map { sets.toggled("", it.id) to it.name } + (ANY_TIME to "Any time")
     val at = when {
@@ -61,9 +57,19 @@ fun HourWheel(sets: HourSets, value: String, onPick: (String) -> Unit) {
         value == ANY_TIME -> plain.lastIndex
         else -> -1
     }
+    if (at >= 0) return plain to at
     val own = if (picked.size > 1) picked.joinToString(", ") { it.name } else ownWords(value)
-    val options = if (at >= 0) plain else plain + (value to own)
-    val selected = if (at >= 0) at else options.lastIndex
+    return plain + (value to own) to plain.size
+}
+
+/**
+ * A task's hours as a wheel: scroll or tap, and the middle row is what is picked.
+ * A value the wheel does not offer (several sets, or typed hours) has a row of its
+ * own, so opening the form changes nothing.
+ */
+@Composable
+fun HourWheel(sets: HourSets, value: String, onPick: (String) -> Unit) {
+    val (options, selected) = hourOptions(sets, value)
 
     val state = rememberLazyListState(selected)
     val rowPx = with(LocalDensity.current) { WHEEL_ROW.toPx() }

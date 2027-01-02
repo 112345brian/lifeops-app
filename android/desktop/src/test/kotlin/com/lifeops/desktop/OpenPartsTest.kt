@@ -1,6 +1,7 @@
 package com.lifeops.desktop
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -102,7 +103,7 @@ class OpenPartsTest {
         setContent {
             MaterialTheme { TaskForm(null, emptyList(), HourSets(), emptyList(), {}, tasks = listOf(whole)) {} }
         }
-        onNode(hasSetTextAction() and hasText("Task name")).performTextInput("Pack +Move")
+        onNode(hasSetTextAction() and hasContentDescription("Task name")).performTextInput("Pack +Move")
         onNode(hasText("Move waits for this")).assertExists()
     }
 }
