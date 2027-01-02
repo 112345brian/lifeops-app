@@ -60,6 +60,10 @@ fun SectionBar(sections: List<FormSection>, open: OpenSections) {
                 onCheckedChange = { open.toggle(section.key) },
                 colors = IconButtonDefaults.filledIconToggleButtonColors(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // Both named: the default icon colour is the page's ink, which the light theme's primary is too.
+                    checkedContainerColor = MaterialTheme.colorScheme.primary,
+                    checkedContentColor = MaterialTheme.colorScheme.onPrimary,
                 ),
             ) { Icon(section.icon, contentDescription = section.label) }
         }

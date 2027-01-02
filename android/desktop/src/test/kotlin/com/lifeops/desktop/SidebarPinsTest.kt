@@ -14,7 +14,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.pins.pinTask
@@ -98,12 +97,12 @@ class SidebarPinsTest {
         // It waits for the van, so it is listed under Upcoming.
         compose.onNodeWithText("Upcoming (1)").performClick()
         compose.onAllNodes(hasText("Move house") and hasClickAction())[1].performClick()
-        compose.onNodeWithText("Unpin").performScrollTo().performClick()
+        compose.onNodeWithText("Unpin").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Pin").performScrollTo().performClick()
+        compose.onNodeWithText("Pin").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Unpin").assertExists()
-        compose.onNodeWithText("Open goal").performScrollTo().performClick()
+        compose.onNodeWithText("Open goal").performClick()
         compose.runOnIdle { assertEquals(Page.GOAL, page) }
     }
 

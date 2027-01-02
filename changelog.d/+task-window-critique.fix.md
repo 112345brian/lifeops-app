@@ -1,0 +1,1 @@
+Desktop task window: Pin and Open goal sit under the task's name instead of below the fold, and the phone-style drag handle is gone. On phone and desktop, a section button that is on shows its icon instead of a blank disc.
