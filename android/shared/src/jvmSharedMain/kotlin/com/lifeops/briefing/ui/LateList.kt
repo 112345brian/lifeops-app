@@ -44,8 +44,9 @@ private fun length(millis: Long): String {
 internal fun LateTriangle(count: Int, onClick: () -> Unit) {
     Row(
         Modifier.clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = "$count late" }
-            .defaultMinSize(minWidth = 30.dp, minHeight = 44.dp).padding(horizontal = 4.dp),
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
     ) {
         Canvas(Modifier.size(16.dp, 14.dp)) {
             drawPath(Path().apply {
