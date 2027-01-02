@@ -1,5 +1,12 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.data.NextTask
+import com.lifeops.briefing.scheduling.pickUpcoming
+import com.lifeops.briefing.scheduling.rankedTasks
+import com.lifeops.briefing.scheduling.stillOn
+import com.lifeops.briefing.scheduling.upcomingEvents
+import java.time.LocalDate
+import java.time.ZoneId
 import java.time.Instant
 import com.lifeops.briefing.news.openStory
 import com.lifeops.briefing.news.HeadlineStore
@@ -64,10 +71,19 @@ internal fun ComboGridContent(
     val placedSize = LocalSize.current
     val scale = effectiveWidgetScale(placedSize, config, solo = false, comboGrid = true)
     val headline = if (config.showsHeadline) rememberTopHeadline() else null
+    val upcomingOn = WidgetSection.NOTABLE_EVENTS in config.sectionOrder &&
+        WidgetSection.NOTABLE_EVENTS !in config.hiddenSections
+    val now = System.currentTimeMillis()
+    val zone = ZoneId.systemDefault()
+    val events = if (!upcomingOn) emptyList() else upcomingEvents(
+        stillOn(nextTasks.events, nextTasks.upcoming, Instant.ofEpochMilli(now), zone), state.notableEvents,
+        LocalDate.now(zone))
+    val tasks = if (upcomingOn) rankedTasks(nextTasks.tasks, now) else emptyList()
+    val badges = LocalDueBadges.current
     val cells = comboCells(state, nextTasks, config, comboLayoutFor(placedSize), LocalRuleLabels.current,
-        LocalSocialCadence.current, weather.temperatureF, headline)
+        LocalSocialCadence.current, weather.temperatureF, headline, badges)
     val board = comboBoard(cells, placedSize, config.stripLayout, state.nudges.isNotEmpty()) ?: return
-    val content = ComboContent(state, weather, scale, systemFontScale())
+    val content = ComboContent(state, weather, scale, systemFontScale(), tasks, events, now)
     val card = GlanceModifier
         .fillMaxSize()
         .cornerRadius(WIDGET_OUTER_RADIUS_DP.dp)
@@ -84,13 +100,21 @@ internal fun ComboGridContent(
                 }
                 ComboGapDown()
             }
-            NextEventRow(state.notableEvents, state.nudges.firstOrNull(), scale, inside.width,
+            NextEventRow(tasks, events, state.nudges.firstOrNull(), scale, inside.width,
+                if (board.row.isEmpty()) inside.height else STRIP_EVENTS_ROW_HEIGHT, now,
                 if (board.row.isEmpty()) GlanceModifier.fillMaxSize()
                 else GlanceModifier.fillMaxWidth().height(STRIP_EVENTS_ROW_HEIGHT))
         }
     } else {
-        Row(modifier = card) {
-            ComboNodesAcross(board.row, content, inside)
+        Row(modifier = card, verticalAlignment = Alignment.CenterVertically) {
+            // A one-row strip has no upcoming cell; the due counts take a sliver at its end.
+            val counts = config.stripLayout && upcomingOn && !badges.none
+            ComboNodesAcross(board.row, content,
+                if (counts) DpSize(inside.width - STRIP_COUNTS_WIDTH, inside.height) else inside)
+            if (counts) {
+                ComboGapAcross()
+                DueBadgesPill(stacked = true)
+            }
         }
     }
 }
@@ -98,6 +122,7 @@ internal fun ComboGridContent(
 /** What every cell draws from. */
 private data class ComboContent(
     val state: BriefingState, val weather: WeatherInfo, val scale: Float, val fontScale: Float,
+    val tasks: List<NextTask>, val events: List<NotableEvent>, val now: Long,
 )
 
 // Each takes the room the whole group has, and hands every cell its equal share of it.
@@ -124,7 +149,7 @@ private fun ComboNodeView(node: ComboNode, content: ComboContent, size: DpSize, 
     when (node) {
         is ComboNode.Cell -> ComboRenderCell(node.cell, content.state, content.weather.temperatureF,
             content.weather.highF, content.weather.lowF, content.weather.condition, content.scale,
-            content.fontScale, size, modifier)
+            content.fontScale, size, content.tasks, content.events, content.now, modifier)
         is ComboNode.Row -> Row(modifier = modifier) { ComboNodesAcross(node.children, content, size) }
         is ComboNode.Column -> Column(modifier = modifier) { ComboNodesDown(node.children, content, size) }
     }
@@ -159,22 +184,36 @@ private fun ComboNodeView(node: ComboNode, content: ComboContent, size: DpSize, 
  * fixed-width columns, not just leading text. */
 @Composable
 internal fun ComboEventsTile(
-    events: List<NotableEvent>, nudges: List<String>, scale: Float, size: DpSize, fontScale: Float,
-    modifier: GlanceModifier = GlanceModifier,
+    tasks: List<NextTask>, events: List<NotableEvent>, nudges: List<String>, scale: Float, size: DpSize,
+    fontScale: Float, now: Long, modifier: GlanceModifier = GlanceModifier,
 ) {
     // Only whole rows are drawn; the launcher would cut a partial one through the middle.
     // The + makes the heading row a finger tall.
+    val height = size.height.value.toInt()
     val header = maxOf(addButtonDp(scale), lineDp(scaledSp(COMBO_EVENTS_HEADER_SP, scale), fontScale))
-    val row = 4 + lineDp(scaledSp(COMBO_TILE_VALUE_SP, scale), fontScale)
-    val room = ((size.height.value.toInt() - 16 - header) / row).coerceIn(0, COMBO_EVENTS_SHOWN + 1)
+    val line = lineDp(scaledSp(COMBO_TILE_VALUE_SP, scale), fontScale)
+    val counted = !LocalDueBadges.current.none
+    // A narrow cell has no room for the counts beside the heading and the +.
+    val wide = size.width.value >= COUNTS_BESIDE_HEADING_DP
+    val need = (if (tasks.isEmpty()) 0 else 1) + (if (events.isEmpty()) 0 else 1)
+    val cap = if (tasks.isEmpty()) COMBO_EVENTS_SHOWN else COMBO_EVENTS_SHOWN + 1
+    val headed = ((height - 16 - header - if (counted && !wide) BADGE_HEIGHT_DP else 0) / (4 + line))
+        .coerceIn(0, cap + 1)
+    // Too short for a heading and what must be under it: the names are worth more than the heading.
+    val headless = headed < need || headed == 0 && (nudges.isNotEmpty() || counted)
+    val under = headless && counted && height - HEADLESS_PAD_DP - BADGE_HEIGHT_DP >= maxOf(need, 1) * line
+    val room = if (!headless) headed else
+        ((height - HEADLESS_PAD_DP - if (under) BADGE_HEIGHT_DP else 0) / line).coerceIn(1, cap)
+    val total = tasks.size + events.size
     // The last row says how many are left out, when there is a row to spare for it.
     val shown = when {
-        events.size <= minOf(room, COMBO_EVENTS_SHOWN) -> events.size
-        room >= 2 -> minOf(room - 1, COMBO_EVENTS_SHOWN)
-        else -> room
+        total <= minOf(room, cap) -> total
+        room > maxOf(need, 1) -> minOf(room - 1, cap)
+        else -> minOf(room, cap)
     }
-    val hidden = if (room > shown) events.size - shown else 0
-    val spare = minOf(room, COMBO_EVENTS_SHOWN) - shown - if (hidden > 0) 1 else 0
+    val rows = pickUpcoming(tasks, events, shown, now)
+    val hidden = if (!headless && room > shown) total - shown else 0
+    val spare = minOf(room, cap) - shown - if (hidden > 0) 1 else 0
     Column(
         // Start-aligned, not centered -- a list of lines reads as a list
         // when their left edges line up (how every other list in this app,
@@ -184,26 +223,34 @@ internal fun ComboEventsTile(
         modifier = modifier
             .cornerRadius(WIDGET_INNER_RADIUS_DP.dp)
             .background(ColorProvider(MONEY_SOLO_BG))
-            .padding(8.dp),
+            .padding(horizontal = 8.dp, vertical = if (headless) (HEADLESS_PAD_DP / 2).dp else 8.dp),
         horizontalAlignment = Alignment.Start,
         verticalAlignment = Alignment.Top,
     ) {
-        // Too short for a heading and a row under it: the next name is worth more than the heading.
-        if (room == 0 && (events.isNotEmpty() || nudges.isNotEmpty())) {
-            events.firstOrNull()?.let { NotableEventLine(it, scale, COMBO_TILE_VALUE_SP, size.width.value - 16) }
-                ?: NudgeLine(nudges.first(), scale)
+        if (headless) {
+            if (under) DueBadgesPill()
+            Row(modifier = GlanceModifier.fillMaxWidth()) {
+                Column(modifier = GlanceModifier.defaultWeight()) {
+                    val width = size.width.value - 16 - if (counted && !under) STRIP_COUNTS_WIDTH.value else 0f
+                    rows.forEach { UpcomingLine(it, scale, COMBO_TILE_VALUE_SP, width) }
+                    if (rows.isEmpty()) nudges.firstOrNull()?.let { NudgeLine(it, scale) }
+                }
+                if (!under) DueBadgesPill(stacked = true)
+            }
             return@Column
         }
         Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = if (events.isEmpty() && nudges.isNotEmpty()) "Nudges" else "Coming up",
+                text = if (total == 0 && nudges.isNotEmpty()) "Nudges" else "Coming up",
                 maxLines = 1,
                 modifier = GlanceModifier.defaultWeight(),
                 style = TextStyle(fontWeight = FontWeight.Bold, fontSize = maxOf(COMBO_EVENTS_HEADER_SP * scale, WIDGET_MIN_TEXT_SP).sp,
                     color = Sign.PanelInk),
             )
+            if (wide) DueBadgesPill()
             AddButton(Sign.PanelInk, scale)
         }
+        if (!wide) DueBadgesPill()
         // Always renders the card (background/padding above), even when
         // empty -- a genuinely empty upcoming-events list is a normal,
         // common result (most weeks have zero one-off events), not a
@@ -211,9 +258,9 @@ internal fun ComboEventsTile(
         // leave a blank hole in an otherwise-solid combo card (confirmed
         // 2026-07-15: "what if we don't have any events there? ... this
         // widget should be dynamic").
-        if (events.isEmpty() && nudges.isNotEmpty()) {
-            nudges.take(minOf(room, COMBO_EVENTS_SHOWN)).forEach { NudgeLine(it, scale) }
-        } else if (events.isEmpty()) {
+        if (total == 0 && nudges.isNotEmpty()) {
+            nudges.take(minOf(room, cap)).forEach { NudgeLine(it, scale) }
+        } else if (total == 0) {
             if (room > 0) Text(
                 text = "Nothing scheduled",
                 maxLines = 1,
@@ -222,16 +269,21 @@ internal fun ComboEventsTile(
                     color = Sign.PanelMuted),
             )
         } else {
-            events.take(shown).forEach { event ->
-                NotableEventLine(event, scale, COMBO_TILE_VALUE_SP, size.width.value - 16,
+            rows.forEach {
+                UpcomingLine(it, scale, COMBO_TILE_VALUE_SP, size.width.value - 16,
                     modifier = GlanceModifier.padding(top = 4.dp))
             }
             OverflowIndicator(hidden)
-            // Events first: nudges only take the rows they leave free.
+            // Tasks and events first: nudges only take the rows they leave free.
             nudges.take(spare.coerceAtLeast(0)).forEach { NudgeLine(it, scale) }
         }
     }
 }
+
+private const val COUNTS_BESIDE_HEADING_DP = 200
+
+/** Above and below the lines of a cell with no heading: the smallest 2x2 still fits two. */
+private const val HEADLESS_PAD_DP = 4
 
 @Composable
 internal fun NudgeLine(text: String, scale: Float) {
@@ -246,9 +298,13 @@ internal fun NudgeLine(text: String, scale: Float) {
 // The second row is one line; the cells above (the gym ring) keep the rest.
 internal val STRIP_EVENTS_ROW_HEIGHT = WIDGET_TOUCH_DP.dp
 
+/** A stacked pill of due counts and the gap before it. */
+internal val STRIP_COUNTS_WIDTH = 34.dp
+
 @Composable
 internal fun NextEventRow(
-    events: List<NotableEvent>, nudge: String?, scale: Float, width: Dp, modifier: GlanceModifier,
+    tasks: List<NextTask>, events: List<NotableEvent>, nudge: String?, scale: Float, width: Dp, height: Dp,
+    now: Long, modifier: GlanceModifier,
 ) {
     Row(
         modifier = modifier
@@ -257,20 +313,26 @@ internal fun NextEventRow(
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val next = events.firstOrNull()
-        if (next == null && nudge != null) {
-            NudgeLine(nudge, scale)
-        } else if (next == null) {
-            Text(
-                text = "Nothing scheduled",
-                maxLines = 1,
-                style = TextStyle(fontSize = (COMBO_TILE_VALUE_SP * scale).sp, color = Sign.PanelMuted),
-            )
-        } else {
-            // The strip's padding and its add button take the rest.
-            NotableEventLine(next, scale, COMBO_TILE_VALUE_SP, width.value - 16 - addButtonDp(scale))
+        // As many lines as fit: the next task and the next event where there are two.
+        val lines = (height.value / lineDp(scaledSp(COMBO_TILE_VALUE_SP, scale), systemFontScale())).toInt()
+            .coerceIn(1, COMBO_EVENTS_SHOWN + 1)
+        val rows = pickUpcoming(tasks, events, lines, now)
+        Column(modifier = GlanceModifier.defaultWeight()) {
+            if (rows.isNotEmpty()) {
+                // The strip's padding, the counts and its add button take the rest.
+                val counts = if (LocalDueBadges.current.none) 0f else STRIP_COUNTS_WIDTH.value
+                rows.forEach { UpcomingLine(it, scale, COMBO_TILE_VALUE_SP, width.value - 16 - counts - addButtonDp(scale)) }
+            } else if (nudge != null) {
+                NudgeLine(nudge, scale)
+            } else {
+                Text(
+                    text = "Nothing scheduled",
+                    maxLines = 1,
+                    style = TextStyle(fontSize = (COMBO_TILE_VALUE_SP * scale).sp, color = Sign.PanelMuted),
+                )
+            }
         }
-        Spacer(modifier = GlanceModifier.defaultWeight())
+        DueBadgesPill(stacked = lines >= 2)
         AddButton(Sign.PanelInk, scale)
     }
 }
@@ -278,7 +340,8 @@ internal fun NextEventRow(
 @Composable
 internal fun ComboRenderCell(
     cell: ComboCell, state: BriefingState, temperatureF: Int?, highF: Int?, lowF: Int?, condition: String?,
-    scale: Float, fontScale: Float, size: DpSize, modifier: GlanceModifier,
+    scale: Float, fontScale: Float, size: DpSize, tasks: List<NextTask>, events: List<NotableEvent>, now: Long,
+    modifier: GlanceModifier,
 ) {
     val height = size.height.value
     // The full ring has a heading over it and maybe a word under it; without room it is the small ring.
@@ -303,8 +366,8 @@ internal fun ComboRenderCell(
                 appPackage = cell.appPackage, compact = cell.compact, oneLine = shortWeather)
         }
         WidgetSection.NEWS -> cell.headline?.let { ComboHeadlineTile(it, scale, height, fontScale, modifier) }
-        WidgetSection.NOTABLE_EVENTS -> ComboEventsTile(state.notableEvents, state.nudges, scale, size,
-            fontScale, modifier = modifier)
+        WidgetSection.NOTABLE_EVENTS -> ComboEventsTile(tasks, events, state.nudges, scale, size, fontScale, now,
+            modifier = modifier)
         else -> cell.stat?.let { stat ->
             val target = if (cell.section == WidgetSection.MONEY_TILE) OpenExternalAppAction.TARGET_MONEY else null
             ComboStatTile(stat, scale, size,

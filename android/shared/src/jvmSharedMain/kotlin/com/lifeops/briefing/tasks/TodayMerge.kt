@@ -45,12 +45,14 @@ fun todayTasks(
     val millis = now.toEpochMilli()
     val remote = next.tasks.mapNotNull { task ->
         if (task.id !in superseded) task
-        else copies[task.id]?.takeIf { it.isAvailable(millis, waiting) }?.let { task.copy(id = it.id, title = it.title) }
+        else copies[task.id]?.takeIf { it.isAvailable(millis, waiting) }?.let {
+            task.copy(id = it.id, title = it.title, priority = it.priority, deadline = it.deadlineEpochMillis)
+        }
     }
     val shown = remote.mapTo(mutableSetOf()) { it.id }
     val local = inTaskOrder(tasks, hours.sets.prefer)
         .filter { it.remainingDurationMillis > 0 && it.id !in shown && it.isAvailable(millis, waiting) }
-        .map { NextTask(id = it.id, title = it.title, start = null) }
+        .map { NextTask(it.id, it.title, start = null, priority = it.priority, deadline = it.deadlineEpochMillis) }
     // One moved by hand keeps its place among FlowSavvy's too.
     val own = open.associateBy { it.id }
     val merged = arranged(

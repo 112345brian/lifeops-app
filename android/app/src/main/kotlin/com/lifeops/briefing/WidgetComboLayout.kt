@@ -3,6 +3,7 @@ package com.lifeops.briefing
 import com.lifeops.briefing.daily.NewsItem
 import androidx.compose.ui.unit.DpSize
 import com.lifeops.briefing.data.BriefingState
+import com.lifeops.briefing.scheduling.DueBadges
 import com.lifeops.briefing.data.GymRing
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.data.WidgetDisplayConfig
@@ -55,6 +56,7 @@ internal data class ComboCell(
 internal fun comboCells(
     state: BriefingState, nextTasks: NextTasksState, config: WidgetDisplayConfig, layout: ComboLayout,
     ruleLabels: Map<String, String>, cadence: SocialCadence, temperatureF: Int?, headline: NewsItem? = null,
+    badges: DueBadges = DueBadges(),
 ): List<ComboCell> {
     val compactCells = layout != ComboLayout.TALL_4X3
     val socialItems = socialItems(state, ruleLabels, cadence)
@@ -93,8 +95,10 @@ internal fun comboCells(
                 }
                 WidgetSection.WEATHER -> if (temperatureF != null) add(ComboCell(section,
                     appPackage = config.weatherAppPackage, compact = compactCells))
-                // Without events, the tall grid's event cell holds nudges when no stat would lose its place.
+                // The upcoming cell: tasks and events, and the due counts. Without any, the tall grid's
+                // holds nudges when no stat would lose its place.
                 WidgetSection.NOTABLE_EVENTS -> if (state.notableEvents.isNotEmpty() ||
+                    nextTasks.events.isNotEmpty() || nextTasks.tasks.isNotEmpty() || !badges.none ||
                     (layout == ComboLayout.TALL_4X3 && !config.stripLayout && state.nudges.isNotEmpty() &&
                         sections.size <= 5)
                 ) add(ComboCell(section))
@@ -106,15 +110,24 @@ internal fun comboCells(
     }
 }
 
-/** The tight layout's three cells: a headline, which was asked for, then weather, money and gym. */
+/** The first [count] cells, the upcoming one among them however far down the order it is. */
+private fun List<ComboCell>.takeWithUpcoming(count: Int): List<ComboCell> {
+    val taken = take(count)
+    val upcoming = firstOrNull { it.section == WidgetSection.NOTABLE_EVENTS }
+    return if (upcoming == null || upcoming in taken) taken else taken.dropLast(1) + upcoming
+}
+
+/** The tight layout's three cells: what is coming, then a headline, which was asked for, then
+ * weather, money and gym. */
 private fun compactTwoByTwoCells(cells: List<ComboCell>): List<ComboCell> {
     val preferred = listOfNotNull(
+        cells.firstOrNull { it.section == WidgetSection.NOTABLE_EVENTS },
         cells.firstOrNull { it.section == WidgetSection.NEWS },
         cells.firstOrNull { it.section == WidgetSection.WEATHER },
         cells.firstOrNull { it.section == WidgetSection.MONEY_TILE },
         cells.firstOrNull { it.section == WidgetSection.GYM_RING },
     )
-    return (preferred + cells.filter { it !in preferred && it.section != WidgetSection.NOTABLE_EVENTS })
+    return (preferred + cells.filter { it !in preferred })
         .distinct()
         .take(3)
 }
@@ -195,9 +208,9 @@ internal fun comboBoard(
                     ),
                 )
             }
-            ComboLayout.MEDIUM_3X2 -> twoColumns(cells.take(3), leftCount = 2)
-            ComboLayout.STRIP_4X1 -> stripRow(cells.take(4))
-            ComboLayout.WIDE_4X2 -> twoColumns(cells.take(4), leftCount = 2)
+            ComboLayout.MEDIUM_3X2 -> twoColumns(cells.takeWithUpcoming(3), leftCount = 2)
+            ComboLayout.STRIP_4X1 -> stripRow(cells.takeWithUpcoming(4))
+            ComboLayout.WIDE_4X2 -> twoColumns(cells.takeWithUpcoming(4), leftCount = 2)
             ComboLayout.TALL_4X3 -> listOf(tallGrid(cells, placedSize.height.value))
         },
     )

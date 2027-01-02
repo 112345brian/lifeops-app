@@ -27,6 +27,8 @@ import com.lifeops.briefing.data.TaskCacheEntity
 import com.lifeops.briefing.data.TodayEvent
 import com.lifeops.briefing.calendar.canBeAutoIgnored
 import com.lifeops.briefing.data.shortOfTime
+import com.lifeops.briefing.data.tasteSettings
+import com.lifeops.briefing.data.RemoteDue
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.data.toRoutine
 import com.lifeops.briefing.data.withOwnedTasks
@@ -481,7 +483,16 @@ internal suspend fun runComputeTick(
     val attention = compute(facts, system = systemHealth)
 
     val nextTasksState = NextTasksState(
-        tasks = nextTasksFromSchedule(fetched.scheduleItems, now, n = 8),
+        tasks = nextTasksFromSchedule(fetched.scheduleItems, now, n = 8).map { task ->
+            val known = fetched.incompleteTasks.firstOrNull { it.id == task.id }
+            task.copy(priority = known?.priority ?: 0, deadline = dueMillis(known?.dueDateTime))
+        },
+        remoteDue = fetched.incompleteTasks.mapNotNull { t ->
+            val id = t.id ?: return@mapNotNull null
+            val due = dueMillis(t.dueDateTime)?.takeUnless { t.completed } ?: return@mapNotNull null
+            // Short of time carries how late it would be after the title.
+            RemoteDue(id, due, atRisk = courseworkAtRisk.any { reason -> reason.startsWith(t.title ?: return@any false) })
+        },
         events = todayEventsFromSchedule(fetched.scheduleItems, now),
         upcoming = upcomingEventsFromSchedule(fetched.scheduleItems, now, ZoneId.systemDefault()),
         gymRing = gymRing,
@@ -508,6 +519,10 @@ internal suspend fun runComputeTick(
 // Persistence -- everything goes through BriefingStore.
 // ---------------------------------------------------------------------
 
+private fun dueMillis(text: String?): Long? = text?.let {
+    runCatching { LocalDateTime.parse(it).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull()
+}
+
 /** Stores one [ComputeTickResult]: the next-tasks/gym-ring snapshot wholesale,
  * and the attention/gym/money/coursework fields merged into the stored
  * [BriefingState] (preserving fields this tick doesn't compute, e.g.
@@ -516,7 +531,8 @@ internal suspend fun applyComputeTickResult(context: Context, result: ComputeTic
     // Without a task account "0.0h" would read as a real, empty week.
     val courseworkHours = result.courseworkHoursNext7d
         .takeIf { result.hasLocalTasks || WidgetConfigStore.getFlowSavvyToken(context) != null }
-    val coming = PhoneCalendar.comingUp(context, result.nextTasks)
+    val coming = PhoneCalendar.comingUp(context, result.nextTasks,
+        tagSettings = LifeOpsDatabase.getInstance(context).tasteSettings())
     BriefingStore.applyTick(context, result.nextTasks) { current ->
         // NOTE: `text` is deliberately left untouched (== current.text) here.
         // A prior task's brief asked for an on-device LLM call to populate

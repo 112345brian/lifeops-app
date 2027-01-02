@@ -1,0 +1,1 @@
+Home screen widgets that show what is coming keep room for a task and an event before listing more of either, the important ones first (priority, which an event takes from its tags; overdue tasks always lead), and count overdue tasks and tasks close to their deadline.

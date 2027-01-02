@@ -778,7 +778,8 @@ class BriefingWidgetTest {
         }
 
         onNode(hasText("Task 1", true)).assertExists()
-        onNode(hasText("Event 1", true)).assertDoesNotExist()
+        // One event keeps a row beside the tasks; the later list is still left out.
+        onNode(hasText("Event 1", true)).assertExists()
         onNode(hasText("Notable 1", true)).assertDoesNotExist()
         onNode(hasText("just now", true)).assertExists()
     }
@@ -1002,8 +1003,9 @@ class BriefingWidgetTest {
 
         onNode(hasText("64", true)).assertExists()
         onNode(hasText("YNAB", true)).assertExists()
-        onNode(hasText("GYM", true)).assertExists()
-        onNode(hasText("2/3", true)).assertExists()
+        // What is coming takes the third cell, which was the gym's.
+        onNode(hasText("Notable 1", true)).assertExists()
+        onNode(hasText("GYM", true)).assertDoesNotExist()
         onNode(hasText("$250", true)).assertExists()
         onNode(hasText("PARTNER", true)).assertDoesNotExist()
         onNode(hasText("Coming up", true)).assertDoesNotExist()
@@ -1031,8 +1033,8 @@ class BriefingWidgetTest {
         onNode(hasText("64", true)).assertExists()
         onNode(hasText("YNAB", true)).assertExists()
         onNode(hasText("$90", true)).assertExists()
-        onNode(hasText("GYM", true)).assertExists()
-        onNode(hasText("2/3", true)).assertExists()
+        onNode(hasText("Notable 1", true)).assertExists()
+        onNode(hasText("GYM", true)).assertDoesNotExist()
         onNode(hasText("SPEND", true)).assertDoesNotExist()
         onNode(hasText("OVER", true)).assertDoesNotExist()
         onNode(hasText("PARTNER", true)).assertDoesNotExist()

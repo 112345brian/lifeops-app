@@ -83,7 +83,10 @@ internal object BriefingStore {
     /** A fresh task list, less what was ticked here and not yet confirmed. */
     suspend fun persistNextTasks(context: Context, state: NextTasksState) = change(context) { prefs ->
         // The panel's answers know nothing of what is coming, so what was known stays.
-        putNextTasks(prefs, state.copy(upcoming = state.upcoming.ifEmpty { nextTasksIn(prefs)?.upcoming.orEmpty() }))
+        putNextTasks(prefs, state.copy(
+            upcoming = state.upcoming.ifEmpty { nextTasksIn(prefs)?.upcoming.orEmpty() },
+            remoteDue = state.remoteDue.ifEmpty { nextTasksIn(prefs)?.remoteDue.orEmpty() },
+        ))
     }
 
     /** The one write that marks the summary as worked out. */
@@ -112,7 +115,10 @@ internal object BriefingStore {
             ?: NextTask(id = taskId, title = taskId, start = null)
         PendingRemovals.add(prefs, task, System.currentTimeMillis())
         if (current != null) {
-            prefs[WidgetKeys.NEXT_TASKS_JSON] = current.copy(tasks = current.tasks.filterNot { it.id == taskId }).toJson()
+            prefs[WidgetKeys.NEXT_TASKS_JSON] = current.copy(
+                tasks = current.tasks.filterNot { it.id == taskId },
+                remoteDue = current.remoteDue.filterNot { it.id == taskId },
+            ).toJson()
         }
     }
 

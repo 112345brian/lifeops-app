@@ -32,6 +32,17 @@ import androidx.glance.layout.width
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.NextTasksState
+import com.lifeops.briefing.data.tasteSettings
+import com.lifeops.briefing.scheduling.DueBadges
+import com.lifeops.briefing.scheduling.eventRank
+import com.lifeops.briefing.scheduling.pickUpcoming
+import com.lifeops.briefing.scheduling.rankedTasks
+import com.lifeops.briefing.scheduling.stillOn
+import com.lifeops.briefing.scheduling.topKeepingOrder
+import com.lifeops.briefing.scheduling.upcomingEvents
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import com.lifeops.briefing.data.PhoneCalendar
 import com.lifeops.briefing.data.WeatherInfo
 import com.lifeops.briefing.data.WidgetDisplayConfig
@@ -93,6 +104,8 @@ class BriefingWidget : GlanceAppWidget() {
         // The summary is app-wide, so a newly placed widget shows it at once.
         val summaryFlow = BriefingStore.flow(context)
         val summaryNow = BriefingStore.read(context)
+        // Read once for each drawing: which tags mark an event as important.
+        val tagSettings = runCatching { LifeOpsDatabase.getInstance(context).tasteSettings() }.getOrDefault(emptyMap())
         provideContent {
             val summary by summaryFlow.collectAsState(summaryNow)
             val owned by ownedFlow.collectAsState(ownedNow)
@@ -105,7 +118,7 @@ class BriefingWidget : GlanceAppWidget() {
             // moved or unticked one cannot linger.
             val calendarRevision by PhoneCalendar.revision.collectAsState()
             val nextTasks = remember(synced, summary.lastFetchedAt, calendarRevision) {
-                PhoneCalendar.addToday(context, synced)
+                PhoneCalendar.addToday(context, synced, tagSettings = tagSettings)
             }
             val configJson = prefs[WidgetKeys.DISPLAY_CONFIG_JSON]
             // Drawn without what is switched off, even before the figures are worked out again.
@@ -127,11 +140,16 @@ class BriefingWidget : GlanceAppWidget() {
                 val busy = upcomingBusy(context)
                 val flowSavvy = WidgetConfigStore.getFlowSavvyBaseUrl(context) != null &&
                     WidgetConfigStore.getFlowSavvyToken(context) != null
+                    val ticked = justDone(prefs, System.currentTimeMillis()).mapTo(HashSet()) { it.id }
+                    val badges = remember(owned, synced, hours, busy, ticked) {
+                    phoneDueBadges(owned, synced, hours, busy, ticked)
+                }
                 WithTonight(context) {
                     BriefingContent(briefing.withoutRoutines(off).ranked(owned, hours, busy, flowSavvy),
                         // With the ticked rows still in it, so the last one keeps its Undo.
                         withLocalTasks(nextTasks.withoutRoutines(off), owned, hours, busy = busy).keepingTicked(prefs),
-                        config, phoneWeather = phoneWeather, ruleLabels = ruleLabels, cadence = socialCadence(routines))
+                        config, phoneWeather = phoneWeather, ruleLabels = ruleLabels, cadence = socialCadence(routines),
+                        badges = badges)
                 }
             }
         }
@@ -182,8 +200,9 @@ internal fun BriefingContent(
     phoneWeather: WeatherInfo? = null,
     ruleLabels: Map<String, String> = emptyMap(),
     cadence: SocialCadence = SocialCadence(),
+    badges: DueBadges = DueBadges(),
 ) = CompositionLocalProvider(
-    LocalRuleLabels provides ruleLabels, LocalSocialCadence provides cadence,
+    LocalRuleLabels provides ruleLabels, LocalSocialCadence provides cadence, LocalDueBadges provides badges,
     LocalSnapshotFetchedAt provides state.fetchedAtEpochMillis,
 ) {
     @Suppress("NAME_SHADOWING")
@@ -197,6 +216,25 @@ internal fun BriefingContent(
     val plan = sectionPlan(config.sectionOrder, config.hiddenSections, bucket)
     val dotsInline = plan.dotsInline
     val showBadge = plan.showBadge
+
+    // One task and one event before more of either: see shared's Upcoming.kt.
+    val now = System.currentTimeMillis()
+    val zone = ZoneId.systemDefault()
+    val done = justDone(currentState<Any?>() as? Preferences, now)
+    val doneIds = done.mapTo(HashSet()) { it.id }
+    val enabled = sectionPlan(config.sectionOrder, config.hiddenSections).sections
+    val today = stillOn(nextTasks.events, nextTasks.upcoming, Instant.ofEpochMilli(now), zone)
+    val coming = if (WidgetSection.NOTABLE_EVENTS in enabled) state.notableEvents else emptyList()
+    val events = upcomingEvents(if (WidgetSection.TODAY_EVENTS in enabled) today else emptyList(), coming,
+        LocalDate.now(zone))
+    // The ticked rows go back where they were, so that Undo does not move.
+    val tasks = withJustDone(rankedTasks(nextTasks.tasks.filterNot { it.id in doneIds }, now), done)
+    val shownNext = nextTasks.copy(tasks = tasks, events = today)
+    val both = WidgetSection.UP_NEXT in enabled && tasks.any { it.id !in doneIds } && events.isNotEmpty()
+    val holder = if (!both) null else {
+        val best = topKeepingOrder(events, 1) { eventRank(it.priority) }.first()
+        if (best in coming) WidgetSection.NOTABLE_EVENTS else WidgetSection.TODAY_EVENTS
+    }
     val renderableOrder = plan.sections
     // Badge hidden AND exactly one section left to show -- this single
     // tile IS the entire widget (a single-stat preset like "LifeOps
@@ -255,10 +293,31 @@ internal fun BriefingContent(
             lineDp(DEFAULT_SP, fontScale) else 0
         val header = if (showBadge) headerDp(state, bucket, scale, fontScale) else 0
         val available = heightDp - outerPadding.value.toInt() * 2 - header - stale
-        val measured = SectionHeights(state, nextTasks, config, bucket, solo, scale, fontScale,
-            placedSize.width.value.toInt(), widgetWeather(phoneWeather, nextTasks, state).temperatureF != null)
+        val measured = SectionHeights(state, shownNext, config, bucket, solo, scale, fontScale,
+            placedSize.width.value.toInt(), widgetWeather(phoneWeather, nextTasks, state).temperatureF != null,
+            holder.takeIf { bucket != WidgetSizeBucket.SMALL })
+        // The tasks and events keep their own sections where both fit; else they share one list.
+        var groups = plan.groups
         // A lone section is the whole widget and sizes itself to it.
-        val fitted = fitBlocks(if (solo) Int.MAX_VALUE / 2 else available, plan.groups.map(measured::of))
+        var fitted = fitBlocks(if (solo) Int.MAX_VALUE / 2 else available, groups.map(measured::of))
+        fun missing(section: WidgetSection) = groups.indexOfFirst { section in it }.let {
+            it < 0 || fitted.fits[it] == null
+        }
+        val merged = holder != null &&
+            (bucket == WidgetSizeBucket.SMALL || missing(WidgetSection.UP_NEXT) || missing(holder))
+        val tallPair = available >= TALL_PAIR_DP
+        if (merged) {
+            val own = setOf(WidgetSection.UP_NEXT, WidgetSection.TODAY_EVENTS, WidgetSection.NOTABLE_EVENTS)
+            val rest = renderableOrder.filterNot { it in own }
+            // At the smallest size the list goes first; elsewhere where the first of them was.
+            val at = if (bucket == WidgetSizeBucket.SMALL) 0 else
+                enabled.takeWhile { it !in own }.count { it in rest }
+            groups = groupSectionsForRendering(rest.take(at) + WidgetSection.UP_NEXT + rest.drop(at))
+            fitted = fitBlocks(available, groups.map {
+                if (WidgetSection.UP_NEXT in it) pairBlock(tasks.size + events.size, tallPair, scale, fontScale)
+                else measured.of(it)
+            })
+        }
 
         if (showBadge) {
             // Nudges only get what nothing else took.
@@ -271,10 +330,15 @@ internal fun BriefingContent(
                 signLines = state.nudges.take(nudges))
         }
 
-        plan.groups.forEachIndexed { index, group ->
+        groups.forEachIndexed { index, group ->
             val fit = fitted.fits[index] ?: return@forEachIndexed
             if (group.size > 1) {
                 TileRow(group, state, nextTasks.gymRing, scale, config = config, compact = fit.compact)
+                return@forEachIndexed
+            }
+            if (merged && group.first() == WidgetSection.UP_NEXT) {
+                UpcomingPanel(pickUpcoming(tasks, events, fit.rows, now, doneIds), tasks, done, tallPair, scale,
+                    placedSize.width.value, badges = !showBadge)
                 return@forEachIndexed
             }
             when (val section = group.first()) {
@@ -288,8 +352,8 @@ internal fun BriefingContent(
                     if (bucket == WidgetSizeBucket.LARGE && text != null) BriefingParagraph(text, scale)
                 }
                 WidgetSection.TODAY_EVENTS ->
-                    if (bucket == WidgetSizeBucket.LARGE && nextTasks.events.isNotEmpty()) {
-                        EventsSection(nextTasks.events, fit.rows)
+                    if ((bucket == WidgetSizeBucket.LARGE || holder == section) && today.isNotEmpty()) {
+                        EventsSection(today, fit.rows)
                     }
                 WidgetSection.NOTABLE_EVENTS ->
                     // No isNotEmpty() gate -- NotableEventsSection renders
@@ -297,13 +361,13 @@ internal fun BriefingContent(
                     // list still shows "Nothing scheduled"/"None" instead of
                     // this branch skipping the section (and the standalone
                     // "LifeOps Events" solo preset rendering nothing at all).
-                    if (bucket == WidgetSizeBucket.LARGE || solo) {
+                    if (bucket == WidgetSizeBucket.LARGE || solo || holder == section) {
                         NotableEventsSection(state.notableEvents,
                             if (solo) maxOf(fit.rows, soloEventRows(heightDp, scale, fontScale)) else fit.rows, scale)
                     }
                 WidgetSection.UP_NEXT ->
-                    if (bucket != WidgetSizeBucket.SMALL && nextTasks.tasks.isNotEmpty()) {
-                        UpNextSection(nextTasks.tasks, fit.rows)
+                    if (bucket != WidgetSizeBucket.SMALL && tasks.isNotEmpty()) {
+                        UpNextSection(tasks, fit.rows, done, badges = !showBadge)
                     }
                 WidgetSection.WEATHER -> {
                     val w = widgetWeather(phoneWeather, nextTasks, state)

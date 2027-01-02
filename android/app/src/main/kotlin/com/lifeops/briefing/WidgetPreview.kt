@@ -1,5 +1,15 @@
 package com.lifeops.briefing
 
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
+import com.lifeops.briefing.scheduling.DueBadges
+import com.lifeops.briefing.scheduling.UpcomingRow
+import com.lifeops.briefing.scheduling.eventRank
+import com.lifeops.briefing.scheduling.pickUpcoming
+import com.lifeops.briefing.scheduling.rankedTasks
+import com.lifeops.briefing.scheduling.topKeepingOrder
+import com.lifeops.briefing.scheduling.upcomingEvents
+import java.time.LocalDate
 import com.lifeops.briefing.daily.NewsItem
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -82,6 +92,9 @@ private val SAMPLE_TASKS = NextTasksState(
     gymRing = GymRing(fill = 0.75f, color = "yellow", gymLast7d = 3, gymTarget = 4),
 )
 
+/** So that the setup screen shows where the counts go. */
+private val SAMPLE_BADGES = DueBadges(overdue = 2, near = 3)
+
 private val PREVIEW_SCREEN = Color(0xFF121417)
 private val PREVIEW_MUTED = Color(0xFFAAB1B9)
 private val PREVIEW_PANEL_INK = Color.White
@@ -124,11 +137,14 @@ internal fun WidgetPreview(
     config: WidgetDisplayConfig,
     cadence: SocialCadence,
     ruleLabels: Map<String, String>,
+    badges: DueBadges = DueBadges(),
 ) {
     val usingSample = state?.fetchedAtEpochMillis == null
     val previewState = if (usingSample) SAMPLE_STATE else state
     val previewTasks = if (usingSample) SAMPLE_TASKS else (nextTasks ?: NextTasksState.empty())
     val scale = config.scale
+    val counts = if (usingSample) SAMPLE_BADGES else badges
+    val ranked = rankedTasks(previewTasks.tasks, System.currentTimeMillis())
     // The widget's own plan, without its size gating: a freshly placed widget
     // is small, and hiding what was just switched on would contradict the list.
     val plan = sectionPlan(config.sectionOrder, config.hiddenSections)
@@ -142,7 +158,10 @@ internal fun WidgetPreview(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (usingSample) SampleNote()
-        if (plan.showBadge) PreviewHeader(previewState, plan.dotsInline, scale)
+        if (plan.showBadge) {
+            PreviewHeader(previewState, plan.dotsInline, scale)
+            PreviewBadges(counts)
+        }
 
         for (group in plan.groups) {
             if (group.first() in TILE_SECTIONS) {
@@ -177,20 +196,21 @@ internal fun WidgetPreview(
                     PreviewText(previewState.text.orEmpty(), 13f, scale, bold = false, maxLines = 3)
                 WidgetSection.TODAY_EVENTS -> if (previewTasks.events.isNotEmpty()) Panel {
                     PreviewText("Today", HEADING_FONT_SP, scale, PREVIEW_PANEL_MUTED)
-                    previewTasks.events.take(EVENTS_HARD_CEILING).forEach { event ->
+                    topKeepingOrder(previewTasks.events, EVENTS_HARD_CEILING) { eventRank(it.priority) }.forEach { event ->
                         PreviewText(listOfNotNull(eventTime(event), event.title).joinToString("  "), 13f, scale)
                     }
                 }
                 WidgetSection.UP_NEXT -> if (previewTasks.tasks.isNotEmpty()) Panel {
                     PreviewText("Up next", HEADING_FONT_SP, scale, PREVIEW_PANEL_MUTED)
-                    previewTasks.tasks.take(MIN_TASKS_SHOWN).forEach { PreviewTaskRow(it, scale) }
+                    if (!plan.showBadge) PreviewBadges(counts)
+                    ranked.take(MIN_TASKS_SHOWN).forEach { PreviewTaskRow(it, scale) }
                 }
                 WidgetSection.NOTABLE_EVENTS -> Panel {
                     PreviewText("Coming up", HEADING_FONT_SP, scale, PREVIEW_PANEL_MUTED)
                     if (previewState.notableEvents.isEmpty()) {
                         PreviewText("Nothing scheduled", 13f, scale, PREVIEW_PANEL_MUTED, bold = false)
                     } else {
-                        previewState.notableEvents.take(COMBO_EVENTS_SHOWN).forEach {
+                        topKeepingOrder(previewState.notableEvents, COMBO_EVENTS_SHOWN) { eventRank(it.priority) }.forEach {
                             PreviewText(it.title, NOTABLE_TITLE_SP, scale)
                             PreviewText(listOfNotNull(notableEventDay(it), notableEventTime(it)).joinToString(" "),
                                 NOTABLE_WHEN_SP, scale, PREVIEW_PANEL_MUTED, bold = false)
@@ -291,16 +311,26 @@ internal fun ComboGridPreview(
     cadence: SocialCadence,
     ruleLabels: Map<String, String>,
     shape: ComboShape,
+    badges: DueBadges = DueBadges(),
 ) {
     val usingSample = state?.fetchedAtEpochMillis == null
     val previewState = if (usingSample) SAMPLE_STATE else state
     val previewTasks = if (usingSample) SAMPLE_TASKS else (nextTasks ?: NextTasksState.empty())
     val scale = config.scale
     val weather = widgetWeather(null, previewTasks, previewState)
+    val counts = if (usingSample) SAMPLE_BADGES else badges
+    val upcomingOn = WidgetSection.NOTABLE_EVENTS in config.sectionOrder &&
+        WidgetSection.NOTABLE_EVENTS !in config.hiddenSections
+    val now = System.currentTimeMillis()
+    val events = if (!upcomingOn) emptyList() else
+        upcomingEvents(previewTasks.events, previewState.notableEvents, LocalDate.now())
+    val tasks = if (upcomingOn) rankedTasks(previewTasks.tasks, now) else emptyList()
     val cells = comboCells(previewState, previewTasks, config, comboLayoutFor(shape.placed), ruleLabels, cadence,
-        weather.temperatureF, SAMPLE_HEADLINE)
+        weather.temperatureF, SAMPLE_HEADLINE, counts)
     val board = comboBoard(cells, shape.placed, config.stripLayout, previewState.nudges.isNotEmpty())
-    val content = PreviewCombo(weather, ruleLabels, scale)
+    // As many rows as the widget has room for at this shape.
+    val content = PreviewCombo(weather, ruleLabels, scale,
+        pickUpcoming(tasks, events, if (shape == ComboShape.STRIP_TALL) 2 else COMBO_EVENTS_SHOWN, now), counts)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (usingSample) SampleNote()
         val card = Modifier
@@ -329,12 +359,8 @@ internal fun ComboGridPreview(
                         .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val next = previewState.notableEvents.firstOrNull()
-                    PreviewText(
-                        next?.let { "${notableEventDay(it)}  ${it.title}" }
-                            ?: previewState.nudges.firstOrNull() ?: "Nothing scheduled",
-                        COMBO_TILE_VALUE_SP, scale, modifier = Modifier.weight(1f),
-                    )
+                    PreviewUpcoming(content.upcoming, previewState.nudges.firstOrNull(), scale, Modifier.weight(1f))
+                    PreviewBadges(counts)
                     PreviewAdd(scale)
                 }
             }
@@ -343,26 +369,61 @@ internal fun ComboGridPreview(
                 PreviewNodesAcross(board?.row.orEmpty(), content)
             }
         }
-        // Events take a cell only at sizes this preview does not draw, so say so.
-        val eventsOn = WidgetSection.NOTABLE_EVENTS !in config.hiddenSections &&
-            WidgetSection.NOTABLE_EVENTS in config.sectionOrder
-        if (eventsOn && board?.eventRow != true) {
-            val note = if (shape == ComboShape.SQUARE) "shown at larger placed sizes" else
-                "shown when this replaces a stat tile"
-            Text(
-                text = if (previewState.notableEvents.isEmpty()) {
-                    "Notable events: nothing scheduled"
-                } else {
-                    "Notable events ($note): " + previewState.notableEvents.take(2).joinToString(", ") { it.title }
-                },
+        // A one-row strip with other cells has only the due counts, so say where the rest went.
+        if (upcomingOn && shape == ComboShape.STRIP) {
+            if (board?.eventRow != true) PreviewBadges(counts)
+            if (board?.eventRow != true) Text(
+                text = "Next task and event: shown when placed taller",
                 color = PREVIEW_MUTED, fontSize = previewSp(11f, scale),
             )
         }
     }
 }
 
+/** The picked tasks and events, a line each. */
+@Composable
+private fun PreviewUpcoming(rows: List<UpcomingRow>, nudge: String?, scale: Float, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        if (rows.isEmpty()) PreviewText(nudge ?: "Nothing scheduled", COMBO_TILE_VALUE_SP, scale)
+        rows.forEach { row ->
+            PreviewText(
+                when (row) {
+                    is UpcomingRow.Due -> "○ ${row.task.title}"
+                    is UpcomingRow.Happening -> "${notableEventDay(row.event)}  ${row.event.title}"
+                },
+                COMBO_TILE_VALUE_SP, scale,
+            )
+        }
+    }
+}
+
+/** Plain-Compose twin of [DueBadgesPill]. */
+@Composable
+private fun PreviewBadges(badges: DueBadges) {
+    if (badges.none) return
+    Row(
+        Modifier.clip(RoundedCornerShape(8.dp)).background(Sign.PanelColor).padding(horizontal = 4.dp, vertical = 1.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        @Composable
+        fun badge(icon: Int, count: Int, severity: String, words: String) {
+            if (count == 0) return
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(icon), words, Modifier.size(12.dp), tint = Sign.severityAccent(severity))
+                Spacer(Modifier.width(2.dp))
+                Text("$count", color = PREVIEW_PANEL_INK, fontSize = WIDGET_MIN_TEXT_SP.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        badge(R.drawable.ic_overdue, badges.overdue, "risk", overdueWords(badges.overdue))
+        badge(R.drawable.ic_due_soon, badges.near, "watch", nearWords(badges.near))
+    }
+}
+
 /** What every preview cell draws from. */
-private data class PreviewCombo(val weather: WeatherInfo, val ruleLabels: Map<String, String>, val scale: Float)
+private data class PreviewCombo(
+    val weather: WeatherInfo, val ruleLabels: Map<String, String>, val scale: Float,
+    val upcoming: List<UpcomingRow>, val badges: DueBadges,
+)
 
 @Composable
 private fun RowScope.PreviewNodesAcross(nodes: List<ComboNode>, content: PreviewCombo) {
@@ -391,6 +452,13 @@ private fun PreviewNode(node: ComboNode, content: PreviewCombo, modifier: Modifi
 private fun PreviewCell(cell: ComboCell, content: PreviewCombo, modifier: Modifier) {
     val scale = content.scale
     val panel = modifier.clip(PANEL_SHAPE).background(Sign.PanelColor)
+    if (cell.section == WidgetSection.NOTABLE_EVENTS) {
+        Column(panel.padding(horizontal = 8.dp, vertical = 4.dp), Arrangement.Center) {
+            PreviewBadges(content.badges)
+            PreviewUpcoming(content.upcoming, null, scale)
+        }
+        return
+    }
     if (cell.section == WidgetSection.WEATHER) {
         Row(
             modifier = panel.padding(4.dp),

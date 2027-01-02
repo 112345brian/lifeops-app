@@ -159,6 +159,8 @@ internal data class Block(
     val minRows: Int = 0,
     val maxRows: Int = 0,
     val overflowDp: Int = 0,
+    /** Room held for this block before earlier ones take any. */
+    val keptDp: Int = 0,
 ) {
     fun listDp(rows: Int) = fixedDp + rows * rowDp + if (rows < items) overflowDp else 0
 }
@@ -172,15 +174,16 @@ internal data class Fitted(val fits: List<Fit?>, val spareDp: Int)
  * if that is all there is room for, then take what is left a row at a time. */
 internal fun fitBlocks(availableDp: Int, blocks: List<Block>): Fitted {
     var left = availableDp
-    val fits = blocks.map { block ->
+    val fits = blocks.mapIndexed { index, block ->
+        val open = left - blocks.drop(index + 1).sumOf { it.keptDp }
         if (block.items > 0) {
             val most = minOf(block.minRows, block.maxRows, block.items)
-            (most downTo 1).firstOrNull { block.listDp(it) <= left }?.let { left -= block.listDp(it); Fit(rows = it) }
-        } else if (block.fixedDp <= left) {
+            (most downTo 1).firstOrNull { block.listDp(it) <= open }?.let { left -= block.listDp(it); Fit(rows = it) }
+        } else if (block.fixedDp <= open) {
             left -= block.fixedDp
             Fit()
         } else {
-            block.compactDp?.takeIf { it <= left }?.let { left -= it; Fit(compact = true) }
+            block.compactDp?.takeIf { it <= open }?.let { left -= it; Fit(compact = true) }
         }
     }.toMutableList()
     var grew = true

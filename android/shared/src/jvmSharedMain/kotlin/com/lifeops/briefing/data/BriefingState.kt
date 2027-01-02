@@ -36,7 +36,11 @@ data class AttentionReason(
  * carries) -- nullable since older/malformed server responses may not have
  * it; the widget falls back to day-only when it's absent rather than
  * hiding the event. */
-data class NotableEvent(val title: String, val date: String, val weekday: String, val start: String? = null)
+data class NotableEvent(
+    val title: String, val date: String, val weekday: String, val start: String? = null,
+    /** -1 to 2, from the event's tags. */
+    val priority: Int = 0,
+)
 /** [dollars] is what is available; [budgeted] is what was assigned this month, when the source says. */
 data class YnabCategoryBalance(val name: String, val dollars: Int, val budgeted: Int? = null)
 
@@ -142,6 +146,7 @@ data class BriefingState(
                     put("date", e.date)
                     put("weekday", e.weekday)
                     put("start", e.start)
+                    if (e.priority != 0) put("priority", e.priority)
                 })
             }
         })
@@ -214,7 +219,8 @@ data class BriefingState(
             return (0 until arr.length()).map { i ->
                 val e = arr.getJSONObject(i)
                 NotableEvent(title = e.optString("title"), date = e.optString("date"),
-                    weekday = e.optString("weekday"), start = e.optStringOrNull("start"))
+                    weekday = e.optString("weekday"), start = e.optStringOrNull("start"),
+                    priority = e.optInt("priority"))
             }
         }
 

@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.data.tasteSettings
 import com.lifeops.briefing.ui.PartsAsk
 import com.lifeops.briefing.ui.PartsAskDialog
 import androidx.compose.material3.MaterialTheme
@@ -145,7 +146,9 @@ fun TodayScreen(
     suspend fun reload() {
         val loaded = TodayRepository.load(context)
         val (today, coming) = withContext(Dispatchers.IO) {
-            PhoneCalendar.addToday(context, loaded.nextTasks).events to PhoneCalendar.comingUp(context, loaded.nextTasks)
+            val tags = LifeOpsDatabase.getInstance(context).tasteSettings()
+            PhoneCalendar.addToday(context, loaded.nextTasks).events to
+                PhoneCalendar.comingUp(context, loaded.nextTasks, tagSettings = tags)
         }
         PhoneAsks.reread(context)
         phoneDay = today

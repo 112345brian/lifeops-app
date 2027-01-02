@@ -6,13 +6,25 @@ import com.lifeops.briefing.scheduling.CalendarEvent
 import com.lifeops.briefing.scheduling.TimeSpan
 import java.time.Instant
 
-data class NextTask(val id: String, val title: String, val start: String?)
+data class NextTask(
+    val id: String, val title: String, val start: String?,
+    /** -1 (low) to 2 (asap). */
+    val priority: Int = 0,
+    val deadline: Long? = null,
+)
+
+/** A FlowSavvy task with a deadline, for the overdue and close-to-due counts. */
+data class RemoteDue(val id: String, val deadline: Long, val atRisk: Boolean = false)
 
 /** A real (timed, non-all-day) calendar event happening today -- e.g. "Jane
  * BBQ at Papa's" -- shown above the next-tasks list regardless of whether
  * it's tracked as a "paid event" anywhere else. [start] is an ISO
  * local-datetime string ("2026-07-12T18:00:00"), same shape as [NextTask]. */
-data class TodayEvent(val title: String, val start: String?)
+data class TodayEvent(
+    val title: String, val start: String?,
+    /** From the event's tags; not kept, as the phone's events are added when drawing. */
+    val priority: Int = 0,
+)
 
 /** The widget's gym ring: [fill] (0..1) is the pure trailing-7-day
  * adherence ratio -- it only grows as real sessions accumulate, never from
@@ -52,6 +64,8 @@ data class NextTasksState(
     val fetchedAtEpochMillis: Long? = null,
     /** FlowSavvy's events from today on, for what is coming and for the computer. */
     val upcoming: List<CalendarEvent> = emptyList(),
+    /** Every open FlowSavvy task with a deadline. */
+    val remoteDue: List<RemoteDue> = emptyList(),
 ) {
     fun toJson(): String = JSONObject().apply {
         put("tasks", JSONArray().apply {
@@ -60,8 +74,13 @@ data class NextTasksState(
                     put("id", t.id)
                     put("title", t.title)
                     put("start", t.start)
+                    if (t.priority != 0) put("priority", t.priority)
+                    t.deadline?.let { put("deadline", it) }
                 })
             }
+        })
+        if (remoteDue.isNotEmpty()) put("remote_due", JSONArray().apply {
+            remoteDue.forEach { put(JSONObject().put("id", it.id).put("deadline", it.deadline).put("at_risk", it.atRisk)) }
         })
         put("events", JSONArray().apply {
             events.forEach { e ->
@@ -119,7 +138,17 @@ data class NextTasksState(
                     id = t.getString("id"),
                     title = t.optString("title"),
                     start = t.optString("start").takeIf { it.isNotEmpty() },
+                    priority = t.optInt("priority"),
+                    deadline = if (t.has("deadline")) t.getLong("deadline") else null,
                 )
+            }
+        }
+
+        private fun parseRemoteDue(o: JSONObject): List<RemoteDue> {
+            val arr = o.optJSONArray("remote_due") ?: return emptyList()
+            return (0 until arr.length()).map { i ->
+                val t = arr.getJSONObject(i)
+                RemoteDue(t.getString("id"), t.getLong("deadline"), t.optBoolean("at_risk"))
             }
         }
 
@@ -177,6 +206,7 @@ data class NextTasksState(
                 tasks = parseTasks(o),
                 events = parseEvents(o),
                 upcoming = parseUpcoming(o),
+                remoteDue = parseRemoteDue(o),
                 gymRing = parseGymRing(o),
                 weather = parseWeather(o),
                 fetchedAtEpochMillis = o.optLong("fetchedAtEpochMillis", -1L).takeIf { it >= 0 },
@@ -194,6 +224,7 @@ data class NextTasksState(
                 gymRing = parseGymRing(o),
                 weather = parseWeather(o),
                 fetchedAtEpochMillis = fetchedAtEpochMillis,
+                remoteDue = parseRemoteDue(o),
             )
         }
     }

@@ -1,5 +1,7 @@
 package com.lifeops.briefing.data
 
+import com.lifeops.briefing.tags.allTags
+import com.lifeops.briefing.tags.tagPriority
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.calendar.CalEvent
 import com.lifeops.briefing.calendar.CopyMarker
@@ -424,17 +426,30 @@ object PhoneCalendar {
             maxOf(until, now.plusSeconds(LATE_SECONDS)).coerceAtMost(now.plusSeconds(HORIZON_SECONDS))))
 
     /** [next] with today's phone events added to whatever it already shows. */
-    fun addToday(context: Context, next: NextTasksState, now: Instant = Instant.now()): NextTasksState {
+    fun addToday(
+        context: Context, next: NextTasksState, now: Instant = Instant.now(),
+        tagSettings: Map<String, String> = emptyMap(),
+    ): NextTasksState {
         val zone = ZoneId.systemDefault()
-        val phone = todayEvents(days(context, now.atZone(zone).toLocalDate(), 1, zone), now, zone)
+        val phone = todayEvents(days(context, now.atZone(zone).toLocalDate(), 1, zone), now, zone,
+            priorityFrom(tagSettings))
         return next.copy(events = mergeTodayEvents(next.events, phone))
     }
 
     /** What comes after today: this phone's calendar and FlowSavvy's events in [next]. */
-    fun comingUp(context: Context, next: NextTasksState, now: Instant = Instant.now()): List<NotableEvent> {
+    fun comingUp(
+        context: Context, next: NextTasksState, now: Instant = Instant.now(),
+        tagSettings: Map<String, String> = emptyMap(),
+    ): List<NotableEvent> {
         val zone = ZoneId.systemDefault()
         val phone = days(context, now.atZone(zone).toLocalDate(), 14, zone)
-        return com.lifeops.briefing.scheduling.comingUp(mergeCalendar(phone, next.upcoming), now, zone)
+        return com.lifeops.briefing.scheduling.comingUp(mergeCalendar(phone, next.upcoming), now, zone,
+            priorityOf = priorityFrom(tagSettings))
+    }
+
+    /** An event's importance is the priority of its first tag that has one, as for a task. */
+    private fun priorityFrom(tagSettings: Map<String, String>): (CalendarEvent) -> Int = { event ->
+        if (event.tags.isEmpty()) 0 else tagPriority(event.tags, allTags(tagSettings, event.tags)) ?: 0
     }
 
     /**

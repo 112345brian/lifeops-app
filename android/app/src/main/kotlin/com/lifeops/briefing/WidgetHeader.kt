@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceModifier
+import androidx.glance.LocalSize
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -39,6 +40,8 @@ internal const val BASE_BADGE_FONT_SP = 17f
 // section below gets its own wrapping Column specifically to keep
 // BriefingContent's outer Column under that limit regardless of how many
 // sections are enabled, hidden, or reordered.
+private const val NARROW_HEADER_DP = 220
+
 @Composable
 internal fun AttentionHeader(
     state: BriefingState, compact: Boolean, showInlineDots: Boolean, scale: Float, reasonLines: Boolean,
@@ -47,15 +50,21 @@ internal fun AttentionHeader(
     // A good day has no badge, and no sign at all with nothing else to say.
     val quiet = state.attentionState.equals("ok", ignoreCase = true)
     // Without a sign the add button still has words beside it: never a lone "+".
+    // The due counts sit beside the +; in a narrow widget, under the words.
+    val narrow = LocalSize.current.width.value < NARROW_HEADER_DP
+    val counted = !LocalDueBadges.current.none
     if (isQuietSign(state, signLines)) {
         Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = if (state.attentionState == null) "LifeOps" else ALL_CLEAR,
-                maxLines = 1,
-                modifier = GlanceModifier.defaultWeight(),
-                style = TextStyle(fontWeight = FontWeight.Bold,
-                    fontSize = scaledSp(DEFAULT_SP, scale).sp, color = Sign.Muted),
-            )
+            Column(modifier = GlanceModifier.defaultWeight()) {
+                Text(
+                    text = if (state.attentionState == null) "LifeOps" else ALL_CLEAR,
+                    maxLines = 1,
+                    style = TextStyle(fontWeight = FontWeight.Bold,
+                        fontSize = scaledSp(DEFAULT_SP, scale).sp, color = Sign.Muted),
+                )
+                if (narrow) DueBadgesPill()
+            }
+            if (!narrow) DueBadgesPill()
             AddButton(Sign.Ink, scale)
         }
         return
@@ -76,13 +85,16 @@ internal fun AttentionHeader(
                                 else ColorProvider(Sign.severityAccent(state.attentionState?.lowercase()))),
                     )
                     val problems = problemDomains(state.reasons)
-                    if (showInlineDots && problems != null) {
+                    if (narrow && counted) {
+                        DueBadgesPill()
+                    } else if (showInlineDots && problems != null) {
                         Text(
                             text = problems, maxLines = 1,
                             style = TextStyle(fontSize = scaledSp(DOMAIN_FONT_SP, scale).sp, color = Sign.HeaderInk),
                         )
                     }
                 }
+                if (!narrow) DueBadgesPill()
                 AddButton(Sign.HeaderInk, scale)
             }
             if (reasonLines) {

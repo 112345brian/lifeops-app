@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.scheduling.DueBadges
 import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.Context
@@ -195,6 +196,8 @@ class WidgetConfigActivity : ComponentActivity() {
         return ConfigScreenData(
             config, stored.briefing?.withoutRoutines(off), stored.nextTasks?.withoutRoutines(off),
             socialCadence(routines), RuleStore(this).labels,
+            phoneDueBadges(LifeOpsDatabase.getInstance(this).ownedTaskDao().getAll(), stored.nextTasks,
+                planningHours(this), upcomingBusy(this)),
         )
     }
 
@@ -223,6 +226,7 @@ private data class ConfigScreenData(
     val nextTasks: NextTasksState?,
     val cadence: SocialCadence,
     val ruleLabels: Map<String, String>,
+    val badges: DueBadges,
 )
 
 private fun sectionLabel(section: WidgetSection): String = when (section) {
@@ -400,16 +404,18 @@ private fun WidgetConfigScreen(
                             StripWidgetReceiver::class.java.name -> ComboShape.STRIP
                             StripTallWidgetReceiver::class.java.name -> ComboShape.STRIP_TALL
                             else -> ComboShape.SQUARE
-                        })
+                        }, badges = loaded.badges)
                 } else {
-                    WidgetPreview(loaded.state, loaded.nextTasks, shown, loaded.cadence, loaded.ruleLabels)
+                    WidgetPreview(loaded.state, loaded.nextTasks, shown, loaded.cadence, loaded.ruleLabels,
+                        loaded.badges)
                 }
             }
 
             ConfigCard(
                 title = "Sections",
                 subtitle = if (loaded.config.comboGrid) {
-                    if (hasMoney) "Compact combo prioritizes Weather, YNAB, and Gym." else "Compact combo prioritizes Weather and Gym."
+                    if (hasMoney) "Compact combo prioritizes what is coming, Weather, and YNAB."
+                        else "Compact combo prioritizes what is coming, Weather, and Gym."
                 } else {
                     "Toggle on/off, reorder with the arrows."
                 },

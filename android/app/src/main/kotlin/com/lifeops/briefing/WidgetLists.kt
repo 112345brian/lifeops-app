@@ -34,6 +34,8 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.lifeops.briefing.data.NextTask
+import com.lifeops.briefing.scheduling.eventRank
+import com.lifeops.briefing.scheduling.topKeepingOrder
 import com.lifeops.briefing.data.NotableEvent
 import com.lifeops.briefing.data.TodayEvent
 import com.lifeops.briefing.ui.Signboard
@@ -81,7 +83,7 @@ internal fun BoardColumn(content: @Composable ColumnScope.() -> Unit) {
  * whatever fix UP_NEXT had received. */
 @Composable
 internal fun EventsSection(events: List<TodayEvent>, maxShown: Int) {
-    val toShow = events.take(maxShown)
+    val toShow = topKeepingOrder(events, maxShown) { eventRank(it.priority) }
     BoardColumn {
         BoardHeading("Today")
         // The time leads: after a long name it was the part cut off.
@@ -105,14 +107,20 @@ internal fun UpNextSection(
     tasks: List<NextTask>, maxTasks: Int,
     // Just ticked: kept in place, struck through, with Undo.
     done: List<JustDone> = justDone(currentState<Any?>() as? Preferences, System.currentTimeMillis()),
+    // The due counts, for a widget with no header to carry them.
+    badges: Boolean = false,
 ) {
     val all = withJustDone(tasks, done)
     // A list that fitted before a tick still fits with the ticked row back in it.
     val rows = if (maxTasks >= tasks.size) all.size else maxTasks
+
     val tasksToShow = all.take(minOf(rows, MAX_TASKS_HARD_CEILING))
     val byId = done.associateBy { it.id }
     BoardColumn {
-        BoardHeading("Up next")
+        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(GlanceModifier.defaultWeight()) { BoardHeading("Up next") }
+            if (badges) DueBadgesPill()
+        }
         tasksToShow.forEachIndexed { index, task ->
             val ticked = byId[task.id]
             if (ticked == null) NextTaskRow(task, index) else DoneTaskRow(task, undo = !ticked.sent)
@@ -169,10 +177,11 @@ internal fun NotableEventsSection(events: List<NotableEvent>, maxShown: Int, sca
         // inconsistent with the rest of the family (2026-07-15: "make the
         // ux of the unusual events consistent with the vibe for the other
         // widgets").
-        SoloNotableEventTile(events.first(), scale, modifier = GlanceModifier.fillMaxSize())
+        SoloNotableEventTile(topKeepingOrder(events, 1) { eventRank(it.priority) }.first(), scale,
+            modifier = GlanceModifier.fillMaxSize())
         return
     }
-    val toShow = events.take(maxShown)
+    val toShow = topKeepingOrder(events, maxShown) { eventRank(it.priority) }
     BoardColumn {
         BoardHeading("Coming up")
         for (event in toShow) {
@@ -243,7 +252,7 @@ internal fun NextTaskRow(task: NextTask, index: Int = 0) {
 
 /** A just-ticked task. [undo] goes once it has been sent where it cannot be reopened from. */
 @Composable
-private fun DoneTaskRow(task: NextTask, undo: Boolean) {
+internal fun DoneTaskRow(task: NextTask, undo: Boolean) {
     Row(GlanceModifier.fillMaxWidth().height(TASK_ROW_HEIGHT_DP.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             GlanceModifier.width(WIDGET_TOUCH_DP.dp).height(TASK_ROW_HEIGHT_DP.dp),

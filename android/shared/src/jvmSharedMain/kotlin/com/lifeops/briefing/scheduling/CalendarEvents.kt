@@ -80,12 +80,14 @@ private fun CalendarEvent.dates(zone: ZoneId): Sequence<LocalDate> {
 }
 
 /** Today's events that have not ended. An all-day event has no start time. */
-fun todayEvents(events: List<CalendarEvent>, now: Instant, zone: ZoneId): List<TodayEvent> {
+fun todayEvents(
+    events: List<CalendarEvent>, now: Instant, zone: ZoneId, priorityOf: (CalendarEvent) -> Int = { 0 },
+): List<TodayEvent> {
     val today = now.atZone(zone).toLocalDate()
     val tomorrow = today.plusDays(1).atStartOfDay(zone).toInstant()
     val todayStart = today.atStartOfDay(zone).toInstant()
     return events.filter { it.span.start < tomorrow && it.span.end > now && it.span.end > todayStart }
-        .map { TodayEvent(it.title, if (it.allDay) null else it.localStart(zone)) }
+        .map { TodayEvent(it.title, if (it.allDay) null else it.localStart(zone), priorityOf(it)) }
 }
 
 /**
@@ -95,10 +97,16 @@ fun todayEvents(events: List<CalendarEvent>, now: Instant, zone: ZoneId): List<T
  */
 fun mergeTodayEvents(shown: List<TodayEvent>, phone: List<TodayEvent>, limit: Int = 5): List<TodayEvent> {
     fun key(event: TodayEvent) = event.title.trim().lowercase() to event.start?.take(16)
+    // A tag on the phone's copy still marks an event both have.
+    val marked = phone.filter { it.priority != 0 }.associate { key(it) to it.priority }
+    val kept = if (marked.isEmpty()) shown else shown.map { event ->
+        marked[key(event)]?.let { event.copy(priority = it) } ?: event
+    }
     val seen = shown.map(::key).toMutableSet()
     val extra = phone.filter { seen.add(key(it)) }
-    if (extra.isEmpty()) return shown
-    return (shown + extra).sortedWith(compareBy(nullsLast()) { it.start }).take(limit)
+    if (extra.isEmpty()) return kept
+    val all = (kept + extra).sortedWith(compareBy(nullsLast()) { it.start })
+    return topKeepingOrder(all, limit) { eventRank(it.priority) }
 }
 
 /** [events] plus those of [more] that are not already there, by title and start. */
@@ -107,21 +115,25 @@ fun mergeCalendar(events: List<CalendarEvent>, more: List<CalendarEvent>): List<
 
 /**
  * What is coming after today, soonest first, for the next [days] days. A
- * repeating event is named once, at its next time.
+ * repeating event is named once, at its next time. Past [limit], an important one still
+ * takes the place of a later, lesser one.
  */
-fun comingUp(events: List<CalendarEvent>, now: Instant, zone: ZoneId, days: Long = 14, limit: Int = 8): List<NotableEvent> {
+fun comingUp(
+    events: List<CalendarEvent>, now: Instant, zone: ZoneId, days: Long = 14, limit: Int = 8,
+    priorityOf: (CalendarEvent) -> Int = { 0 },
+): List<NotableEvent> {
     val tomorrow = now.atZone(zone).toLocalDate().plusDays(1)
     val from = tomorrow.atStartOfDay(zone).toInstant()
     val until = tomorrow.plusDays(days - 1).atStartOfDay(zone).toInstant()
-    return events.filter { it.span.start >= from && it.span.start < until }
+    val coming = events.filter { it.span.start >= from && it.span.start < until }
         .sortedBy { it.span.start }
         .distinctBy { it.title.trim().lowercase() to it.span.start.atZone(zone).toLocalTime() }
-        .take(limit)
+    return topKeepingOrder(coming, limit) { eventRank(priorityOf(it)) }
         .map {
             val day = it.span.start.atZone(zone).toLocalDate()
             NotableEvent(
                 it.title, day.toString(), day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.US),
-                if (it.allDay) null else it.localStart(zone),
+                if (it.allDay) null else it.localStart(zone), priorityOf(it),
             )
         }
 }
