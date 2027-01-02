@@ -1,1 +1,1 @@
-The computer has a Table page: every task in one table with parts nested, cells edited in place, one value set on several selected tasks at once with one Undo, and tasks created, finished and re-dated from the keyboard (#28).
+The computer can bulk edit tasks in a table, opened from the task list: what each waits for nested under it, cells edited in place, one value set on several selected tasks at once with one Undo, and tasks created, finished and re-dated from the keyboard (#28).

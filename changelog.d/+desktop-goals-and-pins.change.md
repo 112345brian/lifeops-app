@@ -1,1 +1,1 @@
-On the computer the sidebar lists the tasks you pin, each with a goal page, and the tags you have not hidden. The Projects page is gone, the timeline is part of a goal page, the table opens from the task list as Bulk edit, and Reports is only estimate against time spent.
+On the computer the sidebar lists the tasks you pin, each with a goal page, and the tags you have not hidden.

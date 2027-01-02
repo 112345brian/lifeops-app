@@ -1,1 +1,1 @@
-The computer has a Reports page: progress of tasks with parts, burn-up, throughput, estimate against time spent, lead time, and an editable worklog with CSV export. A timer left running while you were away asks whether to keep that time (#36).
+The computer has a Reports page: estimate against time spent, and an editable worklog with CSV export. A timer left running while you were away asks whether to keep that time (#36).

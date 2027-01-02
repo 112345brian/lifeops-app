@@ -45,7 +45,9 @@ do not, having one prevents the other.
 | Blocked | an unfinished Waits for, or Waiting on |
 | Backlog | Work, no Due, no At, and marked Someday (a tag) |
 
-Nothing stores "this is a project".
+Nothing stores "this is a project". No screen lists projects: the sidebar holds
+the tags you have not hidden and the tasks you pin, and a pinned task has a goal
+page with its steps and timeline.
 
 ## Attributes that exclude each other
 

@@ -1,1 +1,1 @@
-The timeline is easier to read and use: solid bars, rows that grow with larger text, as many days as fit the window, marks for late, today and overloaded days, and arrow keys to move a focused bar (Shift for its start, Alt for its due date).
+The timeline has solid bars, rows that grow with larger text, as many days as fit the window, marks for late tasks and today, and arrow keys to move a focused bar (Shift for its start, Alt for its due date).
