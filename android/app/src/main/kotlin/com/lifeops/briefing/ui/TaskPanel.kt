@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.Learning
@@ -121,6 +122,12 @@ internal fun TaskPanel(
         if (!later && started != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(enabled = !busy, onClick = actions::stop) { Text("Stop") }
             OutlinedButton(enabled = !busy, onClick = actions::partDone) { Text("Part done") }
+        }
+        // A finished task reminds of nothing.
+        if (!done) key(task.id) {
+            ReminderCard(task.remindersJson, task.deadlineEpochMillis != null, now, !busy, zone) { edit ->
+                actions.change { it.copy(remindersJson = edit(it.remindersJson)) }
+            }
         }
         parts?.let { PartsSection(shared, synced, it) }
         TaskBreakdown(shared, learning.plan(shared), change = actions::change, finish = actions::finishItem,
