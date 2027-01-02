@@ -362,11 +362,12 @@ fun LocalTasksScreen(
                     tone = dueTone(task.completed, task.deadlineEpochMillis, now.toEpochMilli(), fit, hours.sets.bufferDays),
                     duration = rowDuration(task.toSync()),
                     rest = listOfNotNull(
+                        // First, next to the dot of their colour.
+                        task.tags.filter { chosenView != null || it != (view as? TaskView.Named)?.name }
+                            .joinToString(" ") { "#$it" }.takeIf { it.isNotEmpty() },
                         // Why it is listed apart: not yet, or not until something else.
                         opens?.let { "Later: opens " + shortStamp(Instant.ofEpochMilli(it), zone) },
                         blockedWords(task.toSync(), synced),
-                        task.tags.filter { chosenView != null || it != (view as? TaskView.Named)?.name }
-                            .joinToString(" ") { "#$it" }.takeIf { it.isNotEmpty() },
                         "Timing".takeIf { task.id in timers },
                         "Lingering".takeIf { lingering(task) },
                     ).joinToString(" · "),
@@ -384,9 +385,10 @@ fun LocalTasksScreen(
                 )
             }
         }
+        val rowIds = (viewed ?: (listed.filter(::here) + upcomingHere.takeIf { showUpcoming }.orEmpty() +
+            finished.takeIf { showDone || allDone }.orEmpty())).map { it.id }
         order.clear()
-        (viewed ?: (listed.filter(::here) + upcomingHere.takeIf { showUpcoming }.orEmpty() +
-            finished.takeIf { showDone || allDone }.orEmpty())).forEach { order += it.id }
+        order.addAll(rowIds)
         Column(Modifier.fillMaxSize().padding(padding)) {
         ViewChips(view, allTagNames(synced).filter { tagShown(settings, it) }, { chosenView = null; onView(it) }, onEditTags,
             offered, custom?.id, pinnedTasks(settings, synced), synced, onOpenGoal) { chosenView = it }
@@ -399,7 +401,7 @@ fun LocalTasksScreen(
             item("summary") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 RiskBanner(Planned(synced, hours, now, zone, busyTime), verdicts,
                     "Calendar not counted".takeIf { !PhoneCalendar.isOn(context) || !PhoneCalendar.hasPermission(context) },
-                    onWay = ::choose) { setDone(it, true) }
+                    onWay = ::choose, onDone = { setDone(it, true) }, listed = rowIds.toSet())
                 if (if (custom == null) tasks.none(::here) else !anyHere) Text(if (tasks.isEmpty()) "No tasks yet." else "Nothing here.")
                 if (showSchedule) {
                     if (!hasHours) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

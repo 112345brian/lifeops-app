@@ -17,6 +17,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -51,6 +58,9 @@ private fun toneColour(tone: DueTone): Color {
     }
 }
 
+/** The test tag of a row's tag colour. */
+const val TAG_DOT = "tag-colour"
+
 /**
  * One line of a task list: a circle to finish it, then the title, when it is due and
  * how long it takes. While [selecting], a square that picks it instead. A Ctrl or
@@ -81,7 +91,8 @@ fun TaskLine(
         if (selecting) PickBox(selected, "Select $title") {
             if (window.keyboardModifiers.isShiftPressed && onRange != null) onRange() else onSelect()
         }
-        else RoundCheck(done, colour?.let { Color(it) } ?: MaterialTheme.colorScheme.outline, "Done: $title", enabled, onClick = onToggle)
+        // Never the tag's colour: a red ring reads as late. That colour is the dot under the title.
+        else RoundCheck(done, MaterialTheme.colorScheme.outline, "Done: $title", enabled, onClick = onToggle)
         Column(Modifier.weight(1f).padding(top = 10.dp, start = 4.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             val error = MaterialTheme.colorScheme.error
@@ -89,15 +100,29 @@ fun TaskLine(
             val dueColour = toneColour(tone)
             val parts = listOfNotNull(
                 warning?.let { it to error }, due?.let { it to dueColour }, duration?.let { it to quiet },
-                rest.takeIf { it.isNotEmpty() }?.let { it to quiet },
             )
-            if (parts.isNotEmpty()) Text(
+            if (parts.isNotEmpty() || rest.isNotEmpty() || colour != null) Text(
                 buildAnnotatedString {
-                    parts.forEachIndexed { index, (text, colour) ->
-                        if (index > 0) withStyle(SpanStyle(color = quiet)) { append(" \u00b7 ") }
+                    fun separator() {
+                        if (length > 0) withStyle(SpanStyle(color = quiet)) { append(" \u00b7 ") }
+                    }
+                    parts.forEach { (text, colour) ->
+                        separator()
                         withStyle(SpanStyle(color = colour)) { append(text) }
                     }
+                    if (rest.isNotEmpty() || colour != null) separator()
+                    // The dot sits against the tags it stands for.
+                    if (colour != null) {
+                        appendInlineContent(TAG_DOT, " ")
+                        if (rest.isNotEmpty()) append(" ")
+                    }
+                    withStyle(SpanStyle(color = quiet)) { append(rest) }
                 },
+                inlineContent = if (colour == null) emptyMap() else mapOf(
+                    TAG_DOT to InlineTextContent(Placeholder(8.sp, 8.sp, PlaceholderVerticalAlign.TextCenter)) {
+                        Box(Modifier.fillMaxSize().background(Color(colour), CircleShape).testTag(TAG_DOT))
+                    },
+                ),
                 style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }

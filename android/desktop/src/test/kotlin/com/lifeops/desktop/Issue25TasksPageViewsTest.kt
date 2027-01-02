@@ -33,7 +33,7 @@ class Issue25TasksPageViewsTest {
         waitForIdle()
         onNodeWithText("Chapter").assertExists()
         onNodeWithText("Thesis").assertDoesNotExist()
-        onNodeWithText("Projects").performClick()
+        onNodeWithText("Has steps").performClick()
         waitForIdle()
         onNodeWithText("Thesis").assertExists()
         onNodeWithText("Chapter").assertDoesNotExist()

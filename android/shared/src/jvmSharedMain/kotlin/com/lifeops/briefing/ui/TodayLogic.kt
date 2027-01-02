@@ -70,7 +70,9 @@ fun taskNotes(
 ): Map<String, TaskNote> = tasks.filterNot { it.completed }.mapNotNull { task ->
     val due = task.deadlineEpochMillis?.let {
         // A deadline at midnight belongs to the day it ends.
-        whenLabel(Instant.ofEpochMilli(it - 1).atZone(zone).toLocalDate().toString(), today)
+        val day = whenLabel(Instant.ofEpochMilli(it - 1).atZone(zone).toLocalDate().toString(), today)
+        // Said as a due date: under the "Today" heading a bare "Tomorrow" reads as the day to do it.
+        "Due " + if (day == "Today" || day == "Tomorrow") day.lowercase() else day
     }
     val left = Duration.ofMillis(task.remainingDurationMillis).takeIf { !task.noOwnWork && it >= Duration.ofMinutes(1) }?.words()
     val text = listOfNotNull(due, left).joinToString(" \u00b7 ")

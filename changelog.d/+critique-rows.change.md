@@ -1,0 +1,1 @@
+A task row's circle no longer takes the tag colour; the colour is a dot beside the tags. The "Projects" filter is now "Has steps". A missed task is listed once, Today says "Due tomorrow", Reports has a plain empty state, and two helper sentences are gone from Settings.

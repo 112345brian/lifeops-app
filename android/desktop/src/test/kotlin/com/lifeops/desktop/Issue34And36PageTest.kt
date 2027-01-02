@@ -97,4 +97,11 @@ class Issue34And36PageTest {
         onNodeWithText("Essay").assertExists()
         onNodeWithText("10 min spent", substring = true, useUnmergedTree = true)
     }
+
+    @Test
+    fun `reports with nothing timed say so plainly`() = runComposeUiTest {
+        setContent { LifeOpsTheme { ReportsPage(listOf(tasks[0].copy(completed = true)), null) {} } }
+        onNodeWithText("No time has been recorded.").assertExists()
+        onNodeWithText("finished tasks", substring = true).assertDoesNotExist()
+    }
 }

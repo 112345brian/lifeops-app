@@ -67,6 +67,6 @@ class Issue25McpViewsTest {
     fun `an unknown view is refused with the ones there are`() {
         val (text, failed) = call("list_tasks", """{"view":"nothing"}""")
         assertTrue(failed)
-        assertTrue(text, "Projects" in text)
+        assertTrue(text, "Has steps" in text)
     }
 }

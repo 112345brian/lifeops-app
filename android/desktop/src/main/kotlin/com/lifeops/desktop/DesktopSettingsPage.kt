@@ -239,8 +239,4 @@ private fun FlowSavvyRows(config: DesktopConfig, onSave: (DesktopConfig) -> Unit
             busy = false
         }
     }) { Text("Connect") }
-    if (address.isBlank() || token.isBlank()) {
-        Text("Enter the address and token to connect.", style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
 }

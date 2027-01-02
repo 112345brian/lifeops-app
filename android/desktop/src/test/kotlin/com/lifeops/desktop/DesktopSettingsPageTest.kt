@@ -22,8 +22,8 @@ class DesktopSettingsPageTest {
     fun `settings are a list of pages and one page at a time`() = runComposeUiTest {
         open()
         onNodeWithText("Connections").assertIsSelected()
-        onNodeWithText("Enter the address and token to connect.").assertExists()
-        onNodeWithText("Change something above to save.").assertExists()
+        onNodeWithText("Enter the address and token to connect.").assertDoesNotExist()
+        onNodeWithText("Change something above to save.").assertDoesNotExist()
         onNodeWithText("+ New").assertDoesNotExist()
         onNodeWithText("What you usually do first").assertDoesNotExist()
         onNodeWithText("Calendars").performClick()

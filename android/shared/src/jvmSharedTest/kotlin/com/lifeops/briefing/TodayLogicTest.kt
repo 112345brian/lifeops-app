@@ -179,7 +179,7 @@ class TodayLogicTest {
         val notes = taskNotes(listOf(essay, laundry), fits(essay, laundry), now.toLocalDate(), zone)
         // Midnight ends the 28th.
         val short = fits(essay, laundry).getValue("essay").howShort()
-        assertEquals(TaskNote("Tomorrow \u00b7 9 h", true, short), notes["essay"])
+        assertEquals(TaskNote("Due tomorrow \u00b7 9 h", true, short), notes["essay"])
         assertEquals(TaskNote("1 h", false), notes["laundry"])
     }
 

@@ -275,13 +275,15 @@ private fun LaterDialog(task: SyncTask, planned: Planned, onClose: () -> Unit, o
 fun RiskBanner(
     planned: Planned, verdicts: Map<String, Fit>, note: String?,
     onWay: (Way) -> Unit, onDone: (id: String) -> Unit,
+    /** The tasks with a row under this card: a missed one of them is shown there, not here too. */
+    listed: Set<String> = emptySet(),
 ) {
     var open by remember { mutableStateOf(false) }
     val minute = planned.now.epochSecond / 60
     val days by computed(planned.tasks, planned.hours, planned.busy, minute, initial = emptyList()) {
         syncDayLoads(planned.tasks, planned.hours, planned.now, planned.zone, planned.busy)
     }
-    val missed = missedTasks(planned.tasks, planned.now)
+    val missed = missedTasks(planned.tasks, planned.now).filter { it.id !in listed }
     val task = missed.firstOrNull()
     val week = days.takeIf { planned.tasks.any { !it.completed } }.orEmpty()
     val counted = verdicts.values.filterNot { it.released }

@@ -47,6 +47,8 @@ class AppViewsTest {
         assertEquals("1", offeredView("1", saved)?.id)
         assertEquals("1", offeredView("mine", saved)?.id)
         assertEquals(BuiltInViews.PROJECTS, offeredView("projects", saved))
+        assertEquals(BuiltInViews.PROJECTS, offeredView("has steps", saved))
+        assertEquals("builtin:projects", BuiltInViews.PROJECTS.id)
         assertNull(offeredView("", saved))
     }
 }

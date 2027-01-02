@@ -500,7 +500,7 @@ internal fun counted(n: Int) = if (n == 1) "1 task" else "$n tasks"
 
 internal enum class TableShow(val label: String, val view: SavedView) {
     ALL("All", SavedView("table", "All")),
-    PROJECTS("Projects", BuiltInViews.PROJECTS),
+    PROJECTS(BuiltInViews.PROJECTS.name, BuiltInViews.PROJECTS),
     MILESTONES("Milestones", BuiltInViews.MILESTONES),
 }
 

@@ -354,9 +354,10 @@ fun TasksPage(
             if (editing == null) adding = true
         }
     }
+    val rowIds = (inCustom ?: (listed.filter(::here) + upcomingHere.takeIf { showUpcoming }.orEmpty() +
+        finished.takeIf { showDone || allDone }.orEmpty())).map { it.id }
     order.clear()
-    (inCustom ?: (listed.filter(::here) + upcomingHere.takeIf { showUpcoming }.orEmpty() +
-        finished.takeIf { showDone || allDone }.orEmpty())).forEach { order += it.id }
+    order.addAll(rowIds)
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
         if (selecting) SelectionBar(chosen.size, tagNames, commands != null,
@@ -373,7 +374,8 @@ fun TasksPage(
                     if (!selecting) onBulkEdit?.let { TextButton(onClick = it) { Text("Bulk edit") } }
                 }
                 ViewChips(offered, custom?.id) { chosenView = it }
-                RiskBanner(Planned(tasks, hours, now, zone, busy), verdicts, null, onWay = ::choose) { commands?.setCompleted(it, true) }
+                RiskBanner(Planned(tasks, hours, now, zone, busy), verdicts, null, onWay = ::choose,
+                    onDone = { commands?.setCompleted(it, true) }, listed = rowIds.toSet())
                 if (if (custom == null) tasks.none(::here) else !anyHere) Text(if (tasks.isEmpty()) "No tasks yet." else "Nothing here.")
                 if (custom == null && propose != null) ProposeOrder(listed, ask = propose, decide = { offered, accepted ->
                     if (accepted) offered.changes.forEach { (id, edit) -> commands?.change(id, edit) }

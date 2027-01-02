@@ -20,5 +20,7 @@ fun offeredView(idOrName: String, saved: List<SavedView>): SavedView? {
     return offered.find { it.id == idOrName }
         // What "By status" was called, which agents and scripts still ask for.
         ?: BuiltInViews.BOARD.takeIf { idOrName.equals("Board", ignoreCase = true) }
+        // What "Has steps" was called, likewise.
+        ?: BuiltInViews.PROJECTS.takeIf { idOrName.equals("Projects", ignoreCase = true) }
         ?: offered.find { it.name.equals(idOrName, ignoreCase = true) }
 }

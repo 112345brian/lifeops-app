@@ -116,9 +116,12 @@ internal fun ReportsPage(tasks: List<SyncTask>, commands: TaskCommands?, onOpenT
                     val listed = estimateVsSpent(tasks)
                     val untimed = tasks.count { it.completed && it.spentDurationMillis == 0L }
                     val all = totals(listed)
-                    note("${durationWords(all.spentMillis)} spent, ${durationWords(all.estimateMillis)} estimated " +
-                        "over ${all.tasks} finished tasks")
-                    if (untimed > 0) note("$untimed more have no time recorded")
+                    if (listed.isEmpty()) note("No time has been recorded.")
+                    else {
+                        note("${durationWords(all.spentMillis)} spent, ${durationWords(all.estimateMillis)} estimated " +
+                            "over ${all.tasks} finished tasks")
+                        if (untimed > 0) note("$untimed more have no time recorded")
+                    }
                     items(listed, key = { it.id }) { task ->
                         Line(task.title, "${durationWords(task.spentDurationMillis)} spent, " +
                             durationWords(task.ownEstimateMillis) +
