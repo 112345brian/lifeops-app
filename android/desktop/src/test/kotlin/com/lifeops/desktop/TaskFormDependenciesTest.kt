@@ -5,6 +5,7 @@ package com.lifeops.desktop
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -50,16 +51,13 @@ class TaskFormDependenciesTest {
         waitForIdle()
     }
 
-    private fun ComposeUiTest.open(part: String) {
-        onNodeWithContentDescription(part).performScrollTo().performClick()
-        waitForIdle()
-    }
+    private fun ComposeUiTest.more() = press("More options")
 
     @Test
     fun `a new task can be made to wait, found by searching`() = runComposeUiTest {
         form(null, listOf(first, third))
-        onNode(hasSetTextAction() and hasText("Task name")).performTextInput("Sand the gate")
-        open("Waits for")
+        onNode(hasSetTextAction() and hasContentDescription("Task name")).performTextInput("Sand the gate")
+        more()
         onNodeWithContentDescription("Add a task to wait for").performScrollTo().performClick()
         waitForIdle()
         onNode(hasSetTextAction() and hasText("Search tasks")).performTextInput("paint")
@@ -89,7 +87,7 @@ class TaskFormDependenciesTest {
         }
         onNodeWithText("the list").assertExists()
         onAllNodesWithContentDescription("Stop waiting for Buy paint").assertCountEquals(0)
-        onAllNodesWithContentDescription("Waits for").assertCountEquals(0)
+        onAllNodesWithText("Waits for").assertCountEquals(0)
         onNodeWithText("Save").performClick()
         // The list saved them itself, so the form says nothing about them.
         assertEquals(null, saved!!.extras.waitsFor)
@@ -97,8 +95,8 @@ class TaskFormDependenciesTest {
 
     @Test
     fun `a choice that would loop is not offered`() = runComposeUiTest {
+        // A saved task shows it without being asked.
         form(first, listOf(first, second))
-        open("Waits for")
         onNodeWithText("Waits for").assertExists()
         onAllNodesWithContentDescription("Add a task to wait for").assertCountEquals(0)
     }
@@ -106,7 +104,7 @@ class TaskFormDependenciesTest {
     @Test
     fun `with nothing to wait for nothing is offered`() = runComposeUiTest {
         form(null, emptyList())
-        open("Waits for")
+        more()
         onNodeWithText("Waits for").assertExists()
         onAllNodesWithContentDescription("Add a task to wait for").assertCountEquals(0)
     }
@@ -143,7 +141,7 @@ class TaskFormDependenciesTest {
             made = id to event
             true
         })
-        onNode(hasSetTextAction() and hasText("Task name")).performTextInput("Dentist")
+        onNode(hasSetTextAction() and hasContentDescription("Task name")).performTextInput("Dentist")
         press("Event")
         onAllNodesWithText("Auto-schedule").assertCountEquals(0)
         onNodeWithText("Add").performClick()
@@ -155,7 +153,7 @@ class TaskFormDependenciesTest {
     fun `a task opened from the calendar is fixed at the time picked`() = runComposeUiTest {
         val at = TimeSpan(Instant.parse("2027-01-04T10:00:00Z"), Instant.parse("2027-01-04T11:30:00Z"))
         setContent { MaterialTheme { TaskForm(null, emptyList(), HourSets(), emptyList(), {}, at = at) { saved = it } } }
-        onNode(hasSetTextAction() and hasText("Task name")).performTextInput("Call")
+        onNode(hasSetTextAction() and hasContentDescription("Task name")).performTextInput("Call")
         onNodeWithText("Add").performClick()
         assertEquals(encodePins(listOf(at)), saved!!.extras.pins)
         assertEquals(90L, saved!!.minutes)

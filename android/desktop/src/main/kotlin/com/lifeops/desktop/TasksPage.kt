@@ -601,6 +601,19 @@ internal fun PinButtons(task: SyncTask, tasks: List<SyncTask>) {
     }
 }
 
+/** What of an unfinished task is done; filling it finishes the task. */
+@Composable
+internal fun TaskProgress(task: SyncTask, tasks: List<SyncTask>, commands: TaskCommands?, now: Instant) {
+    // With no work of its own there is no total to measure against.
+    if (task.completed || task.noOwnWork && task.spentDurationMillis <= 0) return
+    // One that still waits for something cannot be finished: only its time is kept.
+    val later = !task.isAvailable(now.toEpochMilli(), waitingOn(tasks))
+    ProgressCard(task.spentDurationMillis, task.estimatedDurationMillis) { millis, full ->
+        val edit = { it: SyncTask -> it.completedFor(millis, System.currentTimeMillis()) }
+        if (full && !later) commands?.finish(task.id, edit) else commands?.change(task.id, edit)
+    }
+}
+
 /** Where a task stands and what can be done with it: the verdict, Done, Start and the steps. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -631,12 +644,6 @@ internal fun TaskPanel(
             commands?.change(task.id) { it.copy(freshEachRepeat = fresh) }
         }
         if (done) Text("Done", style = MaterialTheme.typography.bodySmall)
-        // With no work of its own there is no total to measure against.
-        else if (!task.noOwnWork || task.spentDurationMillis > 0) ProgressCard(task.spentDurationMillis, task.estimatedDurationMillis) { millis, full ->
-            val edit = { it: SyncTask -> it.completedFor(millis, System.currentTimeMillis()) }
-            // One that still waits for something cannot be finished: only its time is kept.
-            if (full && !later) commands?.finish(task.id, edit) else commands?.change(task.id, edit)
-        }
         if (lingering(task, now)) Text("Lingering", style = MaterialTheme.typography.bodySmall)
         started?.let {
             Text("Timing since ${stamp.format(Instant.ofEpochMilli(it).atZone(zone))}", style = MaterialTheme.typography.bodySmall)

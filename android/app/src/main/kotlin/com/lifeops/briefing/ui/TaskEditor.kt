@@ -18,21 +18,14 @@ import android.content.Context
 import androidx.compose.foundation.horizontalScroll
 import com.lifeops.briefing.availability.dependencyIds
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import com.lifeops.briefing.durationWords
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import kotlinx.coroutines.flow.first
@@ -40,13 +33,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.lifeops.briefing.rememberPlanningHours
 import com.lifeops.briefing.data.OpenedForm
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import java.time.format.DateTimeFormatter
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.PastTask
@@ -126,8 +116,12 @@ fun TaskEditor(
     /** Set when the form is a screen of its own: it gets a close button, and its
      * fields scroll between that and the button that saves. */
     onClose: (() -> Unit)? = null,
-    /** An existing task's state and actions, above its fields. */
+    /** An existing task's state and actions, under its fields. */
     panel: (@Composable () -> Unit)? = null,
+    /** An existing task's "I've completed" card. */
+    progress: (@Composable () -> Unit)? = null,
+    /** An existing task's "Waits for" list, which saves at once; null leaves the form's own field. */
+    waitsList: (@Composable () -> Unit)? = null,
     /** Asks Claude for the total; null where nothing can. */
     spark: (() -> Unit)? = null,
     /** Whether a new task can be sent to be broken down. */
@@ -408,83 +402,94 @@ fun TaskEditor(
         keyboard?.show()
     }
 
-    Column(if (onClose == null) Modifier else Modifier.fillMaxSize().padding(horizontal = 16.dp),
+    val readStart = from == null && !fromCleared && read?.startAt != null
+    val readRepeat = !repeatPicked && read?.repeat != null
+    // A saved task shows everything. For a new one the rest waits behind "More options", but what
+    // already says something shows without it.
+    val moreSection = FormSection("more", "More options", FormIcons.More, task != null)
+    val startSection = FormSection("start", "Can be started", FormIcons.Clock, opens != null && from != null || readStart)
+    val repeatSection = FormSection("repeat", "Repeat", FormIcons.Repeat, repeat != null)
+    val bufferSection = FormSection("buffers", "Buffers", FormIcons.Ruler,
+        listOf(buffered.bufferBeforeMinutes, buffered.bufferAfterMinutes).any { it != 0 && it != sets.bufferMinutes })
+    // A saved task's own list is [waitsList], or is in its panel.
+    val waitsSection = FormSection("waits", "Waits for", FormIcons.Waits, waits.isNotEmpty())
+        .takeIf { panel == null && waitsList == null }
+    val placeSection = FormSection("place", "Location", FormIcons.Place, !details.location.isNullOrEmpty())
+    val open = rememberOpenSections(taskId,
+        listOfNotNull(startSection, repeatSection, bufferSection, waitsSection, placeSection))
+    val more = open.shows(moreSection)
+    fun shows(section: FormSection?) = section != null && (more || open.shows(section))
+
+    EditorTheme {
+    Column(if (onClose == null) Modifier else Modifier.fillMaxSize().padding(horizontal = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // An existing task's state; a new one keeps its close button beside the name.
-        if (task != null) Row(Modifier.fillMaxWidth().padding(top = if (onClose == null) 0.dp else 8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            if (onClose != null) CloseButton { guard?.request() ?: onClose() }
-            Box(Modifier.weight(1f)) {
-                StatusPill(when {
-                    task.completed -> "Completed"
+        EditorHeader(onClose?.let { close -> { guard?.request() ?: close() } }, if (task == null) "Add" else "Save",
+            !busy && title.isNotBlank(), another?.takeIf { !asEvent || task == null }?.let { { save(again = true) } }, { save() },
+            state = task?.let {
+                when {
+                    it.completed -> "Completed"
                     !auto -> "Fixed time"
-                    else -> planned.firstOrNull()?.let {
-                        "Scheduled " + DateTimeFormatter.ofPattern("EEE h:mm a").format(it.start.atZone(zone))
+                    else -> planned.firstOrNull()?.let { span ->
+                        "Scheduled " + DateTimeFormatter.ofPattern("EEE h:mm a").format(span.start.atZone(zone))
                     } ?: "Not scheduled"
-                })
-            }
-            PanelMenu(
-                onConvert = {
-                    planned.firstOrNull()?.let {
-                        val start = LocalDateTime.ofInstant(it.start, zone)
-                        event = EventDraft(start, start.plusMinutes(minutes.toLongOrNull()?.coerceAtLeast(1) ?: 60))
-                    }
-                    event = event.copy(tags = tags)
-                    asEvent = true
-                }.takeIf { writable.isNotEmpty() },
-                autoIgnore = ignored.takeIf { repeat != null || task.dropIfMissed },
-                onAutoIgnore = { ignorePicked = it },
-                onDuplicate = { act { _, repository -> repository.duplicate(task.id) } },
-                extra = menu,
-                onDelete = {
-                    // A screen that offers Undo asks about open parts itself.
-                    if (deleteLater == null) {
-                        askingParts("Delete") { act { db, _ -> TaskDeletion.delete(context, db, task.id) } }
-                    } else {
-                        onClose?.invoke()
-                        deleteLater()
-                    }
-                },
-            )
-        }
-        Row(Modifier.padding(top = if (task == null && onClose != null) 8.dp else 0.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-        if (task == null && onClose != null) CloseButton { guard?.request() ?: onClose() }
-        if (task != null) RoundCheck(task.completed, MaterialTheme.colorScheme.onSurface, "Done", enabled = !busy) {
-            // What was typed is saved first; if it cannot be, nothing happens and the form stays.
-            val draft = built()
-            if (draft != null) {
-                val mark = { act { db, _ -> saveAndMark(context, db, task, draft, zone) } }
-                if (task.completed) mark() else askingParts("Finish", mark)
-            }
-        }
-        TextField(title, { title = it }, label = { Text(if (asEvent) "Event name" else "Task name") },
-            placeholder = { Text("e.g. essay 2h friday") },
-            textStyle = MaterialTheme.typography.headlineSmall, singleLine = true,
-            trailingIcon = asTypedToggle(found != null && !asEvent, asTyped) { asTyped = !asTyped },
-            colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent,
-                unfocusedContainerColor = Color.Transparent),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { save() }),
-            modifier = Modifier.weight(1f).focusRequester(titleFocus))
-        }
+                }
+            },
+            menu = task?.let { held -> {
+                PanelMenu(
+                    onConvert = {
+                        planned.firstOrNull()?.let {
+                            val start = LocalDateTime.ofInstant(it.start, zone)
+                            event = EventDraft(start, start.plusMinutes(minutes.toLongOrNull()?.coerceAtLeast(1) ?: 60))
+                        }
+                        event = event.copy(tags = tags)
+                        asEvent = true
+                    }.takeIf { writable.isNotEmpty() },
+                    autoIgnore = ignored.takeIf { repeat != null || held.dropIfMissed },
+                    onAutoIgnore = { ignorePicked = it },
+                    onDuplicate = { act { _, repository -> repository.duplicate(held.id) } },
+                    extra = menu,
+                    onDelete = {
+                        // A screen that offers Undo asks about open parts itself.
+                        if (deleteLater == null) {
+                            askingParts("Delete") { act { db, _ -> TaskDeletion.delete(context, db, held.id) } }
+                        } else {
+                            onClose?.invoke()
+                            deleteLater()
+                        }
+                    },
+                )
+            } })
+        problem?.takeIf { onClose != null }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Column(if (onClose == null) Modifier else Modifier.weight(1f).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        EditorTitle(title, { title = it }, if (asEvent) "Event name" else "Task name", titleFocus, { save() },
+            asTypedToggle(found != null && !asEvent, asTyped) { asTyped = !asTyped },
+            struck = task?.completed == true,
+            leading = task?.let { held ->
+                {
+                    RoundCheck(held.completed, MaterialTheme.colorScheme.primary, "Done", enabled = !busy) {
+                        // What was typed is saved first; if it cannot be, nothing happens and the form stays.
+                        val draft = built()
+                        if (draft != null) {
+                            val mark = { act { db, _ -> saveAndMark(context, db, held, draft, zone) } }
+                            if (held.completed) mark() else askingParts("Finish", mark)
+                        }
+                    }
+                }
+            })
         if (!asEvent) read?.partOfTitle?.let { Text("Part of $it", style = MaterialTheme.typography.bodySmall) }
         if (writable.isNotEmpty() && (task == null || asEvent)) KindSwitch(asEvent) {
             asEvent = it
             if (it) event = event.tagged(tags, knownTags)
         }
         if (asEvent) {
-            FormCard {
-                EventFields(event, writable,
-                    date = { value, pick -> DateButton(value, "Date", plain = true) { pick(it) } },
-                    time = { value, pick -> TimeButton(value, plain = true) { pick(it) } }) { event = it }
-            }
-            EventExtras(taskId, event, { event = it }, details.location.orEmpty(), { details = details.copy(location = it) },
+            EventFields(event, writable, dial = true) { event = it }
+            EventExtras(event, { event = it }, details.location.orEmpty(), { details = details.copy(location = it) },
                 budget, { budget = it })
         } else {
-        FormCard {
+        TagsCard(savedTags) { TagChips(tags, tagNames, onTyping = { typedTag = it }) { tag, on -> tagPick = tagPick.toggled(tag, on) } }
+
+        SettingCard(FormIcons.Sparkle) {
             SwitchRow("Auto-schedule", auto, ::toggleAuto)
             if (!auto && spans.isNotEmpty()) {
                 val start = LocalDateTime.ofInstant(spans.first().start, zone)
@@ -496,53 +501,45 @@ fun TaskEditor(
                 }
                 // A new start keeps the length.
                 fun move(to: LocalDateTime) = fix(to, to.plus(java.time.Duration.between(start, end)))
-                FieldRow("Starts") {
-                    DateButton(start.toLocalDate(), "Date", plain = true) { move(it.atTime(start.toLocalTime())) }
-                    TimeButton(start.toLocalTime(), plain = true) { move(start.toLocalDate().atTime(it)) }
+                SentenceRow("Starts") {
+                    DateValue(start.toLocalDate(), "Date") { move(it.atTime(start.toLocalTime())) }
+                    TimeValue(start.toLocalTime(), dial = true) { move(start.toLocalDate().atTime(it)) }
                 }
-                FieldRow("Ends") {
-                    DateButton(end.toLocalDate(), "Date", plain = true) { fix(start, it.atTime(end.toLocalTime())) }
-                    TimeButton(end.toLocalTime(), plain = true) { fix(start, end.toLocalDate().atTime(it)) }
+                SentenceRow("Ends") {
+                    DateValue(end.toLocalDate(), "Date") { fix(start, it.atTime(end.toLocalTime())) }
+                    TimeValue(end.toLocalTime(), dial = true) { fix(start, end.toLocalDate().atTime(it)) }
                 }
             }
         }
 
-        FormCard {
-            if (auto) {
-            FieldRow("I need") {
-                ReadTint(pickedMinutes == null && read?.minutes != null) {
-                    TextButton(onClick = { pickingDuration = true }) {
-                        Text(if (task?.noOwnWork == true && pickedMinutes == null) "None"
-                            else minutes.toLongOrNull()?.takeIf { it > 0 }?.let { durationWords(it * 60_000) } ?: "Set")
-                    }
-                }
-                spark?.let { AskTotal(it) }
-            }
-            learned.why?.takeIf { pickedMinutes == null && read?.minutes == null && tagLength == null && (task == null || kind != task.kind.orEmpty()) }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            FieldRow("during") { HourWheel(sets, hours, { pickedHours = it }) }
-            }
-            FieldRow("Priority") {
-                ReadTint(pickedPriority == null && read?.priority != null) {
-                    Pick(PRIORITIES.firstOrNull { it.first == shownPriority }?.second ?: "Normal", PRIORITIES) { pickedPriority = it }
-                }
-            }
-            FieldRow("Due by") {
-                val due = deadline
-                ReadTint(pickedDeadline == null && read?.deadline != null) {
-                    DateButton(due?.toLocalDate(), "No deadline", plain = true) {
-                        pickedDeadline = it.atTime(due?.toLocalTime() ?: LocalTime.of(17, 0))
-                        dueCleared = false
-                    }
-                    TimeButton(due?.toLocalTime(), plain = true) {
-                        pickedDeadline = (due?.toLocalDate() ?: LocalDate.now()).atTime(it)
-                        dueCleared = false
-                    }
-                }
-                if (due != null) IconButton(onClick = { pickedDeadline = null; dueCleared = true }) {
-                    Icon(Icons.Default.Close, contentDescription = "Clear deadline")
-                }
-            }
-        }
+        SentenceCard(
+            auto = auto,
+            duration = if (task?.noOwnWork == true && pickedMinutes == null) "None"
+                else minutes.toLongOrNull()?.takeIf { it > 0 }?.let { durationWords(it * 60_000) } ?: "Set",
+            durationRead = pickedMinutes == null && read?.minutes != null,
+            onDuration = { pickingDuration = true }, spark = spark,
+            why = learned.why?.takeIf { pickedMinutes == null && read?.minutes == null && tagLength == null && (task == null || kind != task.kind.orEmpty()) },
+            sets = sets, hours = hours, onHours = { pickedHours = it },
+            priority = shownPriority, priorityRead = pickedPriority == null && read?.priority != null,
+            onPriority = { pickedPriority = it },
+            due = deadline, dueRead = pickedDeadline == null && read?.deadline != null,
+            onDue = { pickedDeadline = it; dueCleared = it == null }, dial = true,
+            started = if (!shows(startSection)) null else ({
+                val shown = if (habitStart) deadline?.toLocalDate()?.atStartOfDay() else opens
+                StartRow(shown, readStart && !habitStart, dial = true,
+                    onDate = {
+                        from = it.atTime(shown?.toLocalTime() ?: LocalTime.MIDNIGHT)
+                        startPicked = NextStart.OTHER
+                        fromCleared = false
+                    },
+                    onTime = {
+                        from = (shown?.toLocalDate() ?: LocalDate.now()).atTime(it)
+                        startPicked = NextStart.OTHER
+                    },
+                    onClear = { from = null; fromCleared = true; startPicked = NextStart.OTHER })
+            }),
+            more = more, onMore = if (task != null) null else ({ open.toggle("more") }),
+        )
         SuggestionChips(offers, breakDown, { breakDown = it }) { offer ->
             when (offer.field) {
                 Field.TAG -> tagPick = tagPick.toggled(offer.value, true)
@@ -553,32 +550,7 @@ fun TaskEditor(
             }
         }
 
-        val readStart = from == null && !fromCleared && read?.startAt != null
-        val readRepeat = !repeatPicked && read?.repeat != null
-        val sections = listOfNotNull(
-            FormSection("tags", "Tags", FormIcons.Tag, savedTags.isNotEmpty()),
-            FormSection("notes", "Notes", FormIcons.Notes, !details.notes.isNullOrEmpty()),
-            FormSection("repeat", "Repeat", FormIcons.Repeat, repeat != null),
-            // A saved task lists what it waits for in its panel.
-            FormSection("waits", "Waits for", FormIcons.Waits, waits.isNotEmpty()).takeIf { panel == null },
-            FormSection("place", "Location", FormIcons.Place, !details.location.isNullOrEmpty()),
-            FormSection("more", "More options", FormIcons.More, opens != null && from != null || readStart ||
-                listOf(buffered.bufferBeforeMinutes, buffered.bufferAfterMinutes).any { it != 0 && it != sets.bufferMinutes }),
-        )
-        val open = rememberOpenSections(taskId, sections)
-        SectionBar(sections, open)
-        val shown = sections.filter(open::shows).map { it.key }
-        if ("tags" in shown) FormCard { TagChips(tags, tagNames, onTyping = { typedTag = it }) { tag, on -> tagPick = tagPick.toggled(tag, on) } }
-        if ("notes" in shown) FormCard {
-            OutlinedTextField(details.notes.orEmpty(), { details = details.copy(notes = it) },
-                label = { Text("Notes") }, minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth())
-        }
-        if ("waits" in shown) FormCard { DependencyField(taskId, synced, waits) { waitsPicked = it.joinToString("\n") } }
-        if ("place" in shown) FormCard {
-            OutlinedTextField(details.location.orEmpty(), { details = details.copy(location = it) },
-                label = { Text("Location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        }
-        if ("repeat" in shown) RepeatSection(repeat, readRepeat, deadline, startPicked ?: storedStart, ignored,
+        if (shows(repeatSection)) RepeatSection(repeat, readRepeat, deadline, startPicked ?: storedStart, ignored,
             onPick = { repeatPicked = true; pickedRepeat = it },
             onStart = {
                 // Said on the rule too, so that the repeat is the one being saved.
@@ -588,64 +560,24 @@ fun TaskEditor(
                 if (it == NextStart.NEXT_DAY) from = null
             },
             onIgnore = { ignorePicked = it })
-
-        if ("more" in shown) {
-        FormCard {
-            FieldRow("Can be started") {
-                val shown = if (habitStart) deadline?.toLocalDate()?.atStartOfDay() else opens
-                ReadTint(readStart && !habitStart) {
-                    DateButton(shown?.toLocalDate(), "Now", plain = true) {
-                        from = it.atTime(shown?.toLocalTime() ?: LocalTime.MIDNIGHT)
-                        startPicked = NextStart.OTHER
-                        fromCleared = false
-                    }
-                    if (shown != null) TimeButton(shown.toLocalTime(), plain = true) {
-                        from = shown.toLocalDate().atTime(it)
-                        startPicked = NextStart.OTHER
-                    }
-                }
-                if (shown != null) {
-                    IconButton(onClick = { from = null; fromCleared = true; startPicked = NextStart.OTHER }) {
-                        Icon(Icons.Default.Close, contentDescription = "Start now")
-                    }
-                }
-            }
+        if (more) SplitCard(block, { block = if (it) blockMinutes(task) else 0L }) { block = it }
+        if (shows(bufferSection)) BufferCard(buffered.bufferBeforeMinutes, buffered.bufferAfterMinutes,
+            task?.bufferBeforeMinutes to task?.bufferAfterMinutes,
+            onBefore = { pickedBefore = it; details = details.copy(bufferBeforeMinutes = it) },
+            onAfter = { pickedAfter = it; details = details.copy(bufferAfterMinutes = it) })
+        progress?.invoke()
+        waitsList?.let { list -> SettingCard(FormIcons.Waits) { list() } }
+        if (shows(waitsSection)) SettingCard(FormIcons.Waits) {
+            DependencyField(taskId, synced, waits) { waitsPicked = it.joinToString("\n") }
         }
-
-        FormCard {
-            Row(Modifier.fillMaxWidth().toggleable(value = block != 0L, role = Role.Switch) { block = if (it) blockMinutes(task) else 0L },
-                verticalAlignment = Alignment.CenterVertically) {
-                Text("Splittable", Modifier.weight(1f))
-                Switch(checked = block != 0L, onCheckedChange = null)
-            }
-            if (block != 0L) FieldRow("Min duration") {
-                Pick(durationWords(block * 60_000), BLOCK_PRESETS.map { it to durationWords(it * 60_000) }) { block = it }
-            }
-        }
-
-        FormCard {
-            listOf("Buffer before" to true, "Buffer after" to false).forEach { (label, before) ->
-                val value = if (before) buffered.bufferBeforeMinutes else buffered.bufferAfterMinutes
-                fun words(m: Int) = if (m == 0) "None" else durationWords(m * 60_000L)
-                FieldRow(label) {
-                    // An imported length outside the usual ones can be picked again.
-                    val own = if (before) task?.bufferBeforeMinutes else task?.bufferAfterMinutes
-                    val choices = (listOf(0, 5, 15, 30, 60) + listOfNotNull(own, value)).distinct().sorted()
-                    Pick(words(value), choices.map { it to words(it) }) {
-                        if (before) pickedBefore = it else pickedAfter = it
-                        details = if (before) details.copy(bufferBeforeMinutes = it) else details.copy(bufferAfterMinutes = it)
-                    }
-                }
-            }
-        }
-
-        }
+        if (shows(placeSection)) LocationCard(details.location.orEmpty()) { details = details.copy(location = it) }
+        ColourCard(details.colour) { details = details.copy(colour = it) }
+        NotesCard(details.notes.orEmpty()) { details = details.copy(notes = it) }
         }
         panel?.invoke()
+        Spacer(Modifier.height(8.dp))
         }
-        problem?.takeIf { onClose != null }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        SaveBar(if (task == null) "Add" else "Save", !busy && title.isNotBlank(),
-            Modifier.padding(bottom = if (onClose == null) 0.dp else 8.dp), another?.takeIf { !asEvent || task == null }?.let { { save(again = true) } }) { save() }
+    }
     }
     if (pickingDuration) DurationDialog(minutes.toLongOrNull() ?: 30, { pickingDuration = false }) {
         pickedMinutes = "$it"
@@ -658,10 +590,10 @@ private fun RepeatSection(
     repeat: Recurrence?, read: Boolean, deadline: LocalDateTime?, start: NextStart, ignored: Boolean,
     onPick: (Recurrence?) -> Unit, onStart: (NextStart) -> Unit, onIgnore: (Boolean) -> Unit,
 ) {
-        FormCard {
+        SettingCard(FormIcons.Repeat) {
             FieldRow("Repeat") {
                 ReadTint(read) {
-                    Pick(REPEAT_PRESETS.firstOrNull { it.first == repeat?.let { r -> r.unit to r.weekdays } }?.second ?: "Custom", REPEAT_PRESETS) { picked ->
+                    ValuePick(REPEAT_PRESETS.firstOrNull { it.first == repeat?.let { r -> r.unit to r.weekdays } }?.second ?: "Custom", REPEAT_PRESETS) { picked ->
                         val after = repeat?.afterDone == true
                         onPick(picked?.let { (unit, weekdays) ->
                             // Picking what it already is keeps its days, end and count.
@@ -822,31 +754,6 @@ internal fun savedRule(rule: Recurrence?, deadline: LocalDateTime?, task: OwnedT
     return rule.copy(dayOfMonth = kept ?: deadline?.dayOfMonth ?: rule.dayOfMonth)
 }
 
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun FieldRow(label: String, value: @Composable RowScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        // The label is measured first, so wide values wrap beside it instead of squeezing it.
-        Text(label, Modifier.padding(end = 12.dp))
-        // A value too wide for one line, with a large font, goes on to the next.
-        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.End) { value() }
-    }
-}
-
-/** A value that opens its choices. */
-@Composable
-private fun <T> Pick(shown: String, options: List<Pair<T, String>>, onPick: (T) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        TextButton(onClick = { open = true }) { Text(shown) }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            options.forEach { (value, label) ->
-                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; onPick(value) })
-            }
-        }
-    }
-}
 
 @Composable
 private fun <T> Choices(options: List<Pair<T, String>>, selected: T, onPick: (T) -> Unit) {

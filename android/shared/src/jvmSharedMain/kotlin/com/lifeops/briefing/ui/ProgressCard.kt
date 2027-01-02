@@ -1,15 +1,17 @@
 package com.lifeops.briefing.ui
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +29,7 @@ private const val STEP = 5 * 60_000L
  * How much of a task is done: tap the time to type it, or drag the bar. [onSet]'s
  * `full` says the time was raised to all of it.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProgressCard(spent: Long, total: Long, onSet: (millis: Long, full: Boolean) -> Unit) {
     fun set(millis: Long) = onSet(millis, millis >= total && millis > spent)
@@ -34,22 +37,23 @@ fun ProgressCard(spent: Long, total: Long, onSet: (millis: Long, full: Boolean) 
     var typing by remember { mutableStateOf(false) }
     val whole = maxOf(total, spent, STEP)
     val shown = dragged?.let { millisAt(it, whole) } ?: spent
-    FormCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(FormIcons.Ruler, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("I've completed", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
-            TextButton(onClick = { typing = true }) { Text(if (shown < 60_000) "0 min" else durationWords(shown)) }
-            Text("/ ${durationWords(total)}", style = MaterialTheme.typography.bodyLarge)
+    SettingCard(FormIcons.Ruler) {
+        SentenceRow("I've completed") {
+            ValueButton(if (shown < 60_000) "0 min" else durationWords(shown)) { typing = true }
+            Text("/ ${durationWords(total)}", Modifier.align(Alignment.CenterVertically).padding(start = 4.dp))
         }
-        Column {
-            Slider(
-                dragged ?: (spent.toFloat() / whole), { dragged = it }, Modifier.fillMaxWidth(),
-                // Saved when the finger lifts, not at every pixel on the way.
-                onValueChangeFinished = { dragged?.let { set(millisAt(it, whole)) } },
-                // The theme's default left the empty part as bright as the done part.
-                colors = SliderDefaults.colors(inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant),
-            )
-        }
+        Slider(
+            dragged ?: (spent.toFloat() / whole), { dragged = it }, Modifier.fillMaxWidth().padding(bottom = 4.dp),
+            // Saved when the finger lifts, not at every pixel on the way.
+            onValueChangeFinished = { dragged?.let { set(millisAt(it, whole)) } },
+            thumb = { Box(Modifier.size(18.dp).background(MaterialTheme.colorScheme.primary, CircleShape)) },
+            track = {
+                val done = it.value.coerceIn(0f, 1f)
+                Box(Modifier.fillMaxWidth().height(10.dp).background(MaterialTheme.colorScheme.outlineVariant, CircleShape)) {
+                    Box(Modifier.fillMaxWidth(done).fillMaxHeight().background(MaterialTheme.colorScheme.primary, CircleShape))
+                }
+            },
+        )
     }
     if (typing) DurationDialog(spent / 60_000, { typing = false }) {
         typing = false

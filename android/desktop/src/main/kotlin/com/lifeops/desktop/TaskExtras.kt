@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.FieldRow
+import com.lifeops.briefing.ui.ValuePick
 import com.lifeops.briefing.ui.EveryStepper
 import com.lifeops.briefing.ui.TimesStepper
 import com.lifeops.briefing.ui.ReadTint
@@ -99,7 +101,7 @@ internal fun RepeatFields(
     FieldRow("Repeat") {
         val current = repeat?.let { r -> r.unit to r.weekdays }
         ReadTint(read) {
-            Pick(REPEAT_PRESETS.firstOrNull { it.first == current }?.second ?: "Custom", REPEAT_PRESETS) { picked ->
+            ValuePick(REPEAT_PRESETS.firstOrNull { it.first == current }?.second ?: "Custom", REPEAT_PRESETS) { picked ->
                 // Picking what is already there keeps its interval, days and end.
                 if (picked != current) onPick(picked?.let { (unit, weekdays) -> Recurrence(1, unit, afterDone = repeat?.afterDone == true, weekdays = weekdays) })
             }

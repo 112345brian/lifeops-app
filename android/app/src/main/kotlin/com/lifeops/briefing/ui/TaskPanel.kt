@@ -71,6 +71,8 @@ internal fun TaskPanel(
     parts: PartsActions? = null,
     /** Asks Claude for steps; null where it cannot run. */
     askSteps: (() -> Unit)? = null,
+    /** False where the form shows [TaskProgress] itself. */
+    showProgress: Boolean = true,
     extras: @Composable () -> Unit = {},
 ) {
     val zone = ZoneId.systemDefault()
@@ -95,12 +97,7 @@ internal fun TaskPanel(
         }
         if (!done) TaskCalendarCard(task.syncCalendar) { choice -> actions.change { it.copy(syncCalendar = choice) } }
         if (done) Text("Done", style = MaterialTheme.typography.bodySmall)
-        // With no work of its own there is no total to measure against.
-        else if (!task.noOwnWork || task.spentDurationMillis > 0) ProgressCard(task.spentDurationMillis, task.estimatedDurationMillis) { millis, full ->
-            val edit = { it: SyncTask -> it.completedFor(millis, System.currentTimeMillis()) }
-            // One that still waits for something cannot be finished: only its time is kept.
-            if (full && !later) actions.finish(edit) else actions.change(edit)
-        }
+        else if (showProgress) TaskProgress(task, tasks, now, actions)
         if (isLingering(task.deadlineEpochMillis, task.earliestStartEpochMillis, done, now.toEpochMilli())) {
             Text("Lingering", style = MaterialTheme.typography.bodySmall)
         }
@@ -147,3 +144,16 @@ internal fun timingMenu(task: OwnedTaskEntity, later: Boolean, started: Long?, a
     if (later || task.completed) emptyList() else listOfNotNull(
         ("Start timer" to actions::start).takeIf { started == null },
     )
+
+/** What of an unfinished task is done; filling it finishes the task. */
+@Composable
+internal fun TaskProgress(task: OwnedTaskEntity, tasks: List<OwnedTaskEntity>, now: Instant, actions: TaskPanelActions) {
+    // With no work of its own there is no total to measure against.
+    if (task.completed || task.noOwnWork && task.spentDurationMillis <= 0) return
+    // One that still waits for something cannot be finished: only its time is kept.
+    val later = !task.isAvailable(now.toEpochMilli(), ownedWaiting(tasks))
+    ProgressCard(task.spentDurationMillis, task.estimatedDurationMillis) { millis, full ->
+        val edit = { it: SyncTask -> it.completedFor(millis, System.currentTimeMillis()) }
+        if (full && !later) actions.finish(edit) else actions.change(edit)
+    }
+}
