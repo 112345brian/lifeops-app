@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.tasks.repeatsWaitFor
+import com.lifeops.briefing.ui.FreshCard
 import com.lifeops.briefing.tasks.completedFor
 import com.lifeops.briefing.ui.ProgressCard
 import com.lifeops.briefing.ui.DeleteOffer
@@ -418,6 +420,9 @@ internal fun TaskPanel(
                 color = if (it.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
         }
         waysOut()
+        if (repeatsWaitFor(task.id, tasks)) FreshCard(task.freshEachRepeat) { fresh ->
+            commands?.change(task.id) { it.copy(freshEachRepeat = fresh) }
+        }
         if (done) Text("Done", style = MaterialTheme.typography.bodySmall)
         else ProgressCard(task.spentDurationMillis, task.estimatedDurationMillis) { millis, full ->
             val edit = { it: SyncTask -> it.completedFor(millis, System.currentTimeMillis()) }

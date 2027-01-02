@@ -282,9 +282,9 @@ class TaskSyncTest : PlatformTest() {
     fun `a state written by an earlier version reads the remote from the start`() {
         val file = File.createTempFile("state", "")
         try {
-            file.writeText("""{"device":"a","fmt":3,"remote":"r","cursor":"9"}""")
-            assertEquals(null, TaskSyncState.load(file).since("r"))
             file.writeText("""{"device":"a","fmt":4,"remote":"r","cursor":"9"}""")
+            assertEquals(null, TaskSyncState.load(file).since("r"))
+            file.writeText("""{"device":"a","fmt":5,"remote":"r","cursor":"9"}""")
             assertEquals("9", TaskSyncState.load(file).since("r"))
         } finally {
             file.delete()

@@ -62,6 +62,7 @@ import com.lifeops.briefing.scheduling.weekChange
  * - v10: adds a task's notes, location, colour and buffers.
  * - v13: gives every list a task names its own colour, see [MIGRATION_12_13].
  * - v14: turns a task's list into its first tag, see [MIGRATION_13_14].
+ * - v15: "fresh each repeat" is a setting of the task, see [MIGRATION_14_15].
  */
 @Database(
     entities = [
@@ -69,7 +70,7 @@ import com.lifeops.briefing.scheduling.weekChange
         BlockedDayEntity::class, ChoreCycleStateEntity::class, OwnedTaskEntity::class,
         HourSettingEntity::class,
     ],
-    version = 14,
+    version = 15,
     exportSchema = false,
 )
 @TypeConverters(TagConverter::class)
@@ -283,10 +284,19 @@ abstract class LifeOpsDatabase : RoomDatabase() {
             }
         }
 
+        /** v14 -> v15: subtasks, which were told by their id, carry the setting. */
+        val MIGRATION_14_15: Migration = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `freshEachRepeat` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE `owned_tasks` SET `freshEachRepeat` = 1 WHERE `id` LIKE 'local:sub-%'")
+            }
+        }
+
         /** Every step, oldest first; the upgrade tests open with this same list. */
         val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
             MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
-            MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+            MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14,
+            MIGRATION_14_15)
 
         @Volatile
         private var instance: LifeOpsDatabase? = null

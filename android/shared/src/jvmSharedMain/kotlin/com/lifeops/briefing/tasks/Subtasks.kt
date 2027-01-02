@@ -59,7 +59,7 @@ fun splitSteps(tasks: List<SyncTask>): List<SyncTask> {
                 deadlineEpochMillis = parent.deadlineEpochMillis,
                 priority = parent.priority, prioritySource = parent.prioritySource,
                 dependenciesJson = parent.dependenciesJson, kind = parent.kind, tags = parent.tags,
-                hoursSpec = parent.hoursSpec, location = parent.location,
+                hoursSpec = parent.hoursSpec, location = parent.location, freshEachRepeat = true,
             )
         }
         made += children.filter { it.id !in there }
@@ -83,25 +83,47 @@ fun splitSteps(tasks: List<SyncTask>): List<SyncTask> {
  * the ids of those of the instance before. */
 data class Renewed(val next: SyncTask, val made: List<SyncTask>, val old: Set<String>)
 
-/** [next], the repeat of [previous], with new copies of the subtasks, and of theirs. */
+/** Whether a repeating task waits for [id], directly or through others. */
+fun repeatsWaitFor(id: String, tasks: List<SyncTask>): Boolean {
+    val seen = mutableSetOf(id)
+    var under = setOf(id)
+    while (under.isNotEmpty()) {
+        val waiters = tasks.filter { task -> !task.completed && dependencyIds(task.dependenciesJson).any { it in under } }
+        if (waiters.any { it.recurrenceJson != null }) return true
+        under = waiters.map { it.id }.filterTo(mutableSetOf()) { seen.add(it) }
+    }
+    return false
+}
+
+/**
+ * [next], the repeat of [previous], with new copies of what it waits for that is
+ * [SyncTask.freshEachRepeat], and of what those wait for that is too. One that
+ * repeats by itself comes round on its own and is left alone.
+ */
 fun freshSubtasks(all: List<SyncTask>, previous: SyncTask, next: SyncTask): Renewed {
     val byId = all.associateBy { it.id }
     val made = mutableListOf<SyncTask>()
     val old = mutableSetOf<String>()
+    // Each is copied once, however many wait for it.
+    val copies = mutableMapOf<String, String>()
     fun renew(from: SyncTask, to: SyncTask): SyncTask {
         val prefix = subtasksOf(from.id)
         val waits = dependencyIds(to.dependenciesJson).mapNotNull { id ->
-            if (!id.startsWith(prefix)) return@mapNotNull id
+            copies[id]?.let { return@mapNotNull it }
+            val sub = byId[id]
+            // One of its own that was deleted since is not brought back.
+            if (sub == null) return@mapNotNull id.takeUnless { it.startsWith(prefix) }
+            if (!sub.freshEachRepeat || sub.recurrenceJson != null) return@mapNotNull id
             old += id
-            // One deleted since is not brought back.
-            val sub = byId[id] ?: return@mapNotNull null
-            val copy = renew(sub, sub.copy(
-                id = subtasksOf(to.id) + id.removePrefix(prefix), completed = false, completedDurationMillis = 0,
+            // The same on every device that makes it.
+            val copyId = subtasksOf(to.id) + (if (id.startsWith(prefix)) id.removePrefix(prefix) else id.removePrefix("local:"))
+            copies[id] = copyId
+            made += renew(sub, sub.copy(
+                id = copyId, completed = false, completedDurationMillis = 0,
                 spentJson = "{}", partsJson = "{}", pinnedBlocksJson = "[]", placedAfter = null,
                 earliestStartEpochMillis = next.earliestStartEpochMillis, deadlineEpochMillis = next.deadlineEpochMillis,
             ))
-            made += copy
-            copy.id
+            copyId
         }
         return to.copy(dependenciesJson = JSONArray(waits).toString())
     }

@@ -58,6 +58,8 @@ data class OwnedTaskEntity(
     @ColumnInfo(defaultValue = "0") val bufferAfterMinutes: Int = 0,
     /** Where the user moved it in the list; see placedUnder. */
     val placedAfter: String? = null,
+    /** See [com.lifeops.briefing.sync.SyncTask.freshEachRepeat]. */
+    @ColumnInfo(defaultValue = "0") val freshEachRepeat: Boolean = false,
 ) {
     init {
         require(id.isNotBlank()) { "Task ID must not be blank" }

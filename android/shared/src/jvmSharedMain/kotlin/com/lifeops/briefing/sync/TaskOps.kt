@@ -91,6 +91,9 @@ data class SyncTask(
     val bufferAfterMinutes: Int = 0,
     /** Where the user moved it in the list, see [placedUnder]; null if never moved. */
     val placedAfter: String? = null,
+    /** When a repeating task that waits for this comes round again, that one gets a new
+     * open copy of this. */
+    val freshEachRepeat: Boolean = false,
 ) {
     val spentDurationMillis: Long
         get() = spentMillis(completedDurationMillis, spentJson)
@@ -133,6 +136,7 @@ data class SyncTask(
         "bufferBeforeMinutes" to bufferBeforeMinutes.toLong(),
         "bufferAfterMinutes" to bufferAfterMinutes.toLong(),
         "placedAfter" to placedAfter,
+        "freshEachRepeat" to freshEachRepeat,
     ) + logEntries(spentJson).mapKeys { SPENT + it.key } + partMarks(partsJson).mapKeys { PART + it.key } +
         itemMap(itemsJson).flatMap { (id, props) -> props.map { "$ITEM$id:${it.key}" to it.value.wire() } }
 
@@ -217,7 +221,7 @@ data class TaskOp(
                 "earliestStartEpochMillis" -> number(Long.MIN_VALUE..Long.MAX_VALUE)
                 "deadlineEpochMillis" -> if (raw == null) Checked(null) else number(Long.MIN_VALUE..Long.MAX_VALUE)
                 "priority" -> number(Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong())
-                "completed", "splittable", "estimateGuessed", "wholeBlock", "dropIfMissed", REVIVE -> flag()
+                "completed", "splittable", "estimateGuessed", "wholeBlock", "dropIfMissed", "freshEachRepeat", REVIVE -> flag()
                 "dependenciesJson", "pinnedBlocksJson" -> text()
                 "recurrenceJson", "sourceProvider", "sourceId", "sourceJson", "kind", "shape", "claudeWhy", "sheet", "tags", "listName", "hoursSpec",
                 "notes", "location", "colour", "placedAfter" -> optionalText()
@@ -314,6 +318,8 @@ fun materialize(ops: Collection<TaskOp>): List<SyncTask> =
             bufferBeforeMinutes = (fields["bufferBeforeMinutes"] as? Long ?: 0).toInt(),
             bufferAfterMinutes = (fields["bufferAfterMinutes"] as? Long ?: 0).toInt(),
             placedAfter = fields["placedAfter"] as? String,
+            // Never said: a subtask from before this was a setting had it.
+            freshEachRepeat = fields["freshEachRepeat"] as? Boolean ?: isSubtask(id),
             itemsJson = itemsJson(
                 fields.entries.filter { it.key.startsWith(ITEM) && it.value != null }
                     .groupBy { it.key.removePrefix(ITEM).substringBeforeLast(':') }

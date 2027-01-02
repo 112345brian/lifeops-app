@@ -302,6 +302,7 @@ internal fun OwnedTaskEntity.toSync() = SyncTask(
     bufferBeforeMinutes = bufferBeforeMinutes,
     bufferAfterMinutes = bufferAfterMinutes,
     placedAfter = placedAfter,
+    freshEachRepeat = freshEachRepeat,
 )
 
 internal fun SyncTask.toEntity() = OwnedTaskEntity(
@@ -341,4 +342,5 @@ internal fun SyncTask.toEntity() = OwnedTaskEntity(
     bufferBeforeMinutes = bufferBeforeMinutes,
     bufferAfterMinutes = bufferAfterMinutes,
     placedAfter = placedAfter,
+    freshEachRepeat = freshEachRepeat,
 )

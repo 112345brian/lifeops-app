@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.tasks.repeatsWaitFor
+import com.lifeops.briefing.ui.FreshCard
 import com.lifeops.briefing.tasks.completedFor
 import com.lifeops.briefing.ui.ProgressCard
 import com.lifeops.briefing.scheduling.Limit
@@ -81,6 +83,9 @@ internal fun TaskPanel(
         }
         limit?.let { LimitLine(it, onLimit) }
         waysOut()
+        if (repeatsWaitFor(task.id, synced)) FreshCard(task.freshEachRepeat) { fresh ->
+            actions.change { it.copy(freshEachRepeat = fresh) }
+        }
         if (done) Text("Done", style = MaterialTheme.typography.bodySmall)
         else ProgressCard(task.spentDurationMillis, task.estimatedDurationMillis) { millis, full ->
             val edit = { it: SyncTask -> it.completedFor(millis, System.currentTimeMillis()) }
