@@ -23,8 +23,8 @@ of the task screen. Any mix is allowed.
 | At | start, end or all day, travel, busy | Shows on the calendar and takes that time | Calendar events, a separate thing |
 | Repeat | rule or "N times per M days", counted from date or last done, active or inactive, ends, completion log | Stays through completions; missed ones stay owed | Two things: copied tasks, and routines |
 | Done | when | Leaves open lists; releases what waits | Task field |
-| Parts | ordered list of task ids, "in order" flag | Nests under it; it cannot finish before them | New |
-| Waits for | task ids | Blocked until they are done | Exists |
+| Waits for | task ids | Blocked until they are done; they nest under it, to any depth | Exists |
+| Fresh each repeat | yes or no | When a repeating task that waits for it comes round again, that one gets a new open copy | Subtasks only, told apart by their id |
 | Waiting on | free text, optional date to check again | Blocked by something outside the list | New |
 | Priority | -1 to 2 | Order | Exists |
 | Tags | names | Filtering, colour, default hours | Exists |
@@ -37,7 +37,7 @@ of the task screen. Any mix is allowed.
 
 | Screen says | Means a task with |
 |---|---|
-| Project | Parts |
+| Project | something it waits for |
 | Milestone | Due and something it waits for, with no work |
 | Routine | Repeat |
 | Event | At |
@@ -52,16 +52,15 @@ These need a rule; the rest do not interact.
 
 | Pair | Proposed rule |
 |---|---|
-| Parts + Work | The whole's estimate is its own extra work, on top of its parts. 0 is a pure container |
-| Parts + Due | Parts without an earlier date of their own are planned to meet it |
-| Parts + Done | Finishing the whole asks about open parts; it never finishes them silently |
-| Parts, in order | Each part waits for the one before. No separate ordering system |
-| Parts + Parts | A task may be a part of several wholes. It is planned and counted once |
-| Parts + Waits for | Loops across both are refused on write and ignored if two devices make one |
+| Waits for + Work | The task's estimate is its own extra work, on top of what it waits for. 0 is a pure container |
+| Waits for + Due | What it waits for, with no earlier date of its own, is planned to meet it |
+| Waits for + Done | It cannot be finished first, and finishing it never finishes the others silently |
+| Several tasks wait for one | It nests under each, and is planned and counted once |
+| Loops | Refused on write, and ignored if two devices make one |
 | Repeat + Done | Done is not set; each completion is logged |
 | Repeat + Due | The due date is the next occurrence's |
 | Repeat + Waits for it | The waiter is released by the next completion after the link is made |
-| Repeat + Parts | Each occurrence starts with its parts open again |
+| Repeat + Waits for | Each occurrence copies what is marked fresh each repeat, and what those wait for that is marked too. The rest stays done |
 | At + Work | The work happens in that slot; no other time is planned |
 | At + Done | Optional. An event that has passed needs no tick |
 
@@ -86,10 +85,17 @@ sections 2 and 4. Saved views, libraries and most prior-art features still apply
 - Older builds drop attributes they do not know, so both devices must update
   before either writes new ones.
 
+## Decided
+
+- **One link.** "Parts" and "Waits for" are the same thing: this cannot finish
+  until that has. There is only "Waits for". A plain blocker nests like any
+  other. Putting steps in order is a way of adding links, not an attribute.
+- **No hidden kinds.** Whether a task is copied for each repeat is "Fresh each
+  repeat", seen and set on the task. Subtasks made from a list start with it on.
+  Nothing reads it from the id.
+
 ## Please check
 
-1. Parts and Waits for are kept apart, so a blocker is not shown as a child.
-   Should they be one link instead?
-2. A whole's estimate adds to its parts. The drafts had it include them.
-3. Fixed Kanban columns, no custom ones. Enough?
-4. Repeat unblocks a waiter after one completion. Right?
+1. A whole's estimate adds to its parts. The drafts had it include them.
+2. Fixed Kanban columns, no custom ones. Enough?
+3. Repeat unblocks a waiter after one completion. Right?
