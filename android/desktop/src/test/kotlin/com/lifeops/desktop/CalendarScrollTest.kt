@@ -67,7 +67,7 @@ class CalendarScrollTest {
     private fun ComposeUiTest.assertNoDay(number: String) = onNodeWithText(number).assertDoesNotExist()
 
     private fun ComposeUiTest.wheelToNextDay() {
-        onNodeWithText("12 PM").performMouseInput { scroll(1f, ScrollWheel.Horizontal) }
+        onNodeWithText("12 PM").performMouseInput { moveTo(center); scroll(1f, ScrollWheel.Horizontal) }
         waitForIdle()
     }
 
@@ -85,10 +85,24 @@ class CalendarScrollTest {
     }
 
     @Test
+    fun `shift and the wheel move one day`() = runComposeUiTest {
+        show(CalView.DAY)
+        onRoot().performKeyInput { keyDown(Key.ShiftLeft) }
+        onNodeWithText("12 PM").performMouseInput { moveTo(center); scroll(1f) }
+        onRoot().performKeyInput { keyUp(Key.ShiftLeft) }
+        waitForIdle()
+        assertDay("29")
+        assertNoDay("28")
+    }
+
+    @Test
     fun `a trackpad's small movements add up and settle on a day`() = runComposeUiTest {
         show(CalView.DAY)
         // 64 dp a unit: twelve of these are about half the screen.
-        onNodeWithText("12 PM").performMouseInput { repeat(12) { scroll(0.6f, ScrollWheel.Horizontal) } }
+        onNodeWithText("12 PM").performMouseInput {
+            moveTo(center)
+            repeat(12) { scroll(0.6f, ScrollWheel.Horizontal) }
+        }
         mainClock.advanceTimeBy(2_000)
         waitForIdle()
         assertDay("29")
@@ -191,7 +205,7 @@ class CalendarScrollTest {
         show(CalView.DAY)
         val before = hourGap()
         onRoot().performKeyInput { keyDown(Key.CtrlLeft) }
-        onNodeWithText("10 AM").performMouseInput { scroll(-1f) }
+        onNodeWithText("10 AM").performMouseInput { moveTo(center); scroll(-1f) }
         onRoot().performKeyInput { keyUp(Key.CtrlLeft) }
         waitForIdle()
         assertTrue(hourGap() > before)
