@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -27,7 +26,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -135,17 +133,30 @@ fun RoutineCard(
                             textDecoration = TextDecoration.Underline.takeIf { onMove != null })
                     }
                     if (timesPerWindow > 1) {
-                        Caption(if (onToggleDay == null) "Filled days were done, last 7 days" else "Last 7 days. Tap a day to tick or untick it")
+                        Caption(if (onToggleDay == null) "Filled days were done, last 7 days" else "Last 7 days. Tap a circle to tick or untick that day")
                         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             for (back in 6L downTo 0L) {
                                 val day = today.minusDays(back)
                                 val on = day in doneDays
                                 val name = day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)
-                                Text(
+                                if (onToggleDay != null) {
+                                    // Marking done is a circle everywhere; today's name is the marked one.
+                                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            name,
+                                            if (back == 0L) Modifier.background(Signboard.Yellow, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp) else Modifier,
+                                            color = if (back == 0L) Signboard.Charcoal else colors.onSurface,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 12.sp,
+                                        )
+                                        RoundCheck(on, colors.onSurface, name + if (on) ", done" else ", not done", enabled = true, target = 44.dp) {
+                                            onToggleDay(day, !on)
+                                        }
+                                    }
+                                } else Text(
                                     name,
                                     Modifier.weight(1f)
                                         .semantics { contentDescription = name + if (on) ", done" else ", not done" }
-                                        .then(if (onToggleDay == null) Modifier else Modifier.toggleable(value = on, role = Role.Checkbox) { onToggleDay(day, it) })
                                         .background(if (on) colors.onSurface else colors.surfaceContainer, RoundedCornerShape(4.dp))
                                         .border(2.dp, if (back == 0L) Signboard.Yellow else if (on) colors.onSurface else colors.outlineVariant, RoundedCornerShape(4.dp))
                                         .heightIn(min = 48.dp).wrapContentHeight(),
