@@ -1,65 +1,52 @@
 """Finance domain: YNAB categorization, discretionary-spend alerts, cashflow projection."""
-import os
-from .. import config, gather, history, notify, state_store
+import datetime as _dt
+
 from ..engines import ynab_engine
-from ._shared import _save_json_atomic, _alert_once, _touch
+from ..ynab import usecases
 
 
-def run_ynab(fs, yn, now):
-    import datetime as _dt
-    groups = yn.categories()
-    cats = [c for g in groups for c in g["categories"]
-            if not c.get("hidden") and not c.get("deleted")]
+def run_ynab(fs, budget, now, *, notifier, llm, policy, cover_order):
+    """Thin orchestration: gather and decide (usecases.plan_triage, pure engine), let the
+    LLM place novel payees (``llm`` is None when no key is configured), apply through the
+    gateway, report what YNAB says it changed."""
     since = (now.date() - _dt.timedelta(days=120)).isoformat()
-    out = ynab_engine.plan(cats, yn.transactions(since_date=since),
-                           yn.transactions(ttype="unapproved"), yn.month(),
-                           cover_order=config.YNAB_COVER_ORDER, no_assign=config.YNAB_NO_ASSIGN)
-    # novel payees: the ONLY LLM call, and only if a key is configured
-    from .. import llm
-    if llm.available() and out["novel"]:
-        skip = set(config.YNAB_NO_ASSIGN)
-        names = [c["name"] for c in cats if c["name"] not in skip]
-        nid = {c["name"]: c["id"] for c in cats}
-        for nv in out["novel"]:
-            cat = llm.categorize_unknown(nv["payee"], nv["amount"], names)
-            if cat in nid:
-                out["categorize"].append({"id": nv["id"], "category_id": nid[cat]})
-                if abs(nv["amount"]) * 1000 < ynab_engine.REVIEW:
-                    out["approve"].append(nv["id"])
-    catmap = {c["id"]: c["category_id"] for c in out["categorize"]}
-    appr = set(out["approve"])
-    updates = []
-    for tid in set(catmap) | appr:
-        u = {"id": tid}
-        if tid in catmap: u["category_id"] = catmap[tid]
-        if tid in appr:   u["approved"] = True
-        updates.append(u)
-    if updates:
-        yn.update_transactions(updates)
-    for mv in out["cover"]:
-        yn.set_budgeted(mv["category_id"], mv["budgeted"])
-    msg = (f"YNAB: categorized {len(out['categorize'])}, approved {len(appr)}, "
-           f"{len(out['novel'])} novel, {len(out['holds'])} held, covered {len(out['cover'])} cat(s)")
+    draft = usecases.plan_triage(budget, since=since, policy=policy, cover_order=cover_order)
+    plan = draft.plan
+    # novel payees: the ONLY LLM call
+    if llm is not None and plan.novel:
+        names = [c.name for c in draft.categories if c.name not in policy.no_assign]
+        ids = {c.name: c.id for c in draft.categories}
+        choices = {}
+        for t in plan.novel:
+            cat = llm.categorize_unknown(t.payee, t.amount / 1000, names)
+            if cat in ids:
+                choices[t.id] = ids[cat]
+        plan = ynab_engine.resolve_novel(plan, choices, draft.categories, policy)
+    res = usecases.apply_triage(budget, plan)
+    msg = (f"YNAB: categorized {res.categorized}, approved {res.approved}, "
+           f"{res.novel} novel, {len(res.held)} held, covered {res.covered} cat(s)")
+    if res.short:
+        msg += f" (YNAB changed only {res.changed} of {res.sent} updates)"
     print("[ynab] " + msg)
-    if appr or out["holds"]:
-        notify.alert(msg)
+    if res.approved or res.held or res.short:
+        notifier.alert(msg)
 
 
-def run_spend(fs, yn, now):
+def run_spend(fs, budget, now, *, notifier, spend_input):
     from ..engines import spend_engine
-    inp = gather.spend_input(fs, yn, now)
+    inp = spend_input(fs, budget, now)
     out = spend_engine.plan(inp["events"], inp["fun_money"])
     if out["level"] != "none":
-        _alert_once("spend", out["text"], out["level"])
+        notifier.alert_once("spend", out["text"], out["level"])
     print(f"[spend] {out['level']} (fun=${inp['fun_money']:.0f}, {len(inp['events'])} events)")
 
 
-def run_cashflow(fs, yn, now):
+def run_cashflow(fs, budget, now, *, state, spend_input):
     """Panel-ONLY forward discretionary-balance projection (Monarch-style). No
     notifications by design — persists a 4-week curve the panel renders, from the
     current discretionary balance minus known upcoming paid social events."""
     try:
-        sp = gather.spend_input(fs, yn, now)
+        sp = spend_input(fs, budget, now)
     except Exception as e:
         print(f"[cashflow] gather error: {e}"); return
     bal = round(sp.get("fun_money", 0))
@@ -75,7 +62,5 @@ def run_cashflow(fs, yn, now):
             "events": [{"label": e.get("label"), "days_until": e.get("days_until"),
                         "cost": e.get("cost"), "item_id": e.get("item_id"),
                         "item_type": e.get("item_type")} for e in events[:6]]}
-    bp = os.path.join(history.ROOT, "private", "logs", "cashflow.json")
-    os.makedirs(os.path.dirname(bp), exist_ok=True)
-    _save_json_atomic(bp, proj)
+    state.save_json_atomic(state.logs_path("cashflow.json"), proj)
     print(f"[cashflow] 4wk projected; dips={proj['dips_below_zero']}")

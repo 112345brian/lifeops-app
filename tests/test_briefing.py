@@ -8,44 +8,74 @@ docstring), alerts once/day, and persists it for the panel.
 import datetime, os
 import pytest
 
-from lifeops import briefing_service, runner, history, gather, state_store
+from lifeops import briefing_service, config, runner
 from lifeops.domains import planning
+from tests.fakes import NoWeather
 
 NOW = datetime.datetime(2026, 7, 8, 8, 0, 0)   # Wed morning
 
 
+class _Inputs:
+    """The gather readers the briefing is assembled from, as a test sets them up:
+    each method returns the matching field, which a test may reassign."""
+    def __init__(self):
+        self.homework = [
+            {"title": "M08 Paper", "due_in_h": 12, "due_in_days": 0.5,
+             "remaining_min": 180, "progress": 0},                       # heavy + due today
+            {"title": "M09 Reading", "due_in_h": 100, "due_in_days": 4.2,
+             "remaining_min": 60, "progress": 0},
+        ]
+        self.deadline = []          # generalized crunch: none extra
+        self.spend = {
+            "fun_money": 42.0, "today_budget": 15.0,
+            "ynab_category_balances": {"Fun": 42.0},
+            "events": [{"label": "Concert", "days_until": 3, "cost": 40, "type": "concert"}]}
+        self.schedule = []
+
+    def homework_input(self, fs, now):
+        return self.homework
+
+    def deadline_input(self, fs, now):
+        return self.deadline
+
+    def spend_input(self, fs, budget, now):
+        return self.spend
+
+    def social_input(self, fs, now, *, history):
+        return {}
+
+    def upcoming_schedule(self, fs, now):
+        return self.schedule
+
+
 @pytest.fixture
-def sandbox(tmp_path, monkeypatch):
-    monkeypatch.setattr(history, "ROOT", str(tmp_path))
-    monkeypatch.setattr(history, "days_with",
-                        lambda action, a, b: {"2026-07-06", "2026-07-08"} if action == "gym" else set())
-    monkeypatch.setattr(gather, "homework_input", lambda fs, now: [
-        {"title": "M08 Paper", "due_in_h": 12, "due_in_days": 0.5,
-         "remaining_min": 180, "progress": 0},                       # heavy + due today
-        {"title": "M09 Reading", "due_in_h": 100, "due_in_days": 4.2,
-         "remaining_min": 60, "progress": 0},
-    ])
-    monkeypatch.setattr(gather, "deadline_input", lambda fs, now: [])   # generalized crunch: none extra
-    monkeypatch.setattr(gather, "spend_input", lambda fs, yn, now: {
-        "fun_money": 42.0, "today_budget": 15.0,
-        "ynab_category_balances": {"Fun": 42.0},
-        "events": [{"label": "Concert", "days_until": 3, "cost": 40, "type": "concert"}]})
-    alerts = []
-    monkeypatch.setattr(planning, "_alert_once", lambda key, *a, **k: alerts.append(key))
+def sandbox(tmp_path, history, notifier):
+    for day in ("2026-07-06", "2026-07-08"):
+        history.append("gym", ts=f"{day}T18:00:00")
     os.makedirs(os.path.join(str(tmp_path), "private", "logs"), exist_ok=True)
-    return tmp_path, alerts
+    return tmp_path, notifier, _Inputs()
 
 
-def _briefing_file(tmp):
-    return state_store.load_json(state_store.logs_path("briefing.json"))
+def _run_briefing(sandbox, history, state):
+    _, notifier, inputs = sandbox
+    planning.run_briefing(object(), object(), NOW, history=history, state=state, notifier=notifier,
+                          weather=NoWeather(), homework_input=inputs.homework_input,
+                          deadline_input=inputs.deadline_input, spend_input=inputs.spend_input,
+                          social_input=inputs.social_input, upcoming_schedule=inputs.upcoming_schedule,
+                          routine_events=config.load_routine_event_settings({}),
+                          job_search_input=lambda now: None)
 
 
-def test_briefing_builds_facts_alerts_and_persists(sandbox):
-    tmp, alerts = sandbox
-    planning.run_briefing(object(), object(), NOW)
+def _briefing_file(state):
+    return state.load_json(state.logs_path("briefing.json"))
 
-    assert any(k.startswith("briefing:2026-07-08") for k in alerts)
-    b = _briefing_file(tmp)
+
+def test_briefing_builds_facts_alerts_and_persists(sandbox, history, state):
+    tmp, alerts, inputs = sandbox
+    _run_briefing(sandbox, history, state)
+
+    assert any(k.startswith("briefing:2026-07-08") for k in alerts.keys)
+    b = _briefing_file(state)
     assert b and b["date"] == "2026-07-08"
     f = b["facts"]
     # the pushed text leads with attention's own deterministic headline --
@@ -62,71 +92,72 @@ def test_briefing_builds_facts_alerts_and_persists(sandbox):
     assert f["upcoming_paid_events"] == ["Concert in 3d"]
 
 
-def test_briefing_registered_as_domain_and_daily_tier():
-    assert "briefing" in runner.DOMAINS
-    assert runner.DOMAINS["briefing"] is planning.run_briefing
+def test_briefing_registered_as_domain_and_daily_tier(wired_domains):
+    assert "briefing" in runner.DOMAIN_NAMES
+    assert wired_domains["briefing"].func is planning.run_briefing
     assert "briefing" in runner.TIERS["daily"]
 
 
-def test_briefing_mentions_a_same_day_zero_cost_event(sandbox, monkeypatch):
+def test_briefing_mentions_a_same_day_zero_cost_event(sandbox, history, state):
     """days_until 0 must be named even though a calendar event's cost is
     never otherwise narrated -- "nothing's on fire" shouldn't mean
     "nothing's happening." Deterministic (see today_event_names in
     run_briefing), not dependent on the top-2-nearest-events truncation."""
-    tmp, alerts = sandbox
-    monkeypatch.setattr(gather, "spend_input", lambda fs, yn, now: {
+    tmp, alerts, inputs = sandbox
+    inputs.spend = {
         "fun_money": 42.0,
-        "events": [{"label": "Family BBQ", "days_until": 0, "cost": 0, "type": "family"}]})
+        "events": [{"label": "Family BBQ", "days_until": 0, "cost": 0, "type": "family"}]}
 
-    planning.run_briefing(object(), object(), NOW)
+    _run_briefing(sandbox, history, state)
 
-    b = _briefing_file(tmp)
+    b = _briefing_file(state)
     assert "Also today: Family BBQ." in b["text"]
 
 
-def test_briefing_includes_deterministic_deadline_phrase_and_does_not_repeat_it(sandbox, monkeypatch):
+def test_briefing_includes_deterministic_deadline_phrase_and_does_not_repeat_it(sandbox, history, state):
     """The newly-at-risk phrase is built with NO LLM involvement (see
     risk_tracking.newly_at_risk) and appended to the pushed text -- and,
     since it's already-known the moment it's first shown, must not repeat
     on a same-day re-run."""
-    tmp, alerts = sandbox
-    monkeypatch.setattr(gather, "homework_input", lambda fs, now: [
+    tmp, alerts, inputs = sandbox
+    inputs.homework = [
         {"title": "M08 Paper", "due_in_h": 12, "due_in_days": 0.5,
-         "remaining_min": 180, "progress": 0, "due_iso": "2026-07-09T09:00:00"}])
+         "remaining_min": 180, "progress": 0, "due_iso": "2026-07-09T09:00:00"}]
 
-    planning.run_briefing(object(), object(), NOW)
-    b = _briefing_file(tmp)
+    _run_briefing(sandbox, history, state)
+    b = _briefing_file(state)
     assert 'Finish "M08 Paper" by Thursday 9:00am' in b["text"]
 
-    planning.run_briefing(object(), object(), NOW)
-    b2 = _briefing_file(tmp)
+    _run_briefing(sandbox, history, state)
+    b2 = _briefing_file(state)
     assert 'Finish "M08 Paper"' not in b2["text"]
 
 
-def test_briefing_includes_upcoming_notable_events(sandbox, monkeypatch):
+def test_briefing_includes_upcoming_notable_events(sandbox, history, state):
     schedule_items = [{"itemType": "event", "title": "Family BBQ",
                        "startTime": "2026-07-11T10:00:00", "allDay": False}]
-    monkeypatch.setattr(gather, "_upcoming_schedule", lambda fs, now: schedule_items)
+    tmp, alerts, inputs = sandbox
+    inputs.schedule = schedule_items
 
-    tmp, alerts = sandbox
-    planning.run_briefing(object(), object(), NOW)
+    _run_briefing(sandbox, history, state)
 
-    b = _briefing_file(tmp)
+    b = _briefing_file(state)
     assert "Family BBQ (Saturday)" in b["text"]
 
 
-def test_briefing_dedupes_same_day_event_between_today_and_notable_sections(sandbox, monkeypatch):
-    monkeypatch.setattr(gather, "spend_input", lambda fs, yn, now: {
+def test_briefing_dedupes_same_day_event_between_today_and_notable_sections(sandbox, history, state):
+    tmp, alerts, inputs = sandbox
+    inputs.spend = {
         "fun_money": 42.0,
-        "events": [{"label": "Family BBQ", "days_until": 0, "cost": 0, "type": "family"}]})
+        "events": [{"label": "Family BBQ", "days_until": 0, "cost": 0, "type": "family"}]}
     schedule_items = [{"itemType": "event", "title": "Family BBQ",
                        "startTime": "2026-07-08T18:00:00", "allDay": False}]
-    monkeypatch.setattr(gather, "_upcoming_schedule", lambda fs, now: schedule_items)
+    tmp, alerts, inputs = sandbox
+    inputs.schedule = schedule_items
 
-    tmp, alerts = sandbox
-    planning.run_briefing(object(), object(), NOW)
+    _run_briefing(sandbox, history, state)
 
-    text = _briefing_file(tmp)["text"]
+    text = _briefing_file(state)["text"]
     assert "Also today: Family BBQ." in text
     assert "Coming up: Family BBQ" not in text
 

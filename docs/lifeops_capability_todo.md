@@ -612,3 +612,12 @@ data + persistence exist.
 - What's left for ntfy/FCM once task completion and app→phone alerts both
   move fully on-device: likely nothing beyond signals tied to the
   still-server-side Canvas domain (e.g. "Canvas session needs re-login").
+
+---
+
+**2026-12-17 note:** The Canvas sync was removed entirely (browser-session
+login, `canvas` runner domain, settings-page Canvas card, held-sync
+approve/dismiss routes, Canvas-only LLM helpers, Canvas env keys, Playwright).
+Canvas due dates now arrive through the Canvas calendar feed. Mentions of Canvas
+above are history and no longer describe live code; a stored `canvas_state` row
+remains in `state.db` but nothing reads it.

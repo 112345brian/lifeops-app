@@ -7,10 +7,10 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from ..mcp_bridge import Bridge, BridgeError
+from ..mcp_bridge import BridgeError
+from .deps import McpBridgeDep
 
 router = APIRouter()
-bridge = Bridge()
 MAX_BYTES = 1_000_000
 
 
@@ -20,7 +20,7 @@ def _error(status, code, text, id=None):
 
 
 @router.post("/mcp")
-async def mcp(request: Request):
+async def mcp(request: Request, bridge: McpBridgeDep):
     body = bytearray()
     async for chunk in request.stream():
         body += chunk

@@ -14,15 +14,16 @@ math (v1 consolidation, 2026-07-30) goes through that shared primitive; the
 per-task discovery loop below (parsing the tag, tracking `processed`) stays
 chore-specific -- that's the "discovery mechanism," not the recurrence math.
 
-Usage: python chore_engine.py <input.json> <output.json>
+Pure: `plan(inp)` takes and returns plain dicts; no CLI, no I/O.
 Input: {"completed":[{"id","title","notes","completed_date","durationMinutes",
          "minLengthMinutes","listId","priority","schedulingHoursId","dueTime"}],
         "processed":[ids already handled]}
 Output:{"creates":[{title,listId,durationMinutes,minLengthMinutes,priority,
          schedulingHoursId,notes,dueDateTime,canBeStartedAt}], "processed":[...]}
 """
-import json, sys, re, datetime
+import datetime
 
+from . import cycle_tag
 from ..routine import Routine, next_due_date
 
 DAY = datetime.timedelta(days=1)
@@ -35,10 +36,9 @@ def plan(inp):
         cid = c.get("id")
         if not cid or cid in seen:
             continue
-        m = re.search(r"\[cycle:(\d+)d\]", c.get("notes", "") or "")
-        if not m:
+        n = cycle_tag.parse(c.get("notes"))
+        if n is None:
             continue                                   # not a managed chore
-        n = int(m.group(1))
         try:
             comp = datetime.date.fromisoformat(c.get("completed_date") or "")
         except (ValueError, TypeError):
@@ -64,11 +64,3 @@ def plan(inp):
         })
         processed.append(cid); seen.add(cid)
     return {"creates": creates, "processed": processed[-300:]}
-
-def main():
-    out = plan(json.load(open(sys.argv[1], encoding="utf-8")))
-    json.dump(out, open(sys.argv[2], "w", encoding="utf-8"), indent=2)
-    print(json.dumps(out, indent=2))
-
-if __name__ == "__main__":
-    main()

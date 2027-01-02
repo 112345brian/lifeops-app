@@ -2,18 +2,20 @@ import json
 
 import pytest
 
-from lifeops import board, fcm, history
+from lifeops.board import Board
 
 
 @pytest.fixture
-def sent(tmp_path, monkeypatch):
-    monkeypatch.setattr(history, "ROOT", str(tmp_path))
-    pushes = []
-    monkeypatch.setattr(fcm, "send_board", lambda payload: pushes.append(json.loads(json.dumps(payload))) or True)
-    return pushes
+def sent():
+    return []
 
 
-def test_every_change_pushes_the_whole_set_with_a_later_stamp(sent):
+@pytest.fixture
+def board(local_kv, sent):
+    return Board(local_kv, lambda payload: sent.append(json.loads(json.dumps(payload))) or True)
+
+
+def test_every_change_pushes_the_whole_set_with_a_later_stamp(board, sent):
     assert board.set_card("bus", "Bus", ["in 5 min"])
     assert board.set_card("door", headline="Open")
     assert board.remove_card("bus")
@@ -24,13 +26,13 @@ def test_every_change_pushes_the_whole_set_with_a_later_stamp(sent):
     assert len(sent) == 3
 
 
-def test_an_expired_card_is_left_out(sent):
+def test_an_expired_card_is_left_out(board, sent):
     board.set_card("soon", ttl_seconds=60)
     assert "soon" in board.snapshot()["cards"]
     assert board.snapshot(now_ms=board.snapshot()["at"] + 61_000)["cards"] == {}
 
 
-def test_a_notification_travels_with_the_cards_and_is_not_kept(sent):
+def test_a_notification_travels_with_the_cards_and_is_not_kept(board, sent):
     board.set_card("bus", "Bus")
     assert board.notify("Leave now", "Traffic", "leave")
     assert sent[-1]["notify"] == {"title": "Leave now", "text": "Traffic", "key": "leave"}
@@ -39,28 +41,26 @@ def test_a_notification_travels_with_the_cards_and_is_not_kept(sent):
 
 
 @pytest.mark.parametrize("change", [
-    lambda: board.set_card(" "),
-    lambda: board.set_card(None),
-    lambda: board.set_card("k", lines="abc"),
-    lambda: board.set_card("k", lines=[1]),
-    lambda: board.set_card("k", ttl_seconds=-1),
-    lambda: board.set_card("k", ttl_seconds=True),
-    lambda: board.set_card("k", lines=["x" * 300] * 20),
-    lambda: board.notify(""),
+    lambda board: board.set_card(" "),
+    lambda board: board.set_card(None),
+    lambda board: board.set_card("k", lines="abc"),
+    lambda board: board.set_card("k", lines=[1]),
+    lambda board: board.set_card("k", ttl_seconds=-1),
+    lambda board: board.set_card("k", ttl_seconds=True),
+    lambda board: board.set_card("k", lines=["x" * 300] * 20),
+    lambda board: board.notify(""),
 ])
-def test_what_cannot_be_sent_is_refused_and_not_stored(sent, change):
+def test_what_cannot_be_sent_is_refused_and_not_stored(board, sent, change):
     with pytest.raises(ValueError):
-        change()
+        change(board)
     assert board.snapshot()["cards"] == {}
     assert sent == []
 
 
-def test_a_failed_send_keeps_the_card(tmp_path, monkeypatch):
-    monkeypatch.setattr(history, "ROOT", str(tmp_path))
-
+def test_a_failed_send_keeps_the_card(local_kv):
     def fail(payload):
         raise RuntimeError("offline")
 
-    monkeypatch.setattr(fcm, "send_board", fail)
+    board = Board(local_kv, fail)
     assert board.set_card("bus") is False
     assert "bus" in board.snapshot()["cards"]

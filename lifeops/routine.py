@@ -18,6 +18,13 @@ import datetime
 from dataclasses import dataclass
 
 
+# The one place the default weekly gym target is written down. The persisted
+# gym routine (routine_store) starts from it and so does gym_engine's fallback
+# when its rules carry no target; everything else reads the routine's `times`
+# through routine_store.weekly_gym_target.
+DEFAULT_GYM_TARGET = 4
+
+
 @dataclass(frozen=True)
 class Routine:
     id: str

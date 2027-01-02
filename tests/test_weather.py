@@ -1,6 +1,7 @@
 import datetime
 
-from lifeops import config, history, location, weather
+from lifeops import location, weather
+from lifeops.settings import WeatherSettings
 
 NOW = datetime.datetime(2026, 7, 13, 9, 0)
 
@@ -31,10 +32,8 @@ DAILY_RESPONSE = {
 }
 
 
-def _configure(monkeypatch, tmp_path):
-    monkeypatch.setattr(history, "ROOT", str(tmp_path))
-    monkeypatch.setattr(config, "WEATHER_LAT", "39.29")
-    monkeypatch.setattr(config, "WEATHER_LON", "-76.61")
+CONFIGURED = WeatherSettings(lat="39.29", lon="-76.61", user_agent="lifeops-test")
+UNCONFIGURED = WeatherSettings(lat="", lon="", user_agent="lifeops-test")
 
 
 def _fake_get(responses):
@@ -43,30 +42,31 @@ def _fake_get(responses):
     return _get
 
 
-def test_current_returns_none_when_unconfigured(tmp_path, monkeypatch):
-    monkeypatch.setattr(history, "ROOT", str(tmp_path))
-    monkeypatch.setattr(config, "WEATHER_LAT", "")
-    monkeypatch.setattr(config, "WEATHER_LON", "")
-
-    assert weather.current(NOW) is None
+def _weather(get_json, local_kv, settings=CONFIGURED):
+    return weather.Weather(get_json=get_json, local_kv=local_kv, settings=settings)
 
 
-def test_current_returns_temp_high_low_condition(tmp_path, monkeypatch):
-    _configure(monkeypatch, tmp_path)
+def test_current_returns_none_when_unconfigured(state, local_kv):
+    def get(url):
+        raise AssertionError("unconfigured weather must not call the network")
+
+    assert _weather(get, local_kv, UNCONFIGURED).current(NOW, state=state) is None
+
+
+def test_current_returns_temp_high_low_condition(state, local_kv):
     responses = {
         "https://api.weather.gov/points/39.29,-76.61": POINTS_RESPONSE,
         "https://api.weather.gov/gridpoints/OFFICE/1,2/forecast/hourly": HOURLY_RESPONSE,
         "https://api.weather.gov/gridpoints/OFFICE/1,2/forecast": DAILY_RESPONSE,
     }
-    monkeypatch.setattr(weather, "_get", _fake_get(responses))
+    get = _fake_get(responses)
 
-    out = weather.current(NOW)
+    out = _weather(get, local_kv).current(NOW, state=state)
 
     assert out == {"temp_f": 73, "high_f": 85, "low_f": 67, "condition": "Cloudy"}
 
 
-def test_current_converts_celsius_to_fahrenheit(tmp_path, monkeypatch):
-    _configure(monkeypatch, tmp_path)
+def test_current_converts_celsius_to_fahrenheit(state, local_kv):
     hourly_c = {"properties": {"periods": [
         {"temperature": 23, "temperatureUnit": "C", "shortForecast": "Cloudy"},
     ]}}
@@ -81,25 +81,23 @@ def test_current_converts_celsius_to_fahrenheit(tmp_path, monkeypatch):
         "https://api.weather.gov/gridpoints/OFFICE/1,2/forecast/hourly": hourly_c,
         "https://api.weather.gov/gridpoints/OFFICE/1,2/forecast": daily_c,
     }
-    monkeypatch.setattr(weather, "_get", _fake_get(responses))
+    get = _fake_get(responses)
 
-    out = weather.current(NOW)
+    out = _weather(get, local_kv).current(NOW, state=state)
 
     assert out == {"temp_f": 73, "high_f": 84, "low_f": 66, "condition": "Cloudy"}
 
 
-def test_current_returns_none_on_api_error(tmp_path, monkeypatch):
-    _configure(monkeypatch, tmp_path)
+def test_current_returns_none_on_api_error(state, local_kv):
 
     def _raise(url):
         raise ConnectionError("network down")
-    monkeypatch.setattr(weather, "_get", _raise)
+    get = _raise
 
-    assert weather.current(NOW) is None
+    assert _weather(get, local_kv).current(NOW, state=state) is None
 
 
-def test_forecast_urls_cached_to_disk_after_first_lookup(tmp_path, monkeypatch):
-    _configure(monkeypatch, tmp_path)
+def test_forecast_urls_cached_to_disk_after_first_lookup(state, local_kv):
     calls = []
 
     def _get(url):
@@ -109,18 +107,17 @@ def test_forecast_urls_cached_to_disk_after_first_lookup(tmp_path, monkeypatch):
         if url == "https://api.weather.gov/gridpoints/OFFICE/1,2/forecast/hourly":
             return HOURLY_RESPONSE
         return DAILY_RESPONSE
-    monkeypatch.setattr(weather, "_get", _get)
+    get = _get
 
-    weather.current(NOW)
-    weather.current(NOW)
+    _weather(get, local_kv).current(NOW, state=state)
+    _weather(get, local_kv).current(NOW, state=state)
 
     # /points is only hit once across both calls -- the second run reuses
     # the cached forecast URLs instead of re-resolving the grid location.
     assert calls.count("https://api.weather.gov/points/39.29,-76.61") == 1
 
 
-def test_forecast_urls_cache_invalidated_when_location_changes(tmp_path, monkeypatch):
-    _configure(monkeypatch, tmp_path)
+def test_forecast_urls_cache_invalidated_when_location_changes(state, local_kv):
     responses = {
         "https://api.weather.gov/points/39.29,-76.61": POINTS_RESPONSE,
         "https://api.weather.gov/gridpoints/OFFICE/1,2/forecast/hourly": HOURLY_RESPONSE,
@@ -131,22 +128,19 @@ def test_forecast_urls_cache_invalidated_when_location_changes(tmp_path, monkeyp
     def _get(url):
         calls.append(url)
         return responses[url]
-    monkeypatch.setattr(weather, "_get", _get)
-    weather.current(NOW)
+    get = _get
+    _weather(get, local_kv).current(NOW, state=state)
 
-    monkeypatch.setattr(config, "WEATHER_LAT", "40.71")
-    monkeypatch.setattr(config, "WEATHER_LON", "-74.01")
     responses["https://api.weather.gov/points/40.71,-74.01"] = POINTS_RESPONSE
-    weather.current(NOW)
+    _weather(get, local_kv, WeatherSettings(lat="40.71", lon="-74.01", user_agent="lifeops-test")).current(NOW, state=state)
 
     assert calls.count("https://api.weather.gov/points/40.71,-74.01") == 1
 
 
-def test_phone_location_takes_priority_over_static_config(tmp_path, monkeypatch):
+def test_phone_location_takes_priority_over_static_config(state, local_kv):
     """A fresh phone-reported fix must override the static WEATHER_LAT/LON,
     not just supplement it -- see weather._resolve_location."""
-    _configure(monkeypatch, tmp_path)
-    location.set_location(40.71, -74.01)
+    location.set_location(40.71, -74.01, state=state)
     phone_points = {"properties": {
         "forecastHourly": "https://api.weather.gov/gridpoints/NYC/1,2/forecast/hourly",
         "forecast": "https://api.weather.gov/gridpoints/NYC/1,2/forecast",
@@ -156,33 +150,31 @@ def test_phone_location_takes_priority_over_static_config(tmp_path, monkeypatch)
         "https://api.weather.gov/gridpoints/NYC/1,2/forecast/hourly": HOURLY_RESPONSE,
         "https://api.weather.gov/gridpoints/NYC/1,2/forecast": DAILY_RESPONSE,
     }
-    monkeypatch.setattr(weather, "_get", _fake_get(responses))
+    get = _fake_get(responses)
 
-    out = weather.current(NOW)
+    out = _weather(get, local_kv).current(NOW, state=state)
 
     assert out == {"temp_f": 73, "high_f": 85, "low_f": 67, "condition": "Cloudy"}
 
 
-def test_falls_back_to_static_config_when_no_phone_location_reported(tmp_path, monkeypatch):
-    _configure(monkeypatch, tmp_path)
+def test_falls_back_to_static_config_when_no_phone_location_reported(state, local_kv):
     responses = {
         "https://api.weather.gov/points/39.29,-76.61": POINTS_RESPONSE,
         "https://api.weather.gov/gridpoints/OFFICE/1,2/forecast/hourly": HOURLY_RESPONSE,
         "https://api.weather.gov/gridpoints/OFFICE/1,2/forecast": DAILY_RESPONSE,
     }
-    monkeypatch.setattr(weather, "_get", _fake_get(responses))
+    get = _fake_get(responses)
 
-    out = weather.current(NOW)
+    out = _weather(get, local_kv).current(NOW, state=state)
 
     assert out == {"temp_f": 73, "high_f": 85, "low_f": 67, "condition": "Cloudy"}
 
 
-def test_evening_call_does_not_show_tomorrows_high_as_todays(tmp_path, monkeypatch):
+def test_evening_call_does_not_show_tomorrows_high_as_todays(state, local_kv):
     """Regression test for the exact bug found in code review 2026-07-13:
     _today_high_low used to just take "whichever daytime period comes
     first," which in the evening (today's daytime period already past) is
     TOMORROW's forecast, mislabeled as today's high."""
-    _configure(monkeypatch, tmp_path)
     evening_now = datetime.datetime(2026, 7, 13, 20, 0)
     daily_evening = {"properties": {"periods": [
         {"isDaytime": False, "startTime": "2026-07-13T18:00:00-04:00",
@@ -195,9 +187,9 @@ def test_evening_call_does_not_show_tomorrows_high_as_todays(tmp_path, monkeypat
         "https://api.weather.gov/gridpoints/OFFICE/1,2/forecast/hourly": HOURLY_RESPONSE,
         "https://api.weather.gov/gridpoints/OFFICE/1,2/forecast": daily_evening,
     }
-    monkeypatch.setattr(weather, "_get", _fake_get(responses))
+    get = _fake_get(responses)
 
-    out = weather.current(evening_now)
+    out = _weather(get, local_kv).current(evening_now, state=state)
 
     # today's low (Tonight) is present; today's high is NOT (already
     # passed and not in the response) -- must not fall back to tomorrow's

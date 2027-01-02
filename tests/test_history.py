@@ -1,10 +1,17 @@
 import sqlite3
 
-from lifeops import db, history
+from lifeops.history import History
 
 
-def test_append_and_events_round_trip(tmp_path, monkeypatch):
-    monkeypatch.setattr(history, "ROOT", str(tmp_path))
+class _LockedDatabase:
+    """A Database whose every connection attempt hits a writer lock."""
+    def conn(self):
+        raise sqlite3.OperationalError("database is locked")
+
+
+
+
+def test_append_and_events_round_trip(tmp_path, history):
 
     history.append("gym", ts="2026-07-01T12:00:00")
     history.append("meal", ts="2026-07-02T12:00:00")
@@ -13,8 +20,7 @@ def test_append_and_events_round_trip(tmp_path, monkeypatch):
     assert [e["action"] for e in history.events("gym")] == ["gym"]
 
 
-def test_last_returns_max_ts_for_action(tmp_path, monkeypatch):
-    monkeypatch.setattr(history, "ROOT", str(tmp_path))
+def test_last_returns_max_ts_for_action(tmp_path, history):
 
     history.append("gym", ts="2026-07-01T12:00:00")
     history.append("gym", ts="2026-07-03T12:00:00")
@@ -23,8 +29,7 @@ def test_last_returns_max_ts_for_action(tmp_path, monkeypatch):
     assert history.last("meal") is None
 
 
-def test_days_with_filters_by_date_range(tmp_path, monkeypatch):
-    monkeypatch.setattr(history, "ROOT", str(tmp_path))
+def test_days_with_filters_by_date_range(tmp_path, history):
 
     history.append("gym", ts="2026-07-01T12:00:00")
     history.append("gym", ts="2026-07-05T12:00:00")
@@ -33,8 +38,7 @@ def test_days_with_filters_by_date_range(tmp_path, monkeypatch):
     assert history.days_with("gym", "2026-07-01", "2026-07-05") == {"2026-07-01", "2026-07-05"}
 
 
-def test_remove_day_deletes_every_matching_entry_regardless_of_source(tmp_path, monkeypatch):
-    monkeypatch.setattr(history, "ROOT", str(tmp_path))
+def test_remove_day_deletes_every_matching_entry_regardless_of_source(tmp_path, history):
 
     history.append("gym", ts="2026-07-01T09:00:00", source="ntfy")
     history.append("gym", ts="2026-07-01T18:00:00", source="panel")
@@ -45,8 +49,7 @@ def test_remove_day_deletes_every_matching_entry_regardless_of_source(tmp_path, 
     assert [e["action"] for e in history.events()] == ["meal"]
 
 
-def test_remove_at_checks_expected_ts_and_action_before_deleting(tmp_path, monkeypatch):
-    monkeypatch.setattr(history, "ROOT", str(tmp_path))
+def test_remove_at_checks_expected_ts_and_action_before_deleting(tmp_path, history):
 
     history.append("gym", ts="2026-07-01T12:00:00")
     history.append("meal", ts="2026-07-02T12:00:00")
@@ -59,8 +62,7 @@ def test_remove_at_checks_expected_ts_and_action_before_deleting(tmp_path, monke
     assert [e["action"] for e in history.events()] == ["meal"]
 
 
-def test_remove_at_out_of_range_is_a_noop(tmp_path, monkeypatch):
-    monkeypatch.setattr(history, "ROOT", str(tmp_path))
+def test_remove_at_out_of_range_is_a_noop(tmp_path, history):
 
     history.append("gym", ts="2026-07-01T12:00:00")
 
@@ -69,23 +71,18 @@ def test_remove_at_out_of_range_is_a_noop(tmp_path, monkeypatch):
     assert [e["action"] for e in history.events()] == ["gym"]
 
 
-def test_meta_round_trips_through_json(tmp_path, monkeypatch):
-    monkeypatch.setattr(history, "ROOT", str(tmp_path))
+def test_meta_round_trips_through_json(tmp_path, history):
 
-    history.append("canvas", ts="2026-07-01T12:00:00", meta={"title": "Homework 3"})
+    history.append("homework", ts="2026-07-01T12:00:00", meta={"title": "Homework 3"})
 
     assert history.events()[0]["meta"] == {"title": "Homework 3"}
 
 
-def test_reads_degrade_to_empty_on_locked_database(tmp_path, monkeypatch):
+def test_reads_degrade_to_empty_on_locked_database():
     """A shared state.db makes lock contention a real possibility across
     unrelated domains' writes -- every engine in this app reads cadence from
     history, so a transient lock must not crash a whole domain run."""
-    monkeypatch.setattr(history, "ROOT", str(tmp_path))
-
-    def _boom():
-        raise sqlite3.OperationalError("database is locked")
-    monkeypatch.setattr(db, "state_conn", _boom)
+    history = History(_LockedDatabase())
 
     assert history.events() == []
     assert history.last("gym") is None

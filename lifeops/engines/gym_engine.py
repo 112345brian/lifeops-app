@@ -3,11 +3,10 @@
 
 ALL scheduling logic lives here — counting, date math, week-solving, slot rules,
 consecutive-day cap, urgency — so it is identical every run and never
-hallucinated. `plan(inp)` is pure; the runner (or CLI) handles I/O + logging.
+hallucinated. `plan(inp)` is pure; the runner (domains/household.py) handles I/O + logging.
 """
-import json, sys, datetime
-
-from .. import state_store
+import datetime
+from ..routine import DEFAULT_GYM_TARGET
 
 DAY = datetime.timedelta(days=1)
 
@@ -54,7 +53,7 @@ def needs_wind_down(gym_date, r):
     return prior.strftime("%a") not in exempt
 
 def plan(inp):
-    r = {"target": 4, "floor": 3, "max_consecutive": 2}
+    r = {"target": DEFAULT_GYM_TARGET, "floor": 3, "max_consecutive": 2}
     r.update(inp.get("rules", {}))
     out = {"actions": [], "wind_down": [], "alert": {"level": "none", "text": ""}, "summary": ""}
 
@@ -130,20 +129,3 @@ def plan(inp):
                       f"target={target} needed={needed} "
                       f"chose={[c[0] for c in chosen]} viable_left={viable_left}")
     return out
-
-def log(inp, out):
-    line = {"ts": inp.get("now"), "summary": out["summary"],
-            "n_actions": len(out["actions"]), "alert": out["alert"]["level"]}
-    try:
-        state_store.append_line(state_store.logs_path("gym_log.jsonl"), json.dumps(line))
-    except Exception:
-        pass
-
-def main():
-    inp = json.load(open(sys.argv[1], encoding="utf-8"))
-    out = plan(inp); log(inp, out)
-    json.dump(out, open(sys.argv[2], "w", encoding="utf-8"), indent=2)
-    print(json.dumps(out, indent=2))
-
-if __name__ == "__main__":
-    main()

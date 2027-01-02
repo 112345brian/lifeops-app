@@ -9,8 +9,6 @@ import queue
 import subprocess
 import threading
 
-from . import config
-
 log = logging.getLogger("lifeops.mcp")
 
 
@@ -18,14 +16,17 @@ class BridgeError(Exception):
     """The task server did not answer."""
 
 
-def command():
-    return [config.MCP_JAVA, "-cp", os.path.join(config.MCP_LIB, "*"),
+def command(settings):
+    """The MCP server's command line, from ConnectorSettings."""
+    return [settings.java, "-cp", os.path.join(settings.lib, "*"),
             "com.lifeops.desktop.McpServerKt"]
 
 
 class Bridge:
-    def __init__(self, command=command, timeout=60):
+    def __init__(self, command, log_dir, timeout=60):
+        """`command()` gives the command line; its errors go to `log_dir`."""
         self._command = command
+        self._log_dir = log_dir
         self._timeout = timeout
         self._lock = threading.Lock()
         self._process = None
@@ -33,8 +34,8 @@ class Bridge:
 
     def _start(self):
         flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-        os.makedirs(os.path.join(config.ROOT, "logs"), exist_ok=True)
-        with open(os.path.join(config.ROOT, "logs", "mcp.log"), "ab") as errors:
+        os.makedirs(self._log_dir, exist_ok=True)
+        with open(os.path.join(self._log_dir, "mcp.log"), "ab") as errors:
             self._process = subprocess.Popen(
                 self._command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=errors, encoding="utf-8", creationflags=flags)

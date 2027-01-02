@@ -4,7 +4,6 @@ The SDK runs Claude Code with this Windows user's sign-in. It is given no tools,
 MCP servers, settings or skills: a prompt can only be answered, never acted on.
 """
 import asyncio
-import os
 import threading
 
 MAX_PROMPT = 50_000
@@ -22,6 +21,8 @@ class PlanError(Exception):
 def _options(model):
     from claude_agent_sdk import ClaudeAgentOptions
     return ClaudeAgentOptions(
+        # The SDK lays these over the inherited environment; blank means unset.
+        env={name: "" for name in _OTHER_SIGN_INS},
         model=model, tools=[], mcp_servers={}, strict_mcp_config=True,
         setting_sources=[], permission_mode="dontAsk", max_turns=1,
         system_prompt="Answer the request directly, in exactly the form it asks for.",
@@ -39,17 +40,15 @@ async def _ask(prompt, model):
     return (result.result or "").strip(), result.usage or {}
 
 
-def complete(prompt, model):
+def complete(prompt, model, ask=_ask):
     """(text, usage). Blocks. Raises PlanError."""
     prompt = prompt.replace("\x00", "")
     if not prompt.strip() or len(prompt) > MAX_PROMPT:
         raise PlanError("Prompt is empty or too long")
-    for name in _OTHER_SIGN_INS:
-        os.environ.pop(name, None)
     if not _one_at_a_time.acquire(timeout=TIMEOUT_SECONDS):
         raise PlanError("Claude is busy")
     try:
-        text, usage = asyncio.run(asyncio.wait_for(_ask(prompt, model), TIMEOUT_SECONDS))
+        text, usage = asyncio.run(asyncio.wait_for(ask(prompt, model), TIMEOUT_SECONDS))
     except PlanError:
         raise
     except asyncio.TimeoutError:

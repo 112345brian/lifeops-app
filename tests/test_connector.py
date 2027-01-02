@@ -7,8 +7,8 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
-from lifeops import access, config, mcp_bridge, web
-from lifeops.routers import mcp
+from lifeops import config, mcp_bridge
+from lifeops.access import Access
 
 HOST = "lifeops.example.com"
 ISSUER = "https://team.cloudflareaccess.com"
@@ -31,14 +31,26 @@ class Echo:
 
 
 @pytest.fixture
-def echo(monkeypatch):
-    for name, value in (("PUBLIC_HOST", HOST), ("ACCESS_ISSUER", ISSUER),
-                        ("ACCESS_AUDIENCE", "aud"), ("WEB_TOKEN", "")):
-        monkeypatch.setattr(config, name, value)
-    monkeypatch.setattr(access, "_signing_key", lambda issuer, assertion: KEY.public_key())
-    echo = Echo()
-    monkeypatch.setattr(mcp, "bridge", echo)
-    return echo
+def echo():
+    return Echo()
+
+
+@pytest.fixture
+def make_client(app_factory, echo):
+    """A client of the panel published at HOST, with Cloudflare's key faked."""
+    def make(web_token="", issuer=ISSUER):
+        settings = config.load_access_settings(
+            {"PUBLIC_HOST": HOST, "ACCESS_ISSUER": issuer, "ACCESS_AUDIENCE": "aud"})
+        return TestClient(app_factory(
+            access=Access(settings, signing_key=lambda i, assertion: KEY.public_key()),
+            auth=config.load_auth_settings({"WEB_TOKEN": web_token}),
+            mcp_bridge=echo))
+    return make
+
+
+@pytest.fixture
+def client(make_client):
+    return make_client()
 
 
 def public(signed=None):
@@ -48,10 +60,7 @@ def public(signed=None):
     return headers
 
 
-client = TestClient(web.app)
-
-
-def test_signed_in_claude_reaches_the_task_server(echo):
+def test_signed_in_claude_reaches_the_task_server(client, echo):
     response = client.post("/mcp", json=PING, headers=public(token()))
     assert response.status_code == 200 and response.json()["id"] == 1
     assert echo.asked == [PING]
@@ -60,63 +69,63 @@ def test_signed_in_claude_reaches_the_task_server(echo):
 @pytest.mark.parametrize("assertion", [
     None, "junk", token(aud="other"), token(iss="https://x.cloudflareaccess.com"),
     token(exp=time.time() - 60)])
-def test_connector_refuses_anyone_not_signed_in(echo, assertion):
+def test_connector_refuses_anyone_not_signed_in(client, echo, assertion):
     assert client.post("/mcp", json=PING, headers=public(assertion)).status_code == 401
     assert echo.asked == []
 
 
-def test_connector_needs_sign_in_even_locally_and_with_the_web_token(echo, monkeypatch):
-    monkeypatch.setattr(config, "WEB_TOKEN", "secret")
+def test_connector_needs_sign_in_even_locally_and_with_the_web_token(make_client, echo):
+    client = make_client(web_token="secret")
     assert client.post("/mcp", json=PING).status_code == 401
     assert client.post("/mcp?token=secret", json=PING, headers=public()).status_code == 401
     assert echo.asked == []
 
 
-def test_connector_refuses_web_pages(echo):
+def test_connector_refuses_web_pages(client, echo):
     headers = {**public(token()), "origin": f"https://{HOST}"}
     assert client.post("/mcp", json=PING, headers=headers).status_code == 403
 
 
-def test_connector_without_access_set_up_is_closed(echo, monkeypatch):
-    monkeypatch.setattr(config, "ACCESS_ISSUER", "")
+def test_connector_without_access_set_up_is_closed(make_client):
+    client = make_client(issuer="")
     assert client.post("/mcp", json=PING, headers=public(token())).status_code == 401
 
 
 @pytest.mark.parametrize("body,status", [
     (b"", 400), (b"{", 400), (b"[]", 400), (b'{"jsonrpc":"2.0","method":"x"}', 202),
     (b'{"jsonrpc":"2.0","id":1,"result":{}}', 202), (b" " * 1_000_001, 413)])
-def test_connector_edge_input(echo, body, status):
+def test_connector_edge_input(client, echo, body, status):
     assert client.post("/mcp", content=body, headers=public(token())).status_code == status
     assert echo.asked == []
 
 
-def test_connector_has_no_event_stream(echo):
+def test_connector_has_no_event_stream(client, echo):
     assert client.get("/mcp", headers=public(token())).status_code == 405
 
 
-def test_public_panel_is_closed_without_sign_in_or_web_token(echo):
+def test_public_panel_is_closed_without_sign_in_or_web_token(client, echo):
     assert client.get("/api/health", headers=public()).status_code == 401
     assert client.get("/api/health", headers={"host": HOST}).status_code == 401
     assert client.get("/api/health", headers={"host": HOST.upper() + ".:443"}).status_code == 401
     assert client.get("/api/health", headers={"host": "other", "cf-connecting-ip": "1.2.3.4"}).status_code == 401
 
 
-def test_public_panel_opens_to_sign_in(echo):
+def test_public_panel_opens_to_sign_in(client, echo):
     assert client.get("/api/health", headers=public(token())).status_code == 200
 
 
-def test_phone_app_still_uses_its_web_token_publicly(echo, monkeypatch):
-    monkeypatch.setattr(config, "WEB_TOKEN", "secret")
+def test_phone_app_still_uses_its_web_token_publicly(make_client):
+    client = make_client(web_token="secret")
     assert client.get("/api/health?token=secret", headers=public()).status_code == 200
     assert client.get("/api/health?token=wrong", headers=public()).status_code == 401
     assert client.get("/api/health", headers=public()).status_code == 401
 
 
-def test_local_panel_is_unchanged(echo):
+def test_local_panel_is_unchanged(client, echo):
     assert client.get("/api/health").status_code == 200
 
 
-def test_another_site_cannot_post_to_the_public_panel(echo):
+def test_another_site_cannot_post_to_the_public_panel(client, echo):
     headers = {**public(token()), "origin": "https://other.example.com"}
     assert client.post("/recalc", headers=headers).status_code == 403
 
@@ -125,9 +134,8 @@ STUB = "import sys,json,time\nfor l in sys.stdin:\n m=json.loads(l)\n if m['meth
 
 
 @pytest.fixture
-def bridge(tmp_path, monkeypatch):
-    monkeypatch.setattr(config, "ROOT", tmp_path)
-    bridge = mcp_bridge.Bridge(lambda: [sys.executable, "-c", STUB], timeout=5)
+def bridge(tmp_path):
+    bridge = mcp_bridge.Bridge(lambda: [sys.executable, "-c", STUB], str(tmp_path / "logs"), timeout=5)
     yield bridge
     bridge.close()
 
@@ -147,7 +155,7 @@ def test_bridge_recovers_after_a_failure(bridge, method):
     assert bridge.ask({"id": 2, "method": "x"})["id"] == 2
 
 
-def test_bridge_reports_a_missing_java(tmp_path, monkeypatch):
-    monkeypatch.setattr(config, "ROOT", tmp_path)
+def test_bridge_reports_a_missing_java(tmp_path):
+    bridge = mcp_bridge.Bridge(lambda: [str(tmp_path / "nope")], str(tmp_path / "logs"))
     with pytest.raises(mcp_bridge.BridgeError):
-        mcp_bridge.Bridge(lambda: [str(tmp_path / "nope")]).ask({"id": 1, "method": "x"})
+        bridge.ask({"id": 1, "method": "x"})

@@ -6,8 +6,9 @@ import datetime
 
 import pytest
 
-from lifeops import config, history, runner
+from lifeops import config
 from lifeops.domains import household
+from tests.fakes import FakeNtfy
 
 
 NOW = datetime.datetime(2026, 7, 8, 9, 0, 0)
@@ -41,74 +42,71 @@ class _FakeFS:
         return {}
 
 
+PLACEMENT = config.load_placement_settings({"LIST_PERSONAL": "list-personal", "SH_PERSONAL": "sh-personal",
+                                            "PRIO_MEAL": "normal"})
+
+
 @pytest.fixture
-def sandbox(tmp_path, monkeypatch):
-    monkeypatch.setattr(config, "LIST_PERSONAL", "list-personal")
-    monkeypatch.setattr(config, "SH_PERSONAL", "sh-personal")
-    monkeypatch.setattr(config, "PRIO_MEAL", "normal")
-    monkeypatch.setattr(household, "_touch", lambda *a, **k: None)
-    monkeypatch.setattr(household, "_alert_once", lambda *a, **k: None)
-    monkeypatch.setattr(runner.ntfy, "poll", lambda since: [])
+def sandbox(tmp_path):
     return tmp_path
 
 
-def test_not_due_when_recently_handled(sandbox, monkeypatch):
-    monkeypatch.setattr(history, "last", lambda action: "2026-07-05T09:00:00")  # 3 days ago
+def _run_meal(fs, history, state, notifier, ntfy):
+    household.run_meal(fs, object(), NOW, history=history, state=state, notifier=notifier, ntfy=ntfy,
+                       touch=lambda: None, placement=PLACEMENT)
+
+
+def test_not_due_when_recently_handled(sandbox, history, state, notifier, ntfy):
+    history.append("meal", ts="2026-07-05T09:00:00")  # 3 days ago
     fs = _FakeFS()
 
-    household.run_meal(fs, object(), NOW)
+    _run_meal(fs, history, state, notifier, ntfy)
 
     assert fs.created == []
 
 
-def test_due_at_six_days_creates_groceries_and_meal_prep(sandbox, monkeypatch):
-    monkeypatch.setattr(history, "last", lambda action: "2026-07-02T09:00:00")  # 6 days ago
+def test_due_at_six_days_creates_groceries_and_meal_prep(sandbox, history, state, notifier, ntfy):
+    history.append("meal", ts="2026-07-02T09:00:00")  # 6 days ago
     fs = _FakeFS()
 
-    household.run_meal(fs, object(), NOW)
+    _run_meal(fs, history, state, notifier, ntfy)
 
     titles = [c["title"] for c in fs.created]
     assert titles == ["Groceries", "Meal prep"]
 
 
-def test_due_when_never_logged(sandbox, monkeypatch):
-    monkeypatch.setattr(history, "last", lambda action: None)
+def test_due_when_never_logged(sandbox, history, state, notifier, ntfy):
     fs = _FakeFS()
 
-    household.run_meal(fs, object(), NOW)
+    _run_meal(fs, history, state, notifier, ntfy)
 
     assert [c["title"] for c in fs.created] == ["Groceries", "Meal prep"]
 
 
-def test_meal_prep_is_blocked_by_groceries_task_id(sandbox, monkeypatch):
-    monkeypatch.setattr(history, "last", lambda action: None)
+def test_meal_prep_is_blocked_by_groceries_task_id(sandbox, history, state, notifier, ntfy):
     fs = _FakeFS()
 
-    household.run_meal(fs, object(), NOW)
+    _run_meal(fs, history, state, notifier, ntfy)
 
     groceries, meal_prep = fs.created
     assert groceries["title"] == "Groceries"
     assert meal_prep["blockedByIds"] == ["t0"]
 
 
-def test_already_planned_is_a_noop(sandbox, monkeypatch):
-    monkeypatch.setattr(history, "last", lambda action: None)
+def test_already_planned_is_a_noop(sandbox, history, state, notifier, ntfy):
     fs = _FakeFS(open_titled=["Meal prep"])
 
-    household.run_meal(fs, object(), NOW)
+    _run_meal(fs, history, state, notifier, ntfy)
 
     assert fs.created == []
 
 
-def test_skip_deletes_open_lifeops_meal_tasks_and_counts_as_handled(sandbox, monkeypatch):
-    monkeypatch.setattr(history, "last", lambda action: None)  # due
-    monkeypatch.setattr(runner.ntfy, "poll", lambda since: [{"message": "meal-skip"}])
-    logged = []
-    monkeypatch.setattr(history, "append", lambda action, **k: logged.append((action, k)))
+def test_skip_deletes_open_lifeops_meal_tasks_and_counts_as_handled(sandbox, history, state, notifier):
+    ntfy = FakeNtfy([{"message": "meal-skip"}])
     fs = _FakeFS(open_titled=["Groceries", "Meal prep"])
 
-    household.run_meal(fs, object(), NOW)
+    _run_meal(fs, history, state, notifier, ntfy)
 
     assert set(fs.deleted) == {"groceries", "meal-prep"}
-    assert logged == [("meal", {"source": "skipped"})]
+    assert [(e["action"], e["source"]) for e in history.events()] == [("meal", "skipped")]
     assert fs.created == []

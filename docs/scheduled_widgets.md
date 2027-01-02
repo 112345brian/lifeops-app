@@ -60,7 +60,8 @@ POST   /api/board/notify       {"title": "Leave now", "text": "Traffic is buildi
 GET    /api/board
 ```
 
-or from Python, `lifeops.board.set_card(...)`, `remove_card`, `notify`. Every change sends the
+Python code builds a `lifeops.board.Board(local_kv, send)` and calls its `set_card`, `remove_card`
+and `notify` methods. Every change sends the
 whole set, so a lost or late message leaves nothing stale; the phone also reads `/api/board`
 every 15 minutes while a widget is placed. One push holds under 4 KB.
 

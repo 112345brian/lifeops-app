@@ -4,8 +4,9 @@ import datetime, os
 import pytest
 
 from lifeops.engines import load_engine
-from lifeops import runner, history, gather, state_store
+from lifeops import runner
 from lifeops.domains import finance, planning
+from tests.fakes import FakeInputs
 
 
 # ── deadline_risk ────────────────────────────────────────────────────────────────
@@ -49,44 +50,42 @@ NOW = datetime.datetime(2026, 7, 8, 9, 0, 0)
 
 
 @pytest.fixture
-def sandbox(tmp_path, monkeypatch):
-    monkeypatch.setattr(history, "ROOT", str(tmp_path))
-    # run_cashflow must NEVER notify — fail loudly if it tries
-    monkeypatch.setattr(finance, "_alert_once",
-                        lambda *a, **k: pytest.fail("cashflow must not send notifications"))
-    monkeypatch.setattr(finance, "_touch", lambda *a, **k: None)
+def sandbox(tmp_path):
+    # run_cashflow must NEVER notify: it is handed no notifier at all
+    import inspect
+    assert "notifier" not in inspect.signature(finance.run_cashflow).parameters
     os.makedirs(os.path.join(str(tmp_path), "private", "logs"), exist_ok=True)
     return tmp_path
 
 
-def _cashflow_file(tmp):
-    return state_store.load_json(state_store.logs_path("cashflow.json"))
+def _cashflow_file(state):
+    return state.load_json(state.logs_path("cashflow.json"))
 
 
-def test_cashflow_projects_weekly_and_never_notifies(sandbox, monkeypatch):
-    monkeypatch.setattr(gather, "spend_input", lambda fs, yn, now: {
+def test_cashflow_projects_weekly_and_never_notifies(sandbox, state):
+    inputs = FakeInputs(spend={
         "fun_money": 100.0,
         "events": [{"label": "Concert", "days_until": 3, "cost": 40},
                    {"label": "Date", "days_until": 10, "cost": 50}]})
-    finance.run_cashflow(object(), object(), NOW)   # would fail if it notified
-    c = _cashflow_file(sandbox)
+    finance.run_cashflow(object(), object(), NOW, state=state, spend_input=inputs.spend_input)
+    c = _cashflow_file(state)
     assert c["start_balance"] == 100
     bals = [w["balance"] for w in c["weeks"]]
     assert bals == [60, 10, 10, 10]                # wk1 −40, wk2 −50, then flat
     assert c["dips_below_zero"] is False
 
 
-def test_cashflow_flags_going_negative(sandbox, monkeypatch):
-    monkeypatch.setattr(gather, "spend_input", lambda fs, yn, now: {
+def test_cashflow_flags_going_negative(sandbox, state):
+    inputs = FakeInputs(spend={
         "fun_money": 30.0,
         "events": [{"label": "Show", "days_until": 2, "cost": 40}]})
-    finance.run_cashflow(object(), object(), NOW)
-    c = _cashflow_file(sandbox)
+    finance.run_cashflow(object(), object(), NOW, state=state, spend_input=inputs.spend_input)
+    c = _cashflow_file(state)
     assert c["weeks"][0]["balance"] == -10
     assert c["dips_below_zero"] is True
 
 
-def test_cashflow_and_deadlines_registered():
-    assert runner.DOMAINS["cashflow"] is finance.run_cashflow
-    assert runner.DOMAINS["deadlines"] is planning.run_deadlines
+def test_cashflow_and_deadlines_registered(wired_domains):
+    assert wired_domains["cashflow"].func is finance.run_cashflow
+    assert wired_domains["deadlines"].func is planning.run_deadlines
     assert "cashflow" in runner.TIERS["daily"] and "deadlines" in runner.TIERS["daily"]

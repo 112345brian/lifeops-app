@@ -1,17 +1,20 @@
 import pytest
 
-from lifeops import notify
+from lifeops.notify import Notifier
+from tests.fakes import FakeFcm, FakeNtfy
 
 
-def test_alert_routes_through_ntfy_with_panel_click(monkeypatch):
-    calls = []
-    monkeypatch.setattr(notify.ntfy, "panel_url", lambda anchor: f"https://panel/{anchor}")
-    monkeypatch.setattr(notify.ntfy, "alert", lambda *a, **k: calls.append((a, k)))
+def _notifier(kv, *, ntfy=None, fcm=None):
+    return Notifier(ntfy=ntfy or FakeNtfy(), fcm=fcm or FakeFcm(), kv=kv)
 
-    notify.alert("hello", priority="high", tags=["warning"], actions=[("Open", "body")],
-                 click_anchor="settings#health")
 
-    assert calls == [(("hello",), {
+def test_alert_routes_through_ntfy_with_panel_click(kv):
+    ntfy = FakeNtfy()
+
+    _notifier(kv, ntfy=ntfy).alert("hello", priority="high", tags=["warning"], actions=[("Open", "body")],
+                                   click_anchor="settings#health")
+
+    assert ntfy.alerts == [(("hello",), {
         "priority": "high",
         "tags": ["warning"],
         "actions": [("Open", "body")],
@@ -19,173 +22,159 @@ def test_alert_routes_through_ntfy_with_panel_click(monkeypatch):
     })]
 
 
-def test_push_briefing_routes_to_fcm(monkeypatch):
-    calls = []
-    monkeypatch.setattr(notify.fcm, "send_briefing",
-                        lambda date, text, facts, version: calls.append((date, text, facts, version)) or True)
+def test_push_briefing_routes_to_fcm(kv):
+    fcm = FakeFcm(sent=True)
 
-    result = notify.push_briefing("2026-07-12", "text", {"gym": 2}, "abc123")
+    result = _notifier(kv, fcm=fcm).push_briefing("2026-07-12", "text", {"gym": 2}, "abc123")
 
-    assert calls == [("2026-07-12", "text", {"gym": 2}, "abc123")]
+    assert fcm.briefings == [("2026-07-12", "text", {"gym": 2}, "abc123")]
     assert result is True
 
 
-def test_push_next_tasks_routes_to_fcm(monkeypatch):
-    calls = []
-    monkeypatch.setattr(notify.fcm, "send_next_tasks",
-                        lambda tasks, events, gym_ring, version: calls.append((tasks, events, gym_ring, version)) or True)
+def test_push_next_tasks_routes_to_fcm(kv):
+    fcm = FakeFcm(sent=True)
 
-    result = notify.push_next_tasks([{"id": "1"}], [{"title": "BBQ"}], {"fill": 0.5, "color": "yellow"}, "abc123")
+    result = _notifier(kv, fcm=fcm).push_next_tasks([{"id": "1"}], [{"title": "BBQ"}], {"fill": 0.5, "color": "yellow"}, "abc123")
 
-    assert calls == [([{"id": "1"}], [{"title": "BBQ"}], {"fill": 0.5, "color": "yellow"}, "abc123")]
+    assert fcm.next_tasks == [([{"id": "1"}], [{"title": "BBQ"}], {"fill": 0.5, "color": "yellow"}, "abc123")]
     assert result is True
 
 
-def test_alert_tags_msg_type(monkeypatch):
-    calls = []
-    monkeypatch.setattr(notify.ntfy, "panel_url", lambda anchor: f"https://panel/{anchor}")
-    monkeypatch.setattr(notify.ntfy, "alert", lambda *a, **k: calls.append((a, k)))
+def test_alert_tags_msg_type(kv):
+    ntfy = FakeNtfy()
 
-    notify.alert("system is down", tags=["warning"], msg_type="system_health")
+    _notifier(kv, ntfy=ntfy).alert("system is down", tags=["warning"], msg_type="system_health")
 
-    assert calls[0][1]["tags"] == ["warning", "system_health"]
+    assert ntfy.alerts[0][1]["tags"] == ["warning", "system_health"]
 
 
-def test_alert_default_msg_type_adds_no_tag(monkeypatch):
-    calls = []
-    monkeypatch.setattr(notify.ntfy, "panel_url", lambda anchor: f"https://panel/{anchor}")
-    monkeypatch.setattr(notify.ntfy, "alert", lambda *a, **k: calls.append((a, k)))
+def test_alert_default_msg_type_adds_no_tag(kv):
+    ntfy = FakeNtfy()
 
-    notify.alert("plain alert")
+    _notifier(kv, ntfy=ntfy).alert("plain alert")
 
-    assert calls[0][1]["tags"] is None
+    assert ntfy.alerts[0][1]["tags"] is None
 
 
-def test_push_briefing_never_falls_back_to_ntfy(monkeypatch):
+def test_push_briefing_never_falls_back_to_ntfy(kv):
     """Unlike push_next_tasks, push_briefing has no ntfy fallback --
     runner.py's run_briefing already sends the full briefing text over ntfy
     unconditionally before this runs, so a second "FCM unavailable" alert
     on top would just be redundant noise, not a genuine fallback."""
-    monkeypatch.setattr(notify.fcm, "send_briefing", lambda date, text, facts, version: False)
-    alert_calls = []
-    monkeypatch.setattr(notify, "alert", lambda *a, **k: alert_calls.append((a, k)))
+    ntfy = FakeNtfy()
 
-    result = notify.push_briefing("2026-07-12", "text", {"gym": 2}, "abc123")
+    result = _notifier(kv, ntfy=ntfy, fcm=FakeFcm(sent=False)).push_briefing("2026-07-12", "text", {"gym": 2}, "abc123")
 
     assert result is False
-    assert alert_calls == []
+    assert ntfy.alerts == []
 
 
-def test_push_next_tasks_falls_back_to_ntfy_when_fcm_noops(monkeypatch):
-    monkeypatch.setattr(notify.fcm, "send_next_tasks",
-                        lambda tasks, events, gym_ring, version: False)
-    alert_calls = []
-    monkeypatch.setattr(notify, "alert", lambda *a, **k: alert_calls.append((a, k)))
+def test_push_next_tasks_falls_back_to_ntfy_when_fcm_noops(kv):
+    ntfy = FakeNtfy()
 
-    result = notify.push_next_tasks([{"id": "1"}], [], {"fill": 0.5, "color": "yellow"}, "abc123")
+    result = _notifier(kv, ntfy=ntfy, fcm=FakeFcm(sent=False)).push_next_tasks(
+        [{"id": "1"}], [], {"fill": 0.5, "color": "yellow"}, "abc123")
 
     assert result is False
-    assert len(alert_calls) == 1
-    assert alert_calls[0][1]["msg_type"] == "system_health"
+    assert len(ntfy.alerts) == 1
+    assert "system_health" in ntfy.alerts[0][1]["tags"]
 
 
-def test_push_next_tasks_no_fallback_when_fcm_sends(monkeypatch):
-    monkeypatch.setattr(notify.fcm, "send_next_tasks",
-                        lambda tasks, events, gym_ring, version: True)
-    alert_calls = []
-    monkeypatch.setattr(notify, "alert", lambda *a, **k: alert_calls.append((a, k)))
+def test_push_next_tasks_no_fallback_when_fcm_sends(kv):
+    ntfy = FakeNtfy()
 
-    result = notify.push_next_tasks([{"id": "1"}], [], {"fill": 0.5, "color": "yellow"}, "abc123")
+    result = _notifier(kv, ntfy=ntfy, fcm=FakeFcm(sent=True)).push_next_tasks(
+        [{"id": "1"}], [], {"fill": 0.5, "color": "yellow"}, "abc123")
 
     assert result is True
-    assert alert_calls == []
+    assert ntfy.alerts == []
 
 
-def test_push_next_tasks_fallback_dedups_within_the_same_day(monkeypatch):
+def test_push_next_tasks_fallback_dedups_within_the_same_day(kv):
     """push_next_tasks runs on the ~10-min tick cadence (runner.py) -- a
     persistently no-oping FCM must not spam an ntfy alert every tick. This
-    exercises the real dedup path (notify.alert's dedup_key), so it mocks
-    the transport (ntfy.alert) rather than notify.alert itself -- mocking
-    notify.alert away would bypass the dedup logic entirely."""
-    monkeypatch.setattr(notify.fcm, "send_next_tasks",
-                        lambda tasks, events, gym_ring, version: False)
-    ntfy_calls = []
-    monkeypatch.setattr(notify.ntfy, "alert", lambda *a, **k: ntfy_calls.append((a, k)))
+    exercises the real dedup path (alert's dedup_key) over a fake transport."""
+    ntfy = FakeNtfy()
+    notifier = _notifier(kv, ntfy=ntfy, fcm=FakeFcm(sent=False))
 
-    notify.push_next_tasks([{"id": "1"}], [], {"fill": 0.5, "color": "yellow"}, "v1")
-    notify.push_next_tasks([{"id": "1"}], [], {"fill": 0.5, "color": "yellow"}, "v2")
-    notify.push_next_tasks([{"id": "1"}], [], {"fill": 0.5, "color": "yellow"}, "v3")
+    notifier.push_next_tasks([{"id": "1"}], [], {"fill": 0.5, "color": "yellow"}, "v1")
+    notifier.push_next_tasks([{"id": "1"}], [], {"fill": 0.5, "color": "yellow"}, "v2")
+    notifier.push_next_tasks([{"id": "1"}], [], {"fill": 0.5, "color": "yellow"}, "v3")
 
-    assert len(ntfy_calls) == 1
+    assert len(ntfy.alerts) == 1
 
 
-def test_push_next_tasks_fallback_swallows_alert_failure(monkeypatch):
+def test_push_next_tasks_fallback_swallows_alert_failure(kv):
     """A failure sending the fallback itself (e.g. ntfy.sh briefly down)
     must not raise out of push_next_tasks -- side-channel only, its return
-    value contract is untouched. (notify.alert's own dedup_key logic
-    separately guarantees it isn't marked sent on a failed send -- see
+    value contract is untouched. (alert's own dedup_key logic separately
+    guarantees it isn't marked sent on a failed send -- see
     test_alert_dedup_key_only_marks_sent_after_a_successful_send -- this
     test is specifically about push_next_tasks's own try/except.)"""
-    monkeypatch.setattr(notify.fcm, "send_next_tasks",
-                        lambda tasks, events, gym_ring, version: False)
-    calls = []
-    def _boom(*a, **k):
-        calls.append((a, k))
-        raise RuntimeError("ntfy.sh unreachable")
-    monkeypatch.setattr(notify, "alert", _boom)
+    ntfy = FakeNtfy(alert_error=RuntimeError("ntfy.sh unreachable"))
 
-    result = notify.push_next_tasks([{"id": "1"}], [], {"fill": 0.5, "color": "yellow"}, "v1")
+    result = _notifier(kv, ntfy=ntfy, fcm=FakeFcm(sent=False)).push_next_tasks(
+        [{"id": "1"}], [], {"fill": 0.5, "color": "yellow"}, "v1")
 
     assert result is False
-    assert len(calls) == 1
 
 
-def test_alert_dedup_key_suppresses_repeat_calls_same_day(monkeypatch):
-    ntfy_calls = []
-    monkeypatch.setattr(notify.ntfy, "alert", lambda *a, **k: ntfy_calls.append((a, k)))
+def test_alert_dedup_key_suppresses_repeat_calls_same_day(kv):
+    ntfy = FakeNtfy()
+    notifier = _notifier(kv, ntfy=ntfy)
 
-    notify.alert("gym behind", dedup_key="gym:normal")
-    notify.alert("gym behind", dedup_key="gym:normal")
-    notify.alert("gym behind", dedup_key="gym:normal")
+    notifier.alert("gym behind", dedup_key="gym:normal")
+    notifier.alert("gym behind", dedup_key="gym:normal")
+    notifier.alert("gym behind", dedup_key="gym:normal")
 
-    assert len(ntfy_calls) == 1
+    assert len(ntfy.alerts) == 1
 
 
-def test_alert_dedup_key_does_not_cross_suppress_different_keys(monkeypatch):
+def test_alert_once_is_alert_with_the_key_as_its_dedup_key(kv):
+    ntfy = FakeNtfy()
+    notifier = _notifier(kv, ntfy=ntfy)
+
+    notifier.alert_once("gym:normal", "gym behind", "high", click_anchor="gym")
+    notifier.alert_once("gym:normal", "gym behind", "high", click_anchor="gym")
+    notifier.alert("gym behind", dedup_key="gym:normal")
+
+    assert ntfy.alerts == [(("gym behind",), {"priority": "high", "tags": None, "actions": None,
+                                                "click": "https://panel/gym"})]
+
+
+def test_alert_dedup_key_does_not_cross_suppress_different_keys(kv):
     """gym/homework/social/etc. each dedup on their own key -- a homework
     alert firing today must not suppress a same-day gym alert."""
-    ntfy_calls = []
-    monkeypatch.setattr(notify.ntfy, "alert", lambda *a, **k: ntfy_calls.append((a, k)))
+    ntfy = FakeNtfy()
+    notifier = _notifier(kv, ntfy=ntfy)
 
-    notify.alert("gym behind", dedup_key="gym:normal")
-    notify.alert("hw due", dedup_key="hw:some-task")
+    notifier.alert("gym behind", dedup_key="gym:normal")
+    notifier.alert("hw due", dedup_key="hw:some-task")
 
-    assert len(ntfy_calls) == 2
-
-
-def test_alert_without_dedup_key_always_sends(monkeypatch):
-    ntfy_calls = []
-    monkeypatch.setattr(notify.ntfy, "alert", lambda *a, **k: ntfy_calls.append((a, k)))
-
-    notify.alert("one-off")
-    notify.alert("one-off")
-
-    assert len(ntfy_calls) == 2
+    assert len(ntfy.alerts) == 2
 
 
-def test_alert_dedup_key_only_marks_sent_after_a_successful_send(monkeypatch):
+def test_alert_without_dedup_key_always_sends(kv):
+    ntfy = FakeNtfy()
+    notifier = _notifier(kv, ntfy=ntfy)
+
+    notifier.alert("one-off")
+    notifier.alert("one-off")
+
+    assert len(ntfy.alerts) == 2
+
+
+def test_alert_dedup_key_only_marks_sent_after_a_successful_send(kv):
     """A failed send (ntfy.alert raising) must not mark the dedup key --
     otherwise a transient ntfy outage would silently suppress the alert for
     the rest of the day even though it never actually landed."""
-    def _boom(*a, **k):
-        raise RuntimeError("ntfy.sh unreachable")
-    monkeypatch.setattr(notify.ntfy, "alert", _boom)
+    ntfy = FakeNtfy(alert_error=RuntimeError("ntfy.sh unreachable"))
+    notifier = _notifier(kv, ntfy=ntfy)
 
     with pytest.raises(RuntimeError):
-        notify.alert("gym behind", dedup_key="gym:normal")
+        notifier.alert("gym behind", dedup_key="gym:normal")
 
-    ntfy_calls = []
-    monkeypatch.setattr(notify.ntfy, "alert", lambda *a, **k: ntfy_calls.append((a, k)))
-    notify.alert("gym behind", dedup_key="gym:normal")
+    ntfy.alert_error = None
+    notifier.alert("gym behind", dedup_key="gym:normal")
 
-    assert len(ntfy_calls) == 1
+    assert len(ntfy.alerts) == 1
