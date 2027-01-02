@@ -1,6 +1,6 @@
 # News on the home screen
 
-Status: awaiting approval.
+Status: approved 2027-01-01.
 
 ## Intent
 
