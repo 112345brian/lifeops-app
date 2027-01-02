@@ -35,6 +35,9 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +58,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val GUTTER = 48.dp
+/** How far one unit of a trackpad's sideways scroll carries the days. */
+private val WHEEL_STEP = 64.dp
 internal val MIN_HOUR = 32.dp
 internal val MAX_HOUR = 144.dp
 
@@ -111,22 +116,28 @@ internal class GridActions(
 )
 
 @Composable
-internal fun DayHeaders(days: List<LocalDate>, today: LocalDate, onDay: (LocalDate) -> Unit) {
+internal fun DayHeaders(days: List<LocalDate>, pan: DayPan, today: LocalDate, onDay: (LocalDate) -> Unit) {
     Row(Modifier.fillMaxWidth()) {
         Spacer(Modifier.width(GUTTER))
-        days.forEach { day ->
-            Column(Modifier.weight(1f).clickable { onDay(day) }.padding(vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                val here = day == today
-                Text(day.dayOfWeek.getDisplayName(NameStyle.SHORT, Locale.US), style = MaterialTheme.typography.labelSmall,
-                    color = if (here) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                Box(Modifier.size(28.dp).clip(CircleShape)
-                    .background(if (here) MaterialTheme.colorScheme.primary else Color.Transparent),
-                    contentAlignment = Alignment.Center) {
-                    Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.labelLarge,
-                        color = if (here) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
+        PanViewport(pan, Modifier.weight(1f)) {
+            Row(Modifier.panned(pan, days.size)) {
+                days.forEach { day ->
+                    key(day) {
+                        Column(Modifier.weight(1f).clickable { onDay(day) }.padding(vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            val here = day == today
+                            Text(day.dayOfWeek.getDisplayName(NameStyle.SHORT, Locale.US), style = MaterialTheme.typography.labelSmall,
+                                color = if (here) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            Box(Modifier.size(28.dp).clip(CircleShape)
+                                .background(if (here) MaterialTheme.colorScheme.primary else Color.Transparent),
+                                contentAlignment = Alignment.Center) {
+                                Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.labelLarge,
+                                    color = if (here) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
+                            }
+                            DayCostMark(day)
+                        }
+                    }
                 }
-                DayCostMark(day)
             }
         }
     }
@@ -134,38 +145,44 @@ internal fun DayHeaders(days: List<LocalDate>, today: LocalDate, onDay: (LocalDa
 
 @Composable
 internal fun AllDayRow(
-    days: List<LocalDate>, items: List<CalItem>, zone: ZoneId,
+    days: List<LocalDate>, pan: DayPan, items: List<CalItem>, zone: ZoneId,
     /** How many auto-ignored tasks are due on each day. */
     ignored: Map<LocalDate, Int>, onIgnored: (LocalDate) -> Unit, onOpen: (CalItem) -> Unit,
 ) {
     val bars = remember(items, days) { allDayBars(items, days, zone) }
     if (days.any { it in ignored }) Row(Modifier.fillMaxWidth()) {
         Spacer(Modifier.width(GUTTER))
-        days.forEach { day ->
-            Box(Modifier.weight(1f).padding(horizontal = 1.dp), contentAlignment = Alignment.Center) {
-                ignored[day]?.let {
-                    Text("$it ignored", style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
-                            .clickable { onIgnored(day) }.padding(horizontal = 6.dp, vertical = 2.dp))
+        PanViewport(pan, Modifier.weight(1f)) {
+            Row(Modifier.panned(pan, days.size)) {
+                days.forEach { day ->
+                    Box(Modifier.weight(1f).padding(horizontal = 1.dp), contentAlignment = Alignment.Center) {
+                        ignored[day]?.let {
+                            Text("$it ignored", style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                                    .clickable { onIgnored(day) }.padding(horizontal = 6.dp, vertical = 2.dp))
+                        }
+                    }
                 }
             }
         }
     }
     if (bars.isEmpty()) return
     BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 90.dp)) {
-        val width = (maxWidth - GUTTER) / days.size
-        Box(Modifier.fillMaxWidth().height(22.dp * (bars.maxOf { it.row } + 1).coerceAtMost(4))) {
-            bars.filter { it.row < 4 }.forEach { bar ->
-                val colour = itemColour(bar.item, LocalTags.current)
-                Box(Modifier.offset(x = GUTTER + width * bar.first, y = 22.dp * bar.row)
-                    .width(width * (bar.last - bar.first + 1)).height(21.dp).padding(horizontal = 1.dp)
-                    .clip(RoundedCornerShape(4.dp)).background(colour.copy(alpha = 0.3f))
-                    .clickable { onOpen(bar.item) }.padding(horizontal = 6.dp),
-                    contentAlignment = Alignment.CenterStart) {
-                    Text(bar.item.title, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis)
+        val width = (maxWidth - GUTTER) / pan.shown
+        PanViewport(pan, Modifier.padding(start = GUTTER)) {
+            Box(Modifier.panned(pan, days.size).height(22.dp * (bars.maxOf { it.row } + 1).coerceAtMost(4))) {
+                bars.filter { it.row < 4 }.forEach { bar ->
+                    val colour = itemColour(bar.item, LocalTags.current)
+                    Box(Modifier.offset(x = width * bar.first, y = 22.dp * bar.row)
+                        .width(width * (bar.last - bar.first + 1)).height(21.dp).padding(horizontal = 1.dp)
+                        .clip(RoundedCornerShape(4.dp)).background(colour.copy(alpha = 0.3f))
+                        .clickable { onOpen(bar.item) }.padding(horizontal = 6.dp),
+                        contentAlignment = Alignment.CenterStart) {
+                        Text(bar.item.title, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
@@ -188,10 +205,16 @@ private suspend fun PointerInputScope.pinch(onZoom: (Float) -> Unit) = awaitEach
     } while (event.changes.any { it.pressed })
 }
 
-/** Sideways scrolling moves by days; with ctrl or cmd the wheel zooms. */
-private suspend fun PointerInputScope.wheel(onPage: (Boolean, Boolean) -> Unit, onZoom: (Float) -> Unit): Unit =
+/** The width of one day column, for a pointer area that spans the gutter and the days. */
+private fun PointerInputScope.columnPx(pan: DayPan): Float = (size.width - GUTTER.toPx()) / pan.shown
+
+/**
+ * Sideways scrolling moves through the days: a notch of a wheel by a day (a
+ * week in week view), a trackpad as far as it is swiped. With ctrl or cmd the
+ * wheel zooms.
+ */
+private suspend fun PointerInputScope.wheel(pan: DayPan, onPage: (Boolean, Boolean) -> Unit, onZoom: (Float) -> Unit): Unit =
     awaitPointerEventScope {
-        var sideways = 0f
         while (true) {
             val event = awaitPointerEvent(PointerEventPass.Initial)
             if (event.type != PointerEventType.Scroll) continue
@@ -204,14 +227,46 @@ private suspend fun PointerInputScope.wheel(onPage: (Boolean, Boolean) -> Unit, 
             }
             val x = if (keys.isShiftPressed && delta.x == 0f) delta.y else delta.x
             if (x == 0f || (!keys.isShiftPressed && abs(x) < abs(delta.y))) continue
-            sideways += x
-            if (abs(sideways) >= 1f) {
-                onPage(sideways > 0, false)
-                sideways = 0f
-            }
+            // A wheel reports whole notches; a trackpad reports fractions.
+            if (!pan.moving && abs(x) >= 1f && x == x.roundToInt().toFloat()) onPage(x > 0, false)
+            else pan.wheel(-x * WHEEL_STEP.toPx() / this@wheel.columnPx(pan))
             event.changes.forEach { it.consume() }
         }
     }
+
+/** Dragging with the middle button moves through the days, over blocks as over empty grid. */
+private suspend fun PointerInputScope.middleDrag(pan: DayPan): Unit = awaitPointerEventScope {
+    while (true) {
+        var event = awaitPointerEvent(PointerEventPass.Initial)
+        if (event.type != PointerEventType.Press || !event.buttons.isTertiaryPressed) continue
+        event.changes.forEach { it.consume() }
+        val column = this@middleDrag.columnPx(pan)
+        pan.start()
+        while (event.buttons.isTertiaryPressed) {
+            event = awaitPointerEvent(PointerEventPass.Initial)
+            event.changes.forEach {
+                pan.drag(it.positionChange().x / column)
+                it.consume()
+            }
+        }
+        pan.release()
+    }
+}
+
+/** A finger swiped sideways takes the days with it, and they settle when it lifts. */
+private suspend fun PointerInputScope.swipe(pan: DayPan) {
+    val speed = VelocityTracker()
+    detectHorizontalDragGestures(
+        onDragStart = { speed.resetTracking(); pan.start() },
+        onDragEnd = { pan.release(speed.calculateVelocity().x / columnPx(pan)) },
+        // A second finger, for a pinch, takes the gesture over.
+        onDragCancel = { pan.release() },
+    ) { change, amount ->
+        change.consume()
+        speed.addPosition(change.uptimeMillis, change.position)
+        pan.drag(amount / columnPx(pan))
+    }
+}
 
 /** A drag that on a touch screen starts with a long press, so that a swipe still scrolls. */
 private suspend fun PointerInputScope.drag(
@@ -233,7 +288,9 @@ private suspend fun PointerInputScope.drag(
  */
 @Composable
 internal fun HourGrid(
+    /** The days drawn: those shown, and [DayPan.buffer] more on each side while moving. */
     days: List<LocalDate>,
+    pan: DayPan,
     items: List<CalItem>,
     now: Instant,
     zone: ZoneId,
@@ -254,24 +311,19 @@ internal fun HourGrid(
     val today = now.atZone(zone).toLocalDate()
     val nowMinute = now.atZone(zone).toLocalTime().toSecondOfDay() / 60
 
-    BoxWithConstraints(modifier.fillMaxWidth().pointerInput(Unit) {
-        wheel({ forward, far -> act.page(forward, far) }, { act.zoom(it) })
-    }) {
+    BoxWithConstraints(modifier.fillMaxWidth().pointerInput(pan) {
+        wheel(pan, { forward, far -> act.page(forward, far) }, { act.zoom(it) })
+    }.pointerInput(pan) { middleDrag(pan) }) {
         val density = LocalDensity.current
-        val width = (maxWidth - GUTTER) / days.size
+        val width = (maxWidth - GUTTER) / pan.shown
         val widthPx = with(density) { width.toPx() }
         val hourPx = with(density) { hourHeight.toPx() }
         val viewPx = with(density) { maxHeight.toPx() }
         fun minuteAt(y: Float) = (y / hourPx * 60).roundToInt()
         fun dp(minutes: Int) = hourHeight * (minutes / 60f)
 
-        var swipe = 0f
-        val swiping = if (!touch) Modifier else Modifier.pointerInput(Unit) {
-            detectHorizontalDragGestures(
-                onDragStart = { swipe = 0f },
-                onDragEnd = { if (abs(swipe) > size.width / 6) act.page(swipe < 0, false) },
-            ) { change, amount -> change.consume(); swipe += amount }
-        }.pointerInput(Unit) { pinch { act.zoom(it) } }
+        val swiping = if (!touch) Modifier else Modifier.pointerInput(pan) { swipe(pan) }
+            .pointerInput(Unit) { pinch { act.zoom(it) } }
 
         Box(Modifier.fillMaxSize().then(swiping).verticalScroll(scroll)) {
             Box(Modifier.fillMaxWidth().height(hourHeight * 24)) {
@@ -280,119 +332,124 @@ internal fun HourGrid(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.offset(y = hourHeight * hour.toFloat() - 8.dp).padding(start = 4.dp))
                 }
-                days.forEachIndexed { column, day ->
-                    val dayStart = day.atStartOfDay(zone).toInstant()
-                    Box(Modifier.offset(x = GUTTER + width * column).width(width).fillMaxHeight()
-                        .drawBehind {
-                            open?.let { all ->
-                                // Shade what is outside the scheduling hours.
-                                var from = 0
-                                fun minute(at: Instant) =
-                                    ((at.epochSecond - dayStart.epochSecond) / 60).toInt().coerceIn(0, DAY_MINUTES)
-                                for (span in all[day].orEmpty()) {
-                                    val to = minute(span.start)
-                                    if (to > from) drawRect(shade, Offset(0f, from / 60f * hourPx), Size(size.width, (to - from) / 60f * hourPx))
-                                    from = maxOf(from, minute(span.end))
+                PanViewport(pan, Modifier.padding(start = GUTTER).fillMaxSize()) {
+                    Box(Modifier.panned(pan, days.size).fillMaxHeight()) {
+                        days.forEachIndexed { column, day -> key(day) {
+                            val dayStart = day.atStartOfDay(zone).toInstant()
+                            Box(Modifier.offset(x = width * column).width(width).fillMaxHeight()
+                                .drawBehind {
+                                    // A day whose hours are not worked out yet is left unshaded.
+                                    open?.get(day)?.let { spans ->
+                                        // Shade what is outside the scheduling hours.
+                                        var from = 0
+                                        fun minute(at: Instant) =
+                                            ((at.epochSecond - dayStart.epochSecond) / 60).toInt().coerceIn(0, DAY_MINUTES)
+                                        for (span in spans) {
+                                            val to = minute(span.start)
+                                            if (to > from) drawRect(shade, Offset(0f, from / 60f * hourPx), Size(size.width, (to - from) / 60f * hourPx))
+                                            from = maxOf(from, minute(span.end))
+                                        }
+                                        if (from < DAY_MINUTES) drawRect(shade, Offset(0f, from / 60f * hourPx), Size(size.width, (DAY_MINUTES - from) / 60f * hourPx))
+                                    }
+                                    for (hour in 0..24) drawLine(line, Offset(0f, hour * hourPx), Offset(size.width, hour * hourPx))
+                                    drawLine(line, Offset.Zero, Offset(0f, size.height))
                                 }
-                                if (from < DAY_MINUTES) drawRect(shade, Offset(0f, from / 60f * hourPx), Size(size.width, (DAY_MINUTES - from) / 60f * hourPx))
-                            }
-                            for (hour in 0..24) drawLine(line, Offset(0f, hour * hourPx), Offset(size.width, hour * hourPx))
-                            drawLine(line, Offset.Zero, Offset(0f, size.height))
-                        }
-                        .pointerInput(day, hourPx) {
-                            detectTapGestures { act.create(drawn(day, minuteAt(it.y) / 30 * 30, minuteAt(it.y) / 30 * 30, zone)) }
-                        }
-                        .pointerInput(day, hourPx, touch) {
-                            var first = 0
-                            var y = 0f
-                            drag(
-                                touch,
-                                start = { y = it.y; first = minuteAt(y); drawing = drawn(day, first, first, zone) },
-                                move = { y += it.y; drawing = drawn(day, first, minuteAt(y), zone) },
-                                end = { dropped -> drawing?.takeIf { dropped }?.let { act.create(it) }; drawing = null },
-                            )
-                        })
-                }
+                                .pointerInput(day, hourPx) {
+                                    detectTapGestures { act.create(drawn(day, minuteAt(it.y) / 30 * 30, minuteAt(it.y) / 30 * 30, zone)) }
+                                }
+                                .pointerInput(day, hourPx, touch) {
+                                    var first = 0
+                                    var y = 0f
+                                    drag(
+                                        touch,
+                                        start = { y = it.y; first = minuteAt(y); drawing = drawn(day, first, first, zone) },
+                                        move = { y += it.y; drawing = drawn(day, first, minuteAt(y), zone) },
+                                        end = { dropped -> drawing?.takeIf { dropped }?.let { act.create(it) }; drawing = null },
+                                    )
+                                })
+                        } }
 
-                days.forEachIndexed { column, day ->
-                    val placed = remember(timed, day) { dayLayout(timed, day, zone) }
-                    placed.forEach { piece ->
-                        key(piece.item.key, day) {
-                            val slot = width / piece.columns
-                            Block(
-                                piece, zone, hourHeight, touch,
-                                faded = dragging?.item?.key == piece.item.key,
-                                draggable = act.canDrag(piece.item),
-                                modifier = Modifier.offset(x = GUTTER + width * column + slot * piece.column, y = dp(piece.start))
-                                    .width(slot * piece.span).height(dp(piece.end - piece.start)),
-                                onOpen = { act.open(piece.item) },
-                                onPoint = { act.point(piece.item, it) },
-                                onDelete = if (act.canDelete(piece.item)) ({ act.delete(piece.item) }) else null,
-                                onMove = { total ->
-                                    val across = (total.x / widthPx).roundToInt()
-                                    dragging = Dragging(piece.item, moved(piece.item.span, across, minuteAt(total.y), zone))
-                                },
-                                onResize = { total -> dragging = Dragging(piece.item, resized(piece.item.span, minuteAt(total), zone)) },
-                                onEnd = { dropped ->
-                                    dragging?.takeIf { dropped }?.let { act.drop(it.item, it.span) }
-                                    dragging = null
-                                },
-                            )
+                        days.forEachIndexed { column, day ->
+                            val placed = remember(timed, day) { dayLayout(timed, day, zone) }
+                            placed.forEach { piece ->
+                                key(piece.item.key, day) {
+                                    val slot = width / piece.columns
+                                    Block(
+                                        piece, zone, hourHeight, touch,
+                                        faded = dragging?.item?.key == piece.item.key,
+                                        draggable = act.canDrag(piece.item),
+                                        modifier = Modifier.offset(x = width * column + slot * piece.column, y = dp(piece.start))
+                                            .width(slot * piece.span).height(dp(piece.end - piece.start)),
+                                        onOpen = { act.open(piece.item) },
+                                        onPoint = { act.point(piece.item, it) },
+                                        onDelete = if (act.canDelete(piece.item)) ({ act.delete(piece.item) }) else null,
+                                        onMove = { total ->
+                                            val across = (total.x / widthPx).roundToInt()
+                                            dragging = Dragging(piece.item, moved(piece.item.span, across, minuteAt(total.y), zone))
+                                        },
+                                        onResize = { total -> dragging = Dragging(piece.item, resized(piece.item.span, minuteAt(total), zone)) },
+                                        onEnd = { dropped ->
+                                            dragging?.takeIf { dropped }?.let { act.drop(it.item, it.span) }
+                                            dragging = null
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        // The ticks are drawn over all the blocks: inside one, a short block would
+                        // squash the touch area, and the next block would cover it.
+                        days.forEachIndexed { column, day ->
+                            val placed = remember(timed, day) { dayLayout(timed, day, zone) }
+                            placed.forEach { piece ->
+                                val item = piece.item
+                                if (item.task != null && !item.preview && dragging?.item?.key != item.key) key(item.key, day) {
+                                    val slot = width / piece.columns
+                                    val height = dp(piece.end - piece.start)
+                                    // Centred on the mark's place inside the block.
+                                    val x = width * column + slot * piece.column + TICK_X
+                                    val y = dp(piece.start) + when {
+                                        height < TINY_BLOCK -> height / 2
+                                        height < SHORT_BLOCK -> TICK_Y_SHORT
+                                        else -> TICK_Y
+                                    }
+                                    Box(Modifier.offset(x = x - TICK_TARGET / 2, y = y - TICK_TARGET / 2)) {
+                                        RoundCheck(item.done, itemColour(item), "Done: ${item.title}", enabled = true,
+                                            compact = true, target = TICK_TARGET) { act.tick(item) }
+                                    }
+                                }
+                            }
+                        }
+
+                        val ghost = dragging?.span ?: drawing
+                        if (ghost != null) {
+                            val ghostItem = CalItem("ghost", dragging?.item?.title ?: "", ghost)
+                            days.forEachIndexed { column, day ->
+                                dayLayout(listOf(ghostItem), day, zone).forEach { piece ->
+                                    Box(Modifier.offset(x = width * column, y = dp(piece.start))
+                                        .width(width).height(dp(piece.end - piece.start)).padding(1.dp)
+                                        .clip(RoundedCornerShape(6.dp)).background(accent.copy(alpha = 0.25f))
+                                        .border(1.dp, accent, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp)) {
+                                        Text(timeRange(ghost, zone), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+
+                        val todayColumn = days.indexOf(today)
+                        if (todayColumn >= 0) {
+                            Box(Modifier.offset(x = width * todayColumn - 4.dp, y = dp(nowMinute) - 4.dp)
+                                .size(8.dp).clip(CircleShape).background(NOW_COLOUR))
+                            Box(Modifier.offset(x = width * todayColumn, y = dp(nowMinute) - 1.dp)
+                                .width(width).height(2.dp).background(NOW_COLOUR))
                         }
                     }
-                }
-
-                // The ticks are drawn over all the blocks: inside one, a short block would
-                // squash the touch area, and the next block would cover it.
-                days.forEachIndexed { column, day ->
-                    val placed = remember(timed, day) { dayLayout(timed, day, zone) }
-                    placed.forEach { piece ->
-                        val item = piece.item
-                        if (item.task != null && !item.preview && dragging?.item?.key != item.key) key(item.key, day) {
-                            val slot = width / piece.columns
-                            val height = dp(piece.end - piece.start)
-                            // Centred on the mark's place inside the block.
-                            val x = GUTTER + width * column + slot * piece.column + TICK_X
-                            val y = dp(piece.start) + when {
-                                height < TINY_BLOCK -> height / 2
-                                height < SHORT_BLOCK -> TICK_Y_SHORT
-                                else -> TICK_Y
-                            }
-                            Box(Modifier.offset(x = x - TICK_TARGET / 2, y = y - TICK_TARGET / 2)) {
-                                RoundCheck(item.done, itemColour(item), "Done: ${item.title}", enabled = true,
-                                    compact = true, target = TICK_TARGET) { act.tick(item) }
-                            }
-                        }
-                    }
-                }
-
-                val ghost = dragging?.span ?: drawing
-                if (ghost != null) {
-                    val ghostItem = CalItem("ghost", dragging?.item?.title ?: "", ghost)
-                    days.forEachIndexed { column, day ->
-                        dayLayout(listOf(ghostItem), day, zone).forEach { piece ->
-                            Box(Modifier.offset(x = GUTTER + width * column, y = dp(piece.start))
-                                .width(width).height(dp(piece.end - piece.start)).padding(1.dp)
-                                .clip(RoundedCornerShape(6.dp)).background(accent.copy(alpha = 0.25f))
-                                .border(1.dp, accent, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp)) {
-                                Text(timeRange(ghost, zone), style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                            }
-                        }
-                    }
-                }
-
-                val todayColumn = days.indexOf(today)
-                if (todayColumn >= 0) {
-                    Box(Modifier.offset(x = GUTTER + width * todayColumn - 4.dp, y = dp(nowMinute) - 4.dp)
-                        .size(8.dp).clip(CircleShape).background(NOW_COLOUR))
-                    Box(Modifier.offset(x = GUTTER + width * todayColumn, y = dp(nowMinute) - 1.dp)
-                        .width(width).height(2.dp).background(NOW_COLOUR))
                 }
             }
         }
 
         // What is scrolled out of sight, per day.
-        days.forEachIndexed { column, day ->
+        if (!pan.moving) days.forEachIndexed { column, day ->
             val placed = remember(timed, day) { dayLayout(timed, day, zone) }
             val top = scroll.value / hourPx * 60
             val bottom = (scroll.value + viewPx) / hourPx * 60

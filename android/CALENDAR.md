@@ -11,8 +11,8 @@ Status: `[x]` built, `[ ]` not built, `[~]` partly.
 - [x] 7-day rolling view (starts today)
 - [x] Week view (starts on the week's first day) : first day follows the locale
 - [x] Month picker first in the header, then previous / Today / next, late triangle, view choice, Recalculate : on the phone the show/hide filters are in the view menu and + is a round button at the bottom
-- [~] Arrows move one day; shift+click one week; week view always moves a week : shift+click is not handled; shift+arrow keys are
-- [~] Swipe / horizontal scroll moves the calendar : one step per swipe or scroll notch, not a continuous scroll
+- [x] Arrows move one day; shift+click one week (four days in 4-day view); week view always moves a week
+- [x] Swipe / horizontal scroll moves the calendar : finger, trackpad and middle-button drag move it continuously and it settles on a day (a week in week view); a wheel notch or shift+wheel steps one
 - [x] Left/right keys (shift: week), `c` new task : also `t` for today
 - [x] Zoom the hour height (ctrl/cmd + scroll; pinch on phone) : pinch not tried on a device
 - [ ] Search (ctrl+k)

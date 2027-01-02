@@ -24,11 +24,14 @@ fun shownDays(view: CalView, anchor: LocalDate, weekStart: DayOfWeek = DayOfWeek
     return (0L until view.days).map { first.plusDays(it) }
 }
 
-/** One press of an arrow or one swipe: a day, or a week in week view or with [far]. */
+/**
+ * One press of an arrow: a day, or a week in week view. With [far] (shift) it
+ * is a week, but four days in the 4-day view.
+ */
 fun moveAnchor(view: CalView, anchor: LocalDate, forward: Boolean, far: Boolean = false): LocalDate {
     val step = when {
         view == CalView.WEEK -> 7L
-        far -> 7L
+        far -> if (view == CalView.FOUR_DAYS) 4L else 7L
         else -> 1L
     }
     return anchor.plusDays(if (forward) step else -step)

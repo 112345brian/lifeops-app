@@ -92,6 +92,7 @@ class CalendarLayoutTest {
         assertEquals(day.plusDays(7), moveAnchor(CalView.WEEK, day, forward = true))
         assertEquals(day.minusDays(1), moveAnchor(CalView.SEVEN_DAYS, day, forward = false))
         assertEquals(day.plusDays(7), moveAnchor(CalView.DAY, day, forward = true, far = true))
+        assertEquals(day.minusDays(4), moveAnchor(CalView.FOUR_DAYS, day, forward = false, far = true))
     }
 
     @Test
