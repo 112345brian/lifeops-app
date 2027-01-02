@@ -241,7 +241,8 @@ fun CalendarBoard(
     )
 
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (!touch) runCatching { focus.requestFocus() } }
+    // Again after a jump, so the arrows work once a search has closed.
+    LaunchedEffect(jump) { if (!touch) runCatching { focus.requestFocus() } }
     Column(Modifier.fillMaxSize().focusRequester(focus).onKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown || event.isCtrlPressed || event.isMetaPressed) false
         else when (event.key) {

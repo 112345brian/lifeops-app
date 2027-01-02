@@ -22,9 +22,9 @@ import com.lifeops.briefing.attach.ProposedStep
 import com.lifeops.briefing.attach.acceptProposal
 import com.lifeops.briefing.ui.BreakdownActions
 import androidx.compose.ui.awt.ComposeWindow
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.runtime.LaunchedEffect
@@ -61,7 +61,7 @@ internal fun eachOf(ids: Collection<String>, change: (String) -> Unit) {
 
 fun main() = application {
     var frame by remember { mutableStateOf<ComposeWindow?>(null) }
-    // Ctrl+K, from anywhere in the window.
+    // Ctrl+K (Cmd+K on a Mac), from anywhere in the window.
     val searching = remember { mutableStateOf(false) }
     var page by remember { mutableStateOf(Page.TODAY) }
     val shortcuts = remember { Shortcuts() }
@@ -71,7 +71,7 @@ fun main() = application {
         title = "LifeOps",
         state = rememberWindowState(size = DpSize(1060.dp, 720.dp)),
         onPreviewKeyEvent = { event ->
-            val search = event.type == KeyEventType.KeyDown && event.isCtrlPressed && event.key == Key.K
+            val search = isSearchKey(event.key, event.type, event.isCtrlPressed || event.isMetaPressed, event.isAltPressed)
             if (search) searching.value = true
             search
         },

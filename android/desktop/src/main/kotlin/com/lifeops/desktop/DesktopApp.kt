@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.CalendarJump
 import com.lifeops.briefing.ui.setAside
 import com.lifeops.briefing.ui.ScreenTitle
 import androidx.compose.ui.semantics.semantics
@@ -205,6 +206,9 @@ fun DesktopApp(
     var opened by remember { mutableStateOf<String?>(null) }
     // Counts searches answered, so that one shows its task even on the page already open.
     var found by remember { mutableStateOf(0) }
+    // The event picked in search, for the calendar to show; forgotten on leaving it.
+    var jump by remember { mutableStateOf<CalendarJump?>(null) }
+    LaunchedEffect(page) { if (page != Page.CALENDAR) jump = null }
     var view by remember { mutableStateOf<TaskView>(TaskView.All) }
     val tags = allTags(shared.stored, shared.tasks.flatMap { it.tags })
     var editingTags by remember { mutableStateOf(false) }
@@ -329,7 +333,7 @@ fun DesktopApp(
                             undoable, onEventRequest = onEventRequest, now = Instant.ofEpochMilli(nowEpochMillis),
                             timers = shared.timers, breakdowns = breakdowns,
                             scheduled = { scheduled(it, config.workHours.including(shared.hourSets)) },
-                            onOpenLimit = ::openLimit)
+                            onOpenLimit = ::openLimit, jump = jump)
                         Page.REPORTS -> ReportsPage(shared.tasks, undoable, onOpenTask = { opened = it; onPage(Page.TASKS) })
                         Page.GOAL -> goal?.let { id ->
                             GoalPage(id, shared.tasks, undoable, config.workHours.including(shared.hourSets),
@@ -352,7 +356,12 @@ fun DesktopApp(
     TaskSearch(shared.tasks, searching, keys, onPage = { opened = null; openHours = null; showLimit = null; bulk = false; onPage(it) },
         events = snapshotEvents(state.snapshot),
         // Hidden tags are still found by name.
-        tags = tags.map { it.name }, onTag = { opened = null; bulk = false; view = TaskView.Named(it); onPage(Page.TASKS) }) {
+        tags = tags.map { it.name }, onTag = { opened = null; bulk = false; view = TaskView.Named(it); onPage(Page.TASKS) },
+        onEvent = {
+            opened = null; openHours = null; showLimit = null; bulk = false
+            jump = CalendarJump(it.span.start, it.allDay)
+            onPage(Page.CALENDAR)
+        }) {
         bulk = false
         opened = it
         view = TaskView.All
@@ -362,7 +371,7 @@ fun DesktopApp(
     }
 }
 
-/** The one task search, opened by the sidebar, Ctrl+K or "/". */
+/** The one search, of tasks and events, opened by the sidebar, Ctrl+K or "/". */
 @Composable
 internal fun TaskSearch(
     tasks: List<SyncTask>, searching: MutableState<Boolean>, shortcuts: Shortcuts?,
@@ -372,6 +381,7 @@ internal fun TaskSearch(
     /** Search finds tags by name too. */
     tags: List<String> = emptyList(),
     onTag: (String) -> Unit = {},
+    onEvent: (CalEvent) -> Unit = {},
     onPick: (String) -> Unit,
 ) {
     LaunchedEffect(shortcuts?.searchWanted) {
@@ -384,6 +394,10 @@ internal fun TaskSearch(
         tasks, onDismiss = { searching.value = false }, events = events,
         places = Page.entries.filter { it.shown }.map { page -> page.label to { searching.value = false; onPage(page) } } +
             tags.map { tag -> tag to { searching.value = false; onTag(tag) } },
+        onEvent = {
+            searching.value = false
+            onEvent(it)
+        },
         onPick = {
             searching.value = false
             onPick(it)
