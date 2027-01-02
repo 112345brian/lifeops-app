@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -7,17 +8,23 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -48,6 +55,11 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
@@ -69,12 +81,23 @@ internal const val TABLE_PAGE_READY = true
 /** The test tag of the table itself, which takes the keys. */
 internal const val TABLE_TAG = "table"
 
+/** The test tag of the title filter. */
+internal const val TABLE_FILTER_TAG = "table-filter"
+
 private const val INDENT = 16
+
+/** The size of the fold triangle's click target, and the least height of a cell, in dp. */
+private const val TARGET = 24
+
+/** The columns that stay put, and those that scroll sideways past them. */
+private val PINNED = listOf(TableColumn.DONE, TableColumn.TITLE)
+private val SCROLLED = TableColumn.values().filterNot { it in PINNED }
 
 /** A cell being typed in, and the tasks the typing is for. */
 private data class Editing(val row: String, val column: TableColumn, val ids: List<String>)
 
 /** Every task in a table. [onOpenTask] shows one on the Tasks page. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TablePage(
     tasks: List<SyncTask>, commands: TaskCommands?, hours: WorkHours, now: Instant, busy: List<TimeSpan>,
@@ -97,7 +120,7 @@ internal fun TablePage(
     var editing by remember { mutableStateOf<Editing?>(null) }
     var typed by remember { mutableStateOf(TextFieldValue("")) }
     var line by remember { mutableStateOf("") }
-    /** The task a new one is to be a part of. */
+    /** The task that is to wait for a new one. */
     var under by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
     val steps = remember { mutableStateListOf<TableStep>() }
@@ -128,14 +151,6 @@ internal fun TablePage(
             list.scrollToItem(maxOf(0, at - visible.size / 2))
         }
     }
-    LaunchedEffect(cursor.column) {
-        val before = TableColumn.values().take(cursor.column.ordinal).sumOf { it.width }
-        val from = with(density) { before.dp.roundToPx() }
-        val to = with(density) { (before + cursor.column.width).dp.roundToPx() }
-        if (from < across.value) across.scrollTo(from)
-        else if (to > across.value + across.viewportSize) across.scrollTo(to - across.viewportSize)
-    }
-
     fun put(next: TableCursor) {
         place = next
     }
@@ -256,19 +271,26 @@ internal fun TablePage(
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Wraps, so that the filter keeps a width it can be read at.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val middle = Modifier.align(Alignment.CenterVertically)
             choices.forEach { choice ->
-                FilterChip(selected = show.id == choice.id, label = { Text(choice.name) }, onClick = { chosen = choice.id })
+                FilterChip(selected = show.id == choice.id, label = { Text(choice.name) },
+                    onClick = { chosen = choice.id }, modifier = middle)
             }
-            FilterChip(selected = showDone, label = { Text("Done too") }, onClick = { showDone = !showDone })
+            FilterChip(selected = showDone, label = { Text("Done too") }, onClick = { showDone = !showDone },
+                modifier = middle)
             TextButton(onClick = {
                 sort = SortBy.values()[(sort.ordinal + 1) % SortBy.values().size]
-            }) { Text("Sort: ${sort.name.lowercase()}") }
-            OutlinedTextField(text, { text = it }, Modifier.weight(1f).focusRequester(filterField).onPreviewKeyEvent {
-                val leave = it.type == KeyEventType.KeyDown && (it.key == Key.Enter || it.key == Key.Escape || it.key == Key.Tab)
-                if (leave) table.requestFocus()
-                leave
-            }, placeholder = { Text("Filter by title (Ctrl+F)") }, singleLine = true)
+            }, modifier = middle) { Text("Sort: ${sort.name.lowercase()}") }
+            val least = (220 * maxOf(1f, density.fontScale)).dp
+            OutlinedTextField(text, { text = it }, middle.weight(1f).widthIn(min = least).testTag(TABLE_FILTER_TAG)
+                .focusRequester(filterField).onPreviewKeyEvent {
+                    val leave = it.type == KeyEventType.KeyDown &&
+                        (it.key == Key.Enter || it.key == Key.Escape || it.key == Key.Tab)
+                    if (leave) table.requestFocus()
+                    leave
+                }, placeholder = { Text("Filter by title (Ctrl+F)", maxLines = 1) }, singleLine = true)
         }
         if (commands != null) {
             OutlinedTextField(line, { line = it }, Modifier.fillMaxWidth().focusRequester(lineField).onPreviewKeyEvent {
@@ -284,7 +306,10 @@ internal fun TablePage(
                 true
             }, label = {
                 val whole = under?.let { ctx.byId[it]?.title }
-                Text(if (whole == null) "New task (Ctrl+Enter; Ctrl+Shift+Enter for a part)" else "New part of $whole")
+                Text(
+                    if (whole == null) "New task (Ctrl+Enter; Ctrl+Shift+Enter for one the row waits for)"
+                    else "New task that $whole waits for",
+                )
             }, singleLine = true)
         }
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
@@ -297,8 +322,8 @@ internal fun TablePage(
         val chosen = rows.map { it.task.id }.filter { it in selected }.distinct().size
         // Always there, so that picking a second row does not push the rows down.
         Text(if (chosen > 1) "$chosen selected · edits apply to all" else "", style = MaterialTheme.typography.bodySmall)
-        Column(
-            Modifier.weight(1f).horizontalScroll(across).focusRequester(table).testTag(TABLE_TAG).onPreviewKeyEvent { event ->
+        BoxWithConstraints(
+            Modifier.weight(1f).fillMaxWidth().focusRequester(table).testTag(TABLE_TAG).onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val open = editing
                 if (open != null) {
@@ -322,51 +347,78 @@ internal fun TablePage(
                 }
             }.focusable(),
         ) {
-            val width = TableColumn.values().sumOf { it.width }.dp
-            Row(Modifier.width(width)) {
-                TableColumn.values().forEach {
-                    Text(it.label, Modifier.width(it.width.dp).padding(horizontal = 4.dp, vertical = 2.dp),
-                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
-                }
+            val widths = TableColumn.values().associateWith { columnWidth(it, density.fontScale, maxWidth.value) }
+            // What is left beside the pinned columns; known before anything is scrolled.
+            val viewport = with(density) { (maxWidth - PINNED.sumOf { widths.getValue(it) }.dp).roundToPx() }
+            // The cell with the cursor stays on screen.
+            LaunchedEffect(cursor.column, viewport, widths) {
+                if (cursor.column in PINNED || viewport <= 0) return@LaunchedEffect
+                val before = SCROLLED.takeWhile { it != cursor.column }.sumOf { widths.getValue(it) }
+                val from = with(density) { before.dp.roundToPx() }
+                val to = with(density) { (before + widths.getValue(cursor.column)).dp.roundToPx() }
+                // A cell wider than the room shows its start.
+                if (from < across.value || to - from > viewport) across.scrollTo(from)
+                else if (to > across.value + viewport) across.scrollTo(to - viewport)
             }
-            HorizontalDivider(Modifier.width(width))
-            LazyColumn(Modifier.width(width).fillMaxHeight(), state = list) {
-                itemsIndexed(rows, key = { _, row -> row.key }) { _, row ->
-                    val picked = row.task.id in selected
-                    Row(
-                        Modifier.width(width).background(
-                            if (picked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-                        ),
-                    ) {
-                        TableColumn.values().forEach { column ->
+            Column(Modifier.fillMaxSize()) {
+                TableLine(across, Modifier) { column ->
+                    Text(column.label, Modifier.width(widths.getValue(column).dp).padding(horizontal = 4.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                }
+                HorizontalDivider()
+                LazyColumn(Modifier.fillMaxSize(), state = list) {
+                    itemsIndexed(rows, key = { _, row -> row.key }) { _, row ->
+                        val picked = row.task.id in selected
+                        val back = if (picked) MaterialTheme.colorScheme.secondaryContainer
+                        else MaterialTheme.colorScheme.surface
+                        TableLine(across, Modifier.background(back)) { column ->
                             val here = row.key == cursor.row && column == cursor.column
                             val open = editing?.let { it.row == row.key && it.column == column } == true
-                            val cell = Modifier.width(column.width.dp).then(
+                            val cell = Modifier.width(widths.getValue(column).dp).then(
                                 if (here) Modifier.border(2.dp, MaterialTheme.colorScheme.primary) else Modifier,
                             )
                             if (open) {
                                 CellField(typed, column == TableColumn.DETAIL, cell) { typed = it }
                             } else {
                                 // A click moves the cursor there; a click on the cursor edits.
-                                Box(cell.clickable {
+                                val click = {
                                     editing = null
                                     anchor = null
                                     val next = TableCursor(row.key, row.task.id, column)
                                     put(next)
                                     table.requestFocus()
                                     if (here || column == TableColumn.DONE) edit(next)
-                                }.padding(horizontal = 4.dp, vertical = 6.dp)) {
+                                }
+                                val press = if (column == TableColumn.DONE) {
+                                    cell.toggleable(row.task.completed, role = Role.Checkbox) { click() }
+                                        .semantics { contentDescription = "Done: ${row.task.title}" }
+                                } else {
+                                    cell.clickable(onClick = click)
+                                }
+                                // The title makes less room above and below: its fold target is taller than text.
+                                val pad = if (column == TableColumn.TITLE) 2.dp else 6.dp
+                                Box(press.heightIn(min = TARGET.dp).padding(horizontal = 4.dp, vertical = pad)) {
                                     CellText(row, column, ctx) {
                                         collapsed = if (row.expanded) collapsed + row.key else collapsed - row.key
                                     }
                                 }
                             }
                         }
+                        HorizontalDivider()
                     }
-                    HorizontalDivider(Modifier.width(width))
                 }
             }
         }
+    }
+}
+
+/** One line of the table: the pinned cells, then the rest, which scroll [across] together. */
+@Composable
+private fun TableLine(across: ScrollState, modifier: Modifier, cell: @Composable (TableColumn) -> Unit) {
+    Row(modifier.fillMaxWidth()) {
+        PINNED.forEach { cell(it) }
+        Row(Modifier.weight(1f).horizontalScroll(across)) { SCROLLED.forEach { cell(it) } }
     }
 }
 
@@ -375,12 +427,23 @@ private fun CellText(row: TableRow, column: TableColumn, ctx: TableContext, onFo
     val task = row.task
     val style = MaterialTheme.typography.bodySmall
     when (column) {
-        TableColumn.DONE -> Text(if (task.completed) "\u2611" else "\u2610", style = style)
-        TableColumn.TITLE -> Row(Modifier.padding(start = (row.depth * INDENT).dp)) {
-            Text(
-                if (!row.hasParts) "" else if (row.expanded) "\u25BE" else "\u25B8",
-                Modifier.width(INDENT.dp).clickable(enabled = row.hasParts, onClick = onFold), style = style,
-            )
+        // The cell is the checkbox and says what it is; the glyph only draws it.
+        TableColumn.DONE -> Text(if (task.completed) "\u2611" else "\u2610", Modifier.clearAndSetSemantics {},
+            style = style)
+        TableColumn.TITLE -> Row(
+            Modifier.padding(start = (row.depth * INDENT).dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val fold = if (!row.hasParts) Modifier else Modifier
+                .clickable(role = Role.Button, onClick = onFold)
+                .semantics {
+                    contentDescription = (if (row.expanded) "Hide" else "Show") + " what ${task.title} waits for"
+                    stateDescription = if (row.expanded) "Expanded" else "Collapsed"
+                }
+            Box(Modifier.size(TARGET.dp).then(fold), contentAlignment = Alignment.Center) {
+                if (row.hasParts) {
+                    Text(if (row.expanded) "\u25BE" else "\u25B8", Modifier.clearAndSetSemantics {}, style = style)
+                }
+            }
             Text(task.title, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 textDecoration = TextDecoration.LineThrough.takeIf { task.completed })
         }
