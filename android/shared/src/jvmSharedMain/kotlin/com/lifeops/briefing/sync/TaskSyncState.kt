@@ -72,8 +72,8 @@ data class TaskSyncState(
     companion object {
         /** An older one reads again: earlier versions dropped scheduling hours (3), tags (4),
          * parts, waiting-on, times and reminders (5), and either news settings or those (6:
-         * two builds used that number). */
-        private const val FORMAT = 7
+         * two builds used that number), or a task's calendar (7). */
+        private const val FORMAT = 8
 
         /** From this one on the cursor stays and only operations are read again, so that
          * requests and changes already acted on are not acted on twice. */

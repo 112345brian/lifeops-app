@@ -1,5 +1,6 @@
 package com.lifeops.briefing.tags
 
+import com.lifeops.briefing.calendar.TAG_CALENDAR_KEY
 import com.lifeops.briefing.colourArgb
 import com.lifeops.briefing.scheduling.isInbox
 import com.lifeops.briefing.scheduling.tagHoursChange
@@ -15,6 +16,7 @@ import com.lifeops.briefing.sync.SyncTask
  *   list:<name>         its scheduling hours, read by HourSets
  *   tagpriority:<name>  -1 to 2
  *   taglength:<name>    the usual length in minutes
+ *   tagcalendar:<name>  where its tasks are copied, see chosenCalendar
  *
  * The first two keys are those lists used, so each old list is a tag with its
  * colour and hours, and a device that still has lists reads them.
@@ -210,12 +212,16 @@ fun tagEdit(action: TagAction, stored: Map<String, String>, tasks: List<SyncTask
                 tagNameProblem(name, tags, renaming = was.name)?.let { throw IllegalArgumentException(it) }
                 val carried = listOf(HOURS, PRIORITY, LENGTH).associate { it + name to stored[it + was.name].orEmpty() }
                 val gone = listOf(COLOUR, HOURS, PRIORITY, LENGTH).associate { it + was.name to "" }
-                TagEdit(retagged(was.name, name), gone + carried + changed + (COLOUR + name to colour))
+                val calendar = stored[TAG_CALENDAR_KEY + was.name]?.let {
+                    mapOf(TAG_CALENDAR_KEY + was.name to "", TAG_CALENDAR_KEY + name to it)
+                }.orEmpty()
+                TagEdit(retagged(was.name, name), gone + carried + changed + calendar + (COLOUR + name to colour))
             }
         }
         is TagAction.Delete -> {
             val was = changeable(action.name)
-            TagEdit(retagged(was.name, null), listOf(COLOUR, HOURS, PRIORITY, LENGTH).associate { it + was.name to "" })
+            val calendar = (TAG_CALENDAR_KEY + was.name).takeIf { it in stored }?.let { mapOf(it to "") }.orEmpty()
+            TagEdit(retagged(was.name, null), listOf(COLOUR, HOURS, PRIORITY, LENGTH).associate { it + was.name to "" } + calendar)
         }
         TagAction.Record -> TagEdit(
             settings = tags.filter { COLOUR + it.name !in stored }.associate { COLOUR + it.name to it.colour },

@@ -2,6 +2,11 @@ package com.lifeops.briefing.data
 
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.calendar.CalEvent
+import com.lifeops.briefing.calendar.CopyMarker
+import com.lifeops.briefing.calendar.FoundEntry
+import com.lifeops.briefing.calendar.calendarHash
+import com.lifeops.briefing.calendar.calendarRef
+import com.lifeops.briefing.calendar.ownedEntries
 import com.lifeops.briefing.calendar.CalCalendar
 import com.lifeops.briefing.calendar.NewEvent
 import android.provider.CalendarContract.Events
@@ -34,6 +39,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 
 data class DeviceCalendar(val id: Long, val name: String, val account: String)
+
+/** A calendar as task copies see it; [hash] names it on any phone. */
+data class CopyCalendar(val id: Long, val name: String, val account: String, val hash: String, val writable: Boolean) {
+    val ref: String get() = calendarRef(hash, name)
+}
 
 /**
  * The one reader of the phone's calendars. Events are empty unless the user
@@ -77,6 +87,47 @@ object PhoneCalendar {
             CalCalendar(id, c.getString(1).orEmpty(), c.getInt(3) >= Calendars.CAL_ACCESS_CONTRIBUTOR,
                 c.getInt(4) or 0xFF000000.toInt())
         }.filterNot { it.id in excluded }
+    }
+
+    /** Every calendar but the app's own, hidden ones too, for copying tasks
+     * into. Null when the phone cannot say, which is not the same as none. */
+    fun copyCalendars(context: Context): List<CopyCalendar>? {
+        if (!hasPermission(context)) return null
+        return try {
+            context.contentResolver.query(
+                Calendars.CONTENT_URI,
+                arrayOf(Calendars._ID, Calendars.CALENDAR_DISPLAY_NAME, Calendars.ACCOUNT_NAME,
+                    Calendars.ACCOUNT_TYPE, Calendars.OWNER_ACCOUNT, Calendars.CALENDAR_ACCESS_LEVEL),
+                null, null, Calendars.CALENDAR_DISPLAY_NAME,
+            )?.use { c ->
+                val own = own(context)
+                buildList {
+                    while (c.moveToNext()) {
+                        if (c.getLong(0) in own) continue
+                        val name = c.getString(1).orEmpty()
+                        val hash = calendarHash(c.getString(3).orEmpty(), c.getString(2).orEmpty(),
+                            c.getString(4)?.takeIf { it.isNotBlank() } ?: name)
+                        add(CopyCalendar(c.getLong(0), name, c.getString(2).orEmpty(), hash,
+                            c.getInt(5) >= Calendars.CAL_ACCESS_CONTRIBUTOR))
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "could not list calendars", e)
+            null
+        }
+    }
+
+    /** Whose copies are ours, as [com.lifeops.briefing.TaskCalendarSync] last saw it. */
+    fun setCopyOwner(context: Context, owner: String) = prefs(context).edit().putString("copy_owner", owner).apply()
+
+    /** Which of the events [read] from Instances are our own copies of tasks. */
+    private fun copies(context: Context, read: List<FoundEntry>): Set<Long> {
+        val owner = prefs(context).getString("copy_owner", null) ?: return emptySet()
+        val marked = read.filter { CopyMarker.TAG in it.description.orEmpty() }.distinctBy { it.id }
+        if (marked.isEmpty()) return emptySet()
+        val calendars = copyCalendars(context).orEmpty().associate { it.id to it.hash }
+        return ownedEntries(marked, calendars, owner, emptySet()).mapTo(mutableSetOf()) { it.entry.id }
     }
 
     private fun <T> query(context: Context, row: (Long, Cursor) -> T): List<T> {
@@ -125,11 +176,23 @@ object PhoneCalendar {
                     Instances.SELF_ATTENDEE_STATUS, Instances.STATUS, Instances.CALENDAR_ID, Instances.EVENT_ID,
                     Instances.DISPLAY_COLOR, Instances.CALENDAR_ACCESS_LEVEL, Instances.RRULE, Events.IS_ORGANIZER,
                     Events.EVENT_LOCATION, Events._SYNC_ID, Events.ORIGINAL_SYNC_ID, Events.ORIGINAL_ID,
+                    Events.DESCRIPTION,
                 ),
                 "${Instances.VISIBLE} = 1", null, Instances.BEGIN,
             )?.use { c ->
+                // Our copies of tasks are the tasks themselves, not more to do.
+                val marked = mutableListOf<FoundEntry>()
+                while (c.moveToNext()) {
+                    val description = c.getString(17) ?: continue
+                    if (CopyMarker.TAG !in description || c.isNull(1) || c.isNull(2)) continue
+                    marked += FoundEntry(c.getLong(8), c.getLong(7), c.getString(0).orEmpty(), c.getLong(1), c.getLong(2),
+                        c.getString(13).orEmpty(), description, !c.getString(11).isNullOrBlank())
+                }
+                val copies = copies(context, marked)
+                c.moveToPosition(-1)
                 buildList {
                     while (c.moveToNext()) {
+                        if (c.getLong(8) in copies) continue
                         val calendarId = c.getLong(7)
                         if (calendarId in skip || c.isNull(1) || c.isNull(2)) continue
                         val allDay = c.getInt(3) == 1

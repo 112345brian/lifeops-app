@@ -130,6 +130,7 @@ internal object ReminderOutputs {
                     if (!open && block.task !in TaskTimers.all(context)) Pomodoro.clear(context)
                 }
                 LifeOpsCalendar.sync(context, data, tasks, now, zone)
+                TaskCalendarSync.sync(context, data, tasks, now, zone)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

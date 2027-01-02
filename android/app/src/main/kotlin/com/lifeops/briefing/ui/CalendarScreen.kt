@@ -30,6 +30,7 @@ import androidx.core.content.ContextCompat
 import com.lifeops.briefing.TaskCompletion
 import com.lifeops.briefing.TaskDeletion
 import com.lifeops.briefing.calendar.CalEvent
+import com.lifeops.briefing.calendar.CopyMarker
 import com.lifeops.briefing.calendar.CalFilter
 import com.lifeops.briefing.calendar.CalView
 import com.lifeops.briefing.calendar.storedStart
@@ -263,7 +264,10 @@ private fun addedSince(context: Context, last: Long, zone: ZoneId): CalendarJump
     context.contentResolver.query(
         CalendarContract.Events.CONTENT_URI,
         arrayOf(CalendarContract.Events.DTSTART, CalendarContract.Events.ALL_DAY),
-        "${CalendarContract.Events._ID} > ? AND ${CalendarContract.Events.DIRTY} = 1", arrayOf(last.toString()),
+        "${CalendarContract.Events._ID} > ? AND ${CalendarContract.Events.DIRTY} = 1 AND " +
+            // Copies of tasks written meanwhile are not what was just added.
+            "(${CalendarContract.Events.DESCRIPTION} IS NULL OR ${CalendarContract.Events.DESCRIPTION} NOT LIKE ?)",
+        arrayOf(last.toString(), "%${CopyMarker.TAG}%"),
         "${CalendarContract.Events._ID} DESC",
     )?.use {
         if (!it.moveToFirst()) null

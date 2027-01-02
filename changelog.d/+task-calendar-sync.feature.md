@@ -1,0 +1,1 @@
+Tasks can be copied one way into a calendar you pick, Google calendars included: planned work blocks and fixed times, with a default under Settings > Calendar > Sync tasks to, a setting per tag and per task. LifeOps only changes entries it wrote, and edits to those are overwritten.

@@ -60,6 +60,7 @@ data class OwnedTaskEntity(
     val placedAfter: String? = null,
     /** See [com.lifeops.briefing.sync.SyncTask.freshEachRepeat]. */
     @ColumnInfo(defaultValue = "0") val freshEachRepeat: Boolean = false,
+    val syncCalendar: String? = null,
     /** These are as on [com.lifeops.briefing.sync.SyncTask], field for field. */
     @ColumnInfo(defaultValue = "'{}'") val partOrderJson: String = "{}",
     @ColumnInfo(defaultValue = "0") val partsInOrder: Boolean = false,

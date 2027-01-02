@@ -91,6 +91,7 @@ internal fun TaskPanel(
         if (repeatsWaitFor(task.id, synced)) FreshCard(task.freshEachRepeat) { fresh ->
             actions.change { it.copy(freshEachRepeat = fresh) }
         }
+        if (!done) TaskCalendarCard(task.syncCalendar) { choice -> actions.change { it.copy(syncCalendar = choice) } }
         if (done) Text("Done", style = MaterialTheme.typography.bodySmall)
         else ProgressCard(task.spentDurationMillis, task.estimatedDurationMillis) { millis, full ->
             val edit = { it: SyncTask -> it.completedFor(millis, System.currentTimeMillis()) }

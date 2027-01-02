@@ -60,6 +60,7 @@ fun splitSteps(tasks: List<SyncTask>): List<SyncTask> {
                 priority = parent.priority, prioritySource = parent.prioritySource,
                 dependenciesJson = parent.dependenciesJson, kind = parent.kind, tags = parent.tags,
                 hoursSpec = parent.hoursSpec, location = parent.location, freshEachRepeat = true,
+                syncCalendar = parent.syncCalendar,
             )
         }
         made += children.filter { it.id !in there }

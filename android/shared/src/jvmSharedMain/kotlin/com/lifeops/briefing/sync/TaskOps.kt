@@ -97,6 +97,9 @@ data class SyncTask(
     /** When a repeating task that waits for this comes round again, that one gets a new
      * open copy of this. */
     val freshEachRepeat: Boolean = false,
+    /** The calendar this task is copied to, see [com.lifeops.briefing.calendar.chosenCalendar];
+     * null follows its tags and the default. */
+    val syncCalendar: String? = null,
     /** This task's parts and their order, {"part id": order}; -1 for one taken out, which stays
      * so that devices learn of it. Not [partsJson], which is about portions of the work.
      * Read and write it with [com.lifeops.briefing.tasks.partIds] and its neighbours; on the
@@ -160,6 +163,7 @@ data class SyncTask(
         "bufferAfterMinutes" to bufferAfterMinutes.toLong(),
         "placedAfter" to placedAfter,
         "freshEachRepeat" to freshEachRepeat,
+        "syncCalendar" to syncCalendar,
         "partsInOrder" to partsInOrder,
         "noOwnWork" to noOwnWork,
         "waitingOn" to waitingOn,
@@ -258,7 +262,7 @@ data class TaskOp(
                 "checkAgainEpochMillis", "createdAtEpochMillis", "completedAtEpochMillis" ->
                     if (raw == null) Checked(null) else number(Long.MIN_VALUE..Long.MAX_VALUE)
                 "recurrenceJson", "sourceProvider", "sourceId", "sourceJson", "kind", "shape", "claudeWhy", "sheet", "tags", "listName", "hoursSpec",
-                "notes", "location", "colour", "placedAfter", "waitingOn" -> optionalText()
+                "notes", "location", "colour", "placedAfter", "waitingOn", "syncCalendar" -> optionalText()
                 "bufferBeforeMinutes", "bufferAfterMinutes" -> number(0..1440L)
                 "claudeMillis" -> number(0..Long.MAX_VALUE / 1000)
                 "prioritySource" -> number(PRIORITY_AUTO.toLong()..PRIORITY_PICKED.toLong())
@@ -356,6 +360,7 @@ fun materialize(ops: Collection<TaskOp>): List<SyncTask> =
             placedAfter = fields["placedAfter"] as? String,
             // Never said: a subtask from before this was a setting had it.
             freshEachRepeat = fields["freshEachRepeat"] as? Boolean ?: isSubtask(id),
+            syncCalendar = fields["syncCalendar"] as? String,
             partOrderJson = partOrderJson(
                 fields.filterKeys { it.startsWith(HAS) }.entries
                     .associate { it.key.removePrefix(HAS) to it.value as Long },
