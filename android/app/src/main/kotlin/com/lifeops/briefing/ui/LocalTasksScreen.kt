@@ -95,6 +95,12 @@ import androidx.compose.material.icons.filled.Search
 import com.lifeops.briefing.ai.provider
 import com.lifeops.briefing.ai.proposeOrder
 import com.lifeops.briefing.ai.orderPrompt
+import com.lifeops.briefing.tasks.DefaultPartRules
+import com.lifeops.briefing.views.PartTaskViews
+import com.lifeops.briefing.views.SavedView
+import com.lifeops.briefing.views.offeredViews
+import com.lifeops.briefing.views.savedViews
+import kotlinx.coroutines.flow.map
 
 /** Local task commands are deliberately separate from the connected calendar until migration is reviewed. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -128,8 +134,10 @@ fun LocalTasksScreen(
     // The task tapped on Today, opened once the list has loaded.
     var toOpen by rememberSaveable { mutableStateOf(open) }
     var showDone by remember { mutableStateOf(false) }
-    var selecting by remember(view) { mutableStateOf(false) }
-    var picked by remember(view) { mutableStateOf(emptySet<String>()) }
+    // The built-in or saved view shown instead of the list, by id.
+    var chosenView by rememberSaveable(view.key) { mutableStateOf<String?>(null) }
+    var selecting by remember(view, chosenView) { mutableStateOf(false) }
+    var picked by remember(view, chosenView) { mutableStateOf(emptySet<String>()) }
     var searching by remember { mutableStateOf(false) }
     // A drag waiting for the answer about the due date.
     var crossing by remember { mutableStateOf<Crossing?>(null) }
@@ -140,7 +148,7 @@ fun LocalTasksScreen(
     var message by remember { mutableStateOf<String?>(null) }
     // The rows as they are on screen, which a Shift click picks a run of.
     val order = remember { mutableListOf<String>() }
-    var anchor by remember(view) { mutableStateOf<String?>(null) }
+    var anchor by remember(view, chosenView) { mutableStateOf<String?>(null) }
     val partsAsk = remember { PartsAsk() }
     val everyTask by rememberUpdatedState(stored)
     val deletion = remember {
@@ -288,13 +296,24 @@ fun LocalTasksScreen(
         )
     }
 
+    val settings by remember(db) { db.hourSettingDao().observeAll().map { rows -> rows.associate { it.key to it.value } } }
+        .collectAsState(initial = emptyMap<String, String>())
+    val offered = remember(settings) { offeredViews(savedViews(settings)) }
+    val custom = offered.find { it.id == chosenView }
+    // The view's own groups and order, the same here as on the computer and in MCP.
+    val groups = custom?.let {
+        PartTaskViews(DefaultPartRules, hours.sets.prefer).apply(it, tasks.map { task -> task.toSync() }, now, zone)
+    }
+    val inCustom = groups?.flatMap { it.tasks }?.distinctBy { it.id }
+    val anyHere = inCustom?.isNotEmpty() ?: tasks.any(::here)
+
     Scaffold(
         modifier = Modifier.imePadding(),
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(title = { Text(view.title) }, actions = {
+            TopAppBar(title = { Text(custom?.name ?: view.title) }, actions = {
                 IconButton(onClick = { searching = true }) { Icon(Icons.Default.Search, contentDescription = "Search") }
-                if (!selecting && tasks.any(::here)) TextButton(onClick = { selecting = true }) { Text("Select") }
+                if (!selecting && anyHere) TextButton(onClick = { selecting = true }) { Text("Select") }
                 if (!selecting && sweepTasks(tasks.map { it.toSync() }, verdicts, now).isNotEmpty()) {
                     TextButton(onClick = { sweeping = true }) { Text("Sweep") }
                 }
@@ -321,7 +340,8 @@ fun LocalTasksScreen(
         val finished = owned(sections.finished)
         val upcomingHere = owned(sections.upcoming)
         val allDone = view == TaskView.Completed
-        val onPage = listed.filter(::here) + upcomingHere + finished.takeIf { showDone || allDone }.orEmpty()
+        val viewed = inCustom?.let { list -> owned(list) }
+        val onPage = viewed ?: (listed.filter(::here) + upcomingHere + finished.takeIf { showDone || allDone }.orEmpty())
         val movable = rememberMovableRows(sections.rows, listState, putBack) { drop ->
             val change = crossing(sections.listed, drop, System.currentTimeMillis())
             if (change.due == null) move(change, change.changes) else crossing = change
@@ -345,7 +365,7 @@ fun LocalTasksScreen(
                         opens?.let { "Later: opens " + shortStamp(Instant.ofEpochMilli(it), zone) },
                         waiting[task.id]?.takeIf { later }
                             ?.let { ids -> "Blocked: " + waitingWords(ids) { id -> tasks.find { it.id == id }?.title }.replaceFirstChar(Char::lowercase) },
-                        task.tags.filter { it != (view as? TaskView.Named)?.name }
+                        task.tags.filter { chosenView != null || it != (view as? TaskView.Named)?.name }
                             .joinToString(" ") { "#$it" }.takeIf { it.isNotEmpty() },
                         "Timing".takeIf { task.id in timers },
                         "Lingering".takeIf { lingering(task) },
@@ -365,10 +385,11 @@ fun LocalTasksScreen(
             }
         }
         order.clear()
-        (listed.filter(::here) + upcomingHere.takeIf { showUpcoming }.orEmpty() +
-            finished.takeIf { showDone || allDone }.orEmpty()).forEach { order += it.id }
+        (viewed ?: (listed.filter(::here) + upcomingHere.takeIf { showUpcoming }.orEmpty() +
+            finished.takeIf { showDone || allDone }.orEmpty())).forEach { order += it.id }
         Column(Modifier.fillMaxSize().padding(padding)) {
-        ViewChips(view, allTagNames(synced), onView, onEditTags)
+        ViewChips(view, allTagNames(synced), { chosenView = null; onView(it) }, onEditTags,
+            offered, custom?.id) { chosenView = it }
         if (selecting) SelectionBar(picked.count { id -> tasks.any { it.id == id } }, allTagNames(synced), !busy,
             onSelectAll = { picked = onPage.mapTo(HashSet()) { it.id } }, onBulk = { bulk(it) },
             onClose = { selecting = false; picked = emptySet() })
@@ -380,7 +401,7 @@ fun LocalTasksScreen(
                 RiskBanner(Planned(synced, hours, now, zone, busyTime), verdicts,
                     "Calendar not counted".takeIf { !PhoneCalendar.isOn(context) || !PhoneCalendar.hasPermission(context) },
                     onWay = ::choose) { setDone(it, true) }
-                if (tasks.none(::here)) Text(if (tasks.isEmpty()) "No tasks yet." else "Nothing here.")
+                if (if (custom == null) tasks.none(::here) else !anyHere) Text(if (tasks.isEmpty()) "No tasks yet." else "Nothing here.")
                 if (showSchedule) {
                     if (!hasHours) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TimeButton(from) { from = it; prefs.edit().putInt("dayFrom", it.toSecondOfDay()).apply() }
@@ -399,7 +420,7 @@ fun LocalTasksScreen(
                     HorizontalDivider()
                 }
                 val ai = remember { WidgetConfigStore.getAiSettings(context) }
-                if (ai.ready) ProposeOrder(listed.map { it.toSync() }, ask = { shownTasks ->
+                if (custom == null && ai.ready) ProposeOrder(listed.map { it.toSync() }, ask = { shownTasks ->
                     val at = Instant.now()
                     val events = runCatching { PhoneCalendar.events(context, at, at.plus(Duration.ofDays(7)), zone) }
                         .getOrDefault(emptyList())
@@ -414,22 +435,35 @@ fun LocalTasksScreen(
                     }
                 })
             } }
-            movableRows(movable, heading = { heading ->
-                Column {
-                    Text(heading.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
-                    HorizontalDivider()
-                }
-            }) { id, handle -> listed.find { it.id == id }?.let { row(it, if (selecting) Modifier else handle) } }
-            if (upcomingHere.isNotEmpty()) item("upcoming") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { showUpcoming = !showUpcoming }) { Text("Upcoming (${upcomingHere.size})") }
-                if (showUpcoming) {
-                    upcomingHere.forEach { row(it, later = true) }
-                }
-            } }
-            if (finished.isNotEmpty()) item("completed") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (!allDone) TextButton(onClick = { showDone = !showDone }) { Text("Completed (${finished.size})") }
-                if (showDone || allDone) finished.forEach { row(it) }
-            } }
+            if (custom == null) {
+                movableRows(movable, heading = { heading ->
+                    Column {
+                        Text(heading.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+                        HorizontalDivider()
+                    }
+                }) { id, handle -> listed.find { it.id == id }?.let { row(it, if (selecting) Modifier else handle) } }
+                if (upcomingHere.isNotEmpty()) item("upcoming") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { showUpcoming = !showUpcoming }) { Text("Upcoming (${upcomingHere.size})") }
+                    if (showUpcoming) {
+                        upcomingHere.forEach { row(it, later = true) }
+                    }
+                } }
+                if (finished.isNotEmpty()) item("completed") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (!allDone) TextButton(onClick = { showDone = !showDone }) { Text("Completed (${finished.size})") }
+                    if (showDone || allDone) finished.forEach { row(it) }
+                } }
+            } else groups.orEmpty().forEachIndexed { index, group ->
+                // Not movable: the view says the order. Keyed by place, as two wholes can share a title.
+                item("view:$index") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (group.title.isNotEmpty()) {
+                        Text(group.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+                        HorizontalDivider()
+                    }
+                    owned(group.tasks).forEach {
+                        row(it, later = !it.completed && !it.isAvailable(now.toEpochMilli(), waiting))
+                    }
+                } }
+            }
         }
         }
         if (options) ModalBottomSheet(onDismissRequest = { options = false }) {
@@ -524,9 +558,12 @@ fun LocalTasksScreen(
     }
 }
 
-/** The task views and one chip for each tag. */
+/** The task views, one chip for each tag, and the built-in and saved views. */
 @Composable
-private fun ViewChips(view: TaskView, tags: List<String>, onView: (TaskView) -> Unit, onEditTags: () -> Unit) {
+private fun ViewChips(
+    view: TaskView, tags: List<String>, onView: (TaskView) -> Unit, onEditTags: () -> Unit,
+    offered: List<SavedView>, chosen: String?, onChoose: (String?) -> Unit,
+) {
     val colours = LocalTags.current
     // The tag being shown stays, even once nothing carries it.
     val named = (tags + listOfNotNull((view as? TaskView.Named)?.name)).distinct()
@@ -535,10 +572,15 @@ private fun ViewChips(view: TaskView, tags: List<String>, onView: (TaskView) -> 
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         (listOf(TaskView.All, TaskView.Inbox) + named.map { TaskView.Named(it) } + TaskView.Completed).forEach { shown ->
-            FilterChip(selected = view == shown, onClick = { onView(shown) }, label = { Text(shown.title) },
+            FilterChip(selected = chosen == null && view == shown, onClick = { onView(shown) }, label = { Text(shown.title) },
                 leadingIcon = (shown as? TaskView.Named)?.let { tag ->
                     { Box(Modifier.size(10.dp).background(androidx.compose.ui.graphics.Color(colours.colourOf(listOf(tag.name)) ?: 0xFF9E9E9EL), CircleShape)) }
                 })
+        }
+        offered.forEach { saved ->
+            // Pressing the chosen one goes back to the list.
+            FilterChip(selected = saved.id == chosen, onClick = { onChoose(saved.id.takeIf { it != chosen }) },
+                label = { Text(saved.name) })
         }
         FilterChip(selected = false, onClick = onEditTags, label = { Text("Edit tags") })
     }
