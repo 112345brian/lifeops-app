@@ -78,7 +78,7 @@
   </div>
   {% endfor %}
   {% if cashflow.dips_below_zero %}
-  <div class="gym-note" style="color:var(--md-error);">Discretionary goes negative within 4 weeks — the upcoming outings are why.</div>
+  <div class="gym-note" style="color:var(--md-error);">Discretionary goes negative within 4 weeks.</div>
   {% endif %}
 </div>
 {% endif %}
@@ -221,8 +221,7 @@
       </form>
       {% endfor %}
     </div>
-    <div class="gym-note">Tap a past/today cell to cycle went ✅ → didn't go → blank.
-      Tap a today/future cell that's already blank to mark it don't-schedule 🚫 → blank.</div>
+    <div class="gym-note">Tap: went ✅ → didn't go → blank. Blank today or later: don't schedule 🚫.</div>
   </div>
 
   <div class="cal-panel" data-cal-panel="partner" style="display:none">
@@ -236,7 +235,6 @@
       </form>
       {% endfor %}
     </div>
-    <div class="gym-note">Tap a cell to log a day with {{ partner_name }} ✅ → blank.</div>
   </div>
 
   <div class="cal-panel" data-cal-panel="friends" style="display:none">
@@ -250,7 +248,6 @@
       </form>
       {% endfor %}
     </div>
-    <div class="gym-note">Tap a cell to log a day with friends ✅ → blank.</div>
   </div>
 </div>
 

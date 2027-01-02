@@ -133,7 +133,6 @@ fun RoutineCard(
                             textDecoration = TextDecoration.Underline.takeIf { onMove != null })
                     }
                     if (timesPerWindow > 1) {
-                        Caption(if (onToggleDay == null) "Filled days were done, last 7 days" else "Last 7 days. Tap a circle to tick or untick that day")
                         Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             for (back in 6L downTo 0L) {
                                 val day = today.minusDays(back)
@@ -205,12 +204,11 @@ private fun Caption(text: String) {
 
 /** What the progress bar is measuring. */
 private fun barLabel(status: RoutineStatus?, skipped: Boolean, perDays: Int): String? {
-    val days = if (perDays == 1) "day" else "$perDays days"
     return when {
         status == null -> null
         skipped -> "Skipped, nothing counted"
-        status is RoutineStatus.Window -> "Done in the last $days"
+        status is RoutineStatus.Window -> null
         else -> (status as RoutineStatus.SinceLast).daysSinceLast
-            ?.let { "$it of $perDays ${if (perDays == 1) "day" else "days"} since last done" } ?: "Not done yet"
+            ?.let { "$it of $perDays ${if (perDays == 1) "day" else "days"}" } ?: "Not done yet"
     }
 }

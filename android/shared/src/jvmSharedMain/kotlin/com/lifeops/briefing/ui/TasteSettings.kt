@@ -20,14 +20,9 @@ fun TasteSettings(settings: Map<String, String>, write: (Map<String, String>) ->
     val made = choices(settings)
     Column(modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("What you usually do first", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "Learned from how you reorder tasks. Suggested task orders follow it.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         val lines = profile(made)
         if (lines.isEmpty()) {
-            Text(if (made.isEmpty()) "Nothing learned yet." else "Still learning. Keep reordering tasks.")
+            Text(if (made.isEmpty()) "Nothing learned yet." else "Still learning.")
         }
         lines.forEach { Text(it) }
         if (made.isNotEmpty()) TextButton(onClick = { write(forgetting(settings)) }) { Text("Forget this") }
