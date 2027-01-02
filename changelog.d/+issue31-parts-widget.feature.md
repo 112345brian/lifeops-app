@@ -1,0 +1,1 @@
+A new home screen widget shows one task and its parts, next actions first. A task with parts is reminded about when its due date is short of time, three days before and the morning of, in one notification, and not at all once every part is done.

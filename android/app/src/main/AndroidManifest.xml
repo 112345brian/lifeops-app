@@ -351,6 +351,30 @@
             </intent-filter>
         </activity>
 
+        <!-- One chosen task and its parts. -->
+        <receiver
+            android:name=".PartsWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_name_parts">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/parts_widget_info" />
+        </receiver>
+        <!-- Chooses its task. Exported because the launcher opens it; it reads nothing from
+             the intent but the widget's id. -->
+        <activity
+            android:name=".PartsWidgetConfigActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/widget_name_parts">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <!-- Receives the daily briefing via Firebase Cloud Messaging:
              reliable even when the app is stopped, unlike a manifest
              broadcast receiver for a third-party implicit broadcast. -->
