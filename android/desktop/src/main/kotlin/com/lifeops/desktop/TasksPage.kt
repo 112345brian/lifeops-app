@@ -11,6 +11,12 @@ import com.lifeops.briefing.ui.deletedWords
 import com.lifeops.briefing.ui.rangePicked
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarVisuals
+import com.lifeops.briefing.tasks.cleanTitle
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import com.lifeops.briefing.ui.LocalTags
 import com.lifeops.briefing.ui.allTagNames
@@ -198,6 +204,20 @@ fun TasksPage(
     val deletion = remember {
         DeleteOffer(snackbar, scope, deleteAll = { current?.deleteAll(it) }) { current?.delete(it) }
     }
+    // A new task can land off screen or in Upcoming, so it is announced once it is in the list.
+    var awaited by remember { mutableStateOf<AwaitedTask?>(null) }
+    val announcing = remember(commands) {
+        commands?.let { to ->
+            object : TaskCommands by to {
+                override fun add(title: String, minutes: Long?, due: String, priority: Int, kind: String,
+                    recurrenceJson: String?, availableFrom: String, tags: List<String>, extras: TaskExtras) {
+                    // A part shows under its whole as it is typed.
+                    if (extras.partOf == null) awaited = AwaitedTask(title, latest.mapTo(HashSet()) { it.id })
+                    to.add(title, minutes, due, priority, kind, recurrenceJson, availableFrom, tags, extras)
+                }
+            }
+        }
+    }
     // The rows as they are on screen, which a Shift click picks a run of.
     val order = remember { mutableListOf<String>() }
     var anchor by remember(view) { mutableStateOf<String?>(null) }
@@ -297,6 +317,15 @@ fun TasksPage(
         picked = emptySet()
     }
 
+    LaunchedEffect(all, awaited) {
+        val made = awaited?.findIn(all) ?: return@LaunchedEffect
+        awaited = null
+        scope.launch {
+            // An offer to undo a delete is left to run out; this one waits behind it.
+            if (snackbar.currentSnackbarData?.visuals is AddedVisuals) snackbar.currentSnackbarData?.dismiss()
+            if (snackbar.showSnackbar(AddedVisuals(made.id)) == SnackbarResult.ActionPerformed) current?.delete(made.id)
+        }
+    }
     LaunchedEffect(shortcuts?.newWanted) {
         if (shortcuts?.newWanted == true) {
             shortcuts.newWanted = false
@@ -347,7 +376,14 @@ fun TasksPage(
             containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
             Icon(Icons.Default.Add, contentDescription = "Add a task")
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomStart).padding(end = 72.dp))
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomStart).padding(end = 72.dp)) { data ->
+            val added = data.visuals as? AddedVisuals
+            // A click on "Added" opens the task.
+            Snackbar(data, if (added == null) Modifier else Modifier.clickable {
+                data.dismiss()
+                editing = added.taskId
+            })
+        }
     }
 
     val planned = Planned(tasks, hours, now, zone, busy)
@@ -362,9 +398,10 @@ fun TasksPage(
     val edited = editing?.let { id -> tasks.find { it.id == id } }
     if (adding || edited != null) {
         TaskEditorHost(
-            edited, tasks, commands, hours, now, busy, timers, verdicts, limits, breakdowns, scheduled, events,
+            edited, tasks, announcing, hours, now, busy, timers, verdicts, limits, breakdowns, scheduled, events,
             follows = tasks.find { it.id == after }, inTag = view.newTag,
-            onAddNext = { after = it; editing = null; adding = true },
+            // The next one waits for this one, so it lands in Upcoming.
+            onAddNext = { after = it; editing = null; adding = true; showUpcoming = true },
             onDelete = ::choose,
             onOpenLimit = onOpenLimit,
             onClose = { adding = false; editing = null; after = null },
@@ -377,6 +414,21 @@ fun TasksPage(
             onKeep = { move.apply(commands, move.changes); crossing = null },
             onCancel = { crossing = null; putBack++ })
     }
+}
+
+/** A task the form has asked for: its [title], and the ids there were before it. */
+internal class AwaitedTask(private val title: String, private val before: Set<String>) {
+    fun findIn(tasks: List<SyncTask>): SyncTask? {
+        val name = runCatching { cleanTitle(title) }.getOrNull() ?: return null
+        return tasks.firstOrNull { it.id !in before && it.title == name }
+    }
+}
+
+private class AddedVisuals(val taskId: String) : SnackbarVisuals {
+    override val message = "Added"
+    override val actionLabel = "Undo"
+    override val duration = SnackbarDuration.Long
+    override val withDismissAction = false
 }
 
 private fun lingering(task: SyncTask, now: Instant) =

@@ -1,0 +1,1 @@
+Adding a task on the computer now says "Added", with Undo and a click to open it. Upcoming opens after chaining a task on phone and computer, and the phone's calendar moves to an event just added from it.

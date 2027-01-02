@@ -29,6 +29,7 @@ import com.lifeops.briefing.TaskDeletion
 import com.lifeops.briefing.calendar.CalEvent
 import com.lifeops.briefing.calendar.CalFilter
 import com.lifeops.briefing.calendar.CalView
+import com.lifeops.briefing.calendar.storedStart
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskRepository
 import com.lifeops.briefing.data.PhoneCalendar
@@ -96,6 +97,9 @@ fun CalendarScreen(onOpenLimit: (Limit) -> Unit = {}) {
     var after by rememberSaveable { mutableStateOf<String?>(null) }
     // A new item with no time picked.
     var adding by rememberSaveable { mutableStateOf(false) }
+    // The newest event there was when the form for a new item opened; -1 when none is open.
+    var lastEvent by rememberSaveable { mutableStateOf(-1L) }
+    var jump by remember { mutableStateOf<CalendarJump?>(null) }
 
     var on by remember { mutableStateOf(PhoneCalendar.isOn(context) && PhoneCalendar.hasPermission(context)) }
     var changed by remember { mutableStateOf(0) }
@@ -160,7 +164,10 @@ fun CalendarScreen(onOpenLimit: (Limit) -> Unit = {}) {
                 }
             }
         },
-        newItem = { editing = null; after = null; newAt = it; adding = it == null },
+        newItem = {
+            lastEvent = if (on) newestEvent(context) else -1L
+            editing = null; after = null; newAt = it; adding = it == null
+        },
         openTask = { id -> editing = rows.find { it.id == id } },
         openEvent = { event ->
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, PhoneCalendar.viewUri(event))) }
@@ -196,12 +203,18 @@ fun CalendarScreen(onOpenLimit: (Limit) -> Unit = {}) {
             onSettings = { settings = it; save(context, it) },
             onShown = { from, to -> shown = from to to },
             touch = true,
+            jump = jump,
         )
     }
     SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
     if (editing != null || newAt != null || after != null || adding) {
-        val close = { editing = null; newAt = null; after = null; adding = false }
+        val close = {
+            // The form may have made an event, which can be far from what is on screen.
+            if (lastEvent >= 0) addedSince(context, lastEvent, zone)?.let { jump = it }
+            lastEvent = -1L
+            editing = null; newAt = null; after = null; adding = false
+        }
         val now = Instant.now()
         val lastDeadline = rows.filter { !it.completed }.mapNotNull { it.deadlineEpochMillis }.maxOrNull()
         val busyTime by produceState(emptyList<TimeSpan>(), lastDeadline) {
@@ -223,6 +236,27 @@ fun CalendarScreen(onOpenLimit: (Limit) -> Unit = {}) {
             onDelete = { deletion.offer(it.id, deletedWords(it.toSync())) })
     }
 }
+
+/** The highest event id on the device, 0 with no events, -1 when it cannot be read. */
+private fun newestEvent(context: Context): Long = runCatching {
+    context.contentResolver.query(
+        CalendarContract.Events.CONTENT_URI, arrayOf(CalendarContract.Events._ID), null, null,
+        "${CalendarContract.Events._ID} DESC",
+    )?.use { if (it.moveToFirst()) it.getLong(0) else 0L } ?: -1L
+}.getOrDefault(-1L)
+
+/** The event made on this device after [last]; ones synced in meanwhile are not "dirty". */
+private fun addedSince(context: Context, last: Long, zone: ZoneId): CalendarJump? = runCatching {
+    context.contentResolver.query(
+        CalendarContract.Events.CONTENT_URI,
+        arrayOf(CalendarContract.Events.DTSTART, CalendarContract.Events.ALL_DAY),
+        "${CalendarContract.Events._ID} > ? AND ${CalendarContract.Events.DIRTY} = 1", arrayOf(last.toString()),
+        "${CalendarContract.Events._ID} DESC",
+    )?.use {
+        if (!it.moveToFirst()) null
+        else it.getInt(1).let { allDay -> CalendarJump(storedStart(it.getLong(0), allDay == 1, zone), allDay == 1) }
+    }
+}.getOrNull()
 
 private val SpanSaver = Saver<TimeSpan?, String>(
     save = { it?.let { span -> "${span.start.toEpochMilli()} ${span.end.toEpochMilli()}" }.orEmpty() },

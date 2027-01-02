@@ -1,8 +1,10 @@
 package com.lifeops.briefing.calendar
 
 import com.lifeops.briefing.scheduling.TimeSpan
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 
 /** How often a new event comes back. The phone's calendar makes the occurrences from [rrule]. */
 enum class Repeat(val label: String, val rrule: String?) {
@@ -33,6 +35,12 @@ data class NewEvent(
     val busy: Boolean = true,
     val tags: List<String> = emptyList(),
 )
+
+/** When an event starts, from what the device calendar stores: an all-day one is kept as the UTC
+ * midnight of its date, and starts at the local one. */
+fun storedStart(millis: Long, allDay: Boolean, zone: ZoneId): Instant = Instant.ofEpochMilli(millis).let {
+    if (!allDay) it else it.atZone(ZoneOffset.UTC).toLocalDate().atStartOfDay(zone).toInstant()
+}
 
 /** [days] whole days from [first]. */
 fun allDaySpan(first: LocalDate, days: Int, zone: ZoneId): TimeSpan = TimeSpan(
