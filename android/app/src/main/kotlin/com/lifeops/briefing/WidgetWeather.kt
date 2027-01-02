@@ -29,13 +29,7 @@ import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.ui.Signboard
 import kotlin.math.min
 
-// Matches the app's one established accent blue (the web panel's
-// --md-primary-container / WidgetConfigActivity's LifeOpsDarkColors
-// primaryContainer, both #2F4D80) instead of an unrelated blue lifted
-// straight from the original reference mockup image -- confirmed
-// 2026-07-13 that the old #3B4A78 didn't tie into anything else in the
-// app's palette, it just happened to be close in hue.
-internal val WEATHER_BG = Signboard.Blue
+internal val WEATHER_BG = Sign.PanelColor
 
 internal const val BASE_WEATHER_TEMP_SP = 40f
 
@@ -59,7 +53,7 @@ internal const val COMPACT_WEATHER_TEMP_SP = 24f
 
 internal const val COMPACT_WEATHER_UNIT_SP = 11f
 
-internal const val COMPACT_WEATHER_HILO_SP = 10f
+internal const val COMPACT_WEATHER_HILO_SP = WIDGET_MIN_TEXT_SP
 
 // 1.3x the previous 20f/8f -- the icon+condition column read too small
 // relative to the temp/hi-lo side once that side got its own weighted
@@ -67,12 +61,14 @@ internal const val COMPACT_WEATHER_HILO_SP = 10f
 // be like 1.3x bigger").
 internal const val COMPACT_WEATHER_ICON_SP = 26f
 
-internal const val COMPACT_WEATHER_CONDITION_SP = 10f
+internal const val COMPACT_WEATHER_CONDITION_SP = WIDGET_MIN_TEXT_SP
+
+/** Above and below a compact card: any more and a one-row widget cuts the high and low off. */
+internal const val COMPACT_WEATHER_PADDING_DP = 4
 
 /** Current conditions card: big current temp + unit + today's high/low on
- * the left, condition glyph + label on the right -- own dark-blue card
- * (distinct from the neutral GlanceTheme surface every other section uses)
- * since weather is meant to read as its own weather-app-style glanceable
+ * the left, condition glyph + label on the right -- on the shared
+ * panel surface, since weather is meant to read as its own weather-app-style glanceable
  * unit, matching the reference design. Renders as a full-width standalone
  * row (NOT part of [TILE_SECTIONS]'s shared gym/money/coursework strip --
  * this card is wider than the ~100dp stat-tile width and reads better on
@@ -105,9 +101,7 @@ internal const val COMPACT_WEATHER_CONDITION_SP = 10f
 internal fun WeatherCard(
     temperatureF: Int?, weatherHighF: Int?, weatherLowF: Int?, weatherCondition: String?,
     scale: Float, modifier: GlanceModifier = GlanceModifier,
-    // 0.dp from ComboGridContent -- see SeverityValueTile's cornerRadiusDp
-    // doc for why an internal cell boundary must stay flat, not rounded.
-    cornerRadiusDp: Dp = 12.dp,
+    cornerRadiusDp: Dp = WIDGET_INNER_RADIUS_DP.dp,
     appPackage: String = "",
     // Defaults to bucketFor(LocalSize.current) -- the whole placed widget's
     // size -- which is correct for the standalone WEATHER row/preset. Inside
@@ -139,7 +133,8 @@ internal fun WeatherCard(
     val hiloSp = if (compact) COMPACT_WEATHER_HILO_SP else BASE_WEATHER_HILO_SP
     val iconSp = if (compact) COMPACT_WEATHER_ICON_SP else BASE_WEATHER_ICON_SP
     val conditionSp = if (compact) COMPACT_WEATHER_CONDITION_SP else BASE_WEATHER_CONDITION_SP
-    val cardPadding = if (compact) 10.dp else 12.dp
+    val sidePadding = if (compact) 10.dp else 12.dp
+    val endPadding = if (compact) COMPACT_WEATHER_PADDING_DP.dp else 12.dp
     val hiloGap = if (compact) 4.dp else 6.dp
     val iconGap = if (compact) 6.dp else 8.dp
 
@@ -148,7 +143,7 @@ internal fun WeatherCard(
             // No width of its own: in a row of cells it takes its share and no more.
             .cornerRadius(cornerRadiusDp)
             .background(ColorProvider(WEATHER_BG))
-            .padding(cardPadding),
+            .padding(horizontal = sidePadding, vertical = endPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Two flat rows (temp+unit, then high/low side by side), NOT a Row
@@ -181,7 +176,7 @@ internal fun WeatherCard(
                 )
                 Text(
                     text = "°F",
-                    style = TextStyle(fontSize = (unitSp * scale).sp, color = ColorProvider(Color.White)),
+                    style = TextStyle(fontSize = maxOf(unitSp * scale, WIDGET_MIN_TEXT_SP).sp, color = ColorProvider(Color.White)),
                 )
             }
             // Both on the same font size -- an earlier version had high
@@ -192,15 +187,15 @@ internal fun WeatherCard(
             // mismatched size).
             Row {
                 weatherHighF?.let {
-                    Text(text = "↑$it°", style = TextStyle(fontSize = (hiloSp * scale).sp,
-                        color = ColorProvider(Color.White)))
+                    Text(text = "↑$it°", style = TextStyle(fontSize = maxOf(hiloSp * scale, WIDGET_MIN_TEXT_SP).sp,
+                        color = Sign.PanelMuted))
                 }
                 if (weatherHighF != null && weatherLowF != null) {
                     Spacer(modifier = GlanceModifier.width(hiloGap))
                 }
                 weatherLowF?.let {
-                    Text(text = "↓$it°", style = TextStyle(fontSize = (hiloSp * scale).sp,
-                        color = ColorProvider(Color.White)))
+                    Text(text = "↓$it°", style = TextStyle(fontSize = maxOf(hiloSp * scale, WIDGET_MIN_TEXT_SP).sp,
+                        color = Sign.PanelMuted))
                 }
             }
         }
@@ -216,23 +211,16 @@ internal fun WeatherCard(
         // so a wrapped two-line label could look shifted relative to the
         // centered emoji above it.
         Spacer(modifier = GlanceModifier.width(iconGap))
-        // Only push-right via an unweighted trailing Spacer at full size --
-        // at compact size the icon/condition column instead gets its own
-        // defaultWeight() below, splitting the card ~50/50 with the temp
-        // side instead of just wrapping its own small content width
-        // (confirmed 2026-07-13: "fill sunny to approximately half of the
-        // 2x1 widget").
-        if (!compact) {
-            Spacer(modifier = GlanceModifier.defaultWeight())
-        }
+        // Weighted at both sizes, so a long forecast is cut within its own share instead of
+        // running off the card: half of a compact one, the right-hand side of a full one.
         Column(
-            modifier = if (compact) GlanceModifier.defaultWeight() else GlanceModifier,
-            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = GlanceModifier.defaultWeight(),
+            horizontalAlignment = if (compact) Alignment.CenterHorizontally else Alignment.End,
         ) {
             Text(text = weatherEmoji(weatherCondition),
                 style = TextStyle(fontSize = (iconSp * scale).sp))
             weatherCondition?.let {
-                Text(text = it, maxLines = 1, style = TextStyle(fontSize = (conditionSp * scale).sp,
+                Text(text = it, maxLines = 1, style = TextStyle(fontSize = maxOf(conditionSp * scale, WIDGET_MIN_TEXT_SP).sp,
                     color = ColorProvider(Color.White), textAlign = TextAlign.Center))
             }
         }

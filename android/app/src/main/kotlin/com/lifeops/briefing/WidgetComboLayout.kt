@@ -114,7 +114,7 @@ private fun compactTwoByTwoCells(cells: List<ComboCell>): List<ComboCell> {
         .take(3)
 }
 
-/** Everything in a [Row] or [Column] shares it equally, with a hairline between. */
+/** Everything in a [Row] or [Column] shares it equally, with a small gap between. */
 internal sealed interface ComboNode {
     data class Cell(val cell: ComboCell) : ComboNode
     data class Row(val children: List<ComboNode>) : ComboNode

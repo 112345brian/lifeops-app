@@ -43,17 +43,18 @@ class AddTaskAction : ActionCallback {
     }
 }
 
-/** How wide the widget's + is: never under a finger's 48dp. It is no taller than its header, which has no rows to spare. */
-internal fun addButtonDp(scale: Float): Int = maxOf(48, (28 * scale).toInt())
+/** How wide and tall the widget's + is: never under a finger's 48dp. */
+internal fun addButtonDp(scale: Float): Int = maxOf(WIDGET_TOUCH_DP, (28 * scale).toInt())
 
-/** The widget's +. */
+/** The widget's +. [size] no longer shrinks the target: a caller sizes its row by [addButtonDp]. */
 @Composable
-internal fun AddButton(color: ColorProvider, scale: Float, size: Int = 28) {
+internal fun AddButton(color: ColorProvider, scale: Float, @Suppress("UNUSED_PARAMETER") size: Int = 28) {
     Box(
-        GlanceModifier.width(addButtonDp(scale).dp).height((size * scale).dp).clickable(actionRunCallback<AddTaskAction>()),
+        GlanceModifier.width(addButtonDp(scale).dp).height(addButtonDp(scale).dp)
+            .clickable(actionRunCallback<AddTaskAction>()),
         contentAlignment = Alignment.Center,
     ) {
-        Text("+", style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (22f * scale).sp, color = color))
+        Text("+", style = TextStyle(fontWeight = FontWeight.Bold, fontSize = scaledSp(22f, scale).sp, color = color))
     }
 }
 

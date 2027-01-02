@@ -66,8 +66,7 @@ class BriefingWidgetTest {
         }
 
         onNode(hasText("GYM", true)).assertExists()
-        onNode(hasText("🏋", true)).assertExists()
-        onNode(hasText("2/3", true)).assertDoesNotExist()
+        onNode(hasText("2/3", true)).assertExists()
         onNode(hasText("7 DAYS", true)).assertDoesNotExist()
         onNode(hasContentDescription("Gym health 67%, today status unavailable")).assertExists()
     }
@@ -85,7 +84,7 @@ class BriefingWidgetTest {
         }
 
         onNode(hasText("just now", true)).assertExists()
-        onNode(hasText("⚠", true)).assertDoesNotExist()
+        onNode(hasText("Stale", true)).assertDoesNotExist()
     }
 
     @Test
@@ -100,7 +99,7 @@ class BriefingWidgetTest {
             }
         }
 
-        onNode(hasText("⚠ stale, as of 3h ago", true)).assertExists()
+        onNode(hasText("Stale, as of 3h ago", true)).assertExists()
     }
 
     private val fullState = BriefingState(
@@ -233,7 +232,7 @@ class BriefingWidgetTest {
     }
 
     @Test
-    fun statTiles_moneyIsJustTheNumber_courseworkKeepsItsIcon() = runGlanceAppWidgetUnitTest {
+    fun statTiles_moneyIsJustTheNumber_courseworkIsNamedByWord() = runGlanceAppWidgetUnitTest {
         setAppWidgetSize(DpSize(250.dp, 200.dp))
         provideComposable {
             GlanceTheme {
@@ -245,11 +244,12 @@ class BriefingWidgetTest {
         }
 
         // 2026-07-12: money reads as a big bold figure with no glyph -- the
-        // amount itself is the message; only coursework keeps an icon tile.
+        // amount itself is the message; coursework is named by a word, not a glyph.
         onNode(hasText("$340", true)).assertExists()
         onNode(hasText("💰", true)).assertDoesNotExist()
-        onNode(hasText("📚", true)).assertExists()
+        onNode(hasText("📚", true)).assertDoesNotExist()
         onNode(hasText("6.5h", true)).assertExists()
+        onNode(hasText("CLASS", true)).assertExists()
     }
 
     @Test
@@ -545,7 +545,7 @@ class BriefingWidgetTest {
             }
         }
 
-        onNode(hasText("😴", true)).assertExists()
+        onNode(hasText("SLEEP", true)).assertExists()
         onNode(hasText("6h42m", true)).assertExists()
     }
 
@@ -561,8 +561,8 @@ class BriefingWidgetTest {
             }
         }
 
-        onNode(hasText("💜", true)).assertExists()
-        onNode(hasText("👥", true)).assertExists()
+        onNode(hasText("PARTNER", true)).assertExists()
+        onNode(hasText("FRIENDS", true)).assertExists()
         onNode(hasText("4d ago", true)).assertExists()
         onNode(hasText("2d ago", true)).assertExists()
     }
@@ -580,7 +580,7 @@ class BriefingWidgetTest {
         }
 
         onNode(hasText("4d ago", true)).assertExists()
-        onNode(hasText("👥", true)).assertDoesNotExist()
+        onNode(hasText("FRIENDS", true)).assertDoesNotExist()
     }
 
     @Test
@@ -604,12 +604,11 @@ class BriefingWidgetTest {
         onNode(hasText("FRIENDS", true)).assertExists()
         onNode(hasText("8d", true)).assertExists()
         onNode(hasText("AGO", true)).assertExists()
-        onNode(hasText("💜", true)).assertDoesNotExist()
-        onNode(hasText("👥", true)).assertDoesNotExist()
+        onNode(hasText("PARTNER", true)).assertDoesNotExist()
     }
 
     @Test
-    fun severityDots_renderOneGlyphPerDomain() = runGlanceAppWidgetUnitTest {
+    fun severityDots_nameTheDomainsWithProblems() = runGlanceAppWidgetUnitTest {
         setAppWidgetSize(DpSize(120.dp, 90.dp))
         provideComposable {
             GlanceTheme {
@@ -627,16 +626,15 @@ class BriefingWidgetTest {
             }
         }
 
-        onNode(hasContentDescription("coursework: risk")).assertExists()
-        onNode(hasContentDescription("money: watch")).assertExists()
-        onNode(hasContentDescription("system: ok")).assertExists()
-        onNode(hasContentDescription("gym: ok")).assertExists()
+        // Worst first; a healthy domain is not named.
+        onNode(hasText("Coursework risk · Money watch", true)).assertExists()
+        onNode(hasText("System ok", true)).assertDoesNotExist()
     }
 
     private val eightTasks = (1..8).map { NextTask(id = "$it", title = "Task $it", start = null) }
 
     @Test
-    fun upNext_showsOnlyThreeTasksAtBaseLargeHeight() = runGlanceAppWidgetUnitTest {
+    fun upNext_showsOnlyTwoTasksAtBaseLargeHeight() = runGlanceAppWidgetUnitTest {
         setAppWidgetSize(DpSize(250.dp, 250.dp))
         provideComposable {
             GlanceTheme {
@@ -645,8 +643,8 @@ class BriefingWidgetTest {
         }
 
         onNode(hasText("Task 1", true)).assertExists()
-        onNode(hasText("Task 3", true)).assertExists()
-        onNode(hasText("Task 4", true)).assertDoesNotExist()
+        onNode(hasText("Task 2", true)).assertExists()
+        onNode(hasText("Task 3", true)).assertDoesNotExist()
     }
 
     @Test
@@ -738,7 +736,7 @@ class BriefingWidgetTest {
         // even though the pre-2026-07-15 code (TODAY_EVENTS had no
         // height-awareness, UP_NEXT computed its own budget in isolation)
         // would have let exactly that happen.
-        setAppWidgetSize(DpSize(250.dp, 520.dp))
+        setAppWidgetSize(DpSize(250.dp, 560.dp))
         provideComposable {
             GlanceTheme {
                 BriefingContent(
@@ -753,8 +751,8 @@ class BriefingWidgetTest {
         onNode(hasText("Notable 1", true)).assertExists()
         onNode(hasText("Task 1", true)).assertExists()
         // ...but the freshness line -- the thing that silently vanished
-        // before this fix -- is still there too, at the base LARGE height
-        // where there's no real extra room to share around at all.
+        // before this fix -- is still there too, with barely enough room
+        // for each list's minimum.
         onNode(hasText("just now", true)).assertExists()
     }
 
@@ -904,14 +902,15 @@ class BriefingWidgetTest {
 
         onNode(hasText("Nothing scheduled", true)).assertDoesNotExist()
         onNode(hasText("64", true)).assertExists()
-        onNode(hasText("GYM", true)).assertExists()
+        // Too short for the heading over the ring, so only the ring is drawn.
+        onNode(hasContentDescription("Gym health", true)).assertExists()
         onNode(hasText("SPEND", true)).assertExists()
         onNode(hasText("PARTNER", true)).assertExists()
     }
 
     @Test
     fun comboGrid_tallModeShowsPriorityCellsAndBothSocialRelationships() = runGlanceAppWidgetUnitTest {
-        setAppWidgetSize(DpSize(280.dp, 220.dp))
+        setAppWidgetSize(DpSize(280.dp, 300.dp))
         provideComposable {
             GlanceTheme {
                 BriefingContent(
@@ -941,9 +940,9 @@ class BriefingWidgetTest {
         onNode(hasText("TODAY", true)).assertDoesNotExist()
         onNode(hasText("SPEND", true)).assertExists()
         onNode(hasText("-$125", true)).assertExists()
-        onNode(hasText("SOCIAL", true)).assertExists()
-        onNode(hasText("P 8d ago", true)).assertExists()
-        onNode(hasText("F 3d next", true)).assertExists()
+        onNode(hasText("PARTNER", true)).assertExists()
+        onNode(hasText("8d", true)).assertExists()
+        onNode(hasText("Friends 3d next", true)).assertExists()
     }
 
     @Test
@@ -1189,7 +1188,8 @@ class BriefingWidgetTest {
         onNode(hasText("64", true)).assertExists()
         // Too short for the word over the ring, so only the ring is drawn.
         onNode(hasContentDescription("Gym health", true)).assertExists()
-        onNode(hasText("Coming up", true)).assertExists()
+        // A heading and its 48dp + do not fit this cell, so the next event takes it.
+        onNode(hasText("Notable 1", true)).assertExists()
         onNode(hasText("SPEND", true)).assertExists()
         onNode(hasText("PARTNER", true)).assertDoesNotExist()
     }
@@ -1214,7 +1214,8 @@ class BriefingWidgetTest {
         }
 
         onNode(hasText("64", true)).assertExists()
-        onNode(hasText("GYM", true)).assertExists()
+        // Too short for the heading over the ring, so only the ring is drawn.
+        onNode(hasContentDescription("Gym health", true)).assertExists()
         onNode(hasText("Coming up", true)).assertExists()
         onNode(hasText("Notable 1", true)).assertExists()
     }
@@ -1306,7 +1307,7 @@ class BriefingWidgetTest {
         // not be lost -- but since GYM_RING (the only thing ahead of them)
         // is hidden, they should render even at the SMALL bucket (i.e.
         // inline with the badge, which is the only path reachable at SMALL).
-        onNode(hasContentDescription("coursework: risk")).assertExists()
+        onNode(hasText("Coursework risk", true)).assertExists()
     }
 
     @Test
@@ -1344,9 +1345,8 @@ class BriefingWidgetTest {
         }
 
         onNode(hasText("GYM", true)).assertExists()
-        onNode(hasText("🏋", true)).assertExists()
-        onNode(hasText("2/4", true)).assertDoesNotExist()
-        onNode(hasText("TODAY", true)).assertDoesNotExist()
+        onNode(hasText("2/4", true)).assertExists()
+        onNode(hasText("TODAY", true)).assertExists()
         onNode(hasContentDescription("Gym health 50%, needs gym today")).assertExists()
     }
 
@@ -1372,9 +1372,8 @@ class BriefingWidgetTest {
             }
         }
 
-        onNode(hasText("🏋", true)).assertExists()
-        onNode(hasText("4/4", true)).assertDoesNotExist()
-        onNode(hasText("DONE", true)).assertDoesNotExist()
+        onNode(hasText("4/4", true)).assertExists()
+        onNode(hasText("DONE", true)).assertExists()
         onNode(hasContentDescription("Gym health 100%, no gym needed today")).assertExists()
     }
 
@@ -1394,7 +1393,7 @@ class BriefingWidgetTest {
             }
         }
 
-        onNode(hasContentDescription("coursework: risk")).assertExists()
+        onNode(hasText("Coursework risk", true)).assertExists()
     }
 
     @Test
@@ -1420,7 +1419,7 @@ class BriefingWidgetTest {
         // to LARGE bucket since a standalone (non-badge-attached) section
         // only renders past the SMALL-bucket gate, same as every other
         // section.
-        onNode(hasContentDescription("coursework: risk")).assertExists()
+        onNode(hasText("Coursework risk", true)).assertExists()
     }
 
     @Test

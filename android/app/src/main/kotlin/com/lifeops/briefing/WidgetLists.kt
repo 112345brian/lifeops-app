@@ -9,6 +9,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.datastore.preferences.core.Preferences
+import androidx.glance.currentState
+import androidx.glance.text.TextDecoration
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalSize
 import androidx.glance.action.actionParametersOf
@@ -59,7 +62,7 @@ internal fun OverflowIndicator(hiddenCount: Int) {
 @Composable
 internal fun BoardColumn(content: @Composable ColumnScope.() -> Unit) {
     Column(modifier = GlanceModifier.fillMaxWidth().padding(top = 4.dp)) {
-        Column(modifier = GlanceModifier.fillMaxWidth().cornerRadius(10.dp).background(Sign.Board).padding(horizontal = 10.dp, vertical = 6.dp), content = content)
+        Column(modifier = GlanceModifier.fillMaxWidth().cornerRadius(WIDGET_INNER_RADIUS_DP.dp).background(Sign.Board).padding(horizontal = 10.dp, vertical = 6.dp), content = content)
     }
 }
 
@@ -80,35 +83,41 @@ internal fun BoardColumn(content: @Composable ColumnScope.() -> Unit) {
 internal fun EventsSection(events: List<TodayEvent>, maxShown: Int) {
     val toShow = events.take(maxShown)
     BoardColumn {
+        BoardHeading("Today")
+        // The time leads: after a long name it was the part cut off.
         for (event in toShow) {
-            Text(
-                text = formatEventLine(event),
-                maxLines = 1,
-                style = TextStyle(
-                    fontWeight = FontWeight.Bold,
-                    color = Sign.PanelInk,
-                ),
-            )
+            Row {
+                eventTime(event)?.let {
+                    Text(text = it, maxLines = 1,
+                        style = TextStyle(fontWeight = FontWeight.Bold, color = Sign.PanelMuted))
+                    Spacer(GlanceModifier.width(8.dp))
+                }
+                Text(text = event.title, maxLines = 1,
+                    style = TextStyle(fontWeight = FontWeight.Bold, color = Sign.PanelInk))
+            }
         }
         OverflowIndicator(events.size - toShow.size)
     }
 }
 
 @Composable
-internal fun UpNextSection(tasks: List<NextTask>, maxTasks: Int) {
-    val tasksToShow = tasks.take(maxTasks)
+internal fun UpNextSection(
+    tasks: List<NextTask>, maxTasks: Int,
+    // Just ticked: kept in place, struck through, with Undo.
+    done: List<JustDone> = justDone(currentState<Any?>() as? Preferences, System.currentTimeMillis()),
+) {
+    val all = withJustDone(tasks, done)
+    // A list that fitted before a tick still fits with the ticked row back in it.
+    val rows = if (maxTasks >= tasks.size) all.size else maxTasks
+    val tasksToShow = all.take(minOf(rows, MAX_TASKS_HARD_CEILING))
+    val byId = done.associateBy { it.id }
     BoardColumn {
-        Text(
-            text = "Up next",
-            style = TextStyle(
-                fontWeight = FontWeight.Bold,
-                color = Sign.PanelInk,
-            ),
-        )
-        for (task in tasksToShow) {
-            NextTaskRow(task)
+        BoardHeading("Up next")
+        tasksToShow.forEachIndexed { index, task ->
+            val ticked = byId[task.id]
+            if (ticked == null) NextTaskRow(task, index) else DoneTaskRow(task, undo = !ticked.sent)
         }
-        OverflowIndicator(tasks.size - tasksToShow.size)
+        OverflowIndicator(all.size - tasksToShow.size)
     }
 }
 
@@ -143,10 +152,7 @@ internal fun NotableEventsSection(events: List<NotableEvent>, maxShown: Int, sca
                 accent = MONEY_SOLO_OK_ACCENT, scale = scale, modifier = GlanceModifier.fillMaxSize())
         } else {
             BoardColumn {
-                Text(
-                    text = "Coming up",
-                    style = TextStyle(fontWeight = FontWeight.Bold, color = Sign.PanelInk),
-                )
+                BoardHeading("Coming up")
                 Text(
                     text = "Nothing scheduled",
                     style = TextStyle(color = Sign.PanelMuted),
@@ -168,10 +174,7 @@ internal fun NotableEventsSection(events: List<NotableEvent>, maxShown: Int, sca
     }
     val toShow = events.take(maxShown)
     BoardColumn {
-        Text(
-            text = "Coming up",
-            style = TextStyle(fontWeight = FontWeight.Bold, color = Sign.PanelInk),
-        )
+        BoardHeading("Coming up")
         for (event in toShow) {
             NotableEventChip(event, scale, modifier = GlanceModifier.fillMaxWidth().padding(top = 4.dp))
         }
@@ -197,42 +200,38 @@ internal fun SoloNotableEventTile(event: NotableEvent, scale: Float, modifier: G
     )
 }
 
-// Same rounded, tinted-background chip shape SocialTile/StatTile already
-// use for the full combo widget's shared-row content, so a notable event
-// reads as one consistent family of tile with the rest of the widget
-// rather than a plain unstyled text line sitting next to them.
+// A row on the board, with no card of its own: one in the board's colour showed only as
+// an indent.
 @Composable
 internal fun NotableEventChip(event: NotableEvent, scale: Float, modifier: GlanceModifier = GlanceModifier) {
     Row(
-        modifier = modifier
-            .cornerRadius(10.dp)
-            .background(Sign.Board)
-            .padding(6.dp),
+        modifier = modifier.padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = "📅", style = TextStyle(fontSize = (17f * scale).sp))
-        Spacer(modifier = GlanceModifier.width(4.dp))
         // The name has the whole width; when it is goes underneath.
         Column {
             Text(text = event.title, maxLines = 1, style = TextStyle(fontWeight = FontWeight.Bold,
-                fontSize = (NOTABLE_TITLE_SP * scale).sp, color = Sign.PanelInk))
+                fontSize = scaledSp(NOTABLE_TITLE_SP, scale).sp, color = Sign.PanelInk))
             Text(
                 text = listOfNotNull(notableEventDay(event), notableEventTime(event)).joinToString(" "),
                 maxLines = 1,
-                style = TextStyle(fontSize = (NOTABLE_WHEN_SP * scale).sp, color = Sign.Time),
+                style = TextStyle(fontSize = scaledSp(NOTABLE_WHEN_SP, scale).sp, color = Sign.PanelMuted),
             )
         }
     }
 }
 
 @Composable
-internal fun NextTaskRow(task: NextTask) {
-    // The same circle as RoundCheck, drawn by hand: a Glance CheckBox is always square. A done
-    // task drops off the list on the next refresh, so only the open circle is ever shown.
+internal fun NextTaskRow(task: NextTask, index: Int = 0) {
+    // The same circle as RoundCheck, drawn by hand: a Glance CheckBox is always square.
     Row(GlanceModifier.fillMaxWidth().height(TASK_ROW_HEIGHT_DP.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            GlanceModifier.width(48.dp).height(TASK_ROW_HEIGHT_DP.dp).clickable(
-                actionRunCallback<CompleteTaskAction>(actionParametersOf(CompleteTaskAction.TASK_ID_KEY to task.id)),
+            GlanceModifier.width(WIDGET_TOUCH_DP.dp).height(TASK_ROW_HEIGHT_DP.dp).clickable(
+                actionRunCallback<CompleteTaskAction>(actionParametersOf(
+                    CompleteTaskAction.TASK_ID_KEY to task.id,
+                    CompleteTaskAction.TITLE_KEY to task.title,
+                    CompleteTaskAction.INDEX_KEY to index,
+                )),
             ),
             contentAlignment = Alignment.Center,
         ) {
@@ -242,18 +241,52 @@ internal fun NextTaskRow(task: NextTask) {
     }
 }
 
-/** "Jane BBQ at Papa's @ 6:00 PM", or just the title if [event]'s start
- * couldn't be parsed (malformed/missing -- show the obligation anyway
- * rather than dropping it). */
-internal fun formatEventLine(event: TodayEvent): String {
-    val time = event.start?.let {
-        try {
-            LocalDateTime.parse(it).format(EVENT_TIME_FORMAT)
-        } catch (e: DateTimeParseException) {
-            null
+/** A just-ticked task. [undo] goes once it has been sent where it cannot be reopened from. */
+@Composable
+private fun DoneTaskRow(task: NextTask, undo: Boolean) {
+    Row(GlanceModifier.fillMaxWidth().height(TASK_ROW_HEIGHT_DP.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            GlanceModifier.width(WIDGET_TOUCH_DP.dp).height(TASK_ROW_HEIGHT_DP.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("✓", style = TextStyle(fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Sign.PanelMuted))
+        }
+        Text(
+            text = task.title, maxLines = 1, modifier = GlanceModifier.defaultWeight(),
+            style = TextStyle(color = Sign.PanelMuted, textDecoration = TextDecoration.LineThrough),
+        )
+        if (undo) {
+            Box(
+                GlanceModifier.width(UNDO_WIDTH_DP.dp).height(TASK_ROW_HEIGHT_DP.dp).clickable(
+                    actionRunCallback<UndoTaskAction>(actionParametersOf(CompleteTaskAction.TASK_ID_KEY to task.id)),
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("Undo", style = TextStyle(fontWeight = FontWeight.Bold, color = Sign.PanelInk))
+            }
         }
     }
-    return if (time != null) "${event.title} @ $time" else event.title
+}
+
+private const val UNDO_WIDTH_DP = 56
+
+/** "6:00 PM", or null if [event]'s start couldn't be parsed (malformed or missing: the
+ * obligation is shown anyway, without one). */
+internal fun eventTime(event: TodayEvent): String? = event.start?.let {
+    try {
+        LocalDateTime.parse(it).format(EVENT_TIME_FORMAT)
+    } catch (e: DateTimeParseException) {
+        null
+    }
+}
+
+internal const val HEADING_FONT_SP = 12f
+
+/** The muted heading of a list on the black board. */
+@Composable
+private fun BoardHeading(text: String) {
+    Text(text = text, maxLines = 1,
+        style = TextStyle(fontWeight = FontWeight.Bold, fontSize = HEADING_FONT_SP.sp, color = Sign.PanelMuted))
 }
 
 // Fixed sub-column widths for [NotableEventLine] -- see notableEventDay's
@@ -264,7 +297,7 @@ internal fun formatEventLine(event: TodayEvent): String {
 // font size without starving the title column.
 internal const val NOTABLE_EVENT_DAY_WIDTH_DP = 32
 
-internal const val NOTABLE_EVENT_TIME_WIDTH_DP = 70
+internal const val NOTABLE_EVENT_TIME_WIDTH_DP = 74
 
 /** The least a title is worth keeping beside the time, and beside the day. */
 private const val TITLE_BESIDE_TIME_DP = 100
@@ -281,9 +314,8 @@ internal const val NOTABLE_WHEN_SP = 13f
  * font-feature-settings/tabular-nums support to reach for directly), then
  * the title filling the rest of the row. Time-leading (day+time before
  * title) matches how real agenda/calendar widgets convey a scannable "when"
- * list -- not [formatEventLine]'s trailing "@ time" (that convention fits
- * TODAY_EVENTS, a same-day list where a bare time is enough; NOTABLE_EVENTS
- * spans this whole week, so it needs a day too). */
+ * list. TODAY_EVENTS leads with a bare time; NOTABLE_EVENTS spans this whole
+ * week, so it needs a day too. */
 @Composable
 internal fun NotableEventLine(
     event: NotableEvent, scale: Float, fontSp: Float, widthDp: Float, modifier: GlanceModifier = GlanceModifier,
@@ -292,8 +324,8 @@ internal fun NotableEventLine(
     val showDay = widthDp >= NOTABLE_EVENT_DAY_WIDTH_DP * scale + TITLE_BESIDE_DAY_DP
     val showTime = widthDp >=
         (NOTABLE_EVENT_DAY_WIDTH_DP + NOTABLE_EVENT_TIME_WIDTH_DP) * scale + TITLE_BESIDE_TIME_DP
-    val monospaceStyle = TextStyle(fontWeight = FontWeight.Bold, fontSize = (fontSp * scale).sp,
-        fontFamily = FontFamily.Monospace, color = Sign.Time)
+    val monospaceStyle = TextStyle(fontWeight = FontWeight.Bold, fontSize = scaledSp(fontSp, scale).sp,
+        fontFamily = FontFamily.Monospace, color = Sign.PanelMuted)
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         if (showDay) Text(text = notableEventDay(event), maxLines = 1, style = monospaceStyle,
             modifier = GlanceModifier.width((NOTABLE_EVENT_DAY_WIDTH_DP * scale).dp))
@@ -304,7 +336,7 @@ internal fun NotableEventLine(
         Text(
             text = event.title,
             maxLines = 1,
-            style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (fontSp * scale).sp,
+            style = TextStyle(fontWeight = FontWeight.Bold, fontSize = scaledSp(fontSp, scale).sp,
                 color = Sign.PanelInk),
         )
     }

@@ -21,12 +21,11 @@ class WidgetVisualsTest {
     }
 
     @Test
-    fun gaplessPreviews_haveNoRoundedTiles() {
-        // Rounded tiles that touch leave dark notches between them.
+    fun boardPreviews_areCharcoalPanelsWithGaps() {
         for (name in listOf("combo", "strip", "strip_tall")) {
             val xml = preview(name)
-            assertFalse(name, xml.contains("widget_preview_tile_bg"))
-            assertFalse(name, xml.contains("widget_preview_weather_bg"))
+            assertTrue(name, xml.contains("widget_preview_tile_bg"))
+            assertTrue(name, xml.contains("android:layout_margin=\"2dp\""))
         }
     }
 

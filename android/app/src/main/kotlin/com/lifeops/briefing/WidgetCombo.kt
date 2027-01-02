@@ -1,6 +1,7 @@
 package com.lifeops.briefing
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -14,7 +15,6 @@ import androidx.glance.layout.ColumnScope
 import androidx.glance.layout.Row
 import androidx.glance.layout.RowScope
 import androidx.glance.layout.Spacer
-import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
@@ -33,11 +33,17 @@ import com.lifeops.briefing.data.WidgetDisplayConfig
 import com.lifeops.briefing.data.WidgetSection
 import com.lifeops.briefing.ui.SoloStatPresentation
 
+/** Between two cells. */
+internal val COMBO_GAP = 4.dp
+
+/** The screen's edge round the cells. A one-row strip has less height to give, so it keeps less. */
+internal fun comboInset(placedHeight: Dp): Dp =
+    if (placedHeight < 90.dp) 4.dp else (WIDGET_OUTER_RADIUS_DP - WIDGET_INNER_RADIUS_DP).dp
+
 /** The "LifeOps Combo" and strip presets (see [WidgetDisplayConfig.comboGrid]):
- * one gapless card that picks how many cells to show from the placed size, since
- * separate widgets would leave launcher gaps between them. Only the outer edge is
- * rounded: inner tiles stay flat (cornerRadiusDp = 0.dp), or rounded corners
- * meeting would leave see-through holes. Cells keep [SoloStatCard]'s typography;
+ * one widget that picks how many cells to show from the placed size, since
+ * separate widgets would leave launcher gaps between them. Charcoal panels on the
+ * screen colour, as the full widget. Cells keep [SoloStatCard]'s typography;
  * a tight size shows fewer cells, not smaller text. */
 @Composable
 internal fun ComboGridContent(
@@ -52,24 +58,27 @@ internal fun ComboGridContent(
     val content = ComboContent(state, weather, scale, systemFontScale())
     val card = GlanceModifier
         .fillMaxSize()
-        .cornerRadius(COMBO_OUTER_RADIUS)
-        .background(ColorProvider(COMBO_BG))
+        .cornerRadius(WIDGET_OUTER_RADIUS_DP.dp)
+        .background(Sign.Screen)
+        .padding(comboInset(placedSize.height))
+    val inset = comboInset(placedSize.height)
+    val inside = DpSize(placedSize.width - inset * 2, placedSize.height - inset * 2)
     if (board.eventRow) {
-        val rowSize = DpSize(placedSize.width, placedSize.height - STRIP_EVENTS_ROW_HEIGHT - 1.dp)
+        val rowSize = DpSize(inside.width, inside.height - STRIP_EVENTS_ROW_HEIGHT - COMBO_GAP)
         Column(modifier = card) {
             if (board.row.isNotEmpty()) {
                 Row(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
                     ComboNodesAcross(board.row, content, rowSize)
                 }
-                ComboTileDividerHorizontal()
+                ComboGapDown()
             }
-            NextEventRow(state.notableEvents, state.nudges.firstOrNull(), scale,
+            NextEventRow(state.notableEvents, state.nudges.firstOrNull(), scale, inside.width,
                 if (board.row.isEmpty()) GlanceModifier.fillMaxSize()
                 else GlanceModifier.fillMaxWidth().height(STRIP_EVENTS_ROW_HEIGHT))
         }
     } else {
         Row(modifier = card) {
-            ComboNodesAcross(board.row, content, placedSize)
+            ComboNodesAcross(board.row, content, inside)
         }
     }
 }
@@ -82,18 +91,18 @@ private data class ComboContent(
 // Each takes the room the whole group has, and hands every cell its equal share of it.
 @Composable
 private fun RowScope.ComboNodesAcross(nodes: List<ComboNode>, content: ComboContent, size: DpSize) {
-    val each = DpSize((size.width - (nodes.size - 1).coerceAtLeast(0).dp) / nodes.size.coerceAtLeast(1), size.height)
+    val each = DpSize((size.width - COMBO_GAP * (nodes.size - 1).coerceAtLeast(0)) / nodes.size.coerceAtLeast(1), size.height)
     nodes.forEachIndexed { index, node ->
-        if (index > 0) ComboTileDivider()
+        if (index > 0) ComboGapAcross()
         ComboNodeView(node, content, each, GlanceModifier.fillMaxSize().defaultWeight())
     }
 }
 
 @Composable
 private fun ColumnScope.ComboNodesDown(nodes: List<ComboNode>, content: ComboContent, size: DpSize) {
-    val each = DpSize(size.width, (size.height - (nodes.size - 1).coerceAtLeast(0).dp) / nodes.size.coerceAtLeast(1))
+    val each = DpSize(size.width, (size.height - COMBO_GAP * (nodes.size - 1).coerceAtLeast(0)) / nodes.size.coerceAtLeast(1))
     nodes.forEachIndexed { index, node ->
-        if (index > 0) ComboTileDividerHorizontal()
+        if (index > 0) ComboGapDown()
         ComboNodeView(node, content, each, GlanceModifier.fillMaxWidth().defaultWeight())
     }
 }
@@ -142,8 +151,9 @@ internal fun ComboEventsTile(
     modifier: GlanceModifier = GlanceModifier,
 ) {
     // Only whole rows are drawn; the launcher would cut a partial one through the middle.
-    val header = maxOf((22 * scale).toInt(), lineDp(COMBO_EVENTS_HEADER_SP * scale, fontScale))
-    val row = 4 + lineDp(COMBO_TILE_VALUE_SP * scale, fontScale)
+    // The + makes the heading row a finger tall.
+    val header = maxOf(addButtonDp(scale), lineDp(scaledSp(COMBO_EVENTS_HEADER_SP, scale), fontScale))
+    val row = 4 + lineDp(scaledSp(COMBO_TILE_VALUE_SP, scale), fontScale)
     val room = ((size.height.value.toInt() - 16 - header) / row).coerceIn(0, COMBO_EVENTS_SHOWN + 1)
     // The last row says how many are left out, when there is a row to spare for it.
     val shown = when {
@@ -154,15 +164,13 @@ internal fun ComboEventsTile(
     val hidden = if (room > shown) events.size - shown else 0
     val spare = minOf(room, COMBO_EVENTS_SHOWN) - shown - if (hidden > 0) 1 else 0
     Column(
-        // Flat, not rounded -- see ComboGridContent's docstring: this tile
-        // is an internal cell of ONE outer rounded/opaque card, not its own
-        // floating card, so it must butt seamlessly against its neighbors.
         // Start-aligned, not centered -- a list of lines reads as a list
         // when their left edges line up (how every other list in this app,
         // and every real agenda widget, does it); centering multi-line text
         // is the one thing that made this look like an odd one out
         // (confirmed 2026-07-15).
         modifier = modifier
+            .cornerRadius(WIDGET_INNER_RADIUS_DP.dp)
             .background(ColorProvider(MONEY_SOLO_BG))
             .padding(8.dp),
         horizontalAlignment = Alignment.Start,
@@ -179,10 +187,10 @@ internal fun ComboEventsTile(
                 text = if (events.isEmpty() && nudges.isNotEmpty()) "Nudges" else "Coming up",
                 maxLines = 1,
                 modifier = GlanceModifier.defaultWeight(),
-                style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (COMBO_EVENTS_HEADER_SP * scale).sp,
+                style = TextStyle(fontWeight = FontWeight.Bold, fontSize = maxOf(COMBO_EVENTS_HEADER_SP * scale, WIDGET_MIN_TEXT_SP).sp,
                     color = Sign.PanelInk),
             )
-            AddButton(Sign.PanelInk, scale, size = 22)
+            AddButton(Sign.PanelInk, scale)
         }
         // Always renders the card (background/padding above), even when
         // empty -- a genuinely empty upcoming-events list is a normal,
@@ -224,12 +232,15 @@ internal fun NudgeLine(text: String, scale: Float) {
 }
 
 // The second row is one line; the cells above (the gym ring) keep the rest.
-internal val STRIP_EVENTS_ROW_HEIGHT = 40.dp
+internal val STRIP_EVENTS_ROW_HEIGHT = WIDGET_TOUCH_DP.dp
 
 @Composable
-internal fun NextEventRow(events: List<NotableEvent>, nudge: String?, scale: Float, modifier: GlanceModifier) {
+internal fun NextEventRow(
+    events: List<NotableEvent>, nudge: String?, scale: Float, width: Dp, modifier: GlanceModifier,
+) {
     Row(
         modifier = modifier
+            .cornerRadius(WIDGET_INNER_RADIUS_DP.dp)
             .background(ColorProvider(MONEY_SOLO_BG))
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -245,7 +256,7 @@ internal fun NextEventRow(events: List<NotableEvent>, nudge: String?, scale: Flo
             )
         } else {
             // The strip's padding and its add button take the rest.
-            NotableEventLine(next, scale, COMBO_TILE_VALUE_SP, LocalSize.current.width.value - 16 - addButtonDp(scale))
+            NotableEventLine(next, scale, COMBO_TILE_VALUE_SP, width.value - 16 - addButtonDp(scale))
         }
         Spacer(modifier = GlanceModifier.defaultWeight())
         AddButton(Sign.PanelInk, scale)
@@ -258,41 +269,43 @@ internal fun ComboRenderCell(
     scale: Float, fontScale: Float, size: DpSize, modifier: GlanceModifier,
 ) {
     val height = size.height.value
-    // The full ring has a word over it; without room for both it is the small ring.
-    val smallRing = cell.compact || height < lineDp(8f * scale, fontScale) + 56 * scale + 12
-    val shortWeather = height < 20 + lineDp(COMPACT_WEATHER_TEMP_SP * scale, fontScale) +
+    // The full ring has a heading over it and maybe a word under it; without room it is the small ring.
+    val gymWords = if (cell.gymRing != null || tileWord(LocalRuleLabels.current["gym"]) != null) 2 else 1
+    val smallRing = cell.compact ||
+        height < gymWords * lineDp(scaledSp(WIDGET_MIN_TEXT_SP, scale), fontScale) + 56 * scale + 12
+    val shortWeather = height < 2 * COMPACT_WEATHER_PADDING_DP +lineDp(COMPACT_WEATHER_TEMP_SP * scale, fontScale) +
         lineDp(COMPACT_WEATHER_HILO_SP * scale, fontScale)
     when (cell.section) {
         WidgetSection.GYM_RING -> when {
-            cell.stat != null -> ComboStatTile(cell.stat, scale, height,
+            cell.stat != null -> ComboStatTile(cell.stat, scale, size,
                 externalAppClick(modifier, OpenExternalAppAction.TARGET_GYM, cell.appPackage))
-            cell.gymRing != null -> GymProgressCard(cell.gymRing, scale, modifier, cornerRadiusDp = 0.dp,
+            cell.gymRing != null -> GymProgressCard(cell.gymRing, scale, modifier, cornerRadiusDp = WIDGET_INNER_RADIUS_DP.dp,
                 statusVerticalPaddingDp = 4.dp, appPackage = cell.appPackage, compact = smallRing)
             cell.gymCompleted != null && cell.gymTarget != null ->
                 GymFallbackProgressCard(cell.gymCompleted, cell.gymTarget, scale, modifier,
-                cornerRadiusDp = 0.dp, statusVerticalPaddingDp = 4.dp, appPackage = cell.appPackage,
+                cornerRadiusDp = WIDGET_INNER_RADIUS_DP.dp, statusVerticalPaddingDp = 4.dp, appPackage = cell.appPackage,
                     compact = smallRing)
         }
         WidgetSection.WEATHER -> temperatureF?.let {
-            WeatherCard(it, highF, lowF, condition, scale, modifier = modifier, cornerRadiusDp = 0.dp,
+            WeatherCard(it, highF, lowF, condition, scale, modifier = modifier,
                 appPackage = cell.appPackage, compact = cell.compact, oneLine = shortWeather)
         }
         WidgetSection.NOTABLE_EVENTS -> ComboEventsTile(state.notableEvents, state.nudges, scale, size,
             fontScale, modifier = modifier)
         else -> cell.stat?.let { stat ->
             val target = if (cell.section == WidgetSection.MONEY_TILE) OpenExternalAppAction.TARGET_MONEY else null
-            ComboStatTile(stat, scale, height,
+            ComboStatTile(stat, scale, size,
                 if (target != null) externalAppClick(modifier, target, cell.appPackage) else modifier)
         }
     }
 }
 
-// No sizing overrides -- SoloStatCard's own defaults (8f/22f/9f/5.dp),
+// No sizing overrides -- SoloStatCard's own defaults,
 // literally identical typography to every solo widget's own tile, now that
 // a combo stat tile gets a genuine ~1 or ~2-column-wide share of the left
 // half instead of a forced 3rd-of-a-row (see ComboGridContent's docstring).
 @Composable
-internal fun ComboStatTile(stat: SoloStatPresentation, scale: Float, heightDp: Float, modifier: GlanceModifier) {
+internal fun ComboStatTile(stat: SoloStatPresentation, scale: Float, size: DpSize, modifier: GlanceModifier) {
     SoloStatCard(
         label = stat.label,
         value = stat.value,
@@ -301,27 +314,18 @@ internal fun ComboStatTile(stat: SoloStatPresentation, scale: Float, heightDp: F
         scale = scale,
         modifier = modifier,
         secondary = stat.secondary,
-        cornerRadiusDp = 0.dp,
-        heightDp = heightDp,
+        cornerRadiusDp = WIDGET_INNER_RADIUS_DP.dp,
+        heightDp = size.height.value,
+        widthDp = size.width.value,
     )
 }
 
 @Composable
-internal fun ComboTileDividerHorizontal() {
-    Spacer(
-        modifier = GlanceModifier
-            .fillMaxWidth()
-            .height(1.dp)
-            .background(ColorProvider(COMBO_DIVIDER_COLOR)),
-    )
+private fun ComboGapDown() {
+    Spacer(GlanceModifier.height(COMBO_GAP))
 }
 
 @Composable
-internal fun ComboTileDivider() {
-    Spacer(
-        modifier = GlanceModifier
-            .fillMaxHeight()
-            .width(1.dp)
-            .background(ColorProvider(COMBO_DIVIDER_COLOR)),
-    )
+private fun ComboGapAcross() {
+    Spacer(GlanceModifier.width(COMBO_GAP))
 }

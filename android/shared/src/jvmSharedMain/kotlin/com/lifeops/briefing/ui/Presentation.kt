@@ -122,7 +122,7 @@ val EVENT_TIME_FORMAT = DateTimeFormatter.ofPattern("h:mm a")
 fun notableEventDay(event: NotableEvent): String = event.weekday.take(3)
 
 /** "6:00 PM", or null if [event]'s start is missing/unparseable -- same
- * "show it anyway rather than drop it" reasoning as formatEventLine. */
+ * "show it anyway rather than drop it" reasoning as the widget's eventTime. */
 fun notableEventTime(event: NotableEvent): String? = event.start?.let {
     try {
         LocalDateTime.parse(it).format(EVENT_TIME_FORMAT)
