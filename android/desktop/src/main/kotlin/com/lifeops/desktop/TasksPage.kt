@@ -163,6 +163,14 @@ interface TaskCommands {
     fun stopTimer(id: String, part: String?, minutes: Long?)
     fun fixLast(id: String, minutes: Long)
     fun change(id: String, edit: (SyncTask) -> SyncTask)
+    /** A change to where subtasks are, worked out from every task as it is saved. */
+    /** A new task titled [title] as the last subtask of [parentId]. */
+    fun addSubtask(parentId: String, title: String) {
+        throw UnsupportedOperationException("This window cannot add subtasks")
+    }
+    fun editTree(edit: (List<SyncTask>) -> List<SyncTask>) {
+        throw UnsupportedOperationException("This window cannot move subtasks")
+    }
     /** [change], then mark it done. */
     fun finish(id: String, edit: (SyncTask) -> SyncTask) { change(id, edit); setCompleted(id, true) }
     fun finishItem(id: String, item: String)

@@ -1,5 +1,6 @@
 package com.lifeops.briefing.availability
 
+import com.lifeops.briefing.tasks.taskTree
 import com.lifeops.briefing.scheduling.HourSet
 import com.lifeops.briefing.scheduling.HourSets
 import com.lifeops.briefing.scheduling.namesSets
@@ -32,7 +33,9 @@ fun SyncTask.isAvailable(now: Long, waiting: Map<String, List<String>>): Boolean
 fun requireCanFinish(task: SyncTask, now: Long, all: Collection<SyncTask>) {
     if (task.completed) return
     if (isAvailable(task.earliestStartEpochMillis, now)) {
-        val before = waitingOn(all)[task.id] ?: return
+        // Finishing a parent finishes what is below it, so only the rest holds it back.
+        val below = taskTree(all).descendants(task.id).toSet()
+        val before = waitingOn(all)[task.id]?.filter { it !in below }?.takeIf { it.isNotEmpty() } ?: return
         val titles = all.associate { it.id to it.title }
         throw NotAvailableException(waitingWords(before, titles::get))
     }

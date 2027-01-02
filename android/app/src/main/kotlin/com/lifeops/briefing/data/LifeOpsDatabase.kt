@@ -1,5 +1,8 @@
 package com.lifeops.briefing.data
 
+import com.lifeops.briefing.sync.SyncTask
+import com.lifeops.briefing.tasks.adopted
+import com.lifeops.briefing.tasks.settled
 import com.lifeops.briefing.tags.decodeTags
 import com.lifeops.briefing.tags.encodeTags
 import com.lifeops.briefing.tags.tagsFromNames
@@ -73,7 +76,7 @@ import com.lifeops.briefing.scheduling.weekChange
         BlockedDayEntity::class, ChoreCycleStateEntity::class, OwnedTaskEntity::class,
         HourSettingEntity::class,
     ],
-    version = 19,
+    version = 20,
     exportSchema = false,
 )
 @TypeConverters(TagConverter::class)
@@ -325,6 +328,43 @@ abstract class LifeOpsDatabase : RoomDatabase() {
             }
         }
 
+        /** v19 -> v20: a subtask names its parent; parts kept the older way become subtasks. */
+        val MIGRATION_19_20: Migration = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `parentId` TEXT")
+                val rows = db.query(
+                    "SELECT `id`, `dependenciesJson`, `partOrderJson`, `createdAtEpochMillis`, `completed`, " +
+                        "`completedAtEpochMillis` FROM `owned_tasks`"
+                ).use { cursor ->
+                    buildList {
+                        while (cursor.moveToNext()) {
+                            add(
+                                SyncTask(
+                                    id = cursor.getString(0), title = "row", estimatedDurationMillis = 1,
+                                    earliestStartEpochMillis = 0, dependenciesJson = cursor.getString(1),
+                                    partOrderJson = cursor.getString(2),
+                                    createdAtEpochMillis = if (cursor.isNull(3)) null else cursor.getLong(3),
+                                    completed = cursor.getInt(4) != 0,
+                                    completedAtEpochMillis = if (cursor.isNull(5)) null else cursor.getLong(5),
+                                ),
+                            )
+                        }
+                    }
+                }
+                val before = rows.associateBy { it.id }
+                settled(adopted(rows)).filter { it != before[it.id] }.forEach { task ->
+                    db.execSQL(
+                        "UPDATE `owned_tasks` SET `parentId` = ?, `dependenciesJson` = ?, `partOrderJson` = ?, " +
+                            "`completed` = ?, `completedAtEpochMillis` = ? WHERE `id` = ?",
+                        arrayOf<Any?>(
+                            task.parentId, task.dependenciesJson, task.partOrderJson, if (task.completed) 1 else 0,
+                            task.completedAtEpochMillis, task.id,
+                        ),
+                    )
+                }
+            }
+        }
+
         /** v18 -> v19: the days a repeating task was done, and a routine's settings. */
         val MIGRATION_18_19: Migration = object : Migration(18, 19) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -338,7 +378,8 @@ abstract class LifeOpsDatabase : RoomDatabase() {
             MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
             MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14,
             MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17,
-            MIGRATION_17_18, MIGRATION_18_19)
+            MIGRATION_17_18, MIGRATION_18_19,
+            MIGRATION_19_20)
 
         @Volatile
         private var instance: LifeOpsDatabase? = null

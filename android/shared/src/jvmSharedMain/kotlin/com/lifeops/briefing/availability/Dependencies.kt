@@ -1,7 +1,7 @@
 package com.lifeops.briefing.availability
 
 import com.lifeops.briefing.sync.SyncTask
-import com.lifeops.briefing.tasks.partIds
+import com.lifeops.briefing.tasks.taskTree
 import org.json.JSONArray
 import org.json.JSONException
 
@@ -36,21 +36,20 @@ internal fun reaches(from: String, to: String, links: Map<String, List<String>>)
 private fun joined(waits: Map<String, List<String>>, parts: Map<String, List<String>>) =
     (waits.keys + parts.keys).associateWith { waits[it].orEmpty() + parts[it].orEmpty() }
 
-/** For each waiting task, the open tasks it waits for. Others have no entry. */
-fun <T> waitingOn(
-    tasks: Collection<T>, idOf: (T) -> String, isDone: (T) -> Boolean, dependenciesOf: (T) -> String,
-    partsOf: (T) -> List<String> = { emptyList() },
-): Map<String, List<String>> {
-    val open = tasks.filterNot(isDone)
-    val ids = open.mapTo(mutableSetOf(), idOf)
-    val links = open.associate { task -> idOf(task) to dependencyIds(dependenciesOf(task)).filter { it in ids } }
-    val all = joined(links, open.associate { task -> idOf(task) to partsOf(task).filter { it in ids && it != idOf(task) } })
-    return links.mapValues { (id, before) -> before.filterNot { reaches(it, id, all) } }
-        .filterValues { it.isNotEmpty() }
+/** For each waiting task, the open tasks it waits for, its subtasks among them. Others have
+ * no entry. Of a loop through subtasks and waits-for, the waits-for links are the ones ignored. */
+fun waitingOn(tasks: Collection<SyncTask>): Map<String, List<String>> {
+    val tree = taskTree(tasks)
+    val open = tasks.filterNot { it.completed }
+    val ids = open.mapTo(mutableSetOf()) { it.id }
+    val below = open.associate { task -> task.id to tree.children(task.id).filter { it in ids } }
+    val links = open.associate { task -> task.id to dependencyIds(task.dependenciesJson).filter { it in ids } }
+    val all = joined(links, below)
+    return open.associate { task ->
+        task.id to (below.getValue(task.id) +
+            links.getValue(task.id).filterNot { reaches(it, task.id, all) }).distinct()
+    }.filterValues { it.isNotEmpty() }
 }
-
-fun waitingOn(tasks: Collection<SyncTask>): Map<String, List<String>> =
-    waitingOn(tasks, { it.id }, { it.completed }, { it.dependenciesJson }, { it.partIds })
 
 fun waitingWords(ids: List<String>, title: (String) -> String?): String =
     "Waiting for " + ids.joinToString(", ") { title(it) ?: it }
@@ -77,7 +76,9 @@ fun checkedDependencies(
 fun dependencyLinks(tasks: Collection<SyncTask>): Map<String, List<String>> =
     tasks.associate { it.id to dependencyIds(it.dependenciesJson) }
 
-fun partLinks(tasks: Collection<SyncTask>) = tasks.associate { it.id to it.partIds }
+/** Every task's subtask ids. */
+fun partLinks(tasks: Collection<SyncTask>): Map<String, List<String>> =
+    taskTree(tasks).let { tree -> tasks.associate { it.id to tree.children(it.id) } }
 
 fun SyncTask.withDependencies(wanted: List<String>, all: Collection<SyncTask>): SyncTask =
     copy(dependenciesJson = checkedDependencies(id, wanted, dependencyLinks(all), partLinks(all)))

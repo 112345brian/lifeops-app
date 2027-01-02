@@ -22,6 +22,9 @@ import com.lifeops.briefing.tasks.REMOVED_PART
 import com.lifeops.briefing.tasks.partOrder
 import com.lifeops.briefing.tasks.partOrderJson
 import com.lifeops.briefing.tasks.withPart
+import com.lifeops.briefing.tasks.settled
+import com.lifeops.briefing.tasks.newSubtask
+import com.lifeops.briefing.tasks.withSubtask
 import com.lifeops.briefing.toEntity
 import com.lifeops.briefing.toSync
 import com.lifeops.briefing.tasks.duplicated
@@ -79,10 +82,34 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
         requireNotNull(database.ownedTaskDao().getById(copy.id))
     }
 
-    /** Links a task just made to the one it is a part of; nothing if that one is gone. A new
+    /** Makes a task just made a subtask of [wholeId]; nothing if that one is gone. A new
      * task can make no loop, so no rule is asked. */
-    suspend fun addPart(wholeId: String, partId: String) {
-        if (exists(wholeId)) change(wholeId) { it.withPart(partId) }
+    suspend fun addPart(wholeId: String, partId: String) = database.withTransaction {
+        if (!exists(wholeId) || !exists(partId)) return@withTransaction
+        change(partId) { it.copy(parentId = wholeId, freshEachRepeat = true) }
+        change(wholeId) { it.withPart(partId) }
+        // A done parent with an open subtask is open.
+        val held = database.ownedTaskDao().getAll().map { it.toSync() }
+        write(held, settled(held))
+    }
+
+    /** A new task titled [title] as the last subtask of [parentId]; nothing if that one is gone. */
+    suspend fun addSubtask(parentId: String, title: String) {
+        val estimate = database.hourSets().defaultEstimate
+        val now = System.currentTimeMillis()
+        changeTree { tasks ->
+            val parent = tasks.find { it.id == parentId } ?: return@changeTree tasks
+            val child = newSubtask(parent, "local:${UUID.randomUUID()}", title, estimate, now)
+            withSubtask(tasks, parentId, child)
+        }
+    }
+
+    /** What an edit of the subtask tree does, as [edit] makes it of every task. */
+    suspend fun changeTree(edit: (List<SyncTask>) -> List<SyncTask>) = database.withTransaction {
+        val before = database.ownedTaskDao().getAll().map { it.toSync() }
+        val after = stamped(before, settled(edit(before)), System.currentTimeMillis())
+        write(before, after)
+        applyLearned()
     }
 
     suspend fun exists(id: String): Boolean = database.ownedTaskDao().getById(id) != null

@@ -64,6 +64,7 @@ data class OwnedTaskEntity(
     val syncCalendar: String? = null,
     /** These are as on [com.lifeops.briefing.sync.SyncTask], field for field. */
     @ColumnInfo(defaultValue = "'{}'") val partOrderJson: String = "{}",
+    val parentId: String? = null,
     @ColumnInfo(defaultValue = "0") val partsInOrder: Boolean = false,
     @ColumnInfo(defaultValue = "0") val noOwnWork: Boolean = false,
     val waitingOn: String? = null,

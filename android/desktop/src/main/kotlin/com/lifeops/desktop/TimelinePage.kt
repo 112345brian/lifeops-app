@@ -217,9 +217,9 @@ internal fun TimelinePage(
     val todayAt = ChronoUnit.DAYS.between(from, today).toInt()
     // Columns that begin a month.
     val months = (0 until days).filter { from.plusDays(it.toLong()).dayOfMonth == 1 }
-    val links = remember(rows) {
+    val links = remember(rows, tasks) {
         val at = rows.withIndex().associate { it.value.task.id to it.index }
-        rows.flatMapIndexed { i, row -> beforeIds(row.task).mapNotNull { before -> at[before]?.let { it to i } } }
+        rows.flatMapIndexed { i, row -> beforeIds(row.task, tasks).mapNotNull { before -> at[before]?.let { it to i } } }
     }
     val lineColor = MaterialTheme.colorScheme.tertiary
     val todayColor = MaterialTheme.colorScheme.onBackground

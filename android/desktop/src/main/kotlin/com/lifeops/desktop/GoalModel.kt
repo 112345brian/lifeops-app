@@ -1,11 +1,11 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.tasks.taskTree
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.calendar.pinned
 import com.lifeops.briefing.calendar.planDays
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.sync.SyncTask
-import com.lifeops.briefing.tasks.linkIds
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -25,14 +25,14 @@ internal fun dueAfterWaiting(tasks: List<SyncTask>): Map<String, String> {
         .sortedWith(compareBy<SyncTask> { it.deadlineEpochMillis }.thenBy { it.id })
         .forEach { waiting ->
             val seen = hashSetOf(waiting.id)
-            val next = ArrayDeque(waiting.linkIds)
+            val next = ArrayDeque(taskTree(tasks).links(waiting.id))
             while (next.isNotEmpty()) {
                 val before = open[next.removeFirst()] ?: continue
                 if (!seen.add(before.id)) continue
                 if (before.deadlineEpochMillis.let { it != null && it > waiting.deadlineEpochMillis!! }) {
                     found.putIfAbsent(before.id, waiting)
                 }
-                next.addAll(before.linkIds)
+                next.addAll(taskTree(tasks).links(before.id))
             }
         }
     return found.mapValues { it.value.id }
@@ -78,7 +78,8 @@ internal fun finishPath(
 ): List<String> {
     val open = tasks.filter { !it.completed }.associateBy { it.id }
     val goal = open[goalId] ?: return emptyList()
-    if (goal.linkIds.none { it in open }) return emptyList()
+    val tree = taskTree(tasks)
+    if (tree.links(goalId).none { it in open }) return emptyList()
     val today = now.atZone(zone).toLocalDate()
     val due = goal.deadlineEpochMillis?.let { ChronoUnit.DAYS.between(today, dueDay(it, zone)) } ?: 0L
     val through = today.plusDays((due + PLAN_PAST).coerceIn(PLAN_AT_LEAST, PLAN_AT_MOST))
@@ -94,7 +95,7 @@ internal fun finishPath(
     fun weight(id: String, above: Set<String>): Pair<Instant, Long> {
         found[id]?.let { return it }
         val task = open.getValue(id)
-        val under = task.linkIds.filter { it in open && it !in above && it != id }.map { weight(it, above + id) }
+        val under = tree.links(id).filter { it in open && it !in above && it != id }.map { weight(it, above + id) }
         val ends = listOfNotNull(end(task)) + under.map { it.first }
         val result = (ends.maxOrNull() ?: Instant.MIN) to
             task.remainingDurationMillis + (under.maxOfOrNull { it.second } ?: 0L)
@@ -104,7 +105,7 @@ internal fun finishPath(
     val path = linkedSetOf(goalId)
     var at = goal
     while (true) {
-        val next = at.linkIds.filter { it in open && it !in path }
+        val next = tree.links(at.id).filter { it in open && it !in path }
             .map { it to weight(it, path.toSet()) }
             .sortedWith(compareByDescending<Pair<String, Pair<Instant, Long>>> { it.second.first }
                 .thenByDescending { it.second.second }.thenBy { it.first })

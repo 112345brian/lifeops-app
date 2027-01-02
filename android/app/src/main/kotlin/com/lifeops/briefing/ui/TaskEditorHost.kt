@@ -160,10 +160,11 @@ private fun HostedTask(
 
     val parts = object : PartsActions {
         override fun change(id: String, edit: (SyncTask) -> SyncTask) = command { repository.change(id, edit) }
-        override fun add(wholeId: String, title: String) = command {
-            val made = repository.create(title, db.hourSets().defaultEstimate, System.currentTimeMillis(),
-                estimateGuessed = true)
-            repository.addPart(wholeId, made.id)
+        override fun add(parentId: String, title: String) = command { repository.addSubtask(parentId, title) }
+        override fun tree(edit: (List<SyncTask>) -> List<SyncTask>) = command { repository.changeTree(edit) }
+        override fun setDone(id: String, done: Boolean) {
+            val go = { command { TaskCompletion.set(context, db, id, done) } }
+            if (done) partsAsk.before(listOf(id), tasks.map { it.toSync() }, "Finish", go) else go()
         }
         override fun open(id: String) = onOpenTask(id)
     }
@@ -223,7 +224,8 @@ private fun HostedTask(
                     extras = { PhoneBreakdown(current.toSync(), repository) })
             } }, progress = live?.takeIf { !it.completed }?.let { current ->
                 @Composable { TaskProgress(current, tasks, now, actions(current)) }
-            }, waitsList = live?.let { current -> parts?.let { to -> @Composable { PartsSection(current.toSync(), tasks.map { it.toSync() }, to) } } },
+            }, waitsList = live?.let { current -> parts.let { to -> @Composable { PartsSection(current.toSync(), tasks.map { it.toSync() }, to) } } },
+            subtasks = live?.let { current -> @Composable { SubtaskCard(current.toSync(), tasks.map { it.toSync() }, parts) } },
             follows = follows.takeIf { round == 0 }, inTag = inTag, tasks = tasks, at = at.takeIf { round == 0 },
             deleteLater = if (task == null || onDelete == null) null else ({ onDelete(task) }),
             onEventAdded = {

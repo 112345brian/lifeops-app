@@ -100,8 +100,9 @@ class OpenPartsTest {
     @Test
     fun `the form says which task a plus name makes this part of`() = runComposeUiTest {
         val whole = SyncTask("w", "Move", 60_000, earliestStartEpochMillis = 0).withPart("p")
+        val tasks = listOf(whole, SyncTask("p", "Box", 60_000, earliestStartEpochMillis = 0))
         setContent {
-            MaterialTheme { TaskForm(null, emptyList(), HourSets(), emptyList(), {}, tasks = listOf(whole)) {} }
+            MaterialTheme { TaskForm(null, emptyList(), HourSets(), emptyList(), {}, tasks = tasks) {} }
         }
         onNode(hasSetTextAction() and hasContentDescription("Task name")).performTextInput("Pack +Move")
         onNode(hasText("Move waits for this")).assertExists()

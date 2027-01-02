@@ -30,6 +30,7 @@ import com.lifeops.briefing.sync.EventRequest
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.ui.PartsActions
 import com.lifeops.briefing.ui.PartsSection
+import com.lifeops.briefing.ui.SubtaskCard
 import com.lifeops.briefing.toPastTask
 import com.lifeops.briefing.ui.EventSink
 import com.lifeops.briefing.ui.FloatingPanel
@@ -123,14 +124,10 @@ private fun HostedTask(
         // Files dropped anywhere on a task's screen are attached to it.
         val drop = edited?.let { task -> breakdowns?.let { attachmentDrop(task.id, it) } } ?: Modifier
         val waitsList: (@Composable () -> Unit)? = edited?.let { task -> commands?.let { to -> @Composable {
-            PartsSection(task, tasks,
-                object : PartsActions {
-                    override fun change(id: String, edit: (SyncTask) -> SyncTask) { to.change(id, edit) }
-                    override fun add(wholeId: String, title: String) {
-                        to.add(title, null, "", 0, "", null, "", emptyList(), TaskExtras(partOf = wholeId))
-                    }
-                    override fun open(id: String) = onOpenTask(id)
-                })
+            PartsSection(task, tasks, partsActions(to, onOpenTask))
+        } } }
+        val subtasks: (@Composable () -> Unit)? = edited?.let { task -> commands?.let { to -> @Composable {
+            SubtaskCard(task, tasks, partsActions(to, onOpenTask))
         } } }
         val panel: (@Composable () -> Unit)? = edited?.let { task -> @Composable {
             TaskPanel(
@@ -156,7 +153,7 @@ private fun HostedTask(
                         ("Start timer" to { commands?.startTimer(task.id); Unit }).takeIf { timers[task.id] == null },
                     )
                 }.orEmpty()
-                TaskForm(edited, past, hours.sets, allTagNames(tasks), onClose = onClose, panel = panel, waitsList = waitsList,
+                TaskForm(edited, past, hours.sets, allTagNames(tasks), onClose = onClose, panel = panel, waitsList = waitsList, subtasks = subtasks,
                     progress = edited?.takeIf { !it.completed }?.let { task -> @Composable { TaskProgress(task, tasks, commands, now) } }, spark = spark,
                     pinned = edited?.let { task -> @Composable { PinButtons(task, tasks) } },
                     scheduled = scheduled, canBreakDown = breakdowns != null, follows = follows.takeIf { round == 0 }, inTag = inTag,
@@ -213,4 +210,14 @@ private fun HostedTask(
             dismissButton = { TextButton(onClick = { session = null }) { Text("Cancel") } },
         )
     }
+}
+
+/** What the form can do to waits and subtasks. */
+private fun partsActions(to: TaskCommands, onOpenTask: (String) -> Unit) = object : PartsActions {
+    override fun change(id: String, edit: (SyncTask) -> SyncTask) { to.change(id, edit) }
+    // One change, so the parent's figures and the new subtask are saved together.
+    override fun add(parentId: String, title: String) = to.addSubtask(parentId, title)
+    override fun tree(edit: (List<SyncTask>) -> List<SyncTask>) = to.editTree(edit)
+    override fun setDone(id: String, done: Boolean) = to.setCompleted(id, done)
+    override fun open(id: String) = onOpenTask(id)
 }

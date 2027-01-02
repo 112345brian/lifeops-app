@@ -21,6 +21,10 @@ import com.lifeops.briefing.withTotal
 import com.lifeops.briefing.scheduling.ESTIMATE_KEY
 import com.lifeops.briefing.tasks.cleanTitle
 import com.lifeops.briefing.tasks.completedWithRepeat
+import com.lifeops.briefing.tasks.taskTree
+import com.lifeops.briefing.tasks.settled
+import com.lifeops.briefing.tasks.withSubtask
+import com.lifeops.briefing.tasks.newSubtask
 import com.lifeops.briefing.tasks.parseDueAt
 import com.lifeops.briefing.defaultEstimateMillis
 import com.lifeops.briefing.MAX_LOG_MILLIS
@@ -256,13 +260,15 @@ class TaskStore(
             val past = tasks.map { it.toPastTask() }
             val sort = if (kind == null) suggestKind(name, past)?.kind else cleanKind(kind)
             // A new task can make no loop, so no rule is asked before linking it.
-            tasks.map { if (it.id == extras.partOf) it.withPart(id) else it } + task.copy(
+            val whole = extras.partOf?.takeIf { at -> tasks.any { it.id == at } }
+            tasks.map { if (it.id == whole) it.withPart(id) else it } + task.copy(
+                parentId = whole, freshEachRepeat = whole != null,
                 kind = sort,
                 estimatedDurationMillis = if (minutes == null) suggestDuration(name, sort, past).millis
                     else task.estimatedDurationMillis,
                 // The new task is in its whole's parts by then, so waiting for that would loop.
                 dependenciesJson = checkedDependencies(id, (waitsFor + extras.waitsFor.orEmpty()).distinct(), dependencyLinks(tasks),
-                    partLinks(tasks.map { if (it.id == extras.partOf) it.withPart(id) else it })),
+                    partLinks(tasks.map { if (it.id == whole) it.withPart(id) else it } + task.copy(parentId = whole))),
             )
         }
         return saved.tasks.first { it.id == id }
@@ -392,12 +398,26 @@ class TaskStore(
         return result!!
     }
 
-    fun delete(id: String) {
+    /** Deletes [id] and, unless [below] is false, every subtask under it. */
+    fun delete(id: String, below: Boolean = true) {
+        var gone = setOf(id)
         change { tasks ->
             require(tasks.any { it.id == id }) { "No such task" }
-            tasks.filter { it.id != id }
+            if (below) gone = gone + taskTree(tasks).descendants(id)
+            tasks.filter { it.id !in gone }
         }
-        locked { saveTimers(timersUnlocked() - id) }
+        locked { saveTimers(timersUnlocked() - gone) }
+    }
+
+    /** Several at once, in one change: a subtask may go with its parent and be named too. */
+    fun deleteAll(ids: List<String>) {
+        var gone = emptySet<String>()
+        change { tasks ->
+            val tree = taskTree(tasks)
+            gone = ids.flatMapTo(HashSet()) { tree.descendants(it) + it }
+            tasks.filter { it.id !in gone }
+        }
+        locked { saveTimers(timersUnlocked() - gone) }
     }
 
     fun logTime(id: String, minutes: Long): SyncTask = editOne(id) { it, _ ->
@@ -510,6 +530,20 @@ class TaskStore(
                 costOp(state.device, maxOf(now(), (known[key]?.at ?: 0) + 1), key, value)
             }
             if (ops.isNotEmpty()) state.merge(ops).save(stateFile)
+        }
+    }
+
+    /** A change across several tasks, such as a subtask moved or added. */
+    fun editTree(edit: (List<SyncTask>) -> List<SyncTask>) {
+        change { stamped(it, settled(edit(it)), now()) }
+    }
+
+    /** A new task titled [title] as the last subtask of [parentId]. */
+    fun addSubtask(parentId: String, title: String) {
+        val estimate = hourSets().defaultEstimate
+        editTree { tasks ->
+            val parent = tasks.find { it.id == parentId } ?: return@editTree tasks
+            withSubtask(tasks, parentId, newSubtask(parent, "local:${UUID.randomUUID()}", title, estimate, now()))
         }
     }
 

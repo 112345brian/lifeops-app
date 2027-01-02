@@ -40,13 +40,14 @@ class OwnedTaskRepositoryTest {
         assertTrue(db.taskCacheDao().getAll().isEmpty())
     }
 
-    @Test fun stepsBecomeTasksTheBiggerOneWaitsFor() = runBlocking {
+    @Test fun stepsBecomeSubtasksOfTheBiggerOne() = runBlocking {
         val a = repository.create("Essay", 180 * 60_000L, 0)
         val parent = repository.change(a.id) { asSteps(it, listOf(NewStep("Outline", 30)), byClaude = false) }
         val child = db.ownedTaskDao().getAll().single { it.id != a.id }
         assertEquals("Outline", child.title)
         assertNull(parent.shape)
-        assertEquals(listOf(child.id), dependencyIds(parent.dependenciesJson))
+        assertEquals(parent.id, child.parentId)
+        assertEquals(emptyList<String>(), dependencyIds(parent.dependenciesJson))
         assertEquals(150 * 60_000L, parent.estimatedDurationMillis)
     }
 

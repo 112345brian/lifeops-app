@@ -64,10 +64,10 @@ class PartTaskViewsTest {
     }
 
     @Test
-    fun `a part of two wholes is under each`() {
+    fun `a part claimed by two wholes is under one`() {
         val tasks = listOf(task("b").withPart("p"), task("a").withPart("p"), task("p"))
         assertEquals(
-            listOf("a" to listOf("p"), "b" to listOf("p"), "Not a part" to listOf("a", "b")),
+            listOf("a" to listOf("p"), "Not a part" to listOf("a", "b")),
             show(SavedView("v", "v", group = GroupBy.WHOLE, sort = SortBy.TITLE), tasks),
         )
     }

@@ -1,13 +1,12 @@
 package com.lifeops.desktop
 
-import com.lifeops.briefing.availability.dependencyIds
 import com.lifeops.briefing.data.reanchored
 import com.lifeops.briefing.data.withLead
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.scheduling.syncFits
 import com.lifeops.briefing.sync.SyncTask
-import com.lifeops.briefing.tasks.partIds
+import com.lifeops.briefing.tasks.taskTree
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -64,8 +63,7 @@ internal fun barWords(row: TimelineRow, today: LocalDate, zone: ZoneId): String 
 ).joinToString(", ")
 
 /** What [task] cannot finish before: what it waits for and its parts, each once. */
-internal fun beforeIds(task: SyncTask): List<String> =
-    (dependencyIds(task.dependenciesJson) + task.partIds).filter { it != task.id }.distinct()
+internal fun beforeIds(task: SyncTask, tasks: List<SyncTask>): List<String> = taskTree(tasks).links(task.id)
 
 private fun shifted(millis: Long, days: Long, zone: ZoneId): Long =
     Instant.ofEpochMilli(millis).atZone(zone).plusDays(days).toInstant().toEpochMilli()
@@ -98,7 +96,7 @@ internal fun dragged(task: SyncTask, drag: TimelineDrag, days: Long, zone: ZoneI
 /** The open tasks that wait for [id], directly or through others. */
 internal fun dependentsOf(id: String, tasks: List<SyncTask>): List<SyncTask> {
     val open = tasks.filter { !it.completed }
-    val waits = open.associate { it.id to beforeIds(it) }
+    val waits = open.associate { it.id to beforeIds(it, open) }
     val found = linkedSetOf(id)
     do {
         val more = waits.filter { (other, before) -> other !in found && before.any { it in found } }.keys

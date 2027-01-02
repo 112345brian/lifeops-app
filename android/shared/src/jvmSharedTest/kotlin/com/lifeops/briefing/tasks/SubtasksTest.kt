@@ -20,10 +20,12 @@ class SubtasksTest {
         deadlineEpochMillis = 99_000, tags = listOf("school"), dependenciesJson = """["local:books"]""")
     private val listed = asSteps(essay, listOf(NewStep("Outline", 30), NewStep("Draft", 60)), byClaude = false)
 
-    @Test fun `each step becomes a task the bigger one waits for`() {
+    @Test fun `each step becomes a subtask of the bigger one`() {
         val (parent, outline, draft) = splitSteps(listOf(listed))
         assertEquals(listOf("Outline", "Draft"), listOf(outline.title, draft.title))
-        assertEquals(listOf("local:books", outline.id, draft.id), dependencyIds(parent.dependenciesJson))
+        assertEquals(listOf("local:books"), dependencyIds(parent.dependenciesJson))
+        assertEquals(listOf(parent.id, parent.id), listOf(outline.parentId, draft.parentId))
+        assertEquals(listOf(outline.id, draft.id), taskTree(listOf(parent, outline, draft)).children(parent.id))
         assertEquals(listOf("local:books"), dependencyIds(outline.dependenciesJson))
         assertEquals(30 * 60_000L, outline.estimatedDurationMillis)
         assertEquals(essay.deadlineEpochMillis, draft.deadlineEpochMillis)
@@ -48,7 +50,7 @@ class SubtasksTest {
             if (it.title == "Draft") asSteps(it, listOf(NewStep("Intro")), byClaude = false) else it
         })
         val draft = nested.single { it.title == "Draft" }
-        assertTrue(nested.single { it.title == "Intro" }.id in dependencyIds(draft.dependenciesJson))
+        assertEquals(draft.id, nested.single { it.title == "Intro" }.parentId)
     }
 
     @Test fun `counts stay as they are`() {
@@ -64,7 +66,7 @@ class SubtasksTest {
         val ticked = split.map { if (it.id == weekly.id) it else it.copy(completed = true) }
         val done = completedWithRepeat(ticked, weekly.id, true, 1_000)
         val next = done.single { it.id == nextInstanceId(weekly.id) }
-        val fresh = done.filter { it.id in dependencyIds(next.dependenciesJson) }
+        val fresh = done.filter { it.parentId == next.id }
         assertEquals(listOf("Outline", "Draft"), fresh.map { it.title })
         assertTrue(fresh.none { it.completed || it.id in split.map(SyncTask::id) })
         // Reopening takes the untouched repeat back, subtasks and all.

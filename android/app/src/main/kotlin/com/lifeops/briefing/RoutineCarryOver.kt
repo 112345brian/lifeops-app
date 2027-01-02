@@ -249,6 +249,7 @@ internal object RoutineCarryOver {
                     dependenciesJson = other.dependenciesJson.replace(from, to),
                     partOrderJson = other.partOrderJson.replace(from, to),
                     placedAfter = if (other.placedAfter == open.id) made.id else other.placedAfter,
+                    parentId = if (other.parentId == open.id) made.id else other.parentId,
                 )
                 if (next != other) repository.save(next)
             }

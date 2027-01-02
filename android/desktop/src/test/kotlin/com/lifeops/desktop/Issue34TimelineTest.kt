@@ -52,7 +52,8 @@ class Issue34TimelineTest {
     @Test
     fun `a whole waits for its parts, once each`() {
         val whole = task("w", 8, 10, """["a"]""").copy(partOrderJson = """{"a":0,"b":1}""")
-        assertEquals(listOf("a", "b"), beforeIds(whole))
+        val all = listOf(tasks[0], tasks[1], whole)
+        assertEquals(listOf("a", "b"), beforeIds(whole, all))
         assertEquals(listOf("w"), dependentsOf("b", listOf(tasks[1], whole)).map { it.id })
     }
 

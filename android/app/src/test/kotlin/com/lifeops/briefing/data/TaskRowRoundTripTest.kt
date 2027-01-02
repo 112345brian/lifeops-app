@@ -27,7 +27,7 @@ class TaskRowRoundTripTest {
         claudeMillis = 1000, claudeWhy = "why", assessment = "{\"text\":\"read\"}", sheet = "sheet", tags = listOf("Home", "Work"), prioritySource = 2,
         hoursSpec = "mon 09:00-10:00", wholeBlock = true, dropIfMissed = true, notes = "n", location = "l",
         colour = "#123456", bufferBeforeMinutes = 5, bufferAfterMinutes = 6, placedAfter = "x", freshEachRepeat = true, partOrderJson = "{\"a\":0,\"b\":-1}", partsInOrder = true,
-        noOwnWork = true, waitingOn = "post", checkAgainEpochMillis = 7, createdAtEpochMillis = 8,
+        noOwnWork = true, parentId = "local:up", waitingOn = "post", checkAgainEpochMillis = 7, createdAtEpochMillis = 8,
         completedAtEpochMillis = 9, routineJson = "{\"id\":\"gym\"}", daysJson = "{\"2027-01-01\":\"done\"}", remindersJson = "[{\"at\":5}]", syncCalendar = "cal:ab:Work",
     )
 
@@ -45,14 +45,14 @@ class TaskRowRoundTripTest {
         val added = listOf(
             "partOrderJson", "partsInOrder", "noOwnWork", "waitingOn", "checkAgainEpochMillis",
             "createdAtEpochMillis", "completedAtEpochMillis", "remindersJson", "syncCalendar", "assessment",
-            "daysJson", "routineJson",
+            "daysJson", "routineJson", "parentId",
         )
         fun open() = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
             .allowMainThreadQueries().addMigrations(*LifeOpsDatabase.MIGRATIONS).build()
         val before = full.copy(
             partOrderJson = "{}", partsInOrder = false, noOwnWork = false, waitingOn = null,
             checkAgainEpochMillis = null, createdAtEpochMillis = null, completedAtEpochMillis = null,
-            remindersJson = "[]", syncCalendar = null, assessment = null, daysJson = "{}", routineJson = null,
+            remindersJson = "[]", syncCalendar = null, assessment = null, daysJson = "{}", routineJson = null, parentId = null,
         )
         context.deleteDatabase(name)
         open().apply { ownedTaskDao().insert(full) }.close()
@@ -90,6 +90,41 @@ class TaskRowRoundTripTest {
             assertEquals(full, db.ownedTaskDao().getById(full.id))
         } finally {
             db.close()
+        }
+    }
+
+    /** Steps and ordered parts of v19 become subtasks; a plain wait stays one. */
+    @Test
+    fun upgradingFromNineteenPutsSubtasksUnderTheirParent() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val name = "migration-19-20.db"
+        fun open() = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
+            .allowMainThreadQueries().addMigrations(*LifeOpsDatabase.MIGRATIONS).build()
+        fun task(id: String) = OwnedTaskEntity(
+            id = id, title = id, estimatedDurationMillis = 60_000, earliestStartEpochMillis = 0,
+        )
+        val step = "local:sub-w-1"
+        context.deleteDatabase(name)
+        open().apply {
+            listOf(
+                task("w").copy(partOrderJson = "{\"part\":0}", dependenciesJson = "[\"$step\",\"wait\"]"),
+                task("part"), task(step), task("wait"),
+            ).forEach { ownedTaskDao().insert(it) }
+        }.close()
+        SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.execSQL("ALTER TABLE owned_tasks DROP COLUMN parentId")
+            db.version = 19
+        }
+        val upgraded = open()
+        try {
+            val rows = upgraded.ownedTaskDao().getAll().associateBy { it.id }
+            assertEquals("w", rows.getValue("part").parentId)
+            assertEquals("w", rows.getValue(step).parentId)
+            assertEquals(null, rows.getValue("wait").parentId)
+            assertEquals("[\"wait\"]", rows.getValue("w").dependenciesJson)
+        } finally {
+            upgraded.close()
+            context.deleteDatabase(name)
         }
     }
 }

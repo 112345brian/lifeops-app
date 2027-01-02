@@ -140,6 +140,8 @@ internal fun TaskForm(
     pinned: (@Composable () -> Unit)? = null,
     /** An existing task's "Waits for" list, which saves at once; null leaves the form's own field. */
     waitsList: (@Composable () -> Unit)? = null,
+    /** A saved task's subtask card. */
+    subtasks: (@Composable () -> Unit)? = null,
     /** Asks Claude for the total; null where nothing can. */
     spark: (() -> Unit)? = null,
     /** Where the calendar has a task now, for turning auto-schedule off. */
@@ -516,6 +518,7 @@ internal fun TaskForm(
                 onBefore = { pickedBefore = it; details = details.copy(bufferBeforeMinutes = it) },
                 onAfter = { pickedAfter = it; details = details.copy(bufferAfterMinutes = it) })
             progress?.invoke()
+            subtasks?.invoke()
             waitsList?.let { list -> SettingCard(FormIcons.Waits) { list() } }
             if (shows(waitsSection)) SettingCard(FormIcons.Waits) { DependencyField(task?.id, tasks, waits) { waits = it } }
             }

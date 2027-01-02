@@ -1,11 +1,11 @@
 package com.lifeops.briefing.io
 
+import com.lifeops.briefing.tasks.TaskTree
 import com.lifeops.briefing.availability.dependencyIds
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.encode
 import com.lifeops.briefing.tasks.DefaultPartRules
 import com.lifeops.briefing.tasks.duplicated
-import com.lifeops.briefing.tasks.partIds
 import com.lifeops.briefing.tasks.partOrder
 import com.lifeops.briefing.tasks.partOrderJson
 import org.json.JSONArray
@@ -24,6 +24,7 @@ fun exportCsv(tasks: List<SyncTask>, zone: ZoneId = ZoneId.systemDefault()): Str
     fun time(at: Long?) =
         at?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDateTime().toString().take(16).replace('T', ' ') }.orEmpty()
     fun yes(value: Boolean) = if (value) "yes" else ""
+    val tree = TaskTree(tasks)
     val header = listOf(
         "id", "title", "notes", "start", "due", "completed", "minutes", "priority", "tags", "parts", "waits for",
         "only parts", "in order",
@@ -34,7 +35,7 @@ fun exportCsv(tasks: List<SyncTask>, zone: ZoneId = ZoneId.systemDefault()): Str
             time(task.deadlineEpochMillis), yes(task.completed),
             // A figure the app filled in is worked out again where it lands.
             if (task.estimateGuessed) "" else (task.estimatedDurationMillis / 60_000).toString(),
-            task.priority.toString(), task.tags.joinToString("; "), task.partIds.joinToString(";"),
+            task.priority.toString(), task.tags.joinToString("; "), tree.children(task.id).joinToString(";"),
             dependencyIds(task.dependenciesJson).joinToString(";"), yes(task.noOwnWork), yes(task.partsInOrder),
         )
     })
@@ -54,6 +55,7 @@ fun copyWithParts(root: String, tasks: List<SyncTask>, newId: () -> String, titl
                 partOrder(task.partOrderJson).filter { (id, order) -> order >= 0 && id in ids }
                     .mapKeys { ids.getValue(it.key) },
             ),
+            parentId = task.parentId?.let(ids::get),
             partsInOrder = task.partsInOrder,
             noOwnWork = task.noOwnWork,
             dependenciesJson = JSONArray(dependencyIds(task.dependenciesJson).map { ids[it] ?: it }).toString(),

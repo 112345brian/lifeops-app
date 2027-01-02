@@ -1,8 +1,7 @@
 package com.lifeops.briefing.ai
 
+import com.lifeops.briefing.tasks.taskTree
 import com.lifeops.briefing.sync.SyncTask
-import com.lifeops.briefing.tasks.partIds
-import com.lifeops.briefing.tasks.subtaskWholes
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -59,13 +58,12 @@ fun SyncTask.withAssessment(text: String, seen: Map<String, String> = ownAssessm
 /** [task] and what it is a part or a step of, nearest first; the last is the whole. */
 private fun upwards(task: SyncTask, tasks: List<SyncTask>): List<SyncTask> {
     val byId = tasks.associateBy { it.id }
-    val wholes = mutableMapOf<String, MutableList<String>>()
-    tasks.sortedBy { it.id }.forEach { t -> t.partIds.forEach { wholes.getOrPut(it) { mutableListOf() }.add(t.id) } }
+    val tree = taskTree(tasks)
     val found = linkedMapOf(task.id to task)
     val todo = ArrayDeque(listOf(task.id))
     while (todo.isNotEmpty()) {
         val id = todo.removeFirst()
-        (wholes[id].orEmpty() + subtaskWholes(id, tasks)).forEach { up ->
+        listOfNotNull(tree.parent(id)).forEach { up ->
             val whole = byId[up] ?: return@forEach
             if (found.putIfAbsent(up, whole) == null) todo.add(up)
         }

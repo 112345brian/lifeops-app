@@ -5,7 +5,6 @@ import com.lifeops.briefing.availability.reaches
 import com.lifeops.briefing.availability.waitingOn
 import com.lifeops.briefing.sync.SyncTask
 import org.json.JSONArray
-import java.util.concurrent.ConcurrentHashMap
 
 /* Rules for parts and waiting-on (issue #23). A task's parts are what it waits for; where the
  * links are stored is in PartLinks.kt.
@@ -42,15 +41,15 @@ sealed interface LinkResult {
 /**
  * Pure: every function takes all tasks and stores nothing. Ids that name no task are skipped.
  *
- * - No loop across parts and waits-for together is ever made. One that two devices made is
+ * - The parts of a task are its subtasks ([TaskTree]): a task has at most one parent.
+ * - No loop across subtasks and waits-for together is ever made. One that two devices made is
  *   ignored by every reading here, never thrown.
- * - A task may be part of several wholes, and is counted once.
  */
 interface PartRules {
     /** The direct parts of [id], first to last. */
     fun parts(id: String, tasks: List<SyncTask>): List<SyncTask>
 
-    /** The tasks [id] is directly a part of. */
+    /** The parent of [id]: one task or none. */
     fun wholes(id: String, tasks: List<SyncTask>): List<SyncTask>
 
     /** Parts, their parts and so on, each once, without [id] itself. */
@@ -94,8 +93,7 @@ object DefaultPartRules : PartRules {
         val links = links(tasks)
         val open = links.open
         val found = mutableListOf<Blocker>()
-        val ordered = task.partIds.toSet()
-        val named = open.parts(id).filter { it in ordered }
+        val named = open.parts(id)
         named.forEach { found += Blocker.OpenPart(it) }
         links.waiting[id]?.filter { it !in named }?.forEach { found += Blocker.WaitsFor(it) }
         val chain = open.selfAndAbove(id)
@@ -115,19 +113,31 @@ object DefaultPartRules : PartRules {
     override fun addPart(whole: String, part: String, tasks: List<SyncTask>, before: String?): LinkResult {
         val task = tasks.find { it.id == whole } ?: return LinkResult.Refused("No such task")
         if (part == whole) return LinkResult.Refused("A task can't be part of itself")
-        if (tasks.none { it.id == part }) return LinkResult.Refused("No such task")
-        val had = task.linkIds
+        val child = tasks.find { it.id == part } ?: return LinkResult.Refused("No such task")
+        val tree = taskTree(tasks)
+        if (part in tree.ancestors(whole)) return LinkResult.Refused("That would make a loop")
+        val had = tree.children(whole)
         if (before == part && part in had) return LinkResult.Done(emptyList())
         val wanted = (had - part).toMutableList()
         val at = wanted.indexOf(before).takeIf { it >= 0 } ?: wanted.size
         wanted.add(at, part)
         if (wanted == had) return LinkResult.Done(emptyList())
-        return checked(tasks, placed(task, wanted, at))
+        var parent = placed(task, wanted, at)
+        // One it waited for is a subtask now, which is link enough.
+        val waits = dependencyIds(parent.dependenciesJson)
+        if (part in waits) parent = parent.copy(dependenciesJson = JSONArray(waits - part).toString())
+        val before2 = tree.parent(part)?.takeIf { it != whole }?.let(tree.byId::get)
+        return checked(
+            tasks, listOfNotNull(parent, child.copy(parentId = whole), before2?.withoutPart(part)),
+        )
     }
 
     override fun removePart(whole: String, part: String, tasks: List<SyncTask>): LinkResult {
         val task = tasks.find { it.id == whole } ?: return LinkResult.Refused("No such task")
-        return LinkResult.Done(listOf(task.withoutPart(part)).filter { it != task })
+        val child = tasks.find { it.id == part }?.takeIf { it.parentId == whole }
+        return LinkResult.Done(
+            listOfNotNull(task.withoutPart(part).takeIf { it != task }, child?.copy(parentId = null)),
+        )
     }
 
     override fun setWaitsFor(id: String, waitsFor: List<String>, tasks: List<SyncTask>): LinkResult {
@@ -141,7 +151,7 @@ object DefaultPartRules : PartRules {
         // One already stored whose task is gone is dropped.
         val kept = waitsFor.distinct().filter { it != id && it in there }
         if (kept == had) return LinkResult.Done(emptyList())
-        return checked(tasks, task.copy(dependenciesJson = JSONArray(kept).toString()))
+        return checked(tasks, listOf(task.copy(dependenciesJson = JSONArray(kept).toString())))
     }
 
     override fun openParts(id: String, tasks: List<SyncTask>): List<SyncTask> = allParts(id, tasks).filter { !it.completed }
@@ -151,7 +161,7 @@ object DefaultPartRules : PartRules {
      * only waited for gets a number only if something must now follow it. */
     private fun placed(whole: SyncTask, wanted: List<String>, at: Int): SyncTask {
         val stored = partOrder(whole.partOrderJson)
-        val ordered = whole.partIds.toSet()
+        val ordered = whole.partIds.filter { it in wanted && it != wanted[at] }.toSet()
         fun renumbered(ids: List<String>) = ids.foldIndexed(whole) { i, task, part -> task.withPart(part, i * ORDER_GAP) }
         // Numbered ones come first, so all after an unnumbered one are unnumbered.
         if (wanted.take(at).any { it !in ordered }) return renumbered(wanted.take(at + 1))
@@ -163,9 +173,12 @@ object DefaultPartRules : PartRules {
     }
 
     /** [changed] saved, unless that puts a link into a loop that was in none. */
-    private fun checked(tasks: List<SyncTask>, changed: SyncTask): LinkResult {
-        val after = tasks.map { if (it.id == changed.id) changed else it }
-        return if ((Links(after).loops() - links(tasks).loops()).isEmpty()) LinkResult.Done(listOf(changed))
+    private fun checked(tasks: List<SyncTask>, changed: List<SyncTask>): LinkResult {
+        val by = changed.associateBy { it.id }
+        val after = tasks.map { by[it.id] ?: it }
+        return if ((Links(after).loops() - links(tasks).loops()).isEmpty()) {
+            LinkResult.Done(changed.filter { it !in tasks })
+        }
         else LinkResult.Refused("That would make a loop")
     }
 }
@@ -186,25 +199,18 @@ private class Links(private val tasks: List<SyncTask>) {
 
     val byId = snapshot.associateBy { it.id }
 
-    private val stored: Map<String, List<String>> = byId.mapValues { (_, task) -> task.linkIds.filter { it in byId } }
+    private val tree = TaskTree(byId.values)
+
+    private val stored: Map<String, List<String>> = byId.keys.associateWith { id -> tree.links(id).filter { it in byId } }
 
     /** The links between the open tasks. */
     val open: Links by lazy { Links(snapshot.filterNot { it.completed }) }
 
     val waiting: Map<String, List<String>> by lazy { waitingOn(snapshot.asList()) }
 
-    private val partLinks = ConcurrentHashMap<String, List<String>>()
+    fun parts(id: String): List<String> = tree.children(id)
 
-    /** Without those in a loop. */
-    fun parts(id: String): List<String> = partLinks.getOrPut(id) {
-        stored[id].orEmpty().filter { !reaches(it, id, stored) }
-    }
-
-    private val wholeLinks: Map<String, List<String>> by lazy {
-        byId.keys.flatMap { whole -> parts(whole).map { it to whole } }.groupBy({ it.first }, { it.second })
-    }
-
-    fun wholes(id: String): List<String> = wholeLinks[id].orEmpty()
+    fun wholes(id: String): List<String> = listOfNotNull(tree.parent(id))
 
     fun allParts(id: String): List<String> = walk(id, ::parts) - id
 
