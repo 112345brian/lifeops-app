@@ -14,6 +14,9 @@ import com.lifeops.briefing.scheduling.rankedTasks
 import com.lifeops.briefing.scheduling.taskRank
 import com.lifeops.briefing.scheduling.howShort
 import com.lifeops.briefing.scheduling.words
+import com.lifeops.briefing.scheduling.paceWords
+import com.lifeops.briefing.scheduling.realisticDay
+import com.lifeops.briefing.scheduling.taskPace
 import com.lifeops.briefing.sync.SyncTask
 import java.time.Duration
 import java.time.Instant
@@ -66,18 +69,15 @@ fun plannedToday(tasks: List<SyncTask>, busy: List<TimeSpan>, hours: WorkHours, 
     runCatching { StandingPlan.shared.today(tasks, busy, hours, now, zone).mapTo(HashSet()) { it.first } }
         .getOrDefault(HashSet())
 
-/** How much of one task a day realistically takes, however long the day's hours are. */
-private val ONE_TASK_A_DAY = Duration.ofHours(2)
-
 /**
  * Whether [task] realistically has to be started by now: the days left to its due day
  * are no more than the days its remaining work takes, and one to spare. A day takes
- * [ONE_TASK_A_DAY] of it, or the daily maximum where that is less.
+ * [realisticDay] of it.
  */
 fun mustStart(task: SyncTask, hours: WorkHours, now: Instant, zone: ZoneId): Boolean {
     val deadline = task.deadlineEpochMillis ?: return false
     if (task.completed || task.noOwnWork || task.remainingDurationMillis <= 0) return false
-    val day = hours.perDay.takeIf { it > Duration.ZERO && it < ONE_TASK_A_DAY } ?: ONE_TASK_A_DAY
+    val day = realisticDay(hours.perDay)
     val needed = (task.remainingDurationMillis + day.toMillis() - 1) / day.toMillis()
     // A deadline at midnight belongs to the day it ends.
     val due = Instant.ofEpochMilli(deadline - 1).atZone(zone).toLocalDate()
@@ -120,9 +120,10 @@ fun overviewEvents(events: List<TodayEvent>): List<TodayEvent> {
 
 private val EVENT_TIME = DateTimeFormatter.ofPattern("H:mm")
 
-/** A note for each of [tasks], by id. [verdicts] are the ones the task list shows. */
+/** A note for each of [tasks], by id. [verdicts] are the ones the task list shows.
+ * A long task behind its pace under [hours] is flagged, unless it is already short. */
 fun taskNotes(
-    tasks: List<SyncTask>, verdicts: Map<String, Fit>, today: LocalDate, zone: ZoneId = ZoneId.systemDefault(),
+    tasks: List<SyncTask>, verdicts: Map<String, Fit>, today: LocalDate, zone: ZoneId, hours: WorkHours,
 ): Map<String, TaskNote> = tasks.filterNot { it.completed }.mapNotNull { task ->
     val due = task.deadlineEpochMillis?.let {
         // A deadline at midnight belongs to the day it ends.
@@ -134,6 +135,7 @@ fun taskNotes(
     val text = listOfNotNull(due, left).joinToString(" \u00b7 ")
     val short = verdicts[task.id]?.takeIf { it.short }
     val flag = short?.let { if (it.overdue) "Overdue" else it.howShort() }
+        ?: taskPace(task, hours, today, zone)?.takeIf { it.behind > Duration.ZERO }?.let { paceWords(it, today) }
     if (text.isEmpty()) null else task.id to TaskNote(text, short != null, flag)
 }.toMap()
 

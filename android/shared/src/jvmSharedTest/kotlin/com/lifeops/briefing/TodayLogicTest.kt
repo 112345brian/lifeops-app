@@ -189,7 +189,7 @@ class TodayLogicTest {
     fun rowsSayWhenAndHowMuchAndAreRedWhenShort() {
         val essay = task("essay", 9, "2026-12-29T00:00:00")
         val laundry = task("laundry", 1, null)
-        val notes = taskNotes(listOf(essay, laundry), fits(essay, laundry), now.toLocalDate(), zone)
+        val notes = taskNotes(listOf(essay, laundry), fits(essay, laundry), now.toLocalDate(), zone, WorkHours(Duration.ofHours(3)))
         // Midnight ends the 28th.
         val short = fits(essay, laundry).getValue("essay").howShort()
         assertEquals(TaskNote("Due tomorrow \u00b7 9 h", true, short), notes["essay"])

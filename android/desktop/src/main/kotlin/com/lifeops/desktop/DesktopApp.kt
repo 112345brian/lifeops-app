@@ -688,7 +688,7 @@ private fun TodayPage(
             },
             loading = verdicts == null,
             oldOverdue = ranked.oldOverdue,
-            notes = taskNotes(shared, verdicts.orEmpty(), now.toLocalDate(), zone),
+            notes = taskNotes(shared, verdicts.orEmpty(), now.toLocalDate(), zone, hours),
             completingTaskId = completingTaskId,
             onComplete = complete?.let { ::tick },
             wide = true,

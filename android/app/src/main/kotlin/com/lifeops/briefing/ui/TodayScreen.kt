@@ -457,7 +457,7 @@ fun TodayScreen(
                     pressing = pressingForOverview(synced, verdicts.orEmpty(), planned, hours, now, zone),
                     loading = loading || verdicts == null,
                     oldOverdue = ranked.oldOverdue,
-                    notes = taskNotes(synced, verdicts.orEmpty(), LocalDate.now(), zone),
+                    notes = taskNotes(synced, verdicts.orEmpty(), LocalDate.now(), zone, hours),
                     notice = "".takeIf { linked && !data.computed && !loading },
                     onComplete = { taskId -> open.firstOrNull { it.first == taskId }?.let { complete(taskId, it.second) } },
                     onOpenTask = ::openTask,

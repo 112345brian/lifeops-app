@@ -1,6 +1,12 @@
 package com.lifeops.briefing.calendar
 
 import com.lifeops.briefing.scheduling.MISSED_FOR
+import com.lifeops.briefing.scheduling.PRIORITY_ASAP
+import com.lifeops.briefing.scheduling.dayShare
+import com.lifeops.briefing.scheduling.dueDay
+import com.lifeops.briefing.scheduling.isPaced
+import com.lifeops.briefing.scheduling.paceStart
+import com.lifeops.briefing.scheduling.paceTarget
 import com.lifeops.briefing.scheduling.PartsPlan
 import com.lifeops.briefing.data.nextInstance
 import com.lifeops.briefing.scheduling.TimeSpan
@@ -138,7 +144,57 @@ fun planDays(
     kept: List<Pair<String, TimeSpan>> = emptyList(),
     /** [ignoredIds] of these same arguments, where already worked out. */
     ignored: Set<String> = ignoredIds(tasks, busy, hours, now, zone, kept),
-): PlannedDays = layOut(tasks, PartsPlan(tasks), ignored, busy, hours, now, through, zone, previewUntil, kept)
+): PlannedDays {
+    val parts = PartsPlan(tasks)
+    val paced = pacedTargets(tasks, parts, ignored, busy, hours, now, zone, kept)
+    return layOut(tasks, parts, ignored, busy, hours, now, through, zone, previewUntil, kept, paced)
+}
+
+/**
+ * For each long task to be spread out (see [isPaced]), the day to be done by; on
+ * each day up to it the planner books that day's [dayShare] and no more. One that
+ * this would make late, or that is late anyway, is not held back, and where it
+ * would make another task late none is. The same whatever span is planned.
+ */
+private fun pacedTargets(
+    tasks: List<SyncTask>, parts: PartsPlan, ignored: Set<String>, busy: List<TimeSpan>, hours: WorkHours,
+    now: Instant, zone: ZoneId, kept: List<Pair<String, TimeSpan>>,
+): Map<String, LocalDate> {
+    val today = now.atZone(zone).toLocalDate()
+    val last = today.plusDays(MAX_DAYS)
+    val targets = mutableMapOf<String, LocalDate>()
+    var through = today
+    for (task in tasks) {
+        // As soon as possible is not spread out.
+        if (task.id in ignored || task.priority >= PRIORITY_ASAP || task.wholeBlock || !isPaced(task, hours.perDay)) continue
+        val due = dueDay(parts.deadline(task) ?: continue, zone)
+        if (due > last) continue
+        val target = paceTarget(paceStart(task, zone) ?: continue, due, hours.sets.bufferDays)
+        if (target <= today) continue
+        targets[task.id] = target
+        through = maxOf(through, due)
+    }
+    if (targets.isEmpty()) return targets
+    val horizon = through.plusDays(1).atStartOfDay(zone).toInstant()
+    fun late(paced: Map<String, LocalDate>): Set<String> {
+        val plan = layOut(tasks, parts, ignored, busy, hours, now, through, zone, horizon, kept, paced)
+        return plan.planned.filter { task ->
+            val due = parts.deadline(task)?.let(Instant::ofEpochMilli) ?: return@filter false
+            due < horizon && ((plan.left[task.id] ?: Duration.ZERO) > Duration.ZERO || plan.finished[task.id]?.let { it > due } == true)
+        }.mapTo(mutableSetOf()) { it.id }
+    }
+    val anyway = late(emptyMap())
+    targets.keys.removeAll(anyway)
+    while (targets.isNotEmpty()) {
+        val made = late(targets) - anyway
+        if (made.isEmpty()) break
+        if (!targets.keys.removeAll(made)) targets.clear()
+    }
+    return targets
+}
+
+/** Stands for the rest of a paced task, so that what waits for it does not start today. */
+private const val REST_OF_PACED = "\u0000paced"
 
 /**
  * The auto-ignored tasks: those with it on that are past due, or that the plan
@@ -176,6 +232,8 @@ fun ignoredIds(
 private fun layOut(
     tasks: List<SyncTask>, parts: PartsPlan, ignored: Set<String>, busy: List<TimeSpan>, hours: WorkHours, now: Instant,
     through: LocalDate, zone: ZoneId, previewUntil: Instant, kept: List<Pair<String, TimeSpan>>,
+    /** See [pacedTargets]. */
+    paced: Map<String, LocalDate> = emptyMap(),
 ): PlannedDays {
     val today = now.atZone(zone).toLocalDate()
     val open = tasks.filterNot { it.completed }
@@ -230,7 +288,30 @@ private fun layOut(
         }
         // Locked time is taken out once, here; aroundPins would subtract it again from what is left.
         val around = aroundPins(wanted, locking, busy, hours.on(date), date, zone)
-        val rest = around.due.map { it.copy(remaining = minOf(it.remaining, left.getValue(it.id))) }
+        val wanting = around.due.map { it.copy(remaining = minOf(it.remaining, left.getValue(it.id))) }
+        val capped = mutableSetOf<String>()
+        val shared = wanting.map { due ->
+            val target = paced[due.id]?.takeIf { date <= it } ?: return@map due
+            val task = byId.getValue(due.id)
+            // A day with no hours for it takes no share.
+            fun works(day: LocalDate) = hours.on(day) > Duration.ZERO &&
+                hours.sets.windowsFor(task.hoursSpec, task.tags)?.spans(
+                    zone, day.atStartOfDay(zone).toInstant(), day.plusDays(1).atStartOfDay(zone).toInstant(),
+                )?.isEmpty() != true
+            val days = generateSequence(date) { it.plusDays(1) }.takeWhile { it <= target }.count(::works)
+            if (days <= 1) return@map due
+            // Time locked or kept today is part of today's share.
+            val locked = (locking.find { it.id == due.id }?.pinned.orEmpty())
+                .filter { it.start.atZone(zone).toLocalDate() == date }
+                .fold(Duration.ZERO) { sum, span -> sum + span.duration }
+            val share = dayShare(left.getValue(due.id) + locked, days, due.minBlock) - locked
+            if (share >= due.remaining) return@map due
+            capped += due.id
+            due.copy(remaining = maxOf(Duration.ZERO, share))
+        }
+        val rest = if (capped.isEmpty()) shared else shared.map {
+            if (it.after.any(capped::contains)) it.copy(after = it.after + REST_OF_PACED) else it
+        }
         val (due, window) = planningDay(
             rest, hours.sets, date, zone,
             if (ownDay) hours.dayFrom else DAY_FROM, if (ownDay) hours.dayUntil else DAY_UNTIL,

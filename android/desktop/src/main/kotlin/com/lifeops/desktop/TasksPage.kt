@@ -94,6 +94,7 @@ import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
+import com.lifeops.briefing.scheduling.taskPace
 import com.lifeops.briefing.scheduling.isLingering
 import com.lifeops.briefing.scheduling.label
 import com.lifeops.briefing.sync.SyncTask
@@ -603,12 +604,13 @@ internal fun PinButtons(task: SyncTask, tasks: List<SyncTask>) {
 
 /** What of an unfinished task is done; filling it finishes the task. */
 @Composable
-internal fun TaskProgress(task: SyncTask, tasks: List<SyncTask>, commands: TaskCommands?, now: Instant) {
+internal fun TaskProgress(task: SyncTask, tasks: List<SyncTask>, commands: TaskCommands?, now: Instant, hours: WorkHours) {
     // With no work of its own there is no total to measure against.
     if (task.completed || task.noOwnWork && task.spentDurationMillis <= 0) return
     // One that still waits for something cannot be finished: only its time is kept.
     val later = !task.isAvailable(now.toEpochMilli(), waitingOn(tasks))
-    ProgressCard(task.spentDurationMillis, task.estimatedDurationMillis) { millis, full ->
+    val pace = taskPace(task, hours, now.atZone(ZoneId.systemDefault()).toLocalDate())
+    ProgressCard(task.spentDurationMillis, task.estimatedDurationMillis, pace) { millis, full ->
         val edit = { it: SyncTask -> it.completedFor(millis, System.currentTimeMillis()) }
         if (full && !later) commands?.finish(task.id, edit) else commands?.change(task.id, edit)
     }
