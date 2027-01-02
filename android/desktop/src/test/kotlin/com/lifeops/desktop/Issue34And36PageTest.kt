@@ -4,6 +4,7 @@ package com.lifeops.desktop
 
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.sync.SyncTask
@@ -25,6 +26,15 @@ class Issue34And36PageTest {
             LifeOpsTheme { PlanInline { TimelinePage(tasks, null, WorkHours(Duration.ofHours(2)), now, emptyList()) {} } }
         }
         onNodeWithTag("bar-a").assertExists()
+    }
+
+    @Test
+    fun `the burn-up chart names its lines`() = runComposeUiTest {
+        setContent { LifeOpsTheme { ReportsPage(tasks, null, now) {} } }
+        onNodeWithText("Burn-up").performClick()
+        onNodeWithTag("burn-up-legend").assertExists()
+        onNodeWithText("Total").assertExists()
+        onNodeWithText("Finished").assertExists()
     }
 
     @Test

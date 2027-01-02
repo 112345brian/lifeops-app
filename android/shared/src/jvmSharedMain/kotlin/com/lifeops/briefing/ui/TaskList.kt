@@ -5,12 +5,16 @@ import com.lifeops.briefing.calendar.Urgency
 import com.lifeops.briefing.calendar.rowUrgency
 import com.lifeops.briefing.scheduling.Fit
 import com.lifeops.briefing.availability.dependencyIds
+import com.lifeops.briefing.durationWords
 import com.lifeops.briefing.data.dueAt
 import com.lifeops.briefing.data.withLead
 import com.lifeops.briefing.scheduling.listGroup
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.tags.PRIORITY_PICKED
 import com.lifeops.briefing.tags.cleanTag
+import com.lifeops.briefing.tasks.Blocker
+import com.lifeops.briefing.tasks.DefaultPartRules
+import com.lifeops.briefing.tasks.PartRules
 import com.lifeops.briefing.views.Status
 import com.lifeops.briefing.views.TaskFilter
 import com.lifeops.briefing.views.holdsTags
@@ -55,6 +59,32 @@ val TaskView.viewFilter: TaskFilter
         TaskView.Completed -> TaskFilter(statuses = setOf(Status.DONE))
         is TaskView.Named -> TaskFilter(tags = setOf(name))
     }
+
+/** How long a list row says [task] takes. One with no work of its own stores only a
+ * placeholder estimate, so it says nothing. */
+fun rowDuration(task: SyncTask): String? =
+    if (task.completed || task.noOwnWork) null else durationWords(task.remainingDurationMillis)
+
+/** "Blocked: ..." with every reason, for a list row; null when nothing holds [task] back. */
+fun blockedWords(task: SyncTask, tasks: List<SyncTask>, rules: PartRules = DefaultPartRules): String? {
+    val blockers = rules.blockers(task.id, tasks)
+    if (blockers.isEmpty()) return null
+    // To a row, an open part is something else it waits for; one task is named once.
+    val waits = blockers.mapNotNull {
+        when (it) {
+            is Blocker.OpenPart -> it.id
+            is Blocker.WaitsFor -> it.id
+            else -> null
+        }
+    }.distinct()
+    val after = blockers.filterIsInstance<Blocker.EarlierPart>().map { it.id }.distinct() - waits.toSet()
+    val titles = tasks.associate { it.id to it.title }
+    val reasons = listOfNotNull(
+        waits.takeIf { it.isNotEmpty() }?.let { ids -> "waiting for " + ids.joinToString(", ") { titles[it] ?: it } },
+    ) + after.map { "after ${titles[it] ?: it}" } +
+        blockers.filterIsInstance<Blocker.WaitingOn>().map { "waiting on ${it.text}" }
+    return "Blocked: " + reasons.joinToString("; ")
+}
 
 fun tagNames(tasks: List<SyncTask>): List<String> = tasks.flatMap { it.tags }.distinct().sorted()
 

@@ -27,6 +27,18 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalScrollbarStyle
+import androidx.compose.foundation.TooltipArea
+import androidx.compose.foundation.VerticalScrollbar
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.material.icons.Icons
 import com.lifeops.briefing.ui.EventSink
 import androidx.compose.material.icons.filled.Add
@@ -130,16 +142,16 @@ enum class Page(
     /** False for a page not drawn yet: nothing lists it or leads there. */
     val shown: Boolean = true,
 ) {
-    TODAY("Today", Icons.Default.DateRange),
-    TASKS("Tasks", Icons.Default.DateRange),
+    TODAY("Today", Icons.Default.Home),
+    TASKS("Tasks", Icons.Default.CheckCircle),
     CALENDAR("Calendar", Icons.Default.DateRange),
     ROUTINES("Routines", Icons.Default.Refresh),
-    BRIEFING("Daily briefing", Icons.Default.DateRange),
+    BRIEFING("Daily briefing", Icons.Default.Notifications),
     SETTINGS("Settings", Icons.Default.Settings),
-    PARTS("Parts", Icons.Default.DateRange, PARTS_PAGE_READY),
-    TABLE("Table", Icons.Default.DateRange, TABLE_PAGE_READY),
-    TIMELINE("Timeline", Icons.Default.DateRange),
-    REPORTS("Reports", Icons.Default.DateRange),
+    PARTS("Projects", Icons.Default.Build, PARTS_PAGE_READY),
+    TABLE("Table", Icons.AutoMirrored.Filled.List, TABLE_PAGE_READY),
+    TIMELINE("Timeline", Icons.AutoMirrored.Filled.ArrowForward),
+    REPORTS("Reports", Icons.Default.Info),
 }
 
 @Composable
@@ -359,7 +371,10 @@ internal fun TaskSearch(
 private val SIDEBAR = 240.dp
 private val NARROW = 900.dp
 
-/** Task views and tags among the other pages. Collapsed, only what opens it and Settings. */
+/** The pages listed after the task views. */
+private val MORE_PAGES = listOf(Page.PARTS, Page.TABLE, Page.TIMELINE, Page.REPORTS)
+
+/** Task views and tags among the other pages. Collapsed, the pages as icons. */
 @Composable
 private fun Sidebar(
     page: Page, view: TaskView, collapsed: Boolean, onEditTags: () -> Unit, onCollapse: () -> Unit,
@@ -378,10 +393,19 @@ private fun Sidebar(
                     Icon(Icons.Default.Add, contentDescription = newLabel(page), tint = Signboard.BoardInk)
                 }
             }
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = { onPage(Page.SETTINGS) }) {
-                Icon(Page.SETTINGS.icon, contentDescription = Page.SETTINGS.label, tint = Signboard.BoardInk)
+            // The icons scroll; Settings stays put under them.
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                (listOf(Page.TODAY, Page.BRIEFING, Page.TASKS, Page.CALENDAR) + MORE_PAGES + Page.ROUTINES)
+                    .filter { it.shown }
+                    .forEach { destination ->
+                        PageIcon(destination, page == destination) {
+                            // The Tasks page is reached through its views.
+                            if (destination == Page.TASKS) onView(view) else onPage(destination)
+                        }
+                    }
             }
+            PageIcon(Page.SETTINGS, page == Page.SETTINGS) { onPage(Page.SETTINGS) }
         }
         return
     }
@@ -399,7 +423,9 @@ private fun Sidebar(
         fun show(of: TaskView, dot: Long? = null) =
             SidebarRow(of.title, page == Page.TASKS && view == of, dot) { onView(of) }
         // The rows scroll; Settings stays put under them, however short the window.
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        val scroll = rememberScrollState()
+        Box(Modifier.weight(1f)) {
+        Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
         onNew?.let { SidebarRow(newLabel(page), false, onClick = it) }
         SidebarRow("Search  / or Ctrl+K", false, onClick = onSearch)
         to(Page.TODAY)
@@ -408,7 +434,7 @@ private fun Sidebar(
         show(TaskView.All)
         show(TaskView.Completed)
         to(Page.CALENDAR)
-        listOf(Page.PARTS, Page.TABLE, Page.TIMELINE, Page.REPORTS).filter { it.shown }.forEach { to(it) }
+        MORE_PAGES.filter { it.shown }.forEach { to(it) }
         val tags = LocalTags.current
         if (tags.isNotEmpty()) Text("Tags", Modifier.padding(start = 18.dp, top = 16.dp, bottom = 4.dp),
             color = Signboard.BoardMuted, style = MaterialTheme.typography.labelMedium)
@@ -417,10 +443,35 @@ private fun Sidebar(
         HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Signboard.BoardLine)
         to(Page.ROUTINES)
         }
+        // Says there is more below in a short window; the default thumb is lost on the dark board.
+        VerticalScrollbar(
+            rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+            style = LocalScrollbarStyle.current.copy(
+                unhoverColor = Signboard.BoardInk.copy(alpha = 0.35f), hoverColor = Signboard.BoardInk.copy(alpha = 0.7f),
+            ),
+        )
+        }
         HorizontalDivider(color = Signboard.BoardLine)
         IconButton(onClick = { onPage(Page.SETTINGS) }, modifier = Modifier.padding(horizontal = 6.dp)) {
             Icon(Page.SETTINGS.icon, contentDescription = Page.SETTINGS.label,
                 tint = if (page == Page.SETTINGS) Signboard.Yellow else Signboard.BoardMuted)
+        }
+    }
+}
+
+/** A page in the collapsed sidebar, named on hover. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PageIcon(destination: Page, selected: Boolean, onClick: () -> Unit) {
+    TooltipArea(tooltip = {
+        Surface(shape = MaterialTheme.shapes.small, shadowElevation = 4.dp) {
+            Text(destination.label, Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodySmall)
+        }
+    }) {
+        IconButton(onClick = onClick) {
+            Icon(destination.icon, contentDescription = destination.label,
+                tint = if (selected) Signboard.Yellow else Signboard.BoardMuted)
         }
     }
 }
@@ -434,7 +485,7 @@ private fun SidebarRow(label: String, selected: Boolean, dot: Long? = null, onCl
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         dot?.let { Box(Modifier.size(10.dp).background(Color(it), CircleShape)) }
         Text(label, color = if (selected) Signboard.Yellow else Signboard.BoardMuted, fontWeight = FontWeight.Bold,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
