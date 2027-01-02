@@ -40,8 +40,10 @@ data class QuickAdd(
     /** From "#school", in the order typed. */
     val tags: List<String> = emptyList(),
     /** The id of the task the new one is to be a part of, from "+name". Whoever saves the task
-     * links the two. Always null until issue #30 reads it. */
+     * links the two. */
     val partOf: String? = null,
+    /** The title of [partOf], to say where the new task goes. */
+    val partOfTitle: String? = null,
 ) {
     val understoodSomething: Boolean
         get() = minutes != null || deadline != null || priority != null || repeat != null || startAt != null ||
@@ -58,10 +60,13 @@ data class QuickAdd(
                 (if (it.afterDone) " after done" else "")
         },
         tags.takeIf { it.isNotEmpty() }?.joinToString(" ") { "#$it" },
+        partOfTitle?.let { "Part of $it" },
     ).joinToString(" · ")
 }
 
 private val TAG = Regex("#\\p{L}[\\p{L}\\p{N}_-]{0,59}")
+/** Starts with a letter, so "+1" is never a name. */
+private val PART = Regex("\\+\\p{L}.*")
 private val DUE = DateTimeFormatter.ofPattern("EEE MMM d, h:mm a", Locale.US)
 private val START = DateTimeFormatter.ofPattern("EEE MMM d", Locale.US)
 private val END_OF_DAY = LocalTime.of(23, 59)
@@ -80,9 +85,10 @@ private fun durationLabel(minutes: Long): String = when {
 /**
  * Reads "essay 2h @friday !high every week from monday". Plain words count only at the end of
  * the line, so "Buy 2 tickets for Friday Night Lights" stays a title; "@...",
- * "!high" and "#school" count anywhere. Text in double quotes is never read, and whatever is
+ * "!high", "#school" and "+name" count anywhere. Text in double quotes is never read, and whatever is
  * not understood stays in the title. A line that would leave no title is all title.
- * [wholes] are the tasks "+name" may name.
+ * [wholes] are the tasks "+name" may name: by the whole title or an unambiguous start of it,
+ * with spaces, "-" and "_" not counted.
  */
 fun parseQuickAdd(line: String, now: LocalDateTime, wholes: List<QuickWhole> = emptyList()): QuickAdd {
     val text = line.replace("\u0000", "").trim()
@@ -108,6 +114,14 @@ fun parseQuickAdd(line: String, now: LocalDateTime, wholes: List<QuickWhole> = e
             tags += tokens[i].value.drop(1)
             used[i] = true
         }
+    }
+
+    var whole: QuickWhole? = null
+    for (i in words.indices) {
+        if (!PART.matches(words[i])) continue
+        whole = wholeNamed(words[i].drop(1), wholes) ?: continue
+        used[i] = true
+        break
     }
 
     var end = tokens.size
@@ -136,7 +150,15 @@ fun parseQuickAdd(line: String, now: LocalDateTime, wholes: List<QuickWhole> = e
     }
     val deadline = found.deadline()
     return QuickAdd(title.toString(), found.minutes, deadline, found.priority, found.repeat, found.startAt,
-        tags.distinctBy { it.lowercase() })
+        tags.distinctBy { it.lowercase() }, whole?.id, whole?.title)
+}
+
+/** The one task of [wholes] that [name] means, or null when none or several do. */
+private fun wholeNamed(name: String, wholes: List<QuickWhole>): QuickWhole? {
+    fun key(text: String) = text.lowercase().filterNot { it.isWhitespace() || it == '-' || it == '_' }
+    val wanted = key(name)
+    val found = wholes.filter { key(it.title) == wanted }.ifEmpty { wholes.filter { key(it.title).startsWith(wanted) } }
+    return found.distinctBy { it.id }.singleOrNull()
 }
 
 /** [line] without its "#tags", and those tags; for a name that is read no further. */
@@ -179,11 +201,11 @@ private class Found(private val now: LocalDateTime) {
         return result
     }
 
-    /** from|starting|not before, [next] date, [at] time if any. A time alone is not a start. */
+    /** from|start|starting|not before, [next] date, [at] time if any. A time alone is not a start. */
     private fun start(words: List<String>): Boolean {
         if (startAt != null) return false
         var rest = when {
-            words.firstOrNull() == "from" || words.firstOrNull() == "starting" -> words.drop(1)
+            words.firstOrNull() in listOf("from", "start", "starting") -> words.drop(1)
             words.take(2) == listOf("not", "before") -> words.drop(2)
             else -> return false
         }

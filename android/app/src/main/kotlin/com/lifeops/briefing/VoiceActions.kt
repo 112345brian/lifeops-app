@@ -13,6 +13,7 @@ import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.OwnedTaskRepository
 import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.data.toPast
+import com.lifeops.briefing.scheduling.howShort
 import com.lifeops.briefing.routines.RoutineLog
 import com.lifeops.briefing.routines.RoutineView
 import com.lifeops.briefing.rules.RoutineRules
@@ -75,6 +76,7 @@ internal class VoiceActions(
                 if (!command.breakDown) added
                 else added.copy(text = added.text + "\n" + requested(added.taskId!!))
             }
+            is VoiceCommand.AddEvent -> noEvent(command.name)
             is VoiceCommand.BreakDown -> breakDown(command.name)
             is VoiceCommand.Done -> done(command.name)
             is VoiceCommand.Skip -> skip(command.name)
@@ -97,6 +99,14 @@ internal class VoiceActions(
             VoiceReply("", choices = listOf(VoiceChoice("Add $name") { handle("add task $name") }))
         }
     }
+
+    /** Says so rather than saving an event as a task; the add form can make one. */
+    private fun noEvent(name: String) = VoiceReply(
+        "Can't add events here. Use the add form and switch to Event.",
+        choices = if (name.isEmpty()) emptyList()
+        else listOf(VoiceChoice("Add $name as a task") { handle("add task $name") }),
+        addForm = true,
+    )
 
     private suspend fun add(task: QuickAdd): VoiceReply {
         val past = db.ownedTaskDao().getAll().map { it.toPast() }
@@ -320,14 +330,25 @@ internal class VoiceActions(
         val owned = db.ownedTaskDao().getAll()
         val board = TodayRepository.load(context).nextTasks
         val tasks = withLocalTasks(board, owned, planningHours(context), clock(), busy = upcomingBusy(context)).tasks
-        val call = PhoneAsks.update(context).value?.takeIf { it.current(pressedTasks(owned.map { task -> task.toSync() },
-            ownedFits(owned, planningHours(context), java.time.Instant.ofEpochMilli(clock()), ZoneId.systemDefault(), busy = upcomingBusy(context))), clock()) }?.text
+        val fits = ownedFits(owned, planningHours(context), java.time.Instant.ofEpochMilli(clock()),
+            ZoneId.systemDefault(), busy = upcomingBusy(context))
+        val call = PhoneAsks.update(context).value
+            ?.takeIf { it.current(pressedTasks(owned.map { task -> task.toSync() }, fits), clock()) }?.text
+        val byId = owned.associateBy { it.id }
+        /* Its title, then when it is due and by how much it does not fit. */
+        fun line(id: String, title: String) = listOfNotNull(
+            title,
+            byId[id]?.deadlineEpochMillis?.let {
+                "Due " + DEADLINE.format(java.time.Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()))
+            },
+            fits[id]?.takeIf { it.short && !it.ignored }?.let { if (it.overdue) "Overdue" else it.howShort() },
+        ).joinToString(" · ")
         val timing = TaskTimers.all(context).keys.mapNotNull { id -> owned.firstOrNull { it.id == id }?.title }
         val due = routines().filter {
             it.isOpen(now()) && !it.skipped && it.status.due && now().toLocalDate() !in it.doneDays
         }
         val lines = listOfNotNull(call) + timing.map { "Timing: $it" } +
-            tasks.take(3).mapIndexed { i, task -> "${i + 1}. ${task.title}" } +
+            tasks.take(3).mapIndexed { i, task -> "${i + 1}. ${line(task.id, task.title)}" } +
             due.take(3).map { "Due: ${it.routine.title}" }
         return VoiceReply(lines.joinToString("\n").ifEmpty { "Nothing waiting" })
     }
