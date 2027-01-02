@@ -9,7 +9,8 @@ import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -31,17 +32,14 @@ class ToggleDoneDayTest {
     private fun set(day: LocalDate, done: Boolean) = runBlocking { RoutineLog.setDay(db, "gym", day, done, now = now) }
 
     @Test
-    fun `a past day is ticked once, unticked, and the untick can be undone`() {
-        set(today.minusDays(2), true)
+    fun `a past day is ticked once and unticked`() {
+        assertTrue(set(today.minusDays(2), true))
         assertEquals(listOf(at("2026-12-26T12:00:00")), times())
-        assertNull(set(today.minusDays(2), true))
+        assertFalse(set(today.minusDays(2), true))
 
-        val change = set(today.minusDays(2), false)!!
+        assertTrue(set(today.minusDays(2), false))
         assertEquals(emptyList<Long>(), times())
-        assertNull(set(today.minusDays(2), false))
-
-        runBlocking { RoutineLog.undoDay(db, change) }
-        assertEquals(listOf(at("2026-12-26T12:00:00")), times())
+        assertFalse(set(today.minusDays(2), false))
     }
 
     @Test
@@ -55,10 +53,8 @@ class ToggleDoneDayTest {
     }
 
     @Test
-    fun `today is ticked at the present time, and undo takes it back`() {
-        val change = set(today, true)!!
+    fun `today is ticked at the present time`() {
+        set(today, true)
         assertEquals(listOf(now), times())
-        runBlocking { RoutineLog.undoDay(db, change) }
-        assertEquals(emptyList<Long>(), times())
     }
 }
