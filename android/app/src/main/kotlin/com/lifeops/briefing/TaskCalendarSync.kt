@@ -9,6 +9,8 @@ import com.lifeops.briefing.calendar.CALENDAR_OWNER_KEY
 import com.lifeops.briefing.calendar.COPIES_AHEAD
 import com.lifeops.briefing.calendar.CopyMarker
 import com.lifeops.briefing.calendar.CopyWrite
+import com.lifeops.briefing.calendar.ONE_BLOCK_KEY
+import com.lifeops.briefing.calendar.booked
 import com.lifeops.briefing.calendar.FoundEntry
 import com.lifeops.briefing.calendar.StandingPlan
 import com.lifeops.briefing.calendar.WantedCopy
@@ -40,6 +42,14 @@ private val BUSY_AHEAD = Duration.ofDays(120)
 internal object TaskCalendarSync {
     private const val TAG = "TaskCalendarSync"
 
+    private fun prefs(context: Context) = context.getSharedPreferences("task_calendar", Context.MODE_PRIVATE)
+
+    /** When the one booked block is over and the next is to be booked; [WakeAlarms]
+     * wakes then. Null when everything is booked. */
+    fun nextRoll(context: Context): Instant? =
+        prefs(context).getLong("roll", 0).takeIf { it > 0 && LifeOpsCalendar.hasPermission(context) }
+            ?.let(Instant::ofEpochMilli)
+
     /** Stores a calendar choice under [key], and names our entries if nothing has yet. */
     suspend fun choose(db: LifeOpsDatabase, key: String, value: String) {
         owner(db)
@@ -66,8 +76,11 @@ internal object TaskCalendarSync {
             task.id to chosenCalendar(task, stored)?.let(::refHash)?.let(writable::get)
         }
         // Planned only when some open task is to be copied.
+        val oneBlock = stored[ONE_BLOCK_KEY] == "true"
         val wanted = if (synced.none { !it.completed && targets[it.id] != null }) emptyList()
-        else wanted(context, synced, now, zone).filter { targets[it.task] != null }
+        else booked(wanted(context, synced, now, zone).filter { targets[it.task] != null }, oneBlock)
+        val roll = wanted.firstOrNull { oneBlock && !it.fixed }?.end ?: 0
+        prefs(context).edit().putLong("roll", roll).apply()
         val found = marked(context) ?: return
         val hashes = calendars.associate { it.id to it.hash }
         val changes = copyChanges(

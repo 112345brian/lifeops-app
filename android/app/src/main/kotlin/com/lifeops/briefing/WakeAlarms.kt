@@ -126,8 +126,9 @@ internal object WakeAlarms {
             val budget = nextTonightChange(phoneDatedCosts(context), LocalDateTime.ofInstant(now, zone))?.atZone(zone)?.toInstant()
             val planned = nextMoment(tasks, planningHours(context), now, zone, busy, gates)
             val next = listOfNotNull(planned, budget).min()
-            // Also wake when a calendar entry is over, to take it out.
-            schedule(context, wakeAt(next, LifeOpsCalendar.nextExpiry(context), now))
+            // Also wake when a calendar entry is over, to take it out or book the next.
+            val over = listOfNotNull(LifeOpsCalendar.nextExpiry(context), TaskCalendarSync.nextRoll(context)).minOrNull()
+            schedule(context, wakeAt(next, over, now))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

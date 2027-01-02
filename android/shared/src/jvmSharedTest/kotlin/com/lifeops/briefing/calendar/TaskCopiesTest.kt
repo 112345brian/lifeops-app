@@ -209,6 +209,32 @@ class TaskCopiesTest {
     }
 
     @Test
+    fun `one block at a time keeps fixed times and the earliest planned block of all tasks`() {
+        val fixed = wanted("15:00", "16:00", task = "f", fixed = true)
+        val later = wanted("13:00", "14:00", task = "a")
+        val next = wanted("11:00", "12:00", task = "c")
+        val tied = wanted("11:00", "12:00", task = "b")
+        val all = listOf(fixed, later, next, tied)
+        assertEquals(all, booked(all, oneBlock = false))
+        assertEquals(listOf(fixed, tied), booked(all, oneBlock = true))
+        assertEquals(booked(all, true), booked(all.reversed(), true))
+        assertEquals(emptyList<WantedCopy>(), booked(emptyList(), true))
+    }
+
+    @Test
+    fun `when the booked block is over it stays and the next is added`() {
+        val over = written(wanted("08:00", "09:00"))
+        val rolled = changes(booked(listOf(wanted("13:00", "14:00", task = "b")), true), listOf(over), mapOf("a" to 1L, "b" to 2L))
+        assertTrue(rolled.delete.isEmpty() && rolled.update.isEmpty())
+        assertEquals(listOf(2L), rolled.insert.map { it.calendarId })
+        // An earlier block turning up takes the place of the one booked ahead.
+        val ahead = written(wanted("13:00", "14:00"))
+        val sooner = changes(listOf(wanted("11:00", "12:00", task = "b")), listOf(ahead), mapOf("a" to 1L, "b" to 1L))
+        assertEquals(listOf(ahead.id), sooner.delete)
+        assertEquals(1, sooner.insert.size)
+    }
+
+    @Test
     fun `a marker survives ids with spaces and web descriptions`() {
         val marker = CopyMarker("me-1", "local:sub a/ü", "aa", 5, "ff")
         assertEquals(marker, CopyMarker.parse("<p>x</p><br>${marker.line()}<br>more"))

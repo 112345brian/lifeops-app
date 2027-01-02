@@ -16,6 +16,8 @@ import androidx.room.Room
 import com.lifeops.briefing.calendar.DEFAULT_CALENDAR_KEY
 import com.lifeops.briefing.calendar.encodePins
 import com.lifeops.briefing.calendar.NO_CALENDAR
+import com.lifeops.briefing.calendar.ONE_BLOCK_KEY
+import com.lifeops.briefing.calendar.StandingPlan
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.PhoneCalendar
@@ -113,6 +115,7 @@ class TaskCalendarSyncTest {
         Fake.next = 1
         Fake.writes = 0
         PhoneCalendar.setOn(context, true)
+        StandingPlan.shared.recalculate()
         db = Room.inMemoryDatabaseBuilder(context, LifeOpsDatabase::class.java).allowMainThreadQueries().build()
     }
 
@@ -162,6 +165,32 @@ class TaskCalendarSyncTest {
         sync()
         assertEquals(emptyList<Any>(), mine)
         assertEquals(theirs, Fake.events[500L])
+    }
+
+    @Test
+    fun `one block at a time books one planned block, every fixed time, and rolls on`() {
+        choose(ref(1))
+        runBlocking { TaskCalendarSync.choose(db, ONE_BLOCK_KEY, "true") }
+        val planned = listOf("b", "c").map {
+            task.copy(id = "local:$it", title = it, pinnedBlocksJson = "[]")
+        }
+        val all = arrayOf(task, *planned.toTypedArray())
+        sync(*all)
+        assertEquals(2, mine.size)
+        val booked = mine.single { it[Events.TITLE] != task.title }
+        val end = booked[Events.DTEND] as Long
+        assertEquals(Instant.ofEpochMilli(end), TaskCalendarSync.nextRoll(context))
+        assertEquals(Instant.ofEpochMilli(end), wakeAt(now.plusSeconds(90L * 86_400), TaskCalendarSync.nextRoll(context), now))
+
+        runBlocking { TaskCalendarSync.sync(context, db, all.toList(), Instant.ofEpochMilli(end), zone) }
+        val ahead = mine.filter { it[Events.TITLE] != task.title && it[Events.DTEND] as Long > end }
+        assertEquals(1, ahead.size)
+        assertEquals(true, booked in mine)
+
+        runBlocking { TaskCalendarSync.choose(db, ONE_BLOCK_KEY, "") }
+        sync(*all)
+        assertEquals(setOf(task.title, "b", "c"), mine.mapTo(mutableSetOf()) { it[Events.TITLE] })
+        assertEquals(null, TaskCalendarSync.nextRoll(context))
     }
 
     @Test

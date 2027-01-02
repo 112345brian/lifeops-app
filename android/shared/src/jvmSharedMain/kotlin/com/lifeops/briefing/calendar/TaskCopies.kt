@@ -29,6 +29,8 @@ const val DEFAULT_CALENDAR_KEY = "calendar:default"
 const val TAG_CALENDAR_KEY = "tagcalendar:"
 /** Names this user's entries, so that another person's LifeOps is left alone. */
 const val CALENDAR_OWNER_KEY = "calendar:owner"
+/** "true" to book one planned block at a time, see [booked]. */
+const val ONE_BLOCK_KEY = "calendar:oneBlock"
 
 /** How far ahead entries are written. */
 val COPIES_AHEAD: Duration = Duration.ofDays(28)
@@ -81,6 +83,18 @@ fun wantedCopies(plan: CalendarPlan, now: Instant): List<WantedCopy> {
             task.location.orEmpty(), item.pinned,
         )
     }
+}
+
+/**
+ * Which of [wanted] are written: all, or with [oneBlock] every fixed time and
+ * only one planned block of all tasks and calendars, the one under way or next
+ * up. Blocks that start together are told apart by end, then task, so that two
+ * phones agree.
+ */
+fun booked(wanted: List<WantedCopy>, oneBlock: Boolean): List<WantedCopy> {
+    if (!oneBlock) return wanted
+    val (fixed, planned) = wanted.partition { it.fixed }
+    return fixed + listOfNotNull(planned.minWithOrNull(compareBy({ it.start }, { it.end }, { it.task })))
 }
 
 /**

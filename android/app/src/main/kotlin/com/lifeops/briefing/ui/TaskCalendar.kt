@@ -32,8 +32,10 @@ import com.lifeops.briefing.LifeOpsCalendar
 import com.lifeops.briefing.LifeOpsComputeWorker
 import com.lifeops.briefing.ReminderOutputs
 import com.lifeops.briefing.TaskCalendarSync
+import com.lifeops.briefing.calendar.CALENDAR_OWNER_KEY
 import com.lifeops.briefing.calendar.DEFAULT_CALENDAR_KEY
 import com.lifeops.briefing.calendar.NO_CALENDAR
+import com.lifeops.briefing.calendar.ONE_BLOCK_KEY
 import com.lifeops.briefing.calendar.TAG_CALENDAR_KEY
 import com.lifeops.briefing.calendar.refHash
 import com.lifeops.briefing.calendar.refName
@@ -127,8 +129,6 @@ internal fun TaskCalendarRow(context: Context) {
         else -> calendars.firstOrNull { it.hash == refHash(chosen) }?.let { label(it, calendars) } ?: refName(chosen)
     }
     NavRow("Sync tasks to", summary) { if (allowed.value) open = true else ask.launch(LifeOpsCalendar.PERMISSIONS) }
-    if (!open) return
-
     fun choose(key: String, value: String) {
         // Outlives the screen: leaving Settings must not leave a calendar half done.
         CoroutineScope(Dispatchers.IO).launch {
@@ -137,6 +137,12 @@ internal fun TaskCalendarRow(context: Context) {
             LifeOpsComputeWorker.enqueueOnce(app)
         }
     }
+    if (!stored[CALENDAR_OWNER_KEY].isNullOrEmpty()) {
+        ToggleRow("Book one block at a time", stored[ONE_BLOCK_KEY] == "true") {
+            choose(ONE_BLOCK_KEY, if (it) "true" else "")
+        }
+    }
+    if (!open) return
     AlertDialog(
         onDismissRequest = { open = false },
         confirmButton = { TextButton(onClick = { open = false }) { Text("Done") } },
