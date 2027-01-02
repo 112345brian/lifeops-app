@@ -427,6 +427,7 @@ internal fun TaskForm(
                 modifier = Modifier.weight(1f).focusRequester(titleFocus))
         }
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (!asEvent) read?.partOfTitle?.let { Text("Part of $it", style = MaterialTheme.typography.bodySmall) }
             if (writable.isNotEmpty() && (task == null || asEvent)) KindSwitch(asEvent) {
                 asEvent = it
                 if (it) event = event.tagged(tags, knownTags)

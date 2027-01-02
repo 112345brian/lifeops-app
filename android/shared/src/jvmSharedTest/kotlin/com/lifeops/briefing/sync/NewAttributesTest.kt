@@ -116,8 +116,11 @@ class NewAttributesTest : PlatformTest() {
             assertNull(copy.checkAgainEpochMillis)
             assertNull(copy.createdAtEpochMillis)
             assertNull(copy.completedAtEpochMillis)
-            assertEquals(done.partOrderJson, copy.partOrderJson)
         }
+        // A duplicate is new work with no parts of its own; a repeat is the same whole again.
+        assertEquals("{}", duplicated(done, "local:copy").partOrderJson)
+        assertFalse(duplicated(done, "local:copy").noOwnWork)
+        assertEquals(done.partOrderJson, next.partOrderJson)
         assertTrue(isUntouchedSuccessor(done, next))
         assertFalse(isUntouchedSuccessor(done, next.copy(waitingOn = "post")))
         assertFalse(isUntouchedSuccessor(done, next.withPart("local:new")))

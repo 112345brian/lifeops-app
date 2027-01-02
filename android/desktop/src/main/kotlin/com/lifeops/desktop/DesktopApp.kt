@@ -1,5 +1,8 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.PartsAsk
+import com.lifeops.briefing.ui.PartsAskDialog
+import androidx.compose.runtime.rememberUpdatedState
 import com.lifeops.briefing.tags.TagAction
 import com.lifeops.briefing.tags.allTags
 import com.lifeops.briefing.tags.cleanTag
@@ -250,7 +253,11 @@ fun DesktopApp(
                     UnsavedLines(unsaved, onDismissUnsaved)
                     Spacer(Modifier.height(12.dp))
                     // Tasks and Calendar offer the same Undo as Today, which draws its own.
-                    val undoable = commands?.let { undoable(it, shared.tasks, ticks) }
+                    val latest by rememberUpdatedState(shared.tasks)
+                    val partsAsk = remember { PartsAsk() }
+                    PartsAskDialog(partsAsk)
+                    val asking = commands?.let { askingParts(it, { latest }, partsAsk) }
+                    val undoable = commands?.let { askingParts(undoable(it, shared.tasks, ticks), { latest }, partsAsk) }
                     if (page == Page.TASKS || page == Page.CALENDAR) UndoLine(ticks)
                     fun openLimit(limit: Limit) {
                         if (limit == Limit.Events) onPage(Page.CALENDAR) else {
@@ -261,7 +268,7 @@ fun DesktopApp(
                     }
                     when (page) {
                         Page.TODAY -> TodayPage(state.copy(snapshot = phone), shared.tasks, config.workHours.including(shared.hourSets), completingTaskId,
-                            ticks, commands, onComplete, now, suggestion,
+                            ticks, asking, onComplete, now, suggestion,
                             onOpenTask = { opened = it; onPage(Page.TASKS) }, flowSavvy = config.canReachFlowSavvy,
                             breakdowns = breakdowns, events = eventSink(state.snapshot, onEventRequest))
                         Page.TASKS -> key(found) { TasksPage(shared.tasks, undoable, config.workHours.including(shared.hourSets),
@@ -576,6 +583,29 @@ private fun UndoLine(ticks: Ticks) {
         }
     }
 }
+
+/** [commands] that ask before finishing a task whose parts are still open. Deleting is
+ * asked about where it is offered; see [DeleteOffer]. */
+internal fun askingParts(commands: TaskCommands, tasks: () -> List<SyncTask>, ask: PartsAsk): TaskCommands =
+    object : TaskCommands by commands {
+        private fun finishing(ids: List<String>, go: () -> Unit) = ask.before(ids, tasks(), "Finish", go)
+
+        override fun setCompleted(id: String, completed: Boolean) {
+            if (!completed) commands.setCompleted(id, false)
+            else finishing(listOf(id)) { commands.setCompleted(id, true) }
+        }
+
+        override fun finish(id: String, edit: (SyncTask) -> SyncTask) = finishing(listOf(id)) { commands.finish(id, edit) }
+
+        override fun completeAll(ids: List<String>) = finishing(ids) { commands.completeAll(ids) }
+
+        // The form's circle comes through its save.
+        override fun edit(id: String, title: String, minutes: Long?, due: String, priority: Int, kind: String,
+            availableFrom: String?, tags: List<String>, extras: TaskExtras) {
+            val go = { commands.edit(id, title, minutes, due, priority, kind, availableFrom, tags, extras) }
+            if (extras.action == FormAction.COMPLETE) finishing(listOf(id), go) else go()
+        }
+    }
 
 /** [commands] with finishing a task offering to take it back. */
 internal fun undoable(commands: TaskCommands, tasks: List<SyncTask>, ticks: Ticks): TaskCommands =

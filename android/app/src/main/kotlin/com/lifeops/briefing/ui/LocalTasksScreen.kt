@@ -1,5 +1,8 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.ui.PartsAsk
+import com.lifeops.briefing.ui.PartsAskDialog
+import androidx.compose.runtime.rememberUpdatedState
 import com.lifeops.briefing.ui.LocalTags
 import com.lifeops.briefing.ui.allTagNames
 import com.lifeops.briefing.ui.colourOf
@@ -138,8 +141,12 @@ fun LocalTasksScreen(
     // The rows as they are on screen, which a Shift click picks a run of.
     val order = remember { mutableListOf<String>() }
     var anchor by remember(view) { mutableStateOf<String?>(null) }
+    val partsAsk = remember { PartsAsk() }
+    val everyTask by rememberUpdatedState(stored)
     val deletion = remember {
-        DeleteOffer(snackbar, scope) { id ->
+        DeleteOffer(snackbar, scope, ask = { ids, go ->
+            partsAsk.before(ids, everyTask.map { it.toSync() }, "Delete", go)
+        }) { id ->
             try {
                 TaskDeletion.delete(context, db, id)
                 localTasksChanged(context)
@@ -200,7 +207,7 @@ fun LocalTasksScreen(
             picked = emptySet()
             return
         }
-        command {
+        fun run() = command {
             val failures = mutableListOf<String>()
             suspend fun each(which: List<String>, change: suspend (String) -> Unit) = which.forEach { id ->
                 try { change(id) }
@@ -221,6 +228,7 @@ fun LocalTasksScreen(
                 error("${failures.size} of ${ids.size}: ${failures.first()}")
             }
         }
+        if (action == Bulk.Complete) partsAsk.before(ids, all, "Finish") { run() } else run()
         selecting = false
         picked = emptySet()
     }
@@ -238,7 +246,7 @@ fun LocalTasksScreen(
     }
 
     /** Ticking offers to take it back. */
-    fun setDone(id: String, done: Boolean) = command {
+    fun markDone(id: String, done: Boolean) = command {
         TaskCompletion.set(context, db, id, done)
         val title = tasks.find { it.id == id }?.title
         if (done && title != null) scope.launch {
@@ -248,6 +256,11 @@ fun LocalTasksScreen(
             }
         }
     }
+    fun setDone(id: String, done: Boolean) {
+        if (!done) markDone(id, false)
+        else partsAsk.before(listOf(id), stored.map { it.toSync() }, "Finish") { markDone(id, true) }
+    }
+    PartsAskDialog(partsAsk)
     // One set of verdicts, so the list and a task's screen cannot disagree.
     val now = Instant.now()
     val lastDeadline = tasks.filter { !it.completed }.mapNotNull { it.deadlineEpochMillis }.maxOrNull()

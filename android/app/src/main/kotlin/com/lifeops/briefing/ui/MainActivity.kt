@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.ui.PartsAsk
+import com.lifeops.briefing.ui.PartsAskDialog
 import com.lifeops.briefing.tags.TagAction
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -187,8 +189,14 @@ private fun LifeOpsApp(open: String?) {
     // Held here, so that the offer to undo outlasts the editor.
     val deleting = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val partsAsk = remember { PartsAsk() }
     val deletion = remember {
-        DeleteOffer(deleting, scope) { id ->
+        DeleteOffer(deleting, scope, ask = { ids, go ->
+            scope.launch {
+                val all = LifeOpsDatabase.getInstance(context).ownedTaskDao().getAll().map { it.toSync() }
+                partsAsk.before(ids, all, "Delete", go)
+            }
+        }) { id ->
             try {
                 TaskDeletion.delete(context, LifeOpsDatabase.getInstance(context), id)
                 localTasksChanged(context)
@@ -196,6 +204,7 @@ private fun LifeOpsApp(open: String?) {
             catch (e: Exception) { deleting.showSnackbar(e.message ?: "Couldn't delete the task.") }
         }
     }
+    PartsAskDialog(partsAsk)
     // Where the setting behind a "short" verdict is.
     val openLimit = { limit: Limit ->
         navController.navigate(when (limit) {

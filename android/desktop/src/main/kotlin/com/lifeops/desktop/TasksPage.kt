@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.PartsAsk
+import com.lifeops.briefing.ui.PartsAskDialog
 import com.lifeops.briefing.tasks.repeatsWaitFor
 import com.lifeops.briefing.ui.FreshCard
 import com.lifeops.briefing.tasks.completedFor
@@ -201,8 +203,11 @@ fun TasksPage(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val current by rememberUpdatedState(commands)
+    val partsAsk = remember { PartsAsk() }
+    PartsAskDialog(partsAsk)
     val deletion = remember {
-        DeleteOffer(snackbar, scope, deleteAll = { current?.deleteAll(it) }) { current?.delete(it) }
+        DeleteOffer(snackbar, scope, deleteAll = { current?.deleteAll(it) },
+            ask = { ids, go -> partsAsk.before(ids, latest, "Delete", go) }) { current?.delete(it) }
     }
     // A new task can land off screen or in Upcoming, so it is announced once it is in the list.
     var awaited by remember { mutableStateOf<AwaitedTask?>(null) }
@@ -511,7 +516,8 @@ internal fun TaskPanel(
         TaskBreakdown(task, learning.plan(task),
             change = { commands?.change(task.id, it) },
             finish = { commands?.finishItem(task.id, it) },
-            unbreak = { commands?.undoBreakdown(task.id) })
+            unbreak = { commands?.undoBreakdown(task.id) },
+            ask = breakdowns?.takeIf { !done }?.let { host -> { host.actions(task.id).breakDown() } })
         // Files and notes can be added before the task can be started.
         if (!done) {
             breakdowns?.let { DesktopBreakdown(task, it) }

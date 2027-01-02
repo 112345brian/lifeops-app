@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.tasks.openPartsQuestion
 import com.lifeops.briefing.availability.dependencyIds
 import com.lifeops.briefing.tags.cleanTags
 import com.lifeops.briefing.tags.decodeTags
@@ -137,6 +138,8 @@ class Feeds(
                 val entry = entries.optJSONObject(id) ?: return@forEach
                 val task = entry.text("task") ?: return@forEach
                 val here = store.list().tasks.find { it.id == task }
+                // One the user hung open parts under stays: a feed cannot ask them.
+                if (here != null && openPartsQuestion(listOf(task), store.list().tasks) != null) return@forEach
                 if (here != null) {
                     store.delete(task)
                     tasks++

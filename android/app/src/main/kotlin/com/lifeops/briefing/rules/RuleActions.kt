@@ -83,7 +83,8 @@ internal class RuleActions(
                     sourceJson = madeBy(args)?.let { JSONObject().put(MADE_BY, it).toString() },
                 )
                 val repository = OwnedTaskRepository(db)
-                repository.insertIfAbsent(listOf(repository.withDefaultBuffer(task)))
+                repository.insertIfAbsent(
+                    listOf(repository.withDefaultBuffer(task).copy(createdAtEpochMillis = System.currentTimeMillis())))
             }
             "update_task" -> {
                 val done = if (args.has("done")) args.getBoolean("done") else null

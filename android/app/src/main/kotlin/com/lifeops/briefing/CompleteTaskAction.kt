@@ -1,5 +1,9 @@
 package com.lifeops.briefing
 
+import android.widget.Toast
+import com.lifeops.briefing.tasks.openPartsQuestion
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.content.Context
 import android.util.Log
 import com.lifeops.briefing.availability.NotAvailableException
@@ -40,6 +44,13 @@ class CompleteTaskAction : ActionCallback {
         val ticked = JustDone(taskId, parameters[TITLE_KEY].orEmpty(), parameters[INDEX_KEY] ?: 0,
             System.currentTimeMillis())
         val db = LifeOpsDatabase.getInstance(context)
+        // A widget cannot ask, so a task with open parts is left for the app.
+        openPartsQuestion(listOf(taskId), db.ownedTaskDao().getAll().map { it.toSync() })?.let {
+            withContext(Dispatchers.Main) {
+                Toast.makeText(context, "Parts still open. Finish it in LifeOps.", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
         if (completeOwnedTask(context, db, taskId)) {
             // A refused tick leaves the task open, so it is not shown as done.
             if (db.ownedTaskDao().getById(taskId)?.completed == true) {

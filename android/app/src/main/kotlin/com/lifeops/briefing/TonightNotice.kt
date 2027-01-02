@@ -1,5 +1,7 @@
 package com.lifeops.briefing
 
+import java.time.Instant
+import java.time.ZoneId
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -66,6 +68,8 @@ internal object TonightNotice {
             val instance = "${shown.events.joinToString { "${it.item} ${it.day}" }} ${shown.dollars}".hashCode()
             if (prefs(context).contains("posted") && prefs(context).getInt("posted", 0) == instance) return
             if (!manager.areNotificationsEnabled()) return
+            // Posted by a later sync, once the quiet is over.
+            if (ReminderSettings.quietUntil(context, Instant.now(), ZoneId.systemDefault()) != null) return
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel(CHANNEL, "Event budget", NotificationManager.IMPORTANCE_DEFAULT),
             )

@@ -104,6 +104,9 @@ internal suspend fun buildDailyBriefing(context: Context, now: Instant = Instant
 internal suspend fun runDailyBriefingIfDue(context: Context, now: LocalDateTime) {
     val settings = DailyBriefingStore.settings(context)
     if (!settings.deliver || !isDailyDue(now, settings.minuteOfDay, DailyBriefingStore.delivered(context))) return
+    // A later tick makes and announces it, once the quiet is over.
+    val zone = ZoneId.systemDefault()
+    if (ReminderSettings.quietUntil(context, now.atZone(zone).toInstant(), zone) != null) return
     try {
         val made = buildDailyBriefing(context)
         val date = now.toLocalDate().toString()

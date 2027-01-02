@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.ui.PartsAsk
+import com.lifeops.briefing.ui.PartsAskDialog
 import com.lifeops.briefing.tags.matchTags
 import com.lifeops.briefing.tags.cleanTag
 import com.lifeops.briefing.eventCostItem
@@ -354,14 +356,15 @@ fun TaskEditor(
         }
     }
 
-    fun save(again: Boolean = false) {
-        if (busy) return
-        another?.invoke(again)
-        if (!asEvent) {
-            built()?.let(onSave)
-            return
-        }
-        if (title.isBlank()) return
+    val partsAsk = remember { PartsAsk() }
+    PartsAskDialog(partsAsk)
+    // Before this task is finished or deleted from here.
+    fun askingParts(verb: String, go: () -> Unit) {
+        val id = task?.id ?: return go()
+        partsAsk.before(listOf(id), tasks.map { it.toSync() }, verb, go)
+    }
+
+    fun saveEvent() {
         val refused = putEvent(events, event, title, details.location.orEmpty(), zone)
         if (refused != null) {
             bad(refused)
@@ -373,6 +376,18 @@ fun TaskEditor(
             if (event.allDay) null else event.start.hour * 60 + event.start.minute))))
         // A converted task is the event now.
         if (task == null) onEventAdded() else act { db, _ -> TaskDeletion.delete(context, db, task.id) }
+    }
+
+    fun save(again: Boolean = false) {
+        if (busy) return
+        another?.invoke(again)
+        if (!asEvent) {
+            built()?.let(onSave)
+            return
+        }
+        if (title.isBlank()) return
+        // The task goes once it is an event, so that is asked about before anything is made.
+        askingParts("Delete") { saveEvent() }
     }
 
     fun toggleAuto(on: Boolean) {
@@ -422,8 +437,9 @@ fun TaskEditor(
                 onDuplicate = { act { _, repository -> repository.duplicate(task.id) } },
                 extra = menu,
                 onDelete = {
+                    // A screen that offers Undo asks about open parts itself.
                     if (deleteLater == null) {
-                        act { db, _ -> TaskDeletion.delete(context, db, task.id) }
+                        askingParts("Delete") { act { db, _ -> TaskDeletion.delete(context, db, task.id) } }
                     } else {
                         onClose?.invoke()
                         deleteLater()
@@ -437,7 +453,10 @@ fun TaskEditor(
         if (task != null) RoundCheck(task.completed, MaterialTheme.colorScheme.onSurface, "Done", enabled = !busy) {
             // What was typed is saved first; if it cannot be, nothing happens and the form stays.
             val draft = built()
-            if (draft != null) act { db, _ -> saveAndMark(context, db, task, draft, zone) }
+            if (draft != null) {
+                val mark = { act { db, _ -> saveAndMark(context, db, task, draft, zone) } }
+                if (task.completed) mark() else askingParts("Finish", mark)
+            }
         }
         TextField(title, { title = it }, label = { Text(if (asEvent) "Event name" else "Task name") },
             placeholder = { Text("e.g. essay 2h friday") },
@@ -451,6 +470,7 @@ fun TaskEditor(
         }
         Column(if (onClose == null) Modifier else Modifier.weight(1f).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!asEvent) read?.partOfTitle?.let { Text("Part of $it", style = MaterialTheme.typography.bodySmall) }
         if (writable.isNotEmpty() && (task == null || asEvent)) KindSwitch(asEvent) {
             asEvent = it
             if (it) event = event.tagged(tags, knownTags)

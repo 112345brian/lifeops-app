@@ -1,5 +1,6 @@
 package com.lifeops.briefing.data
 
+import com.lifeops.briefing.tasks.stamped
 import com.lifeops.briefing.tasks.freshSubtasks
 import com.lifeops.briefing.tasks.splitSteps
 import com.lifeops.briefing.withTotal
@@ -53,6 +54,7 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
         }
         // Normal picked outright is not for a tag to replace.
         if (options?.priorityPicked == true) task = task.copy(prioritySource = PRIORITY_PICKED)
+        task = task.copy(createdAtEpochMillis = System.currentTimeMillis())
         database.ownedTaskDao().insert(task)
         applyLearned()
         return database.ownedTaskDao().getById(task.id) ?: task
@@ -68,6 +70,7 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
     suspend fun duplicate(id: String): OwnedTaskEntity = database.withTransaction {
         val task = requireNotNull(database.ownedTaskDao().getById(id)) { "Unknown task: $id" }
         val copy = duplicated(task.toSync(), "local:${UUID.randomUUID()}").toEntity()
+            .copy(createdAtEpochMillis = System.currentTimeMillis())
         database.ownedTaskDao().insert(copy)
         applyLearned()
         requireNotNull(database.ownedTaskDao().getById(copy.id))
@@ -126,7 +129,7 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
         val split = splitSteps(held)
         if (split != held) {
             val before = held.associateBy { it.id }
-            split.forEach { task ->
+            stamped(held, split, System.currentTimeMillis()).forEach { task ->
                 if (before[task.id] == null) database.ownedTaskDao().insert(task.toEntity())
                 else if (before[task.id] != task) database.ownedTaskDao().update(task.toEntity())
             }
@@ -248,11 +251,12 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
             val made = nextInstance(task, now) ?: continue
             val renewed = freshSubtasks(
                 database.ownedTaskDao().getAll().map { it.toSync() }, task.toSync(), made.toSync())
-            val next = renewed.next.toEntity()
+            val next = renewed.next.toEntity().copy(createdAtEpochMillis = now)
             database.ownedTaskDao().deleteById(task.id)
             // The missed one's subtasks go with it.
             renewed.old.forEach { database.ownedTaskDao().deleteById(it) }
-            database.ownedTaskDao().insertIfAbsent(listOf(next) + renewed.made.map { it.toEntity() })
+            database.ownedTaskDao().insertIfAbsent(
+                listOf(next) + renewed.made.map { it.toEntity().copy(createdAtEpochMillis = now) })
             // What waited for the missed one now waits for the one that replaced it.
             for (waiter in database.ownedTaskDao().getAll()) {
                 val before = dependencyIds(waiter.dependenciesJson)
@@ -271,7 +275,7 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
             val before = database.ownedTaskDao().getAll().map { it.toSync() }
             require(before.any { it.id == id }) { "Unknown task: $id" }
             val after = completedWithRepeat(before, id, completed, now)
-            write(before, after)
+            write(before, stamped(before, after, now))
             applyLearned()
             requireNotNull(database.ownedTaskDao().getById(id))
         }

@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.tasks.openPartsQuestion
 import com.lifeops.briefing.sync.relisted
 import com.lifeops.briefing.tags.NO_PRIORITY
 import com.lifeops.briefing.tags.TagAction
@@ -210,7 +211,10 @@ class McpServer(
             val why = args.text("why")?.let { clipWords(it, MAX_WHY) }
             saved(store.update(args.id()) { it.copy(claudeMillis = minutes * 60_000, claudeWhy = why) })
         }
-        "complete_task" -> saved(stampDone(store.setCompleted(args.id(), args.flag("done") ?: true)))
+        "complete_task" -> saved((args.flag("done") ?: true).let { done ->
+            if (done) requireAnswered(args)
+            stampDone(store.setCompleted(args.id(), done))
+        })
         "edit_task" -> saved(
             // Read and checked first, so a bad value changes nothing.
             (options(args) to McpParts.read(args, zone, rules).also { links ->
@@ -367,11 +371,21 @@ class McpServer(
         return (0 until array.length()).map { array.getJSONObject(it) }
     }
 
+    /** Finishing a task with open parts takes the user's word for it. */
+    private fun requireAnswered(args: JSONObject, id: String = args.id()) {
+        if (args.flag("with_open_parts") == true) return
+        openPartsQuestion(listOf(id), store.list().tasks)?.let {
+            throw IllegalArgumentException("$it Ask the user, then send with_open_parts true to finish it anyway")
+        }
+    }
+
     private fun stopTask(args: JSONObject): String {
         val running = store.timers().keys
         val id = args.text("id") ?: running.singleOrNull()
             ?: throw IllegalArgumentException(if (running.isEmpty()) "Nothing is being timed" else "A task id is needed")
         require(id in running) { "That task is not being timed" }
+        // Asked before the timer is stopped.
+        if (args.flag("task_done") == true) requireAnswered(args, id)
         // Naming a part is enough to mark it done.
         val part = args.text("part") ?: "".takeIf { args.flag("part_done") == true }
         store.stopTimer(id, part, args.whole("minutes"))
@@ -746,11 +760,13 @@ class McpServer(
                     "part" to field("string", "Portion just finished, such as outline"),
                     "part_done" to field("boolean", "A portion was finished, without a name"),
                     "task_done" to field("boolean", "The whole task is finished"),
+                    "with_open_parts" to field("boolean", "The user agreed to finish it with parts still open"),
                     "minutes" to field("integer", "What the session really took, if the timer was left running")),
                 tool("task_stats", "How long kinds of task and their parts usually take", emptyList(),
                     "kind" to field("string", "Only this kind")),
                 tool("complete_task", "Mark a task done, or reopen it", listOf("id"), id,
-                    "done" to field("boolean", "False reopens; default true")),
+                    "done" to field("boolean", "False reopens; default true"),
+                    "with_open_parts" to field("boolean", "The user agreed to finish it with parts still open")),
                 tool("edit_task", "Change a task; only the fields given. An empty due removes the deadline", listOf("id"),
                     id, title, minutes, due, priority, kind, sheet, from, tags, hours, oneSitting, shortest, dropMissed,
                     notes, location, colour, before, after, waitsFor, *McpParts.fields(::field)),

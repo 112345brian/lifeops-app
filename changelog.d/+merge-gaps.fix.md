@@ -1,0 +1,3 @@
+- Finishing or deleting a task with open parts asks first; scripts, voice, the widget and agents leave it open.
+- A duplicate no longer shares the original's parts, and tasks note when they were made and finished.
+- Rule, budget and briefing notifications wait out quiet hours.

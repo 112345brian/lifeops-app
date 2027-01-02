@@ -10,9 +10,8 @@ import org.json.JSONArray
  * waits-for stays in [SyncTask.dependenciesJson].
  *
  * Do a copy and a next repeat share their parts?
- * - A duplicate should not: it is new work, and a shared part would already be done or would be
- *   finished for both. It starts with no parts and with work of its own (duplicated, in
- *   Duplicate.kt, is to clear partOrderJson and noOwnWork).
+ * - A duplicate does not: it is new work, and a shared part would already be done or would be
+ *   finished for both. It starts with no parts and with work of its own.
  * - A next repeat should treat a part as it treats what it waits for: one that is
  *   freshEachRepeat gets a new open copy, any other is the same task in both. Until
  *   freshSubtasks copies parts, every part is shared. isUntouchedSuccessor (Recurrence.kt)

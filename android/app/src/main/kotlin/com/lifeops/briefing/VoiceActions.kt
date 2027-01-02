@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.tasks.openPartsQuestion
 import com.lifeops.briefing.tags.allTags
 import com.lifeops.briefing.tags.matchTags
 import com.lifeops.briefing.data.tasteSettings
@@ -209,6 +210,9 @@ internal class VoiceActions(
 
     private suspend fun finish(task: OwnedTaskEntity): VoiceReply {
         if (db.ownedTaskDao().getById(task.id)?.completed != false) return VoiceReply("${task.title} is already done")
+        openPartsQuestion(listOf(task.id), db.ownedTaskDao().getAll().map { it.toSync() })?.let {
+            return VoiceReply("${task.title} has open parts. Finish it in LifeOps.")
+        }
         val at = clock()
         val timing = TaskTimers.all(context).containsKey(task.id)
         TaskCompletion.set(context, db, task.id, true)

@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.PartsAsk
+import com.lifeops.briefing.ui.PartsAskDialog
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -90,7 +92,12 @@ fun CalendarPage(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val current by rememberUpdatedState(commands)
-    val deletion = remember { DeleteOffer(snackbar, scope) { current?.delete(it) } }
+    val partsAsk = remember { PartsAsk() }
+    PartsAskDialog(partsAsk)
+    val latest by rememberUpdatedState(all)
+    val deletion = remember {
+        DeleteOffer(snackbar, scope, ask = { ids, go -> partsAsk.before(ids, latest, "Delete", go) }) { current?.delete(it) }
+    }
     val tasks = all.filter { it.id !in deletion.hidden }
     fun offerDelete(id: String) {
         all.find { it.id == id }?.let { deletion.offer(id, deletedWords(it)) }

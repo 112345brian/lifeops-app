@@ -1,5 +1,6 @@
 package com.lifeops.briefing.data
 
+import com.lifeops.briefing.tasks.partIds
 import com.lifeops.briefing.scheduling.Limit
 import com.lifeops.briefing.availability.isAvailable
 import com.lifeops.briefing.availability.waitingOn
@@ -29,7 +30,7 @@ fun ownedLimits(
 
 /** For each task on this phone that waits, the open tasks it waits for. */
 fun ownedWaiting(tasks: List<OwnedTaskEntity>): Map<String, List<String>> =
-    waitingOn(tasks, { it.id }, { it.completed }, { it.dependenciesJson })
+    waitingOn(tasks, { it.id }, { it.completed }, { it.dependenciesJson }, { it.toSync().partIds })
 
 fun OwnedTaskEntity.toDue(deadline: Instant, after: List<String>) = Due(
     id, Duration.ofMillis(remainingDurationMillis), deadline, Instant.ofEpochMilli(earliestStartEpochMillis), priority,

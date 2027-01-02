@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.ui.PartsAsk
+import com.lifeops.briefing.ui.PartsAskDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Alignment
 import com.lifeops.briefing.FirstRun
@@ -187,8 +189,11 @@ fun TodayScreen(
 
     val suggestion by PhoneAsks.update(context).collectAsState()
 
+    val partsAsk = remember { PartsAsk() }
+    PartsAskDialog(partsAsk)
+
     /** Ticks a task, offering to take it back. */
-    fun complete(taskId: String, title: String) {
+    fun finishTicked(taskId: String, title: String) {
         scope.launch {
             suspend fun offerUndo(): Boolean {
                 snackbarHostState.currentSnackbarData?.dismiss()
@@ -230,6 +235,11 @@ fun TodayScreen(
             reload()
             failure?.let { snackbarHostState.showSnackbar("Complete failed: ${it.message ?: "unknown error"}") }
         }
+    }
+
+    fun complete(taskId: String, title: String) {
+        // Only a task kept here can have parts.
+        partsAsk.before(listOf(taskId), owned.map { it.toSync() }, "Finish") { finishTicked(taskId, title) }
     }
 
     /** A swipe: record it, then offer to take it back. */

@@ -146,6 +146,8 @@ class DeleteOffer(
     private val scope: CoroutineScope,
     /** Several in one go, where that saves once. */
     private val deleteAll: (suspend (List<String>) -> Unit)? = null,
+    /** Asks before anything is hidden; [go] is what then happens. Open parts are asked about here. */
+    private val ask: (ids: List<String>, go: () -> Unit) -> Unit = { _, go -> go() },
     private val delete: suspend (String) -> Unit,
 ) {
     var hidden by mutableStateOf(emptySet<String>())
@@ -155,6 +157,12 @@ class DeleteOffer(
 
     /** One offer, and one Undo, for all of [ids]. */
     fun offerAll(ids: List<String>, message: String) {
+        val wanted = ids.filter { it !in hidden }
+        if (wanted.isEmpty()) return
+        ask(wanted) { take(wanted, message) }
+    }
+
+    private fun take(ids: List<String>, message: String) {
         val gone = ids.filter { it !in hidden }
         if (gone.isEmpty()) return
         hidden = hidden + gone

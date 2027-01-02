@@ -1,5 +1,8 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.ui.PartsAsk
+import com.lifeops.briefing.ui.PartsAskDialog
+import androidx.compose.runtime.rememberUpdatedState
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -81,8 +84,12 @@ fun CalendarScreen(onOpenLimit: (Limit) -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     // Deleting is offered back; the task is off the calendar meanwhile.
+    val partsAsk = remember { PartsAsk() }
+    val everyTask by rememberUpdatedState(rows)
     val deletion = remember {
-        DeleteOffer(snackbar, scope) { id ->
+        DeleteOffer(snackbar, scope, ask = { ids, go ->
+            partsAsk.before(ids, everyTask.map { it.toSync() }, "Delete", go)
+        }) { id ->
             try {
                 TaskDeletion.delete(context, db, id)
                 localTasksChanged(context)
@@ -150,19 +157,25 @@ fun CalendarScreen(onOpenLimit: (Limit) -> Unit = {}) {
         }
     }
 
+    fun markDone(id: String, done: Boolean) {
+        command {
+            TaskCompletion.set(context, db, id, done)
+            val title = tasks.find { it.id == id }?.title
+            if (done && title != null) scope.launch {
+                snackbar.offerUndo(title) {
+                    TaskCompletion.set(context, db, id, false)
+                    localTasksChanged(context)
+                }
+            }
+        }
+    }
+    PartsAskDialog(partsAsk)
+
     val host = CalendarHost(
         changeTask = { id, edit -> command { repository.change(id, edit) } },
         setDone = { id, done ->
-            command {
-                TaskCompletion.set(context, db, id, done)
-                val title = tasks.find { it.id == id }?.title
-                if (done && title != null) scope.launch {
-                    snackbar.offerUndo(title) {
-                        TaskCompletion.set(context, db, id, false)
-                        localTasksChanged(context)
-                    }
-                }
-            }
+            if (!done) markDone(id, false)
+            else partsAsk.before(listOf(id), rows.map { it.toSync() }, "Finish") { markDone(id, true) }
         },
         newItem = {
             lastEvent = if (on) newestEvent(context) else -1L

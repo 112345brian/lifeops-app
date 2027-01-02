@@ -1,5 +1,7 @@
 package com.lifeops.briefing
 
+import java.time.Instant
+import java.time.ZoneId
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -17,7 +19,10 @@ private const val CHANNEL = "rules"
 
 /** The only place a rule posts a notification. False when the phone does not allow it. */
 internal fun postRuleNotification(context: Context, key: String, title: String, text: String): Boolean =
-    post(context, CHANNEL, "Rules", key, title, text)
+    // Held like a rule that cannot post, so a later tick tries again. A server push is sent
+    // once and would be lost, so it is not held.
+    ReminderSettings.quietUntil(context, Instant.now(), ZoneId.systemDefault()) == null &&
+        post(context, CHANNEL, "Rules", key, title, text)
 
 /** A notification the self-hosted server pushed; see board/BoardPush.kt. */
 internal fun postServerNotification(context: Context, key: String, title: String, text: String): Boolean =

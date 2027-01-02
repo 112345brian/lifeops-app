@@ -1,5 +1,7 @@
 package com.lifeops.briefing.data
 
+import com.lifeops.briefing.availability.partLinks
+import com.lifeops.briefing.toSync
 import com.lifeops.briefing.tags.cleanTag
 import com.lifeops.briefing.tasks.parseDueAt
 import com.lifeops.briefing.tasks.flowSavvyOrigin
@@ -341,6 +343,7 @@ private suspend fun linkDependencies(dao: OwnedTaskDao, repository: OwnedTaskRep
     val all = dao.getAll()
     val byRemote = all.filter { it.sourceProvider == FLOWSAVVY_SOURCE }.associateBy { it.sourceId }
     val links = all.associate { it.id to dependencyIds(it.dependenciesJson) }.toMutableMap()
+    val parts = partLinks(all.map { it.toSync() })
     val changed = mutableSetOf<String>()
     for ((remoteId, waits) in before) {
         val task = byRemote[remoteId] ?: continue
@@ -354,7 +357,7 @@ private suspend fun linkDependencies(dao: OwnedTaskDao, repository: OwnedTaskRep
         if (links[task.id].isNullOrEmpty()) {
             val taken = mutableListOf<String>()
             for (id in wanted) {
-                val next = runCatching { checkedDependencies(task.id, taken + id, links) }.getOrNull() ?: continue
+                val next = runCatching { checkedDependencies(task.id, taken + id, links, parts) }.getOrNull() ?: continue
                 taken += id
                 json = next
             }

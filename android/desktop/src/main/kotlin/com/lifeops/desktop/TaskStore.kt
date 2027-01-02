@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.availability.partLinks
+import com.lifeops.briefing.tasks.stamped
 import com.lifeops.briefing.tasks.splitSteps
 import com.lifeops.briefing.tasks.withPart
 import com.lifeops.briefing.tags.PRIORITY_AUTO
@@ -224,7 +226,9 @@ class TaskStore(
                 kind = sort,
                 estimatedDurationMillis = if (minutes == null) suggestDuration(name, sort, past).millis
                     else task.estimatedDurationMillis,
-                dependenciesJson = checkedDependencies(id, (waitsFor + extras.waitsFor.orEmpty()).distinct(), dependencyLinks(tasks)),
+                // The new task is in its whole's parts by then, so waiting for that would loop.
+                dependenciesJson = checkedDependencies(id, (waitsFor + extras.waitsFor.orEmpty()).distinct(), dependencyLinks(tasks),
+                    partLinks(tasks.map { if (it.id == extras.partOf) it.withPart(id) else it })),
             )
         }
         return saved.tasks.first { it.id == id }
@@ -290,7 +294,7 @@ class TaskStore(
             placedAfter = task.placedAfter.takeIf { priority == null || priority == task.priority },
             kind = if (kind == null) task.kind else cleanKind(kind),
             dependenciesJson = if (waits == null) task.dependenciesJson
-                else checkedDependencies(task.id, waits, dependencyLinks(all)),
+                else checkedDependencies(task.id, waits, dependencyLinks(all), partLinks(all)),
         ).withExtras(extras).let {
             // A repeat taken off or turned to after-completion takes auto-ignore with it.
             if (extras.repeat == null) it else it.copy(
@@ -453,7 +457,8 @@ class TaskStore(
         val held = before.associateBy { it.id }
         // A priority changed here is the user's, and no tag writes over it.
         val edited = edit(before).map { task -> held[task.id]?.let { ownPriority(it, task) } ?: task }
-        val after = applyTagDefaults(replan(splitSteps(edited)), hourValues(loaded.log).mapValues { it.value.value })
+        val worked = applyTagDefaults(replan(splitSteps(edited)), hourValues(loaded.log).mapValues { it.value.value })
+        val after = stamped(before, worked, now())
         val state = loaded.merge(changes(loaded.log, before, after, loaded.device, now()))
         // Reading is not a reason to rewrite the only copy.
         if (state != loaded || !stateFile.exists()) state.save(stateFile)

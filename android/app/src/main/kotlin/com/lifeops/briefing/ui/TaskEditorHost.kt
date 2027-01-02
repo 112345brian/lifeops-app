@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.ui.PartsAsk
+import com.lifeops.briefing.ui.PartsAskDialog
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.lifeops.briefing.data.isAvailable
 import com.lifeops.briefing.data.ownedWaiting
@@ -113,6 +115,9 @@ private fun HostedTask(
         }
     }
 
+    val partsAsk = remember { PartsAsk() }
+    PartsAskDialog(partsAsk)
+
     fun actions(current: OwnedTaskEntity) = object : TaskPanelActions {
         override fun start() = command {
             TaskTimers.start(context, current.id)
@@ -125,9 +130,13 @@ private fun HostedTask(
         override fun partDone() { portion = current }
         override fun nextBlock() = command { Pomodoro.next(context, repository) }
         override fun change(edit: (SyncTask) -> SyncTask) = command { repository.change(current.id, edit) }
-        override fun finish(edit: (SyncTask) -> SyncTask) = command {
-            repository.change(current.id, edit)
-            TaskCompletion.set(context, db, current.id, true)
+        override fun finish(edit: (SyncTask) -> SyncTask) {
+            partsAsk.before(listOf(current.id), tasks.map { it.toSync() }, "Finish") {
+                command {
+                    repository.change(current.id, edit)
+                    TaskCompletion.set(context, db, current.id, true)
+                }
+            }
         }
         override fun undoBreakdown() = command {
             repository.unbreak(current.id, TaskSync.estimateBeforeBreakdown(context, current.id))

@@ -77,7 +77,7 @@ fun checkedDependencies(
 fun dependencyLinks(tasks: Collection<SyncTask>): Map<String, List<String>> =
     tasks.associate { it.id to dependencyIds(it.dependenciesJson) }
 
-private fun partLinks(tasks: Collection<SyncTask>) = tasks.associate { it.id to it.partIds }
+fun partLinks(tasks: Collection<SyncTask>) = tasks.associate { it.id to it.partIds }
 
 fun SyncTask.withDependencies(wanted: List<String>, all: Collection<SyncTask>): SyncTask =
     copy(dependenciesJson = checkedDependencies(id, wanted, dependencyLinks(all), partLinks(all)))

@@ -162,7 +162,8 @@ private suspend fun runOnDue(
                         .any { !it.completed && it.sourceProvider == TASK_SOURCE && it.sourceId == entity.id }
                     if (!open) {
                         val repository = OwnedTaskRepository(db)
-                        repository.insert(repository.withDefaultBuffer(routineTask(entity, now, span)))
+                        repository.insert(repository.withDefaultBuffer(routineTask(entity, now, span))
+                            .copy(createdAtEpochMillis = System.currentTimeMillis()))
                     }
                 }
             } catch (e: Exception) {

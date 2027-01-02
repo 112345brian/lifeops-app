@@ -1,5 +1,7 @@
 package com.lifeops.briefing.rules
 
+import com.lifeops.briefing.tasks.openPartsQuestion
+import com.lifeops.briefing.toSync
 import com.lifeops.briefing.TaskCompletion
 import com.lifeops.briefing.TaskDeletion
 import com.lifeops.briefing.availability.RoutineGate
@@ -165,7 +167,16 @@ object RoutineRules {
         RuleStore(context).labels = answer?.first?.labels().orEmpty()
         val (ruled, actions) = answer ?: return@withLock unscripted(db, now)
         try {
-            RuleActions(db, RuleStore(context), notify, { id, done -> TaskCompletion.set(context, db, id, done) }) { id ->
+            // A script cannot be asked, so it leaves a task with open parts alone.
+            suspend fun requireNoOpenParts(id: String) {
+                val open = openPartsQuestion(listOf(id), db.ownedTaskDao().getAll().map { it.toSync() })
+                require(open == null) { open.orEmpty() }
+            }
+            RuleActions(db, RuleStore(context), notify, { id, done ->
+                if (done) requireNoOpenParts(id)
+                TaskCompletion.set(context, db, id, done)
+            }) { id ->
+                requireNoOpenParts(id)
                 TaskDeletion.delete(context, db, id)
             }
                 .run(actions, now)
