@@ -32,6 +32,7 @@ import com.lifeops.briefing.sync.EventRequest
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.ui.CalendarBoard
 import com.lifeops.briefing.ui.CalendarHost
+import com.lifeops.briefing.ui.CalendarJump
 import com.lifeops.briefing.ui.CalendarSettings
 import com.lifeops.briefing.ui.EventWrites
 import com.lifeops.briefing.scheduling.Limit
@@ -79,6 +80,8 @@ fun CalendarPage(
     breakdowns: DesktopBreakdownHost? = null,
     scheduled: (String) -> List<TimeSpan> = { emptyList() },
     onOpenLimit: (Limit) -> Unit = {},
+    /** A time to bring on screen, such as that of an event picked in search. */
+    jump: CalendarJump? = null,
 ) {
     // The editor opens over the calendar: a task, or a new item at the time picked.
     var editing by remember { mutableStateOf<String?>(null) }
@@ -124,6 +127,7 @@ fun CalendarPage(
             onSettings = { settings = it; save(it) },
             onShown = { _, _ -> },
             touch = false,
+            jump = jump,
         )
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomStart).padding(end = 72.dp))
     }

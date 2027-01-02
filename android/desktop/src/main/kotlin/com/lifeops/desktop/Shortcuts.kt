@@ -62,6 +62,10 @@ class Shortcuts {
     )
 }
 
+/** Ctrl+K or Cmd+K, which searches even while typing. Not with Alt: AltGr arrives as Ctrl+Alt. */
+internal fun isSearchKey(key: Key, type: KeyEventType, command: Boolean, alt: Boolean): Boolean =
+    key == Key.K && type == KeyEventType.KeyDown && command && !alt
+
 /** Notes in [shortcuts] while any text field under [content] is being typed in. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
