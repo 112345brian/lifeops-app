@@ -129,8 +129,9 @@ class BriefingWidget : GlanceAppWidget() {
                     WidgetConfigStore.getFlowSavvyToken(context) != null
                 WithTonight(context) {
                     BriefingContent(briefing.withoutRoutines(off).ranked(owned, hours, busy, flowSavvy),
-                        withLocalTasks(nextTasks.withoutRoutines(off), owned, hours, busy = busy), config, phoneWeather = phoneWeather, ruleLabels = ruleLabels,
-                        cadence = socialCadence(routines))
+                        // With the ticked rows still in it, so the last one keeps its Undo.
+                        withLocalTasks(nextTasks.withoutRoutines(off), owned, hours, busy = busy).keepingTicked(prefs),
+                        config, phoneWeather = phoneWeather, ruleLabels = ruleLabels, cadence = socialCadence(routines))
                 }
             }
         }

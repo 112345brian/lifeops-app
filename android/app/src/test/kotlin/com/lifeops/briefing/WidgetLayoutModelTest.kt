@@ -23,7 +23,7 @@ class WidgetLayoutModelTest {
 
     @Test fun socialColourFollowsTheSavedCadence() {
         fun status(cadence: SocialCadence) =
-            socialStatPresentation(SocialItem("", "PARTNER", SocialMetric(10, null, cadence.partner))).accent
+            socialStatPresentation(SocialItem("PARTNER", SocialMetric(10, null, cadence.partner))).accent
         assertEquals(MONEY_SOLO_WATCH_ACCENT, status(SocialCadence()))
         assertEquals(MONEY_SOLO_OK_ACCENT, status(socialCadence(listOf(partner(14)))))
     }

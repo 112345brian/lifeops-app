@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- A single-stat widget: one panel that is the whole widget. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
     <solid android:color="#1C2025" />
-    <corners android:radius="14dp" />
+    <corners android:radius="22dp" />
 </shape>

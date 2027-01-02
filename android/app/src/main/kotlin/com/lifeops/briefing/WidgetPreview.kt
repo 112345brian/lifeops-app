@@ -1,7 +1,7 @@
 package com.lifeops.briefing
 
-import android.app.Activity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,26 +13,26 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lifeops.briefing.data.AttentionReason
 import com.lifeops.briefing.data.BriefingState
+import com.lifeops.briefing.data.GymRing
 import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.data.TodayEvent
@@ -40,11 +40,13 @@ import com.lifeops.briefing.data.WeatherInfo
 import com.lifeops.briefing.data.WidgetDisplayConfig
 import com.lifeops.briefing.data.WidgetSection
 import com.lifeops.briefing.data.YnabCategoryBalance
+import com.lifeops.briefing.ui.MONEY_SOLO_OK_ACCENT
 import com.lifeops.briefing.ui.Signboard
 import com.lifeops.briefing.ui.SoloStatPresentation
-import com.lifeops.briefing.ui.severityDotColor
+import com.lifeops.briefing.ui.gymAccent
 import com.lifeops.briefing.ui.gymFallbackStatPresentation
-import com.lifeops.briefing.ui.MONEY_SOLO_OK_ACCENT
+import com.lifeops.briefing.ui.notableEventDay
+import com.lifeops.briefing.ui.notableEventTime
 
 // The setup screen's plain-Compose drawing of the widget. What it shows and
 // where comes from WidgetLayout.kt, WidgetComboLayout.kt and WidgetStats.kt.
@@ -61,7 +63,7 @@ import com.lifeops.briefing.ui.MONEY_SOLO_OK_ACCENT
  * to be pixel-identical to the real widget. */
 internal val SAMPLE_STATE = BriefingState(
     date = null, text = "Sample briefing text — this is what your paragraph will look like.",
-    attentionState = "watch", attentionSymbol = "◆", attentionLabel = "WATCH",
+    attentionState = "risk", attentionSymbol = "◆", attentionLabel = "RISK",
     gymLast7d = 3, gymTarget = 4, discretionaryDollars = 210,
     discretionaryCurrentDollars = 250, discretionaryTodayDollars = 40,
     ynabCategoryBalances = listOf(YnabCategoryBalance("Fun", 250), YnabCategoryBalance("Eating Out", 75)),
@@ -76,12 +78,43 @@ private val SAMPLE_TASKS = NextTasksState(
         NextTask(id = "sample-2", title = "Another task", start = null),
     ),
     events = listOf(TodayEvent(title = "Sample event", start = null)),
+    gymRing = GymRing(fill = 0.75f, color = "yellow", gymLast7d = 3, gymTarget = 4),
 )
 
-private val PREVIEW_BG = Color(0xFF121417)
-private val PREVIEW_ON_BG = Color.White
-private val PREVIEW_ON_BG_DIM = Color(0xFFCFDAF2)
-private val PREVIEW_TILE_BG = MONEY_SOLO_BG
+private val PREVIEW_SCREEN = Color(0xFF121417)
+private val PREVIEW_MUTED = Color(0xFFAAB1B9)
+private val PREVIEW_PANEL_INK = Color.White
+private val PREVIEW_PANEL_MUTED = Color(0xFFC3C8CE)
+private val PANEL_SHAPE = RoundedCornerShape(WIDGET_INNER_RADIUS_DP.dp)
+
+private fun previewSp(base: Float, scale: Float) = scaledSp(base, scale).sp
+
+/** One line of preview text, at the widget's scale. */
+@Composable
+private fun PreviewText(
+    text: String, sp: Float, scale: Float, color: Color = PREVIEW_PANEL_INK,
+    bold: Boolean = true, maxLines: Int = 1, modifier: Modifier = Modifier,
+) {
+    Text(
+        text = text, color = color, fontSize = previewSp(sp, scale), maxLines = maxLines,
+        fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
+/** A charcoal panel on the screen colour. */
+@Composable
+private fun Panel(modifier: Modifier = Modifier.fillMaxWidth(), content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = modifier.clip(PANEL_SHAPE).background(Sign.PanelColor).padding(horizontal = 10.dp, vertical = 6.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun SampleNote() {
+    Text(text = "Sample data — nothing's synced to this widget yet", color = PREVIEW_MUTED, fontSize = 11.sp)
+}
 
 @Composable
 internal fun WidgetPreview(
@@ -102,92 +135,135 @@ internal fun WidgetPreview(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(PREVIEW_BG)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy((6 * scale).dp),
+            .clip(RoundedCornerShape(WIDGET_OUTER_RADIUS_DP.dp))
+            .background(PREVIEW_SCREEN)
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (usingSample) {
-            Text(
-                text = "Sample data — nothing's synced to this widget yet",
-                color = PREVIEW_ON_BG_DIM, fontSize = 10.sp,
-            )
-        }
-        if (plan.showBadge && !previewState.attentionState.equals("ok", ignoreCase = true)) Row(
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Signboard.Yellow)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "${previewState.attentionSymbol ?: "●"} ${previewState.attentionLabel.orEmpty()}",
-                color = Signboard.Charcoal, fontWeight = FontWeight.Black, fontSize = (17 * scale).sp,
-            )
-            if (plan.dotsInline && previewState.reasons.isNotEmpty()) {
-                Spacer(modifier = Modifier.width((8 * scale).dp))
-                PreviewSeverityDots(previewState.reasons, scale)
-            }
-            Spacer(modifier = Modifier.weight(1f))
-            Text("+", color = Signboard.Charcoal, fontWeight = FontWeight.Black, fontSize = (22 * scale).sp)
-        }
+        if (usingSample) SampleNote()
+        if (plan.showBadge) PreviewHeader(previewState, plan.dotsInline, scale)
 
         for (group in plan.groups) {
             if (group.first() in TILE_SECTIONS) {
                 val withData = group.filter { hasTileData(it, previewState, previewTasks.gymRing) }
                 if (withData.isNotEmpty()) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy((6 * scale).dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         // The ring keeps its own width; the tiles share the rest.
                         withData.forEach {
-                            PreviewTile(it, previewState, config,
-                                if (it == WidgetSection.GYM_RING) Modifier else Modifier.weight(1f))
+                            if (it == WidgetSection.GYM_RING) {
+                                PreviewGym(previewState, previewTasks.gymRing, ruleLabels["gym"], scale)
+                            } else {
+                                PreviewTile(it, previewState, config, Modifier.weight(1f))
+                            }
                         }
                     }
                 }
                 continue
             }
             when (group.first()) {
-                WidgetSection.SEVERITY_DOTS -> if (previewState.reasons.isNotEmpty()) {
-                    PreviewSeverityDots(previewState.reasons, scale)
+                WidgetSection.SEVERITY_DOTS -> problemDomains(previewState.reasons)?.let {
+                    PreviewText(it, DOMAIN_FONT_SP, scale, maxLines = 2)
                 }
                 WidgetSection.GYM_RING, WidgetSection.MONEY_TILE, WidgetSection.COURSEWORK_TILE,
                 WidgetSection.SLEEP_TILE -> Unit // drawn above
                 WidgetSection.WEATHER -> PreviewWeatherCard(widgetWeather(null, previewTasks, previewState), scale)
                 WidgetSection.SOCIAL -> PreviewSocialRow(socialItems(previewState, ruleLabels, cadence), scale)
                 WidgetSection.BRIEFING_PARAGRAPH ->
-                    Text(
-                        text = previewState.text ?: "",
-                        color = PREVIEW_ON_BG, fontSize = (12 * scale).sp,
-                        maxLines = 3,
-                    )
-                WidgetSection.TODAY_EVENTS -> previewTasks.events.forEach {
-                    Text(text = "📅 ${it.title}", color = PREVIEW_ON_BG, fontSize = (11 * scale).sp)
-                }
-                WidgetSection.UP_NEXT -> if (previewTasks.tasks.isNotEmpty()) {
-                    Column {
-                        Text(text = "Up next", color = PREVIEW_ON_BG, fontWeight = FontWeight.Bold,
-                            fontSize = (11 * scale).sp)
-                        previewTasks.tasks.take(MIN_TASKS_SHOWN).forEach {
-                            Text(text = "○ ${it.title}", color = PREVIEW_ON_BG, fontSize = (11 * scale).sp)
-                        }
+                    PreviewText(previewState.text.orEmpty(), 13f, scale, bold = false, maxLines = 3)
+                WidgetSection.TODAY_EVENTS -> if (previewTasks.events.isNotEmpty()) Panel {
+                    PreviewText("Today", HEADING_FONT_SP, scale, PREVIEW_PANEL_MUTED)
+                    previewTasks.events.take(EVENTS_HARD_CEILING).forEach { event ->
+                        PreviewText(listOfNotNull(eventTime(event), event.title).joinToString("  "), 13f, scale)
                     }
                 }
-                WidgetSection.NOTABLE_EVENTS -> {
-                    Column {
-                        Text(text = "Coming up", color = PREVIEW_ON_BG, fontWeight = FontWeight.Bold,
-                            fontSize = (11 * scale).sp)
-                        if (previewState.notableEvents.isEmpty()) {
-                            Text(text = "Nothing scheduled", color = PREVIEW_ON_BG_DIM, fontSize = (11 * scale).sp)
-                        } else {
-                            previewState.notableEvents.take(COMBO_EVENTS_SHOWN).forEach {
-                                Text(text = "📅 ${it.title}", color = PREVIEW_ON_BG, fontSize = (11 * scale).sp)
-                            }
+                WidgetSection.UP_NEXT -> if (previewTasks.tasks.isNotEmpty()) Panel {
+                    PreviewText("Up next", HEADING_FONT_SP, scale, PREVIEW_PANEL_MUTED)
+                    previewTasks.tasks.take(MIN_TASKS_SHOWN).forEach { PreviewTaskRow(it, scale) }
+                }
+                WidgetSection.NOTABLE_EVENTS -> Panel {
+                    PreviewText("Coming up", HEADING_FONT_SP, scale, PREVIEW_PANEL_MUTED)
+                    if (previewState.notableEvents.isEmpty()) {
+                        PreviewText("Nothing scheduled", 13f, scale, PREVIEW_PANEL_MUTED, bold = false)
+                    } else {
+                        previewState.notableEvents.take(COMBO_EVENTS_SHOWN).forEach {
+                            PreviewText(it.title, NOTABLE_TITLE_SP, scale)
+                            PreviewText(listOfNotNull(notableEventDay(it), notableEventTime(it)).joinToString(" "),
+                                NOTABLE_WHEN_SP, scale, PREVIEW_PANEL_MUTED, bold = false)
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/** The sign: "All clear" beside the + on a quiet day, else the state and its problem domains. */
+@Composable
+private fun PreviewHeader(state: BriefingState, showDomains: Boolean, scale: Float) {
+    if (isQuietSign(state, emptyList())) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PreviewText(if (state.attentionState == null) "LifeOps" else "All clear", DEFAULT_SP, scale, PREVIEW_MUTED,
+                modifier = Modifier.weight(1f))
+            PreviewAdd(scale)
+        }
+        return
+    }
+    val quiet = state.attentionState.equals("ok", ignoreCase = true)
+    Panel {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                PreviewText(
+                    if (quiet) "All clear" else "${state.attentionSymbol ?: "●"} ${state.attentionLabel.orEmpty()}",
+                    BASE_BADGE_FONT_SP, scale,
+                    if (quiet) PREVIEW_PANEL_INK else Sign.severityAccent(state.attentionState?.lowercase()),
+                )
+                problemDomains(state.reasons)?.takeIf { showDomains }?.let {
+                    PreviewText(it, DOMAIN_FONT_SP, scale, bold = false)
+                }
+            }
+            PreviewAdd(scale)
+        }
+    }
+}
+
+@Composable
+private fun PreviewAdd(scale: Float) {
+    Box(Modifier.size(addButtonDp(scale).dp), contentAlignment = Alignment.Center) {
+        PreviewText("+", 22f, scale)
+    }
+}
+
+@Composable
+private fun PreviewTaskRow(task: NextTask, scale: Float) {
+    Row(Modifier.fillMaxWidth().heightIn(min = TASK_ROW_HEIGHT_DP.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(WIDGET_TOUCH_DP.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(22.dp).border(2.dp, PREVIEW_PANEL_MUTED, CircleShape))
+        }
+        PreviewText(task.title, DEFAULT_SP, scale, bold = false)
+    }
+}
+
+/** The count inside its ring. */
+@Composable
+private fun PreviewRing(count: String, color: Color, scale: Float) {
+    Box(Modifier.size((36 * scale).dp).border(4.dp, color, CircleShape), contentAlignment = Alignment.Center) {
+        PreviewText(count, WIDGET_MIN_TEXT_SP, scale)
+    }
+}
+
+/** The ring with today's word under it, or the week's count when today is unknown. */
+@Composable
+private fun PreviewGym(state: BriefingState, ring: GymRing?, label: String?, scale: Float) {
+    if (ring == null) {
+        PreviewText("Gym ${state.gymLast7d}/${state.gymTarget} (7d)", DEFAULT_SP, scale, PREVIEW_MUTED, bold = false)
+        return
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        PreviewRing("${ring.gymLast7d}/${ring.gymTarget}", gymRingColor(ring.color), scale)
+        PreviewText(tileWord(label) ?: gymStatus(ring), WIDGET_MIN_TEXT_SP, scale, PREVIEW_MUTED)
     }
 }
 
@@ -221,41 +297,47 @@ internal fun ComboGridPreview(
         weather.temperatureF)
     val board = comboBoard(cells, shape.placed, config.stripLayout, previewState.nudges.isNotEmpty())
     val content = PreviewCombo(weather, ruleLabels, scale)
-    Column(verticalArrangement = Arrangement.spacedBy((6 * scale).dp)) {
-        if (usingSample) {
-            Text(
-                text = "Sample data — nothing's synced to this widget yet",
-                color = PREVIEW_ON_BG_DIM, fontSize = 10.sp,
-            )
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (usingSample) SampleNote()
         val card = Modifier
             .fillMaxWidth()
             .aspectRatio(shape.aspect)
-            .clip(RoundedCornerShape(COMBO_OUTER_RADIUS))
-            .background(COMBO_BG)
+            .clip(RoundedCornerShape(WIDGET_OUTER_RADIUS_DP.dp))
+            .background(PREVIEW_SCREEN)
+            .padding(comboInset(shape.placed.height))
         if (board?.eventRow == true) {
-            Column(modifier = card) {
+            Column(modifier = card, verticalArrangement = Arrangement.spacedBy(COMBO_GAP)) {
                 if (board.row.isNotEmpty()) {
-                    Row(modifier = Modifier.fillMaxWidth().weight(1f)) { PreviewNodesAcross(board.row, content) }
-                    ComboPreviewDividerHorizontal()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(COMBO_GAP),
+                    ) { PreviewNodesAcross(board.row, content) }
                 }
                 Row(
-                    modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = (8 * scale).dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (board.row.isEmpty()) Modifier.weight(1f)
+                            else Modifier.height(STRIP_EVENTS_ROW_HEIGHT),
+                        )
+                        .clip(PANEL_SHAPE)
+                        .background(Sign.PanelColor)
+                        .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val next = previewState.notableEvents.firstOrNull()
-                    Text(
-                        text = next?.let { "${it.weekday.take(3)} · ${it.title}" }
+                    PreviewText(
+                        next?.let { "${notableEventDay(it)}  ${it.title}" }
                             ?: previewState.nudges.firstOrNull() ?: "Nothing scheduled",
-                        color = PREVIEW_ON_BG, fontWeight = FontWeight.Bold,
-                        fontSize = (COMBO_TILE_VALUE_SP * scale).sp, maxLines = 1,
+                        COMBO_TILE_VALUE_SP, scale, modifier = Modifier.weight(1f),
                     )
-                    Spacer(modifier = Modifier.weight(1f))
-                    Text("+", color = PREVIEW_ON_BG, fontWeight = FontWeight.Black, fontSize = (22 * scale).sp)
+                    PreviewAdd(scale)
                 }
             }
         } else {
-            Row(modifier = card) { PreviewNodesAcross(board?.row.orEmpty(), content) }
+            Row(modifier = card, horizontalArrangement = Arrangement.spacedBy(COMBO_GAP)) {
+                PreviewNodesAcross(board?.row.orEmpty(), content)
+            }
         }
         // Events take a cell only at sizes this preview does not draw, so say so.
         val eventsOn = WidgetSection.NOTABLE_EVENTS !in config.hiddenSections &&
@@ -269,7 +351,7 @@ internal fun ComboGridPreview(
                 } else {
                     "Notable events ($note): " + previewState.notableEvents.take(2).joinToString(", ") { it.title }
                 },
-                color = PREVIEW_ON_BG_DIM, fontSize = (10 * scale).sp,
+                color = PREVIEW_MUTED, fontSize = previewSp(11f, scale),
             )
         }
     }
@@ -280,284 +362,178 @@ private data class PreviewCombo(val weather: WeatherInfo, val ruleLabels: Map<St
 
 @Composable
 private fun RowScope.PreviewNodesAcross(nodes: List<ComboNode>, content: PreviewCombo) {
-    nodes.forEachIndexed { index, node ->
-        if (index > 0) ComboPreviewDivider()
-        PreviewNode(node, content, Modifier.fillMaxHeight().weight(1f))
-    }
+    nodes.forEach { PreviewNode(it, content, Modifier.fillMaxHeight().weight(1f)) }
 }
 
 @Composable
 private fun ColumnScope.PreviewNodesDown(nodes: List<ComboNode>, content: PreviewCombo) {
-    nodes.forEachIndexed { index, node ->
-        if (index > 0) ComboPreviewDividerHorizontal()
-        PreviewNode(node, content, Modifier.fillMaxWidth().weight(1f))
-    }
+    nodes.forEach { PreviewNode(it, content, Modifier.fillMaxWidth().weight(1f)) }
 }
 
 @Composable
 private fun PreviewNode(node: ComboNode, content: PreviewCombo, modifier: Modifier) {
     when (node) {
         is ComboNode.Cell -> PreviewCell(node.cell, content, modifier)
-        is ComboNode.Row -> Row(modifier = modifier) { PreviewNodesAcross(node.children, content) }
-        is ComboNode.Column -> Column(modifier = modifier) { PreviewNodesDown(node.children, content) }
+        is ComboNode.Row -> Row(modifier, horizontalArrangement = Arrangement.spacedBy(COMBO_GAP)) {
+            PreviewNodesAcross(node.children, content)
+        }
+        is ComboNode.Column -> Column(modifier, verticalArrangement = Arrangement.spacedBy(COMBO_GAP)) {
+            PreviewNodesDown(node.children, content)
+        }
     }
 }
 
 @Composable
 private fun PreviewCell(cell: ComboCell, content: PreviewCombo, modifier: Modifier) {
     val scale = content.scale
+    val panel = modifier.clip(PANEL_SHAPE).background(Sign.PanelColor)
     if (cell.section == WidgetSection.WEATHER) {
         Row(
-            modifier = modifier.background(Signboard.Blue).padding((4 * scale).dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = panel.padding(4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(text = "${content.weather.temperatureF}°F", color = Color.White, fontWeight = FontWeight.Bold,
-                fontSize = (COMBO_TILE_VALUE_SP * scale).sp)
-            Text(text = weatherEmoji(content.weather.condition), fontSize = (COMBO_TILE_VALUE_SP * scale).sp)
+            PreviewText("${content.weather.temperatureF}°F", COMPACT_WEATHER_TEMP_SP, scale)
+            Text(text = weatherEmoji(content.weather.condition), fontSize = previewSp(COMPACT_WEATHER_ICON_SP, scale))
         }
         return
     }
-    // The widget draws the gym as a ring; here it is its figures.
+    // The full ring card: heading, count in the ring, today's word.
+    val ring = cell.gymRing
+    val done = cell.gymCompleted
+    if (ring != null || (done != null && cell.gymTarget != null && cell.stat == null)) {
+        Column(panel, Arrangement.Center, Alignment.CenterHorizontally) {
+            PreviewText("GYM", WIDGET_MIN_TEXT_SP, scale, PREVIEW_PANEL_MUTED)
+            if (ring != null) {
+                PreviewRing("${ring.gymLast7d}/${ring.gymTarget}", gymRingColor(ring.color), scale)
+                PreviewText(tileWord(content.ruleLabels["gym"]) ?: gymStatus(ring), WIDGET_MIN_TEXT_SP, scale,
+                    if (ring.color == "yellow" || ring.color == "red") gymAccent(ring.color) else PREVIEW_PANEL_MUTED)
+            } else {
+                val target = cell.gymTarget ?: 0
+                PreviewRing("$done/$target", gymFallbackStatPresentation(done ?: 0, target).accent, scale)
+            }
+        }
+        return
+    }
     val stat = cell.stat
-        ?: cell.gymRing?.let { gymStatPresentation(it, content.ruleLabels["gym"]) }
-        ?: cell.gymCompleted?.let { done -> cell.gymTarget?.let { gymFallbackStatPresentation(done, it) } }
-    if (stat != null) ComboPreviewStatTile(stat, scale, modifier) else Spacer(modifier = modifier)
+    if (stat != null) PreviewStatCell(stat, scale, panel) else Spacer(modifier = modifier)
 }
 
-// The sizes SoloStatCard draws with where it has room -- its own copy since Glance's
-// TextStyle and Compose's are different types.
-private const val COMBO_PREVIEW_LABEL_SP = 10f
-private const val COMBO_PREVIEW_VALUE_SP = 22f
-private const val COMBO_PREVIEW_STATUS_SP = 11f
-private val COMBO_PREVIEW_STATUS_PADDING = 5.dp
-
-/** Plain-Compose twin of [SoloStatCard]'s label/value/status-bar shape --
- * every solo widget (Money/Coursework/Sleep/Social/Events) uses that shape
- * via Glance, and the combo grid's stat tiles now match it EXACTLY (see
- * ComboGridContent's docstring on why the old combo-specific shrunk sizes
- * are gone) rather than the old flat value-only [ComboPreviewTile] it
- * replaces, or the smaller COMBO_LABEL_SP/COMBO_STATUS_SP-based sizing this
- * used before 2026-07-15. */
+/** Plain-Compose twin of [SoloStatCard]'s label/value/status shape, as a combo cell. */
 @Composable
-private fun ComboPreviewStatTile(stat: SoloStatPresentation, scale: Float, modifier: Modifier) {
-    Column(
-        modifier = modifier.background(MONEY_SOLO_BG),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(text = stat.label, color = PREVIEW_ON_BG_DIM, fontWeight = FontWeight.Bold,
-            fontSize = (COMBO_PREVIEW_LABEL_SP * scale).sp, maxLines = 1)
-        Text(text = stat.value, color = PREVIEW_ON_BG, fontWeight = FontWeight.Bold,
-            fontSize = (COMBO_PREVIEW_VALUE_SP * scale).sp, maxLines = 1,
-            modifier = Modifier.padding(top = 1.dp))
-        stat.secondary?.let {
-            Text(text = it, color = PREVIEW_ON_BG_DIM, fontWeight = FontWeight.Bold,
-                fontSize = (COMBO_PREVIEW_LABEL_SP * scale).sp, maxLines = 1,
-                modifier = Modifier.padding(top = 1.dp))
-        }
-        Spacer(modifier = Modifier.height((4 * scale).dp))
+private fun PreviewStatCell(stat: SoloStatPresentation, scale: Float, modifier: Modifier) {
+    val aged = agedLabel(stat.label)
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(modifier = Modifier.weight(1f))
+        PreviewText(aged.name, WIDGET_MIN_TEXT_SP, scale, PREVIEW_PANEL_MUTED)
+        PreviewText(stat.value, 22f, scale)
+        stat.secondary?.let { PreviewText(it, WIDGET_MIN_TEXT_SP, scale, PREVIEW_PANEL_MUTED) }
+        if (aged.stale) PreviewText(aged.age.orEmpty(), WIDGET_MIN_TEXT_SP, scale, Signboard.Yellow)
+        Spacer(modifier = Modifier.weight(1f))
         // As on the widget: a filled bar only when something needs attention.
         val alert = stat.accent != MONEY_SOLO_OK_ACCENT
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(if (alert) stat.accent else Color.Transparent)
-                .padding(vertical = COMBO_PREVIEW_STATUS_PADDING),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(text = stat.status, color = if (alert) Color(0xFF171A20) else stat.accent,fontWeight = FontWeight.Bold,
-                fontSize = (COMBO_PREVIEW_STATUS_SP * scale).sp, maxLines = 1)
+        if (stat.status.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(if (alert) stat.accent else Color.Transparent)
+                    .padding(vertical = 2.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                PreviewText(stat.status, WIDGET_MIN_TEXT_SP, scale, if (alert) Color(0xFF171A20) else stat.accent)
+            }
         }
     }
 }
 
-// Plain-Compose twin of ComboTileDividerHorizontal.
-@Composable
-private fun ComboPreviewDividerHorizontal() {
-    Spacer(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(1.dp)
-            .background(COMBO_DIVIDER_COLOR),
-    )
-}
-
-// Plain-Compose twin of ComboTileDivider -- see its doc for why this is an
-// opaque hairline, not a transparent Spacer gap.
-@Composable
-private fun ComboPreviewDivider() {
-    Spacer(
-        modifier = Modifier
-            .fillMaxHeight()
-            .width(1.dp)
-            .background(COMBO_DIVIDER_COLOR),
-    )
-}
-
+/** Plain-Compose twin of [StatTile]. */
 @Composable
 private fun PreviewTile(
     section: WidgetSection, state: BriefingState, config: WidgetDisplayConfig, modifier: Modifier,
 ) {
     val scale = config.scale
     val severity = tileSeverity(section, state)
-    val (caption, value) = when (section) {
-        // The widget's gym ring shows no count, so neither does this.
-        WidgetSection.GYM_RING -> "🏋" to ""
+    val (word, value) = when (section) {
         WidgetSection.MONEY_TILE -> moneyStat(
             state.discretionaryDollars ?: state.discretionaryCurrentDollars ?: 0,
             state, config.moneyDisplayMode, config.ynabCategoryName, compact = true,
         ).let { it.label to it.value }
-        WidgetSection.COURSEWORK_TILE -> "📚 CLASS" to "${state.courseworkHoursNext7d ?: 0}h"
-        WidgetSection.SLEEP_TILE -> "😴 SLEEP" to formatSleepDuration(state.sleepMinutes ?: 0)
+        WidgetSection.COURSEWORK_TILE -> "CLASS" to formatHours(state.courseworkHoursNext7d ?: 0.0)
+        WidgetSection.SLEEP_TILE -> "SLEEP" to formatSleepDuration(state.sleepMinutes ?: 0)
         else -> "" to ""
     }
     val bg = when (severity) {
-        null -> PREVIEW_TILE_BG
         "risk", "fucked" -> MONEY_TILE_RISK_BG
         "watch" -> MONEY_TILE_WATCH_BG
-        else -> MONEY_TILE_OK_BG
+        else -> MONEY_SOLO_BG
     }
+    val ink = Sign.tileInk(severity)
+    val aged = agedLabel(word)
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(PANEL_SHAPE)
             .background(bg)
-            .padding((5 * scale).dp),
+            .padding(horizontal = 4.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(text = caption, color = Sign.tileInk(severity), fontWeight = FontWeight.Bold,
-            fontSize = (TILE_CAPTION_SP * scale).sp, maxLines = 1)
-        if (value.isNotEmpty()) {
-            Text(text = value, color = Sign.tileInk(severity), fontWeight = FontWeight.Bold,
-                fontSize = (BASE_TILE_VALUE_SP * scale).sp, maxLines = 1)
-        }
+        PreviewText(aged.name, TILE_CAPTION_SP, scale, ink)
+        PreviewText(value, BASE_TILE_VALUE_SP, scale, ink)
+        if (aged.stale) PreviewText(aged.age.orEmpty(), TILE_CAPTION_SP, scale, ink)
     }
 }
 
 @Composable
 private fun PreviewWeatherCard(weather: WeatherInfo, scale: Float) {
     val temperatureF = weather.temperatureF ?: return
-    // Mirrors the real WeatherCard in BriefingWidget.kt (temp+unit+hi/lo
-    // on the left, condition glyph+label on the right) -- the earlier
-    // version of this preview dropped high/low entirely, which made the
-    // card look like it wasn't earning its full-width space (confirmed
-    // 2026-07-13).
+    // Mirrors WeatherCard: temp+unit+hi/lo on the left, condition glyph+label on the right.
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            // Matches the real WeatherCard's WEATHER_BG -- kept as its
-            // own literal here since the preview is plain Compose (not
-            // Glance), not something that can import a GlanceModifier-side
-            // color, but it's the same #2F4D80 app-accent blue, not a
-            // separately-drifting value.
-            .background(Signboard.Blue)
-            .padding((10 * scale).dp),
+            .clip(PANEL_SHAPE)
+            .background(WEATHER_BG)
+            .padding(12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Top,
-    ) {
-        // Two flat rows (temp+unit, then high/low side by side) -- matches
-        // WeatherCard in BriefingWidget.kt exactly. A Row with a
-        // multi-line Column nested beside the big number looked fine here
-        // (plain Compose) but broke on the real Glance-rendered widget, so
-        // this preview switched to the same two-simple-rows shape the real
-        // widget now uses rather than keep previewing a layout the actual
-        // widget doesn't render (confirmed 2026-07-13). lineHeight is set
-        // explicitly to match fontSize on every line -- Text() only
-        // overriding fontSize keeps the inherited (much taller) MaterialTheme
-        // default line height, which caused an earlier vertical gap bug.
-        Column {
-            // Top-aligned: matches WeatherCard -- the closest available
-            // approximation of a top-right superscript given neither
-            // Compose nor the real widget's Glance TextStyle support
-            // baselineShift (confirmed 2026-07-13, user's call).
-            Row(verticalAlignment = Alignment.Top) {
-                Text(text = "$temperatureF", color = Color.White, fontWeight = FontWeight.Bold,
-                    fontSize = (28 * scale).sp)
-                Text(text = "°F", color = Color.White, fontSize = (11 * scale).sp, lineHeight = (11 * scale).sp)
-            }
-            // Both on the same font size, matching WeatherCard's fix --
-            // no reason for high/low to differ now that they're side by
-            // side on one row instead of two differently-sized lines.
-            Row {
-                weather.highF?.let {
-                    Text(text = "↑${it}°", color = Color.White,
-                        fontSize = (10 * scale).sp, lineHeight = (10 * scale).sp)
-                }
-                if (weather.highF != null && weather.lowF != null) {
-                    Spacer(modifier = Modifier.width((6 * scale).dp))
-                }
-                weather.lowF?.let {
-                    Text(text = "↓${it}°", color = Color.White,
-                        fontSize = (10 * scale).sp, lineHeight = (10 * scale).sp)
-                }
-            }
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(text = weatherEmoji(weather.condition), fontSize = (22 * scale).sp)
-            weather.condition?.let { Text(text = it, color = Color.White, fontSize = (10 * scale).sp) }
-        }
-    }
-}
-
-@Composable
-private fun PreviewSocialRow(items: List<SocialItem>, scale: Float) {
-    Row(horizontalArrangement = Arrangement.spacedBy((6 * scale).dp)) {
-        items.forEach { PreviewSocialChip(it.emoji, it.metric, scale) }
-    }
-}
-
-/** Plain-Compose twin of [SocialTile]'s rounded, metric-tinted chip -- this
- * preview used to render Social as bare emoji+text with no card/color at
- * all, the widest gap between this screen and the real widget of any
- * section (Money/Coursework/Sleep at least got a flat neutral tile; Social
- * got nothing). Reuses [SocialMetric.bgColor] directly rather than
- * re-deriving planned/overdue thresholds a third time (BriefingWidget.kt's
- * own [SocialTile] and [socialSeverity] already read the same property),
- * so this can't disagree with the real widget about what color a given
- * metric gets (confirmed 2026-07-15 audit: "ensure they are consistent with
- * each other and the UX principles"). */
-@Composable
-private fun PreviewSocialChip(emoji: String, metric: SocialMetric, scale: Float) {
-    val bg = if (metric.bgColor == Color(0x00000000)) PREVIEW_TILE_BG else metric.bgColor
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg)
-            .padding((6 * scale).dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = emoji, fontSize = (17 * scale).sp)
-        Spacer(modifier = Modifier.width((4 * scale).dp))
+        // Two flat rows, as the widget draws them: a Column beside the big number broke in Glance.
         Column {
-            Text(text = "${metric.daysSince}d ago", color = Sign.tileInk(metric.severity),
-                fontWeight = FontWeight.Bold, fontSize = (SOCIAL_VALUE_SP * scale).sp)
-            metric.daysUntil?.let {
-                Text(text = "${it}d next", color = Sign.tileInk(metric.severity),
-                    fontSize = (SOCIAL_NEXT_SP * scale).sp)
+            Row(verticalAlignment = Alignment.Top) {
+                PreviewText("$temperatureF", BASE_WEATHER_TEMP_SP, scale)
+                PreviewText("°F", BASE_WEATHER_UNIT_SP, scale, bold = false)
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                weather.highF?.let { PreviewText("↑$it°", BASE_WEATHER_HILO_SP, scale, PREVIEW_PANEL_MUTED, bold = false) }
+                weather.lowF?.let { PreviewText("↓$it°", BASE_WEATHER_HILO_SP, scale, PREVIEW_PANEL_MUTED, bold = false) }
+            }
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(text = weatherEmoji(weather.condition), fontSize = previewSp(BASE_WEATHER_ICON_SP, scale))
+            weather.condition?.let { PreviewText(it, BASE_WEATHER_CONDITION_SP, scale, bold = false) }
         }
     }
 }
 
-/** Reuses BriefingWidget's own domain order/ranking/color logic
- * (DOT_DOMAIN_ORDER, worstSeverityByDomain, severityDotColor -- made
- * internal specifically for this) rather than re-deriving "which domain is
- * worst" a second time, so the preview can never disagree with the real
- * widget about what a dot's color means. Only the rendering itself
- * (a plain Compose circle vs. Glance's bitmap-Image trick) differs. */
+/** Plain-Compose twin of [SocialTile], side by side. */
 @Composable
-private fun PreviewSeverityDots(reasons: List<AttentionReason>, scale: Float) {
-    val worstByDomain = worstSeverityByDomain(reasons)
-    Row(horizontalArrangement = Arrangement.spacedBy((5 * scale).dp), verticalAlignment = Alignment.CenterVertically) {
-        DOT_DOMAIN_ORDER.forEach { domain ->
-            val severity = worstByDomain[domain] ?: "ok"
-            Box(
+private fun PreviewSocialRow(items: List<SocialItem>, scale: Float) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        items.forEach { item ->
+            val metric = item.metric
+            val bg = if (metric.bgColor == Color(0x00000000)) MONEY_SOLO_BG else metric.bgColor
+            val ink = Sign.tileInk(metric.severity)
+            val next = item.word ?: metric.daysUntil?.let { "${it}d next" }
+            Column(
                 modifier = Modifier
-                    .size((7 * scale).dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(severityDotColor(severity)),
-            )
+                    .weight(1f)
+                    .clip(PANEL_SHAPE)
+                    .background(bg)
+                    .padding(horizontal = 4.dp, vertical = 5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                PreviewText(if (next == null) item.label else "${item.label} · ${metric.daysSince}d ago",
+                    SOCIAL_NEXT_SP, scale, ink)
+                PreviewText(next ?: "${metric.daysSince}d ago", SOCIAL_VALUE_SP, scale, ink)
+            }
         }
     }
 }

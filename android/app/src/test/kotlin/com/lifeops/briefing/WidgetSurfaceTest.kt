@@ -11,8 +11,8 @@ class WidgetSurfaceTest {
     fun previewSurfaces_useTheSharedCorners_andNoBlue() {
         val radii = mapOf(
             "bg" to WIDGET_OUTER_RADIUS_DP, "board_bg" to WIDGET_OUTER_RADIUS_DP,
-            "tile_bg" to WIDGET_INNER_RADIUS_DP, "weather_bg" to WIDGET_INNER_RADIUS_DP,
-            "badge_bg" to WIDGET_INNER_RADIUS_DP,
+            "solo_bg" to WIDGET_OUTER_RADIUS_DP, "tile_bg" to WIDGET_INNER_RADIUS_DP,
+            "watch_bg" to WIDGET_INNER_RADIUS_DP,
         )
         for ((name, radius) in radii) {
             val xml = File("src/main/res/drawable/widget_preview_$name.xml").readText()

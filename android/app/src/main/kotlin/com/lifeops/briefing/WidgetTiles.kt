@@ -152,13 +152,15 @@ internal fun SoloStatCard(
     val small = line(smallSp)
     // Short of room, a second figure needs a smaller first one.
     val tight = room < small * (if (secondary == null) 2 else 3) + line(valueSize) + 13
-    val shownValueSp = if (tight && secondary != null) widgetSp(14f, scale) else valueSize
+    // A figure with no name says nothing, so the figure gives way to its label too.
+    val crowded = tight && (secondary != null || room < line(valueSize) + small + 2)
+    val shownValueSp = if (crowded) minOf(valueSize, widgetSp(14f, scale)) else valueSize
     var spare = room - line(shownValueSp) - 2
     fun fits(height: Int): Boolean = (spare >= height).also { if (it) spare -= height }
-    // In this order of need: a stale age, the second figure, the label, the status word, a fresh age.
+    // In this order of need: a stale age, the label, the second figure, the status word, a fresh age.
     val showStale = age != null && stale && fits(small)
-    val showSecondary = secondary != null && fits(small)
     val showLabel = fits(small)
+    val showSecondary = secondary != null && fits(small)
     val showWord = status.isNotEmpty() && fits(small + 4)
     val showAge = showStale || (age != null && !stale && fits(small))
     val statusPadding = if (showWord && fits(6)) 5.dp else 2.dp

@@ -66,8 +66,8 @@ internal class SectionHeights(
             WidgetSection.WEATHER -> if (!hasWeather) Block(0) else Block(
                 fixedDp = weatherDp(bucket == WidgetSizeBucket.SMALL), compactDp = weatherDp(true))
             WidgetSection.SOCIAL -> if (state.partnerDaysSince == null && state.friendDaysSince == null) Block(0) else
-                Block(16 + line(SOCIAL_VALUE_SP * scale) + line(SOCIAL_NEXT_SP * scale),
-                    compactDp = 16 + line(SOCIAL_VALUE_SP * scale))
+                Block(16 + line(widgetSp(SOCIAL_VALUE_SP, scale)) + line(widgetSp(SOCIAL_NEXT_SP, scale)),
+                    compactDp = 16 + line(widgetSp(SOCIAL_VALUE_SP, scale)))
             else -> Block(0)
         }
     }
@@ -77,16 +77,23 @@ internal class SectionHeights(
 
     private fun tileDp(section: WidgetSection, compact: Boolean): Int = when {
         !hasTileData(section, state, nextTasks.gymRing) -> 0
-        section == WidgetSection.GYM_RING ->
-            if (nextTasks.gymRing != null) (BASE_GYM_RING_SIZE_DP * scale).toInt() else plain + 6
-        else -> 10 + line(BASE_TILE_VALUE_SP * scale) + if (compact) 0 else line(TILE_CAPTION_SP * scale)
+        // The word under the ring keeps its size when the ring cannot shrink any further.
+        section == WidgetSection.GYM_RING -> if (nextTasks.gymRing == null) plain + 6 else
+            maxOf((BASE_GYM_RING_SIZE_DP * scale).toInt(), GYM_RING_MIN_DP.toInt() + line(widgetSp(WIDGET_MIN_TEXT_SP, scale)))
+        else -> 10 + line(widgetSp(BASE_TILE_VALUE_SP, scale)) +
+            if (compact) 0 else line(widgetSp(TILE_CAPTION_SP, scale)) * if (staleMoney(section)) 2 else 1
     }
+
+    /** A stale money figure has its age on a line of its own. */
+    private fun staleMoney(section: WidgetSection): Boolean = section == WidgetSection.MONEY_TILE &&
+        agedLabel(moneyStat(state.discretionaryDollars ?: state.discretionaryCurrentDollars ?: 0, state,
+            config.moneyDisplayMode, config.ynabCategoryName, compact = true).label).stale
 
     private fun weatherDp(compact: Boolean): Int {
         val temp = line((if (compact) COMPACT_WEATHER_TEMP_SP else BASE_WEATHER_TEMP_SP) * scale)
-        val hilo = line((if (compact) COMPACT_WEATHER_HILO_SP else BASE_WEATHER_HILO_SP) * scale)
+        val hilo = line(widgetSp(if (compact) COMPACT_WEATHER_HILO_SP else BASE_WEATHER_HILO_SP, scale))
         val icon = line((if (compact) COMPACT_WEATHER_ICON_SP else BASE_WEATHER_ICON_SP) * scale)
-        val words = line((if (compact) COMPACT_WEATHER_CONDITION_SP else BASE_WEATHER_CONDITION_SP) * scale)
+        val words = line(widgetSp(if (compact) COMPACT_WEATHER_CONDITION_SP else BASE_WEATHER_CONDITION_SP, scale))
         return 4 + (if (compact) 2 * COMPACT_WEATHER_PADDING_DP else 24) + maxOf(temp + hilo, icon + words)
     }
 

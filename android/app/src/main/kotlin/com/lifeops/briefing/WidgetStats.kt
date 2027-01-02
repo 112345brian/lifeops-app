@@ -1,7 +1,6 @@
 package com.lifeops.briefing
 
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.GymRing
 import com.lifeops.briefing.data.RoutineEntity
@@ -20,11 +19,6 @@ internal val MONEY_TILE_OK_BG = Sign.PanelColor
 internal val MONEY_TILE_WATCH_BG = Signboard.Yellow
 internal val MONEY_TILE_RISK_BG = Color(0xFFAE281C)
 internal val MONEY_SOLO_BG = Sign.PanelColor
-
-// One opaque background behind the whole combo grid.
-internal val COMBO_BG = MONEY_SOLO_BG
-internal val COMBO_OUTER_RADIUS = WIDGET_OUTER_RADIUS_DP.dp
-internal val COMBO_DIVIDER_COLOR = Color(0x33FFFFFF)
 
 // The events cell is a dense agenda list, so it has its own smaller sizes.
 internal const val COMBO_TILE_VALUE_SP = 14f
@@ -107,7 +101,7 @@ internal data class SocialMetric(val daysSince: Int, val daysUntil: Int?, val ro
 }
 
 internal data class SocialItem(
-    val emoji: String, val label: String, val metric: SocialMetric,
+    val label: String, val metric: SocialMetric,
     /** A rule script's word for this routine's state. */
     val word: String? = null,
 )
@@ -117,11 +111,11 @@ internal fun socialItems(
     state: BriefingState, ruleLabels: Map<String, String>, cadence: SocialCadence,
 ): List<SocialItem> = listOfNotNull(
     state.partnerDaysSince?.let {
-        SocialItem("", "PARTNER", SocialMetric(it, state.partnerDaysUntil, cadence.partner),
+        SocialItem("PARTNER", SocialMetric(it, state.partnerDaysUntil, cadence.partner),
             tileWord(ruleLabels["partner"]))
     },
     state.friendDaysSince?.let {
-        SocialItem("", "FRIENDS", SocialMetric(it, state.friendDaysUntil, cadence.friends),
+        SocialItem("FRIENDS", SocialMetric(it, state.friendDaysUntil, cadence.friends),
             tileWord(ruleLabels["friends"]))
     },
 )

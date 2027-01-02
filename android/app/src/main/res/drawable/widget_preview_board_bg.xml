@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- One continuous charcoal board for the gapless Combo/Strip previews, like the
-     real widget: tiles on it must not round their own corners, or the
-     background shows through as notches where they meet. -->
+<!-- The screen colour the Combo and Strip panels sit on. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="#1C2025" />
+    <solid android:color="#121417" />
     <corners android:radius="22dp" />
 </shape>

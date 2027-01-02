@@ -83,7 +83,7 @@ internal const val BASE_GYM_RING_SIZE_DP = 48
 
 internal const val BASE_GYM_RING_STROKE_DP = 5
 
-private const val GYM_RING_MIN_DP = 28f
+internal const val GYM_RING_MIN_DP = 28f
 
 // Enough pixels for the largest ring on a dense screen; 96 drew it soft.
 internal const val GYM_PROGRESS_RING_BITMAP_PX = 288

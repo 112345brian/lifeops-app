@@ -34,10 +34,10 @@ import com.lifeops.briefing.data.WidgetSection
 import com.lifeops.briefing.ui.SoloStatPresentation
 
 /** Between two cells. */
-private val COMBO_GAP = 4.dp
+internal val COMBO_GAP = 4.dp
 
 /** The screen's edge round the cells. A one-row strip has less height to give, so it keeps less. */
-private fun comboInset(placedHeight: Dp): Dp =
+internal fun comboInset(placedHeight: Dp): Dp =
     if (placedHeight < 90.dp) 4.dp else (WIDGET_OUTER_RADIUS_DP - WIDGET_INNER_RADIUS_DP).dp
 
 /** The "LifeOps Combo" and strip presets (see [WidgetDisplayConfig.comboGrid]):
@@ -151,8 +151,9 @@ internal fun ComboEventsTile(
     modifier: GlanceModifier = GlanceModifier,
 ) {
     // Only whole rows are drawn; the launcher would cut a partial one through the middle.
-    val header = maxOf((22 * scale).toInt(), lineDp(COMBO_EVENTS_HEADER_SP * scale, fontScale))
-    val row = 4 + lineDp(COMBO_TILE_VALUE_SP * scale, fontScale)
+    // The + makes the heading row a finger tall.
+    val header = maxOf(addButtonDp(scale), lineDp(scaledSp(COMBO_EVENTS_HEADER_SP, scale), fontScale))
+    val row = 4 + lineDp(scaledSp(COMBO_TILE_VALUE_SP, scale), fontScale)
     val room = ((size.height.value.toInt() - 16 - header) / row).coerceIn(0, COMBO_EVENTS_SHOWN + 1)
     // The last row says how many are left out, when there is a row to spare for it.
     val shown = when {
@@ -189,7 +190,7 @@ internal fun ComboEventsTile(
                 style = TextStyle(fontWeight = FontWeight.Bold, fontSize = maxOf(COMBO_EVENTS_HEADER_SP * scale, WIDGET_MIN_TEXT_SP).sp,
                     color = Sign.PanelInk),
             )
-            AddButton(Sign.PanelInk, scale, size = 22)
+            AddButton(Sign.PanelInk, scale)
         }
         // Always renders the card (background/padding above), even when
         // empty -- a genuinely empty upcoming-events list is a normal,
@@ -231,7 +232,7 @@ internal fun NudgeLine(text: String, scale: Float) {
 }
 
 // The second row is one line; the cells above (the gym ring) keep the rest.
-internal val STRIP_EVENTS_ROW_HEIGHT = 40.dp
+internal val STRIP_EVENTS_ROW_HEIGHT = WIDGET_TOUCH_DP.dp
 
 @Composable
 internal fun NextEventRow(
@@ -268,8 +269,10 @@ internal fun ComboRenderCell(
     scale: Float, fontScale: Float, size: DpSize, modifier: GlanceModifier,
 ) {
     val height = size.height.value
-    // The full ring has a word over it; without room for both it is the small ring.
-    val smallRing = cell.compact || height < lineDp(WIDGET_MIN_TEXT_SP * scale, fontScale) + 56 * scale + 12
+    // The full ring has a heading over it and maybe a word under it; without room it is the small ring.
+    val gymWords = if (cell.gymRing != null || tileWord(LocalRuleLabels.current["gym"]) != null) 2 else 1
+    val smallRing = cell.compact ||
+        height < gymWords * lineDp(scaledSp(WIDGET_MIN_TEXT_SP, scale), fontScale) + 56 * scale + 12
     val shortWeather = height < 2 * COMPACT_WEATHER_PADDING_DP +lineDp(COMPACT_WEATHER_TEMP_SP * scale, fontScale) +
         lineDp(COMPACT_WEATHER_HILO_SP * scale, fontScale)
     when (cell.section) {

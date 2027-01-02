@@ -37,8 +37,8 @@ class WidgetStatTileTest {
 
     @Test fun combinedSocialSpellsOutBothRelationships() {
         val items = listOf(
-            SocialItem("", "PARTNER", SocialMetric(8, null, SocialCadence().partner)),
-            SocialItem("", "FRIENDS", SocialMetric(2, 3, SocialCadence().friends)),
+            SocialItem("PARTNER", SocialMetric(8, null, SocialCadence().partner)),
+            SocialItem("FRIENDS", SocialMetric(2, 3, SocialCadence().friends)),
         )
         val both = socialStatPresentation(items, compact = false)!!
         assertEquals("PARTNER", both.label)
