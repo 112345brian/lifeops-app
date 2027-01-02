@@ -546,7 +546,6 @@ class TaskStore(
             withSubtask(tasks, parentId, newSubtask(parent, "local:${UUID.randomUUID()}", title, estimate, now()))
         }
     }
-    }
 
     /** A change to the steps, items or whose estimate counts. */
     fun update(id: String, edit: (SyncTask) -> SyncTask): SyncTask {
