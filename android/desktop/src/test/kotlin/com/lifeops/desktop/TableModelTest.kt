@@ -66,12 +66,14 @@ class TableModelTest {
 
     @Test
     fun `columns widen with the text, and the pinned title leaves room for the rest`() {
-        assertEquals(140, columnWidth(TableColumn.DUE, 1f, 1000f))
-        assertEquals(210, columnWidth(TableColumn.DUE, 1.5f, 1000f))
-        assertEquals(140, columnWidth(TableColumn.DUE, 0.8f, 1000f))
+        assertEquals(132, columnWidth(TableColumn.DUE, 1f, 1000f))
+        assertEquals(198, columnWidth(TableColumn.DUE, 1.5f, 1000f))
+        assertEquals(132, columnWidth(TableColumn.DUE, 0.8f, 1000f))
         assertEquals(280, columnWidth(TableColumn.TITLE, 1f, 1000f))
         assertEquals(270, columnWidth(TableColumn.TITLE, 1.5f, 600f))
         assertEquals(160, columnWidth(TableColumn.TITLE, 1f, 0f))
+        // 1024 wide less the sidebar and padding: the title gives way so that At is whole.
+        assertEquals(168, columnWidth(TableColumn.TITLE, 1f, 736f))
     }
 
     @Test
@@ -95,7 +97,7 @@ class TableModelTest {
         assertEquals("weekdays", repeatText(typedRepeat("weekdays")))
         assertEquals("yearly after done", repeatText(typedRepeat("yearly after done")))
         val at = changes(listOf("a"), TableColumn.AT, "2027-01-05 09:00-10:30", ctx).single().second
-        assertEquals("2027-01-05 09:00-10:30", cellText(at, TableColumn.AT, ctx(at)))
+        assertEquals("Jan 5, 9:00 AM-10:30 AM", cellText(at, TableColumn.AT, ctx(at)))
     }
 
     @Test
@@ -226,5 +228,29 @@ class TableModelTest {
         assertEquals(listOf("a"), targets(start, setOf("c"), rows))
         // A cursor whose row has gone stays at its place.
         assertEquals("b", settled(TableCursor("/gone", "gone"), rows, 1).task)
+    }
+
+    @Test
+    fun `dates are shown as the lists write them, and typed back in that form or the old one`() {
+        val due = Instant.parse("2027-01-05T10:00:00Z").toEpochMilli()
+        val later = Instant.parse("2028-01-05T22:30:00Z").toEpochMilli()
+        val one = task("a").copy(deadlineEpochMillis = due)
+        assertEquals("Jan 5, 10:00 AM", cellText(one, TableColumn.DUE, ctx(one)))
+        assertEquals("Jan 5, 2028, 10:30 PM", cellText(one.copy(deadlineEpochMillis = later), TableColumn.DUE, ctx(one)))
+        assertEquals("", cellText(one, TableColumn.START, ctx(one)))
+        val other = task("b")
+        fun typed(text: String, column: TableColumn = TableColumn.DUE) =
+            changes(listOf("b"), column, text, ctx(other)).single().second
+        assertEquals(due, typed("Jan 5, 10:00 AM").deadlineEpochMillis)
+        assertEquals(due, typed("january 5 10am").deadlineEpochMillis)
+        assertEquals(due, typed("2027-01-05 10:00").deadlineEpochMillis)
+        assertEquals(later, typed("Jan 5, 2028, 10:30 PM").deadlineEpochMillis)
+        assertEquals(due, typed("Jan 5, 10:00 AM", TableColumn.START).earliestStartEpochMillis)
+        val span = typed("Jan 5, 9:00 AM-10:30 AM", TableColumn.AT)
+        assertEquals(span, typed("2027-01-05 09:00-10:30", TableColumn.AT))
+        assertEquals("Jan 5, 9:00 AM-10:30 AM", cellText(span, TableColumn.AT, ctx(span)))
+        assertTrue(refused(listOf("b"), TableColumn.DUE, "Feb 30, 10:00 AM", ctx(other)))
+        assertTrue(refused(listOf("b"), TableColumn.DUE, "Jan 5, 13:00 PM", ctx(other)))
+        assertTrue(refused(listOf("b"), TableColumn.AT, "Jan 5, 9:00 AM", ctx(other)))
     }
 }

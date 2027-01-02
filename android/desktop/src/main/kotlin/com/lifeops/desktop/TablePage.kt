@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,7 +21,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -29,7 +30,9 @@ import androidx.compose.material3.FilterChip
 import com.lifeops.briefing.ui.RoundCheck
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,6 +66,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -283,14 +287,14 @@ internal fun TablePage(
             TextButton(onClick = {
                 sort = SortBy.values()[(sort.ordinal + 1) % SortBy.values().size]
             }, modifier = middle) { Text("Sort: ${sort.name.lowercase()}") }
-            val least = (220 * maxOf(1f, density.fontScale)).dp
-            OutlinedTextField(text, { text = it }, middle.weight(1f).widthIn(min = least).testTag(TABLE_FILTER_TAG)
-                .focusRequester(filterField).onPreviewKeyEvent {
+            // As wide as its words, and no taller than the chips beside it need.
+            FilterField(text, { text = it }, middle.width((220 * maxOf(1f, density.fontScale)).dp)
+                .testTag(TABLE_FILTER_TAG).focusRequester(filterField).onPreviewKeyEvent {
                     val leave = it.type == KeyEventType.KeyDown &&
                         (it.key == Key.Enter || it.key == Key.Escape || it.key == Key.Tab)
                     if (leave) table.requestFocus()
                     leave
-                }, placeholder = { Text("Filter by title (Ctrl+F)", maxLines = 1) }, singleLine = true)
+                })
         }
         if (commands != null) {
             OutlinedTextField(line, { line = it }, Modifier.fillMaxWidth().focusRequester(lineField).onPreviewKeyEvent {
@@ -410,6 +414,24 @@ internal fun TablePage(
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FilterField(value: String, onChange: (String) -> Unit, modifier: Modifier) {
+    val touched = remember { MutableInteractionSource() }
+    val style = MaterialTheme.typography.bodySmall
+    BasicTextField(
+        value, onChange, modifier.heightIn(min = 36.dp), singleLine = true, interactionSource = touched,
+        textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+    ) { field ->
+        OutlinedTextFieldDefaults.DecorationBox(
+            value, field, enabled = true, singleLine = true, visualTransformation = VisualTransformation.None,
+            interactionSource = touched, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            placeholder = { Text("Filter by title (Ctrl+F)", style = style, maxLines = 1) },
+        )
     }
 }
 

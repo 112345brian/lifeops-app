@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.ScreenTitle
 import com.lifeops.briefing.ui.PartsAsk
 import com.lifeops.briefing.ui.PartsAskDialog
 import androidx.compose.runtime.rememberUpdatedState
@@ -322,7 +323,10 @@ fun DesktopApp(
                             breakdowns = breakdowns, events = eventSink(state.snapshot, onEventRequest),
                             comingUpDays = config.comingUpDays)
                         Page.TASKS -> if (bulk) Column(Modifier.fillMaxSize()) {
-                            TextButton(onClick = { bulk = false }) { Text("Back") }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                ScreenTitle("Bulk edit", Modifier.weight(1f))
+                                TextButton(onClick = { bulk = false }) { Text("Back") }
+                            }
                             Box(Modifier.weight(1f)) {
                                 TablePage(shared.tasks, undoable, config.workHours.including(shared.hourSets),
                                     Instant.ofEpochMilli(nowEpochMillis), state.snapshot?.busyTime().orEmpty(),

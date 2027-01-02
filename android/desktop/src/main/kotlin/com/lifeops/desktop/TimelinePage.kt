@@ -173,7 +173,7 @@ internal fun TimelinePage(
         val waiting = if (ask.drag == TimelineDrag.START) emptyList() else dependentsOf(ask.id, tasks)
         fun outcome(together: Boolean): List<String> {
             val edits = timelineEdits(ask.id, ask.drag, ask.days, tasks, together, zone)
-            return shiftWords(tasks, edits, zone) +
+            return shiftWords(tasks, edits, zone, today) +
                 shortWords(becomingShort(tasks, edits, hours, now, zone, busy)) +
                 becomingDueAfter(tasks, edits)
         }
@@ -236,10 +236,23 @@ internal fun TimelinePage(
             TextButton(onClick = { offset -= page }) { Text("Earlier") }
             TextButton(onClick = { offset = 0 }) { Text("Today") }
             TextButton(onClick = { offset += page }) { Text("Later") }
-            Text("${from.format(DAY_FORMAT)} to ${to.format(DAY_FORMAT)}", middle.padding(start = 8.dp))
+            Text("${dayLabel(from, today)} to ${dayLabel(to, today)}", middle.padding(start = 8.dp))
             if (all.size > rows.size) {
                 Text("${all.size - rows.size} outside these dates", middle.padding(start = 16.dp),
                     style = MaterialTheme.typography.bodySmall)
+            }
+            // Keys to the marks, each shown only when its mark is.
+            if (rows.any { row -> row.planned.any { it in from..to } }) {
+                Key("Planned work", middle) {
+                    Box(Modifier.size(20.dp, 14.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(3.dp)),
+                        contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(10.dp, 6.dp)
+                            .background(MaterialTheme.colorScheme.onPrimary, RoundedCornerShape(2.dp)))
+                    }
+                }
+            }
+            if (links.any { (j, k) -> (rows[j].task.id to rows[k].task.id) in heavy }) {
+                Key("Critical path", middle) { Box(Modifier.size(20.dp, 4.dp).background(lineColor)) }
             }
         }
         step?.let { done ->
@@ -270,7 +283,7 @@ internal fun TimelinePage(
                 val date = from.plusDays(i.toLong())
                 Text(date.dayOfMonth.toString(),
                     Modifier.width(dayWidth).then(
-                        if (date == today) Modifier.semantics { contentDescription = "Today, ${date.format(DAY_FORMAT)}" }
+                        if (date == today) Modifier.semantics { contentDescription = "Today, ${dayLabel(date, today)}" }
                         else Modifier,
                     ),
                     style = MaterialTheme.typography.labelSmall,
@@ -295,7 +308,7 @@ internal fun TimelinePage(
                 Box(
                     Modifier.width(dayWidth).fillMaxHeight().padding(1.dp).background(fill).then(
                         if (!tooMuch) Modifier else Modifier.semantics {
-                            contentDescription = "${date.format(DAY_FORMAT)}, more due than fits"
+                            contentDescription = "${dayLabel(date, today)}, more due than fits"
                         },
                     ),
                     contentAlignment = Alignment.Center,
@@ -374,6 +387,15 @@ internal fun TimelinePage(
             rows.forEachIndexed { i, row -> key(row.task.id) { line(i) } }
         }
     }
+    }
+}
+
+/** What a mark on the bars means. */
+@Composable
+private fun Key(name: String, modifier: Modifier, mark: @Composable () -> Unit) {
+    Row(modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        mark()
+        Text(name, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.bodySmall)
     }
 }
 

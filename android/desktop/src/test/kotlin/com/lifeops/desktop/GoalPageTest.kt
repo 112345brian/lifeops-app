@@ -23,6 +23,7 @@ import com.lifeops.briefing.ui.LifeOpsTheme
 import java.lang.reflect.Proxy
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -60,8 +61,8 @@ class GoalModelTest {
     fun `a move names each date it shifts and what it puts out of order`() {
         val edits = timelineEdits("a", TimelineDrag.DUE, 5, tasks, true, zone)
         assertEquals(
-            listOf("Task g: due 14 Jan to 19 Jan", "Task a: due 10 Jan to 15 Jan"),
-            shiftWords(tasks, edits, zone),
+            listOf("Task g: due Jan 14 to Jan 19", "Task a: due Jan 10 to Jan 15"),
+            shiftWords(tasks, edits, zone, LocalDate.of(2027, 1, 4)),
         )
         assertEquals(listOf("Task a would be due after Task g"),
             becomingDueAfter(tasks, timelineEdits("a", TimelineDrag.DUE, 5, tasks, false, zone)))
@@ -146,7 +147,7 @@ class GoalPageTest {
         onNodeWithTag("bar-c").performKeyInput { withKeyDown(Key.AltLeft) { pressKey(Key.DirectionRight) } }
         waitForIdle()
         onNodeWithText("Waiting for this: Task g, Task a, Task x").assertExists()
-        onAllNodesWithText("Task c: due 12 Jan to 13 Jan").assertCountEquals(2)
+        onAllNodesWithText("Task c: due Jan 12 to Jan 13").assertCountEquals(2)
         assertTrue(changed.isEmpty())
         onNodeWithText("Only this task").performClick()
         assertEquals(listOf(setOf<Any?>("c")), changed)

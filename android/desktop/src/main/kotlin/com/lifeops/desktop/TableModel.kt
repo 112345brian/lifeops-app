@@ -37,6 +37,7 @@ import com.lifeops.briefing.views.SavedView
 import com.lifeops.briefing.views.SortBy
 import com.lifeops.briefing.views.TaskFilter
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
@@ -48,10 +49,10 @@ import kotlin.math.roundToInt
 internal enum class TableColumn(val label: String, val width: Int, val bulk: Boolean = true) {
     DONE("Done", 56),
     TITLE("Title", 280, bulk = false),
-    WORK("Work", 100),
-    START("Start", 140),
-    DUE("Due", 140),
-    AT("At", 220),
+    WORK("Work", 72),
+    START("Start", 132),
+    DUE("Due", 132),
+    AT("At", 176),
     REPEAT("Repeat", 140),
     PRIORITY("Priority", 80),
     TAGS("Tags", 160),
@@ -70,11 +71,18 @@ internal enum class TableColumn(val label: String, val width: Int, val bulk: Boo
 /** The title column is no narrower than this, in dp, however little room there is. */
 private const val TITLE_LEAST = 160
 
+/** The columns after the title that a window of 1024 shows whole. */
+private val FIRST_SHOWN = listOf(TableColumn.DONE, TableColumn.WORK, TableColumn.START, TableColumn.DUE, TableColumn.AT)
+
 /** How wide [column] is drawn, in dp: wider with larger text, but the title, which stays on
- * screen while the others scroll, takes under half of the [room] dp the table has. */
+ * screen while the others scroll, takes under half of the [room] dp the table has, and gives way
+ * so that the columns up to At are whole. */
 internal fun columnWidth(column: TableColumn, fontScale: Float, room: Float): Int {
-    val wide = (column.width * maxOf(1f, fontScale)).roundToInt()
-    return if (column != TableColumn.TITLE) wide else minOf(wide, maxOf(TITLE_LEAST, (room * 0.45f).roundToInt()))
+    fun wide(of: TableColumn) = (of.width * maxOf(1f, fontScale)).roundToInt()
+    if (column != TableColumn.TITLE) return wide(column)
+    val most = minOf(wide(column), maxOf(TITLE_LEAST, (room * 0.45f).roundToInt()))
+    val spare = room.toInt() - FIRST_SHOWN.sumOf(::wide)
+    return if (spare < TITLE_LEAST) most else minOf(most, spare)
 }
 
 /** What reading and editing a cell needs besides the task. */
@@ -96,15 +104,19 @@ internal class TableContext(
     fun titles(ids: List<String>): String = ids.mapNotNull { byId[it]?.title }.joinToString("; ")
 }
 
-private fun stamp(millis: Long, ctx: TableContext) = dueText(millis, ctx.zone)
+private fun TableContext.today() = now.atZone(zone).toLocalDate()
+
+private fun stamp(millis: Long, ctx: TableContext) =
+    stampLabel(Instant.ofEpochMilli(millis).atZone(ctx.zone).toLocalDateTime(), ctx.today())
 
 internal fun cellText(task: SyncTask, column: TableColumn, ctx: TableContext): String = when (column) {
     TableColumn.DONE -> if (task.completed) "Done" else ""
     TableColumn.TITLE -> task.title
     TableColumn.WORK -> if (task.noOwnWork) "none" else durationWords(task.estimatedDurationMillis)
-    TableColumn.START -> stamp(task.earliestStartEpochMillis, ctx)
+    // Zero is "available now", as a blank cell is.
+    TableColumn.START -> task.earliestStartEpochMillis.takeIf { it > 0 }?.let { stamp(it, ctx) }.orEmpty()
     TableColumn.DUE -> task.deadlineEpochMillis?.let { stamp(it, ctx) }.orEmpty()
-    TableColumn.AT -> task.pinned.joinToString("; ") { spanText(it, ctx.zone) }
+    TableColumn.AT -> task.pinned.joinToString("; ") { spanText(it, ctx) }
     TableColumn.REPEAT -> repeatText(Recurrence.parse(task.recurrenceJson))
     TableColumn.PRIORITY -> PRIORITIES.first { it.first == listGroup(task.priority) }.second
     TableColumn.TAGS -> task.tags.joinToString(", ")
@@ -121,22 +133,33 @@ internal fun cellText(task: SyncTask, column: TableColumn, ctx: TableContext): S
 
 /* Typed values. */
 
-private fun spanText(span: TimeSpan, zone: ZoneId): String {
-    val from = span.start.atZone(zone).toLocalDateTime()
-    val to = span.end.atZone(zone).toLocalDateTime()
-    return "${dueInput(from)}-${to.toLocalTime().toString().take(5)}"
+private fun spanText(span: TimeSpan, ctx: TableContext): String {
+    val from = span.start.atZone(ctx.zone).toLocalDateTime()
+    val to = span.end.atZone(ctx.zone).toLocalDateTime()
+    return "${stampLabel(from, ctx.today())}-${to.format(CLOCK_TIME)}"
 }
 
 private val SPAN = Regex("""(\d{4}-\d{2}-\d{2}) +(\d{1,2}):(\d{2}) *- *(\d{1,2}):(\d{2})""")
 
-private fun typedSpans(text: String, zone: ZoneId): List<TimeSpan> =
-    text.split(';').map { it.trim() }.filter { it.isNotEmpty() }.map { part ->
-        val found = requireNotNull(SPAN.matchEntire(part)) { "A time looks like 2027-01-04 09:00-10:30" }
+/** The day, start and end of "2027-01-04 09:00-10:30" or "Jan 4, 9:00 AM-10:30 AM". */
+private fun spanParts(part: String, today: LocalDate): Triple<LocalDate, LocalTime, LocalTime> {
+    val why = "A time looks like Jan 4, 9:00 AM-10:30 AM"
+    SPAN.matchEntire(part)?.let { found ->
         val (date, h1, m1, h2, m2) = found.destructured
-        val day = parseDueAt(date).toLocalDate()
         require(h1.toInt() < 24 && h2.toInt() < 24 && m1.toInt() < 60 && m2.toInt() < 60) { "No such time: $part" }
-        val from = day.atTime(LocalTime.of(h1.toInt(), m1.toInt()))
-        var to = day.atTime(LocalTime.of(h2.toInt(), m2.toInt()))
+        return Triple(parseDueAt(date).toLocalDate(), LocalTime.of(h1.toInt(), m1.toInt()), LocalTime.of(h2.toInt(), m2.toInt()))
+    }
+    val from = requireNotNull(readShown(part.substringBeforeLast('-'), today)) { why }
+    // The end is a time alone: read on the start's day.
+    val to = requireNotNull(readShown("${dayLabel(from.first, today)}, ${part.substringAfterLast('-').trim()}", today)) { why }
+    return Triple(from.first, requireNotNull(from.second) { why }, requireNotNull(to.second) { why })
+}
+
+private fun typedSpans(text: String, zone: ZoneId, today: LocalDate): List<TimeSpan> =
+    text.split(';').map { it.trim() }.filter { it.isNotEmpty() }.map { part ->
+        val (day, start, end) = spanParts(part, today)
+        val from = day.atTime(start)
+        var to = day.atTime(end)
         if (to == from) throw IllegalArgumentException("A time needs a length: $part")
         if (to < from) to = to.plusDays(1)
         TimeSpan(from.atZone(zone).toInstant(), to.atZone(zone).toInstant())
@@ -151,10 +174,13 @@ internal fun typedDate(text: String, ctx: TableContext, from: Boolean): Long? {
     if (typed.isEmpty()) return null
     val today = ctx.now.atZone(ctx.zone).toLocalDate()
     fun millis(at: LocalDateTime) = at.atZone(ctx.zone).toInstant().toEpochMilli()
-    fun day(days: Long) = millis(today.plusDays(days).atTime(if (from) LocalTime.MIDNIGHT else LocalTime.of(23, 59)))
+    val unsaid = if (from) LocalTime.MIDNIGHT else LocalTime.of(23, 59)
+    fun day(days: Long) = millis(today.plusDays(days).atTime(unsaid))
     if (typed.equals("today", ignoreCase = true)) return day(0)
     if (typed.equals("tomorrow", ignoreCase = true)) return day(1)
     SHIFT.matchEntire(typed)?.let { return day((it.groupValues[1] + it.groupValues[2]).toLong()) }
+    // What the cell shows.
+    readShown(typed, today)?.let { (date, time) -> return millis(date.atTime(time ?: unsaid)) }
     if (typed.first().isDigit() && '-' in typed) {
         return if (from) parseAvailable(typed, ctx.zone) else parseDue(typed, ctx.zone)
     }
@@ -298,7 +324,7 @@ private fun edited(task: SyncTask, column: TableColumn, text: String, ctx: Table
         TableColumn.DUE -> only(task.dueAt(typedDate(text, ctx, from = false), ctx.zone))
         TableColumn.AT -> {
             require(!task.completed) { "A finished task keeps its times" }
-            val spans = typedSpans(text, ctx.zone)
+            val spans = typedSpans(text, ctx.zone, ctx.today())
             only(task.copy(pinnedBlocksJson = if (spans.isEmpty()) "[]" else encodePins(spans)))
         }
         TableColumn.REPEAT -> {
