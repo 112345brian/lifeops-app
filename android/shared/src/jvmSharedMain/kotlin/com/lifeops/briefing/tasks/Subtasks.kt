@@ -11,10 +11,10 @@ import com.lifeops.briefing.withItem
 import org.json.JSONArray
 
 /** What is left of a task once all its work is in its subtasks: wrapping it up. */
-private const val WRAP_UP = 5 * 60_000L
+internal const val WRAP_UP = 5 * 60_000L
 
 /** The same on every device, so two that split one task make one set of subtasks. */
-private fun subtaskId(parent: String, item: String) = subtasksOf(parent) + item
+internal fun subtaskId(parent: String, item: String) = subtasksOf(parent) + item
 
 internal fun subtasksOf(parent: String) = "local:sub-${parent.removePrefix("local:")}-"
 

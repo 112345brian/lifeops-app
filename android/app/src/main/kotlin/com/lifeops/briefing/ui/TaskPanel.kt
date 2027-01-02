@@ -154,7 +154,7 @@ internal fun TaskProgress(task: OwnedTaskEntity, tasks: List<OwnedTaskEntity>, n
     if (task.completed || task.noOwnWork && task.spentDurationMillis <= 0) return
     // One that still waits for something cannot be finished: only its time is kept.
     val later = !task.isAvailable(now.toEpochMilli(), ownedWaiting(tasks))
-    val pace = taskPace(task.toSync(), rememberPlanningHours(), now.atZone(ZoneId.systemDefault()).toLocalDate())
+    val pace = taskPace(task.toSync(), rememberPlanningHours(), now.atZone(ZoneId.systemDefault()).toLocalDate(), tasks = tasks.map { it.toSync() })
     ProgressCard(task.spentDurationMillis, task.estimatedDurationMillis, pace) { millis, full ->
         val edit = { it: SyncTask -> it.completedFor(millis, System.currentTimeMillis()) }
         if (full && !later) actions.finish(edit) else actions.change(edit)

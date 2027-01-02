@@ -135,7 +135,7 @@ fun taskNotes(
     val text = listOfNotNull(due, left).joinToString(" \u00b7 ")
     val short = verdicts[task.id]?.takeIf { it.short }
     val flag = short?.let { if (it.overdue) "Overdue" else it.howShort() }
-        ?: taskPace(task, hours, today, zone)?.takeIf { it.behind > Duration.ZERO }?.let { paceWords(it, today) }
+        ?: taskPace(task, hours, today, zone, tasks)?.takeIf { it.behind > Duration.ZERO }?.let { paceWords(it, today) }
     if (text.isEmpty()) null else task.id to TaskNote(text, short != null, flag)
 }.toMap()
 

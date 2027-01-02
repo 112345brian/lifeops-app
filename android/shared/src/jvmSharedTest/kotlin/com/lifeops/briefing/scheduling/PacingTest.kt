@@ -6,6 +6,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PacingTest {
@@ -111,5 +112,18 @@ class PacingTest {
     fun theLineSaysWhereToBeAndHowFarBehind() {
         assertEquals("7 h by Thu", paceWords(Pace(day(7), hours(7), Duration.ZERO), start))
         assertEquals("12 h by today · 4 h behind", paceWords(Pace(start, hours(12), hours(4)), start))
+    }
+
+    @Test
+    fun `a task and its subtasks are paced as one`() {
+        val due = task(0).deadlineEpochMillis
+        val whole = SyncTask("w", "Essay", 0, noOwnWork = true, deadlineEpochMillis = due, earliestStartEpochMillis = 0)
+        val parts = (1..4).map {
+            SyncTask("p$it", "Part $it", 2 * 3_600_000L, estimateGuessed = false, deadlineEpochMillis = due,
+                earliestStartEpochMillis = 0, parentId = "w")
+        }
+        val all = listOf(whole.copy(estimateGuessed = false)) + parts
+        assertTrue(isPaced(all.first(), Duration.ofHours(8), all))
+        assertTrue(parts.none { isPaced(it, Duration.ofHours(8), all) })
     }
 }

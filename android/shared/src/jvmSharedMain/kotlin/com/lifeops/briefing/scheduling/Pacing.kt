@@ -1,6 +1,10 @@
 package com.lifeops.briefing.scheduling
 
+import com.lifeops.briefing.reports.worklog
 import com.lifeops.briefing.sync.SyncTask
+import com.lifeops.briefing.tasks.TaskTree
+import com.lifeops.briefing.tasks.taskTree
+import com.lifeops.briefing.tasks.treeHours
 import com.lifeops.briefing.ui.whenLabel
 import java.time.Duration
 import java.time.Instant
@@ -87,16 +91,43 @@ fun paceStart(task: SyncTask, zone: ZoneId): LocalDate? =
 fun dueDay(deadlineMillis: Long, zone: ZoneId): LocalDate =
     Instant.ofEpochMilli(deadlineMillis - 1).atZone(zone).toLocalDate()
 
-/** Whether [task] is long enough, and sized by the user, to be paced. */
-fun isPaced(task: SyncTask, daily: Duration): Boolean =
-    !task.completed && !task.noOwnWork && !task.estimateGuessed && task.deadlineEpochMillis != null &&
-        isLongTask(Duration.ofMillis(task.estimatedDurationMillis), daily)
+/** The task [id]'s work is paced as part of: the highest of it and those above it that
+ * is due. A task and its subtasks are one piece of work. */
+fun paceRoot(id: String, tree: TaskTree): String =
+    (listOf(id) + tree.ancestors(id)).lastOrNull { tree.byId[it]?.deadlineEpochMillis != null } ?: id
+
+/** What of the work under [id] was logged on [day]. */
+fun workedOn(id: String, tasks: Collection<SyncTask>, day: LocalDate, zone: ZoneId): Duration {
+    val tree = taskTree(tasks)
+    val under = (listOf(id) + tree.descendants(id)).mapNotNull(tree.byId::get)
+    return Duration.ofMillis(
+        worklog(under).filter { session ->
+            session.atEpochMillis?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } == day
+        }.sumOf { it.millis },
+    )
+}
+
+/** Whether [task] with its subtasks is long enough, and sized by the user, to be paced.
+ * A subtask is paced with the one above it. [tasks] is the list [task] is one of. */
+fun isPaced(task: SyncTask, daily: Duration, tasks: Collection<SyncTask> = listOf(task)): Boolean {
+    if (task.completed || task.deadlineEpochMillis == null) return false
+    val tree = taskTree(tasks)
+    if (paceRoot(task.id, tree) != task.id) return false
+    val below = tree.descendants(task.id).mapNotNull(tree.byId::get)
+    val own = (listOf(task) + below).filter { !it.completed && !it.noOwnWork }
+    if (own.isEmpty() || task.estimateGuessed && own.all { it.estimateGuessed }) return false
+    return isLongTask(Duration.ofMillis(treeHours(task.id, tasks).totalMillis), daily)
+}
 
 /** [pace] of one task; null for one that is not [isPaced]. */
-fun taskPace(task: SyncTask, hours: WorkHours, today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): Pace? {
-    if (!isPaced(task, hours.perDay)) return null
+fun taskPace(
+    task: SyncTask, hours: WorkHours, today: LocalDate, zone: ZoneId = ZoneId.systemDefault(),
+    tasks: Collection<SyncTask> = listOf(task),
+): Pace? {
+    if (!isPaced(task, hours.perDay, tasks)) return null
+    val work = treeHours(task.id, tasks)
     return pace(
-        Duration.ofMillis(task.estimatedDurationMillis), Duration.ofMillis(task.spentDurationMillis),
+        Duration.ofMillis(work.totalMillis), Duration.ofMillis(work.spentMillis),
         paceStart(task, zone) ?: return null, dueDay(task.deadlineEpochMillis!!, zone), today, hours.sets.bufferDays,
     ) { hours.on(it) > Duration.ZERO }
 }

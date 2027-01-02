@@ -5,8 +5,11 @@ import com.lifeops.briefing.scheduling.PRIORITY_ASAP
 import com.lifeops.briefing.scheduling.dayShare
 import com.lifeops.briefing.scheduling.dueDay
 import com.lifeops.briefing.scheduling.isPaced
+import com.lifeops.briefing.scheduling.paceRoot
 import com.lifeops.briefing.scheduling.paceStart
 import com.lifeops.briefing.scheduling.paceTarget
+import com.lifeops.briefing.scheduling.workedOn
+import com.lifeops.briefing.tasks.taskTree
 import com.lifeops.briefing.scheduling.PartsPlan
 import com.lifeops.briefing.data.nextInstance
 import com.lifeops.briefing.scheduling.TimeSpan
@@ -166,7 +169,7 @@ private fun pacedTargets(
     var through = today
     for (task in tasks) {
         // As soon as possible is not spread out.
-        if (task.id in ignored || task.priority >= PRIORITY_ASAP || task.wholeBlock || !isPaced(task, hours.perDay)) continue
+        if (task.id in ignored || task.priority >= PRIORITY_ASAP || task.wholeBlock || !isPaced(task, hours.perDay, tasks)) continue
         val due = dueDay(parts.deadline(task) ?: continue, zone)
         if (due > last) continue
         val target = paceTarget(paceStart(task, zone) ?: continue, due, hours.sets.bufferDays)
@@ -181,7 +184,7 @@ private fun pacedTargets(
         return plan.planned.filter { task ->
             val due = parts.deadline(task)?.let(Instant::ofEpochMilli) ?: return@filter false
             due < horizon && ((plan.left[task.id] ?: Duration.ZERO) > Duration.ZERO || plan.finished[task.id]?.let { it > due } == true)
-        }.mapTo(mutableSetOf()) { it.id }
+        }.mapTo(mutableSetOf()) { paceRoot(it.id, taskTree(tasks)) }
     }
     val anyway = late(emptyMap())
     targets.keys.removeAll(anyway)
@@ -290,24 +293,41 @@ private fun layOut(
         val around = aroundPins(wanted, locking, busy, hours.on(date), date, zone)
         val wanting = around.due.map { it.copy(remaining = minOf(it.remaining, left.getValue(it.id))) }
         val capped = mutableSetOf<String>()
-        val shared = wanting.map { due ->
-            val target = paced[due.id]?.takeIf { date <= it } ?: return@map due
-            val task = byId.getValue(due.id)
+        // A paced task and its subtasks share one day's part, what waits for nothing first.
+        val groups = wanting.groupBy { paceRoot(it.id, taskTree(tasks)) }
+        val allowed = mutableMapOf<String, Duration>()
+        for ((root, members) in groups) {
+            val target = paced[root]?.takeIf { date <= it } ?: continue
+            val task = byId[root] ?: tasks.first { it.id == root }
             // A day with no hours for it takes no share.
             fun works(day: LocalDate) = hours.on(day) > Duration.ZERO &&
                 hours.sets.windowsFor(task.hoursSpec, task.tags)?.spans(
                     zone, day.atStartOfDay(zone).toInstant(), day.plusDays(1).atStartOfDay(zone).toInstant(),
                 )?.isEmpty() != true
             val days = generateSequence(date) { it.plusDays(1) }.takeWhile { it <= target }.count(::works)
-            if (days <= 1) return@map due
-            // Time locked or kept today is part of today's share.
-            val locked = (locking.find { it.id == due.id }?.pinned.orEmpty())
+            if (days <= 1) continue
+            val mine = order.filter { paceRoot(it.id, taskTree(tasks)) == root }
+            // Time locked or kept today, and work already logged today, are part of today's share.
+            val locked = locking.filter { paceRoot(it.id, taskTree(tasks)) == root }.flatMap { it.pinned }
                 .filter { it.start.atZone(zone).toLocalDate() == date }
                 .fold(Duration.ZERO) { sum, span -> sum + span.duration }
-            val share = dayShare(left.getValue(due.id) + locked, days, due.minBlock) - locked
-            if (share >= due.remaining) return@map due
+            val done = if (date == today) workedOn(root, tasks, today, zone) else Duration.ZERO
+            val remaining = mine.fold(Duration.ZERO) { sum, it -> sum + left.getValue(it.id) }
+            val least = members.minOf { it.minBlock }
+            var budget = dayShare(remaining + locked + done, days, least) - locked - done
+            val ids = members.mapTo(mutableSetOf()) { it.id }
+            for (due in members.sortedBy { member -> member.after.count { it in ids } }) {
+                val take = if (budget <= Duration.ZERO) Duration.ZERO
+                else minOf(due.remaining, maxOf(budget, due.minBlock))
+                allowed[due.id] = take
+                budget -= take
+            }
+        }
+        val shared = wanting.map { due ->
+            val take = allowed[due.id] ?: return@map due
+            if (take >= due.remaining) return@map due
             capped += due.id
-            due.copy(remaining = maxOf(Duration.ZERO, share))
+            due.copy(remaining = take)
         }
         val rest = if (capped.isEmpty()) shared else shared.map {
             if (it.after.any(capped::contains)) it.copy(after = it.after + REST_OF_PACED) else it
