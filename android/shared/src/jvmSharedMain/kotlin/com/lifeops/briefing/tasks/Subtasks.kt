@@ -83,8 +83,10 @@ fun splitSteps(tasks: List<SyncTask>): List<SyncTask> {
  * the ids of those of the instance before. */
 data class Renewed(val next: SyncTask, val made: List<SyncTask>, val old: Set<String>)
 
-/** Whether a repeating task waits for [id], directly or through others. */
+/** Whether "fresh each repeat" means anything for [id]: a repeating task waits for it,
+ * directly or through others, and it does not repeat by itself. */
 fun repeatsWaitFor(id: String, tasks: List<SyncTask>): Boolean {
+    if (tasks.any { it.id == id && it.recurrenceJson != null }) return false
     val seen = mutableSetOf(id)
     var under = setOf(id)
     while (under.isNotEmpty()) {

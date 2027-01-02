@@ -34,6 +34,8 @@ class FreshEachRepeatTest {
     @Test fun `the switch is offered only under a repeating task`() {
         assertTrue(repeatsWaitFor("local:socks", all))
         assertFalse(repeatsWaitFor("local:trip", all))
+        // One that repeats by itself comes round on its own.
+        assertFalse(repeatsWaitFor("local:socks", listOf(trip, socks.copy(recurrenceJson = "{}"))))
         assertFalse(repeatsWaitFor("local:socks", listOf(pack.copy(completed = false), socks)))
     }
 

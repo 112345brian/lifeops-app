@@ -7,7 +7,8 @@ Where this disagrees with files 00 to 06 or GitHub issues 22 to 41, this wins.
 
 There is one object, the task. Every distinction is an attribute. Adding a new
 distinction adds one attribute and what it does: never a new type, table or copy
-of the task screen. Any mix is allowed.
+of the task screen. Attributes need not all work together: where two clearly
+do not, having one prevents the other.
 
 ## Every task has
 
@@ -45,6 +46,15 @@ of the task screen. Any mix is allowed.
 | Backlog | Work, no Due, no At, and marked Someday (a tag) |
 
 Nothing stores "this is a project".
+
+## Attributes that exclude each other
+
+The second is not offered while the first is there.
+
+| Having | Prevents | Why |
+|---|---|---|
+| Repeat | Fresh each repeat, Done | It comes round by itself and is never finished |
+| At | Start, Hours, splittable | The time is already fixed (proposed) |
 
 ## How attributes combine
 
