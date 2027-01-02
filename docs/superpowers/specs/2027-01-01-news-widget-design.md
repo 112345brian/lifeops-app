@@ -53,10 +53,15 @@ left to show it says there is nothing new.
 existing Combo and Strip widgets do not change. Hidden when there is no
 headline.
 
-**Desktop.** The desktop app keeps its own news settings and reads the feeds
-itself, as it does today. Sources and muted words are set on each device and do
-not sync. The widgets are phone only; muting also applies to the desktop
-briefing.
+**Sync.** News settings sync between phone and desktop by default, over the
+existing computer sync, the way scheduling hours do: sources, added feeds, the
+widget sources, muted words and the weekly day. A "Sync news settings" switch,
+on by default, lets a device keep its own. On first sync both devices' feeds and
+muted words are combined; for the same setting the later change wins, and an
+untouched default never overrides a choice. Feed addresses are only sent with a
+sync key that encrypts. API keys and the phone's delivery settings stay on their
+device. Headlines are not synced: each device reads the feeds itself. The
+widgets are phone only.
 
 **Credit.** Kagi's summaries are CC BY-NC 4.0. Headlines name their source, and
 the news settings carry the same credit line the briefing shows.
@@ -64,7 +69,8 @@ the news settings carry the same credit line the briefing shows.
 ## Testing
 
 Unit tests for muting, source turn-taking, the two-hour rule, failed refreshes
-and older saved widget settings. Both widgets checked on the home screen, not
+older saved widget settings, and sync: first
+merge, later change wins, the switch off, and a device on an older version. Both widgets checked on the home screen, not
 only in the setup preview.
 
 ## Left to the builder
