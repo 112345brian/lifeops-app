@@ -284,7 +284,7 @@ fun nextInstance(task: SyncTask, now: Long, zone: ZoneId = ZoneId.systemDefault(
     return task.copy(
         recurrenceJson = rule.count?.let { rule.copy(count = it - used).toJson() } ?: task.recurrenceJson,
         id = nextInstanceId(task.id), completed = false, completedDurationMillis = 0, spentJson = "{}", partsJson = "{}",
-        itemsJson = freshItems(task.itemsJson), claudeMillis = 0, claudeWhy = null, sheet = null,
+        itemsJson = freshItems(task.itemsJson), claudeMillis = 0, claudeWhy = null, sheet = null, assessment = null,
         earliestStartEpochMillis = start, deadlineEpochMillis = deadline,
         pinnedBlocksJson = moved?.let { encodePins(it) } ?: "[]", sourceProvider = null, sourceId = null, placedAfter = null,
         waitingOn = null, checkAgainEpochMillis = null, createdAtEpochMillis = null, completedAtEpochMillis = null,

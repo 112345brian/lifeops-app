@@ -24,7 +24,7 @@ class TaskRowRoundTripTest {
         earliestStartEpochMillis = 5, deadlineEpochMillis = 9, priority = 1, completed = true, splittable = true,
         minimumBlockMillis = 120_000, dependenciesJson = "[\"a\"]", recurrenceJson = "{\"every\":1,\"unit\":\"week\"}",
         sourceProvider = "p", sourceId = "s", sourceJson = "{}", kind = "essay", estimateGuessed = true,
-        claudeMillis = 1000, claudeWhy = "why", sheet = "sheet", tags = listOf("Home", "Work"), prioritySource = 2,
+        claudeMillis = 1000, claudeWhy = "why", assessment = "{\"text\":\"read\"}", sheet = "sheet", tags = listOf("Home", "Work"), prioritySource = 2,
         hoursSpec = "mon 09:00-10:00", wholeBlock = true, dropIfMissed = true, notes = "n", location = "l",
         colour = "#123456", bufferBeforeMinutes = 5, bufferAfterMinutes = 6, placedAfter = "x", freshEachRepeat = true, partOrderJson = "{\"a\":0,\"b\":-1}", partsInOrder = true,
         noOwnWork = true, waitingOn = "post", checkAgainEpochMillis = 7, createdAtEpochMillis = 8,
@@ -44,14 +44,14 @@ class TaskRowRoundTripTest {
         val name = "migration-15-16.db"
         val added = listOf(
             "partOrderJson", "partsInOrder", "noOwnWork", "waitingOn", "checkAgainEpochMillis",
-            "createdAtEpochMillis", "completedAtEpochMillis", "remindersJson", "syncCalendar",
+            "createdAtEpochMillis", "completedAtEpochMillis", "remindersJson", "syncCalendar", "assessment",
         )
         fun open() = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
             .allowMainThreadQueries().addMigrations(*LifeOpsDatabase.MIGRATIONS).build()
         val before = full.copy(
             partOrderJson = "{}", partsInOrder = false, noOwnWork = false, waitingOn = null,
             checkAgainEpochMillis = null, createdAtEpochMillis = null, completedAtEpochMillis = null,
-            remindersJson = "[]", syncCalendar = null,
+            remindersJson = "[]", syncCalendar = null, assessment = null,
         )
         context.deleteDatabase(name)
         open().apply { ownedTaskDao().insert(full) }.close()

@@ -401,7 +401,8 @@ function Invoke-Judgment {
             -PromptFile $promptFile -Model $Model -Grant $grant
         $run = Invoke-WithInput $Claude $arguments $Message $workDir $TimeoutSeconds
         if (-not $run) { return NotStarted 'Reinstall Claude Code on the computer.' }
-        $limit = if ($grant.breakdown) { $script:MaxProposalChars } else { $script:MaxReplyChars }
+        # Assessments follow the answer, one for each task asked about.
+        $limit = if ($grant.breakdown -or $Message -cmatch 'ASSESSMENT T\d+:') { $script:MaxProposalChars } else { $script:MaxReplyChars }
         $reply = if ($run.timedOut) {
             @{ status = 'failed'; reason = 'Took too long. Ask again.'; detail = "timed out after $TimeoutSeconds s" }
         }

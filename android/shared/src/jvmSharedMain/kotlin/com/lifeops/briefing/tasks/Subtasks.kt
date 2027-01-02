@@ -18,6 +18,11 @@ private fun subtaskId(parent: String, item: String) = subtasksOf(parent) + item
 
 private fun subtasksOf(parent: String) = "local:sub-${parent.removePrefix("local:")}-"
 
+/** The ids of the tasks in [tasks] that [id] was made from as a step. */
+internal fun subtaskWholes(id: String, tasks: List<SyncTask>): List<String> =
+    if (!isSubtask(id)) emptyList()
+    else tasks.filter { it.id != id && id.startsWith(subtasksOf(it.id)) }.map { it.id }.sorted()
+
 internal fun isSubtask(id: String) = id.startsWith("local:sub-")
 
 /** A subtask of a repeat, which comes back when that repeat is made again. */
