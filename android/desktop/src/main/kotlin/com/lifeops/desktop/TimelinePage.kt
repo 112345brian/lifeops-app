@@ -1,23 +1,29 @@
 package com.lifeops.desktop
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,14 +36,31 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.lifeops.briefing.availability.dependencyIds
 import com.lifeops.briefing.calendar.planDays
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
@@ -46,19 +69,25 @@ import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.ui.ScreenTitle
 import com.lifeops.briefing.ui.computed
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import kotlin.math.roundToInt
 
-private const val SHOWN_DAYS = 35
+/** As many days as fit are shown, within these. */
+private const val MIN_DAYS = 7
+private const val MAX_DAYS = 35
 private const val LEAD_DAYS = 7L
 private const val PAGE_DAYS = 14L
 private const val MAX_PLAN_DAYS = 120L
-private val DAY_WIDTH = 24.dp
+// At font scale 1; all three grow with the text.
+private val MIN_DAY_WIDTH = 24.dp
 private val ROW_HEIGHT = 28.dp
 private val NAME_WIDTH = 200.dp
-private val HANDLE = 7.dp
+// A handle is grabbed this far outside its end of the bar and this far inside it.
+private val HANDLE_OUT = 8.dp
+private val HANDLE_IN = 6.dp
 
 private class Dragging(val id: String, val drag: TimelineDrag, val by: Float)
 
@@ -66,6 +95,7 @@ private class Dragging(val id: String, val drag: TimelineDrag, val by: Float)
 private data class Asked(val id: String, val drag: TimelineDrag, val days: Long)
 
 /** Bars from start to due, with what waits for what. [onOpenTask] shows one on the Tasks page. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TimelinePage(
     tasks: List<SyncTask>, commands: TaskCommands?, hours: WorkHours, now: Instant, busy: List<TimeSpan>,
@@ -74,20 +104,30 @@ internal fun TimelinePage(
     val zone = ZoneId.systemDefault()
     val today = now.atZone(zone).toLocalDate()
     var offset by remember { mutableStateOf(0L) }
-    val from = today.minusDays(LEAD_DAYS).plusDays(offset)
-    val to = from.plusDays(SHOWN_DAYS - 1L)
+    val density = LocalDensity.current
+    val scale = density.fontScale.coerceAtLeast(1f)
+    val rowHeight = ROW_HEIGHT * scale
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val nameWidth = minOf(NAME_WIDTH * scale, maxWidth * 0.4f)
+    val barsWidth = maxWidth - nameWidth
+    val days = (barsWidth / (MIN_DAY_WIDTH * scale)).toInt().coerceIn(MIN_DAYS, MAX_DAYS)
+    val dayWidth = barsWidth / days
+    val page = minOf(PAGE_DAYS, days / 2L)
+    val from = today.minusDays(minOf(LEAD_DAYS, days / 5L)).plusDays(offset)
+    val to = from.plusDays(days - 1L)
     val through = maxOf(today, minOf(to, today.plusDays(MAX_PLAN_DAYS)))
     val planned by computed(tasks, hours, busy, now, through, initial = emptyList<Pair<String, TimeSpan>>()) {
         val plan = planDays(tasks, busy, hours, now, through, zone)
         // A later occurrence of a repeat is drawn on the task that exists now.
         plan.blocks.map { (id, span) -> (plan.source[id]?.id ?: id) to span }
     }
-    val over by computed(tasks, hours, busy, now, initial = emptySet<java.time.LocalDate>()) {
+    val over by computed(tasks, hours, busy, now, initial = emptySet<LocalDate>()) {
         syncDayLoads(tasks, hours, now, zone, busy).filter { it.due > it.free }.map { it.date }.toSet()
     }
     val all = remember(tasks, planned) { timelineRows(tasks, planned, zone) }
     val rows = all.filter { it.last >= from && it.first <= to }
-    val load = remember(planned, from) { plannedPerDay(planned, from, SHOWN_DAYS, zone) }
+    val load = remember(planned, from, days) { plannedPerDay(planned, from, days, zone) }
 
     var dragging by remember { mutableStateOf<Dragging?>(null) }
     var asked by remember { mutableStateOf<Asked?>(null) }
@@ -143,16 +183,28 @@ internal fun TimelinePage(
         )
     }
 
-    val dayPx = with(LocalDensity.current) { DAY_WIDTH.toPx() }
+    val dayPx = with(density) { dayWidth.toPx() }
+    val todayAt = ChronoUnit.DAYS.between(from, today).toInt()
+    // Columns that begin a month.
+    val months = (0 until days).filter { from.plusDays(it.toLong()).dayOfMonth == 1 }
+    val links = remember(rows) {
+        val at = rows.withIndex().associate { it.value.task.id to it.index }
+        rows.flatMapIndexed { i, row -> beforeIds(row.task).mapNotNull { before -> at[before]?.let { it to i } } }
+    }
+    val lineColor = MaterialTheme.colorScheme.tertiary
+    val todayColor = MaterialTheme.colorScheme.onBackground
+    val monthColor = MaterialTheme.colorScheme.outline
+
     Column(Modifier.fillMaxSize()) {
         ScreenTitle("Timeline")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { offset -= PAGE_DAYS }) { Text("Earlier") }
+        FlowRow {
+            val middle = Modifier.align(Alignment.CenterVertically)
+            TextButton(onClick = { offset -= page }) { Text("Earlier") }
             TextButton(onClick = { offset = 0 }) { Text("Today") }
-            TextButton(onClick = { offset += PAGE_DAYS }) { Text("Later") }
-            Text("${from.format(DAY_FORMAT)} to ${to.format(DAY_FORMAT)}", Modifier.padding(start = 8.dp))
+            TextButton(onClick = { offset += page }) { Text("Later") }
+            Text("${from.format(DAY_FORMAT)} to ${to.format(DAY_FORMAT)}", middle.padding(start = 8.dp))
             if (all.size > rows.size) {
-                Text("${all.size - rows.size} outside these dates", Modifier.padding(start = 16.dp),
+                Text("${all.size - rows.size} outside these dates", middle.padding(start = 16.dp),
                     style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -169,101 +221,134 @@ internal fun TimelinePage(
             }
         }
         if (all.isEmpty()) Text("No task has a due date or planned time.", Modifier.padding(16.dp))
-        Row(Modifier.fillMaxSize()) {
-            val scroll = rememberScrollState()
-            val across = rememberScrollState()
-            val width: Dp = DAY_WIDTH * SHOWN_DAYS
-            // The names and the bars scroll down together; only the bars scroll across.
-            Row(Modifier.fillMaxSize().verticalScroll(scroll)) {
-                Column(Modifier.width(NAME_WIDTH)) {
-                    Box(Modifier.height(ROW_HEIGHT * 2))
-                    rows.forEach { row ->
-                        Text(row.task.title,
-                            Modifier.height(ROW_HEIGHT).width(NAME_WIDTH).clickable { onOpenTask(row.task.id) }
-                                .testTag("timeline-name-${row.task.id}").padding(horizontal = 8.dp, vertical = 4.dp),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // Months and days stay put above the rows.
+        Box(Modifier.padding(start = nameWidth).width(barsWidth).height(rowHeight * 0.75f).clipToBounds()) {
+            // The first column names its month unless the next month's name is about to follow.
+            val named = if (months.any { it < 3 }) months else listOf(0) + months
+            named.forEach { i ->
+                Text(from.plusDays(i.toLong()).format(MONTH_FORMAT),
+                    Modifier.offset(dayWidth * i).wrapContentWidth(Alignment.Start, unbounded = true),
+                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black, maxLines = 1)
+            }
+        }
+        Row(Modifier.padding(start = nameWidth).height(rowHeight)) {
+            for (i in 0 until days) {
+                val date = from.plusDays(i.toLong())
+                Text(date.dayOfMonth.toString(),
+                    Modifier.width(dayWidth).then(
+                        if (date == today) Modifier.semantics { contentDescription = "Today, ${date.format(DAY_FORMAT)}" }
+                        else Modifier,
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (date == today) FontWeight.Black else null,
+                    textDecoration = if (date == today) TextDecoration.Underline else null,
+                    color = if (date == today) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+        }
+        // Planned hours a day, marked where what is due does not fit.
+        Row(Modifier.padding(start = nameWidth).height(rowHeight).testTag("timeline-load")) {
+            load.forEachIndexed { i, sum ->
+                val hoursPlanned = sum.toMinutes() / 60.0
+                val date = from.plusDays(i.toLong())
+                val tooMuch = date in over
+                val (fill, ink) = when {
+                    tooMuch -> MaterialTheme.colorScheme.error to MaterialTheme.colorScheme.onError
+                    hoursPlanned > 0 -> MaterialTheme.colorScheme.secondary to MaterialTheme.colorScheme.onSecondary
+                    else -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                val number = if (hoursPlanned > 0) "${hoursPlanned.roundToInt()}" else ""
+                Box(
+                    Modifier.width(dayWidth).fillMaxHeight().padding(1.dp).background(fill).then(
+                        if (!tooMuch) Modifier else Modifier.semantics {
+                            contentDescription = "${date.format(DAY_FORMAT)}, more due than fits"
+                        },
+                    ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val words = if (tooMuch) "$number!" else number
+                    if (words.isNotEmpty()) {
+                        Text(words, style = MaterialTheme.typography.labelSmall, color = ink, maxLines = 1)
                     }
                 }
-                Box(Modifier.weight(1f).horizontalScroll(across)) {
-                    Column(Modifier.width(width)) {
-                        Row(Modifier.height(ROW_HEIGHT)) {
-                            for (i in 0 until SHOWN_DAYS) {
-                                val date = from.plusDays(i.toLong())
-                                Text(date.dayOfMonth.toString(), Modifier.width(DAY_WIDTH),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (date == today) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+            }
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            items(rows.size, key = { rows[it].task.id }) { i ->
+                val row = rows[i]
+                Row(Modifier.height(rowHeight)) {
+                    Row(
+                        Modifier.width(nameWidth).fillMaxHeight().clickable { onOpenTask(row.task.id) }
+                            .testTag("timeline-name-${row.task.id}").padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (row.late(today)) {
+                            Text("! ", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Black)
                         }
-                        // Planned hours a day, red where what is due does not fit.
-                        Row(Modifier.height(ROW_HEIGHT).testTag("timeline-load")) {
-                            load.forEachIndexed { i, sum ->
-                                val hoursPlanned = sum.toMinutes() / 60.0
-                                val late = from.plusDays(i.toLong()) in over
-                                Box(Modifier.width(DAY_WIDTH).fillMaxHeight().padding(1.dp).background(
-                                    when {
-                                        late -> MaterialTheme.colorScheme.errorContainer
-                                        hoursPlanned > 0 -> MaterialTheme.colorScheme.secondaryContainer
-                                        else -> MaterialTheme.colorScheme.surfaceVariant
-                                    },
-                                ), contentAlignment = Alignment.Center) {
-                                    if (hoursPlanned > 0) {
-                                        Text("${hoursPlanned.roundToInt()}", style = MaterialTheme.typography.labelSmall)
-                                    }
+                        Text(row.task.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Box(
+                        Modifier.width(barsWidth).fillMaxHeight().clipToBounds().drawBehind {
+                            months.forEach {
+                                val x = it * dayWidth.toPx()
+                                drawLine(monthColor, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                            }
+                            if (todayAt in 0 until days) {
+                                val x = todayAt * dayWidth.toPx()
+                                drawLine(todayColor, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
+                            }
+                            // Each row draws its own stretch of every line that passes through it.
+                            links.forEach { (j, k) ->
+                                if (i !in minOf(j, k)..maxOf(j, k)) return@forEach
+                                val day = dayWidth.toPx()
+                                val endX = (ChronoUnit.DAYS.between(from, rows[j].last) + 1) * day
+                                val middle = size.height / 2
+                                val top = if (i == minOf(j, k)) middle else 0f
+                                val bottom = if (i == maxOf(j, k)) middle else size.height
+                                drawLine(lineColor, Offset(endX, top), Offset(endX, bottom), 1.5.dp.toPx())
+                                if (i == k) {
+                                    val startX = ChronoUnit.DAYS.between(from, rows[k].first) * day
+                                    drawLine(lineColor, Offset(endX, middle), Offset(startX, middle), 1.5.dp.toPx())
                                 }
                             }
-                        }
-                        Box(Modifier.size(width, ROW_HEIGHT * rows.size)) {
-                            val line = MaterialTheme.colorScheme.tertiary
-                            Canvas(Modifier.size(width, ROW_HEIGHT * rows.size)) {
-                                val height = ROW_HEIGHT.toPx()
-                                val day = DAY_WIDTH.toPx()
-                                val at = rows.withIndex().associate { it.value.task.id to it.index }
-                                rows.forEachIndexed { i, row ->
-                                    dependencyIds(row.task.dependenciesJson).forEach { before ->
-                                        val j = at[before] ?: return@forEach
-                                        val endX = (ChronoUnit.DAYS.between(from, rows[j].last) + 1) * day
-                                        val startX = ChronoUnit.DAYS.between(from, row.first) * day
-                                        val fromY = (j + 0.5f) * height
-                                        val toY = (i + 0.5f) * height
-                                        drawLine(line, Offset(endX, fromY), Offset(endX, toY), 1.5f)
-                                        drawLine(line, Offset(endX, toY), Offset(startX, toY), 1.5f)
-                                    }
-                                }
-                            }
-                            rows.forEachIndexed { i, row ->
-                                Bar(row, ChronoUnit.DAYS.between(from, row.first).toInt(),
-                                    ChronoUnit.DAYS.between(from, row.last).toInt(),
-                                    ChronoUnit.DAYS.between(from, today).toInt(),
-                                    row.planned.map { ChronoUnit.DAYS.between(from, it).toInt() },
-                                    ROW_HEIGHT * i, dragging?.takeIf { it.id == row.task.id }, dayPx,
-                                    canDrag = commands != null && row.hasDue,
-                                    onDrag = { drag, by -> dragging = Dragging(row.task.id, drag, by) },
-                                    onDrop = { drag, by ->
-                                        dragging = null
-                                        drop(row.task.id, drag, (by / dayPx).roundToInt().toLong())
-                                    },
-                                    onCancel = { dragging = null })
-                            }
-                        }
+                        },
+                    ) {
+                        Bar(row, ChronoUnit.DAYS.between(from, row.first).toInt(),
+                            ChronoUnit.DAYS.between(from, row.last).toInt(), days, dayWidth, rowHeight,
+                            row.planned.map { ChronoUnit.DAYS.between(from, it).toInt() },
+                            late = row.late(today), words = barWords(row, today, zone),
+                            dragging = dragging?.takeIf { it.id == row.task.id }, dayPx = dayPx,
+                            canDrag = commands != null && row.hasDue,
+                            onDrag = { drag, by -> dragging = Dragging(row.task.id, drag, by) },
+                            onDrop = { drag, by ->
+                                dragging = null
+                                drop(row.task.id, drag, (by / dayPx).roundToInt().toLong())
+                            },
+                            onCancel = { dragging = null },
+                            onStep = { drag, by -> drop(row.task.id, drag, by) })
                     }
                 }
             }
         }
     }
+    }
 }
 
-private val DAY_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy")
+private val MONTH_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM yyyy")
 
 private fun shortWords(titles: List<String>) =
     if (titles.isEmpty()) "Nothing becomes short." else "Would become short: ${titles.joinToString(", ")}"
 
-/** One task's bar. Days are counted from the left edge and may lie outside what is shown. */
+/**
+ * One task's bar. Days are counted from the left edge and may lie outside what is shown. Dragged by
+ * mouse, or focused and moved with the arrow keys: Shift moves the start alone, Alt the due end.
+ */
 @Composable
 private fun Bar(
-    row: TimelineRow, first: Int, last: Int, today: Int, planned: List<Int>, top: Dp, dragging: Dragging?,
-    dayPx: Float, canDrag: Boolean, onDrag: (TimelineDrag, Float) -> Unit, onDrop: (TimelineDrag, Float) -> Unit,
-    onCancel: () -> Unit,
+    row: TimelineRow, first: Int, last: Int, days: Int, dayWidth: Dp, rowHeight: Dp, planned: List<Int>,
+    late: Boolean, words: String, dragging: Dragging?, dayPx: Float, canDrag: Boolean,
+    onDrag: (TimelineDrag, Float) -> Unit, onDrop: (TimelineDrag, Float) -> Unit, onCancel: () -> Unit,
+    onStep: (TimelineDrag, Long) -> Unit,
 ) {
     val by = dragging?.let { (it.by / dayPx).roundToInt() } ?: 0
     var left = first
@@ -274,11 +359,11 @@ private fun Bar(
         TimelineDrag.DUE -> right = maxOf(right + by, left)
         null -> Unit
     }
-    val shownLeft = left.coerceIn(0, SHOWN_DAYS)
-    val shownRight = (right + 1).coerceIn(0, SHOWN_DAYS)
-    if (shownRight <= shownLeft) return
-    val late = row.hasDue && last < today
+    val shownLeft = left.coerceIn(0, days)
+    val shownRight = (right + 1).coerceIn(0, days)
 
+    val focus = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
     val dragNow by rememberUpdatedState(onDrag)
     val dropNow by rememberUpdatedState(onDrop)
     val cancelNow by rememberUpdatedState(onCancel)
@@ -294,31 +379,74 @@ private fun Bar(
             dragNow(drag, total)
         }
     }
+    if (shownRight <= shownLeft) return
 
+    val fill = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    val ink = if (late) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary
+    val width = dayWidth * (shownRight - shownLeft)
+    val height = rowHeight - 10.dp
+
+    // Wider than the bar, so that the handles can be grabbed from just outside it.
     Box(
-        Modifier.offset(DAY_WIDTH * shownLeft, top + 5.dp).size(DAY_WIDTH * (shownRight - shownLeft), ROW_HEIGHT - 10.dp)
-            .background(
-                if (late) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
-                RoundedCornerShape(4.dp),
-            )
-            .testTag("bar-${row.task.id}"),
+        Modifier.offset(dayWidth * shownLeft - HANDLE_OUT).size(width + HANDLE_OUT * 2, rowHeight)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    focus.requestFocus()
+                }
+            },
     ) {
-        planned.forEach { day ->
-            if (day in shownLeft until shownRight) {
-                Box(Modifier.offset(DAY_WIDTH * (day - shownLeft) + 3.dp, 6.dp).size(DAY_WIDTH - 6.dp, 6.dp)
-                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)))
+        if (focused) {
+            Box(Modifier.offset(HANDLE_OUT - 3.dp, 2.dp).size(width + 6.dp, rowHeight - 4.dp)
+                .border(2.dp, MaterialTheme.colorScheme.onBackground, RoundedCornerShape(6.dp)))
+        }
+        Box(
+            Modifier.offset(HANDLE_OUT, 5.dp).size(width, height)
+                .background(fill, RoundedCornerShape(4.dp))
+                .testTag("bar-${row.task.id}")
+                .semantics(mergeDescendants = true) { contentDescription = words }
+                .focusRequester(focus)
+                .onFocusChanged { focused = it.isFocused }
+                .onKeyEvent { event ->
+                    val step = when (event.key) {
+                        Key.DirectionLeft -> -1L
+                        Key.DirectionRight -> 1L
+                        else -> return@onKeyEvent false
+                    }
+                    if (!canDrag || event.type != KeyEventType.KeyDown || event.isCtrlPressed || event.isMetaPressed) {
+                        return@onKeyEvent false
+                    }
+                    onStep(
+                        when {
+                            event.isShiftPressed -> TimelineDrag.START
+                            event.isAltPressed -> TimelineDrag.DUE
+                            else -> TimelineDrag.MOVE
+                        },
+                        step,
+                    )
+                    true
+                }
+                .focusable(),
+        ) {
+            planned.forEach { day ->
+                if (day in shownLeft until shownRight) {
+                    Box(Modifier.align(Alignment.CenterStart).offset(dayWidth * (day - shownLeft) + 6.dp)
+                        .size(dayWidth - 12.dp, 6.dp).background(ink, RoundedCornerShape(2.dp)))
+                }
+            }
+            Box(Modifier.fillMaxSize().then(grip(TimelineDrag.MOVE)))
+        }
+        @Composable
+        fun handle(drag: TimelineDrag, at: Alignment, tag: String) {
+            Box(Modifier.align(at).width(HANDLE_OUT + HANDLE_IN).fillMaxHeight().testTag(tag).then(grip(drag))) {
+                Box(Modifier.align(Alignment.Center)
+                    .offset(if (drag == TimelineDrag.START) 2.dp else (-2).dp)
+                    .size(2.dp, height - 6.dp).background(ink))
             }
         }
-        Box(Modifier.fillMaxSize().then(grip(TimelineDrag.MOVE)))
         if (canDrag && row.hasStart && left >= 0) {
-            Box(Modifier.align(Alignment.CenterStart).width(HANDLE).fillMaxHeight()
-                .background(MaterialTheme.colorScheme.outline).testTag("start-${row.task.id}")
-                .then(grip(TimelineDrag.START)))
+            handle(TimelineDrag.START, Alignment.CenterStart, "start-${row.task.id}")
         }
-        if (canDrag && right < SHOWN_DAYS) {
-            Box(Modifier.align(Alignment.CenterEnd).width(HANDLE).fillMaxHeight()
-                .background(MaterialTheme.colorScheme.outline).testTag("due-${row.task.id}")
-                .then(grip(TimelineDrag.DUE)))
-        }
+        if (canDrag && right < days) handle(TimelineDrag.DUE, Alignment.CenterEnd, "due-${row.task.id}")
     }
 }
