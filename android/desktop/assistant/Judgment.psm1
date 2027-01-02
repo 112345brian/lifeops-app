@@ -305,7 +305,9 @@ function Invoke-WithInput([string]$Command, [string[]]$Arguments, [string]$Input
     catch [IO.IOException] { }   # it exited without reading
     if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
         $process.Kill($true)
-        return @{ code = -1; out = ''; err = ''; timedOut = $true }
+        # What it printed before it was stopped says how far it got.
+        $so_far = { param($read) if ($read.Wait(5000)) { $read.Result } else { '' } }
+        return @{ code = -1; out = (& $so_far $out); err = (& $so_far $err); timedOut = $true }
     }
     @{ code = $process.ExitCode; out = $out.GetAwaiter().GetResult(); err = $err.GetAwaiter().GetResult(); timedOut = $false }
 }

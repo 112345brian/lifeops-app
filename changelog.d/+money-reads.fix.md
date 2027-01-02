@@ -1,0 +1,1 @@
+The watcher now says in its log when money figures are left out of what it sends because the sync key is not encrypted. A failed money read records why, without amounts or addresses, and a first failure is tried again after five minutes instead of an hour.
