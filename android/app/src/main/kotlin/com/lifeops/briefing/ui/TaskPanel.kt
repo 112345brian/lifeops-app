@@ -64,6 +64,8 @@ internal fun TaskPanel(
     onLimit: (Limit) -> Unit = {},
     /** Ways to fix a task that does not fit, under its verdict. */
     waysOut: @Composable () -> Unit = {},
+    /** Null where the parts of a task cannot be changed. */
+    parts: PartsActions? = null,
     extras: @Composable () -> Unit = {},
 ) {
     val zone = ZoneId.systemDefault()
@@ -118,6 +120,7 @@ internal fun TaskPanel(
             OutlinedButton(enabled = !busy, onClick = actions::stop) { Text("Stop") }
             OutlinedButton(enabled = !busy, onClick = actions::partDone) { Text("Part done") }
         }
+        parts?.let { PartsSection(shared, synced, it) }
         TaskBreakdown(shared, learning.plan(shared), change = actions::change, finish = actions::finishItem,
             unbreak = actions::undoBreakdown)
         // Files and notes can be added before the task can be started.

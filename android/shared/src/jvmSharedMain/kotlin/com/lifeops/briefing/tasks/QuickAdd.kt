@@ -1,5 +1,6 @@
 package com.lifeops.briefing.tasks
 
+import com.lifeops.briefing.sync.SyncTask
 import org.json.JSONObject
 import java.time.DateTimeException
 import java.time.DayOfWeek
@@ -20,6 +21,13 @@ data class QuickRepeat(val every: Int, val unit: String, val afterDone: Boolean 
         }.toString()
 }
 
+/** A task that "+name" can add a new one to. */
+data class QuickWhole(val id: String, val title: String)
+
+/** The tasks of [tasks] that "+name" may name: the open ones that already have parts. */
+fun wholesIn(tasks: List<SyncTask>): List<QuickWhole> =
+    tasks.filter { !it.completed && it.partIds.isNotEmpty() }.map { QuickWhole(it.id, it.title) }
+
 /** What one typed line says. A null field was not in the line. [priority] is -1 to 2. */
 data class QuickAdd(
     val title: String,
@@ -31,10 +39,13 @@ data class QuickAdd(
     val startAt: LocalDateTime? = null,
     /** From "#school", in the order typed. */
     val tags: List<String> = emptyList(),
+    /** The id of the task the new one is to be a part of, from "+name". Whoever saves the task
+     * links the two. Always null until issue #30 reads it. */
+    val partOf: String? = null,
 ) {
     val understoodSomething: Boolean
         get() = minutes != null || deadline != null || priority != null || repeat != null || startAt != null ||
-            tags.isNotEmpty()
+            tags.isNotEmpty() || partOf != null
 
     /** "2 h · From Mon Dec 28 · Due Fri Jan 1, 11:59 PM · High · Every week"; empty when there is nothing to say. */
     fun summary(): String = listOfNotNull(
@@ -71,8 +82,9 @@ private fun durationLabel(minutes: Long): String = when {
  * the line, so "Buy 2 tickets for Friday Night Lights" stays a title; "@...",
  * "!high" and "#school" count anywhere. Text in double quotes is never read, and whatever is
  * not understood stays in the title. A line that would leave no title is all title.
+ * [wholes] are the tasks "+name" may name.
  */
-fun parseQuickAdd(line: String, now: LocalDateTime): QuickAdd {
+fun parseQuickAdd(line: String, now: LocalDateTime, wholes: List<QuickWhole> = emptyList()): QuickAdd {
     val text = line.replace("\u0000", "").trim()
     if (text.length > MAX_PARSED) return QuickAdd(text)
     val tokens = Regex("\\S+").findAll(text).toList()

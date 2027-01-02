@@ -103,6 +103,7 @@ fun LocalTasksScreen(
     /** Shows another view: the tags and filters are chosen here. */
     onView: (TaskView) -> Unit = {},
     onEditTags: () -> Unit = {},
+    onOpenParts: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val knownTags = LocalTags.current
@@ -362,6 +363,7 @@ fun LocalTasksScreen(
         LazyColumn(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = 88.dp), listState,
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item("summary") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                PartsEntry(tasks.map { it.toSync() }, onOpenParts)
                 RiskBanner(Planned(synced, hours, now, zone, busyTime), verdicts,
                     "Calendar not counted".takeIf { !PhoneCalendar.isOn(context) || !PhoneCalendar.hasPermission(context) },
                     onWay = ::choose) { setDone(it, true) }

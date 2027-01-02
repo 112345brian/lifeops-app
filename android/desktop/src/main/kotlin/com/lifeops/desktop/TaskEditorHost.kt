@@ -28,6 +28,7 @@ import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.sync.EventRequest
 import com.lifeops.briefing.sync.SyncTask
+import com.lifeops.briefing.ui.PartsActions
 import com.lifeops.briefing.toPastTask
 import com.lifeops.briefing.ui.EventSink
 import com.lifeops.briefing.ui.FloatingPanel
@@ -46,6 +47,38 @@ internal fun eventSink(snapshot: PhoneSnapshot?, ask: ((EventRequest) -> Unit)?)
 /** The computer's one task editor, for a new item or an existing one, wherever it is opened from. */
 @Composable
 internal fun TaskEditorHost(
+    edited: SyncTask?,
+    tasks: List<SyncTask>,
+    commands: TaskCommands?,
+    hours: WorkHours,
+    now: Instant,
+    busy: List<TimeSpan>,
+    timers: Map<String, Long>,
+    verdicts: Map<String, Fit>,
+    limits: Map<String, Limit>,
+    breakdowns: DesktopBreakdownHost?,
+    scheduled: (String) -> List<TimeSpan>,
+    events: EventSink?,
+    follows: SyncTask? = null,
+    at: TimeSpan? = null,
+    inTag: String? = null,
+    onAddNext: (String) -> Unit,
+    onOpenLimit: (Limit) -> Unit,
+    onClose: () -> Unit,
+    onDelete: ((Way) -> Unit)? = null,
+) {
+    // Another task opened from this one's parts, shown in its place.
+    var opened by remember(edited?.id) { mutableStateOf<String?>(null) }
+    val other = opened?.let { id -> tasks.find { it.id == id } }
+    key(other?.id) {
+        HostedTask(other ?: edited, tasks, commands, hours, now, busy, timers, verdicts, limits, breakdowns, scheduled,
+            events, follows.takeIf { other == null }, at.takeIf { other == null }, inTag, onAddNext, onOpenLimit,
+            onClose, onDelete) { opened = it }
+    }
+}
+
+@Composable
+private fun HostedTask(
     /** Null for a new item. */
     edited: SyncTask?,
     tasks: List<SyncTask>,
@@ -69,7 +102,8 @@ internal fun TaskEditorHost(
     onOpenLimit: (Limit) -> Unit,
     onClose: () -> Unit,
     /** Deleting, from the form or the ways out, for a page that offers Undo; null deletes at once. */
-    onDelete: ((Way) -> Unit)? = null,
+    onDelete: ((Way) -> Unit)?,
+    onOpenTask: (String) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
     var session by remember { mutableStateOf<Pair<SyncTask, Boolean>?>(null) }
@@ -88,9 +122,18 @@ internal fun TaskEditorHost(
         // Files dropped anywhere on a task's screen are attached to it.
         val drop = edited?.let { task -> breakdowns?.let { attachmentDrop(task.id, it) } } ?: Modifier
         val panel: (@Composable () -> Unit)? = edited?.let { task -> @Composable {
+            val parts = commands?.let { to ->
+                object : PartsActions {
+                    override fun change(id: String, edit: (SyncTask) -> SyncTask) { to.change(id, edit) }
+                    override fun add(wholeId: String, title: String) {
+                        to.add(title, null, "", 0, "", null, "", emptyList(), TaskExtras(partOf = wholeId))
+                    }
+                    override fun open(id: String) = onOpenTask(id)
+                }
+            }
             TaskPanel(
                 task, tasks, commands, now, verdicts[task.id], timers[task.id], breakdowns,
-                onSession = { running -> session = task to running },
+                onSession = { running -> session = task to running }, parts = parts,
                 waysOut = {
                     verdicts[task.id]?.takeIf { !task.completed && it.short }?.let {
                         WaysOutButtons(task.id, limits[task.id], onWay = { if (it is Way.Delete) { onClose(); if (onDelete == null) commands?.delete(it.id) else onDelete(it) } else way = it }, onBreakDown = {})

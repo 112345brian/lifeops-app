@@ -76,6 +76,8 @@ import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.scheduling.isLingering
 import com.lifeops.briefing.scheduling.label
 import com.lifeops.briefing.sync.SyncTask
+import com.lifeops.briefing.ui.PartsActions
+import com.lifeops.briefing.ui.PartsSection
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -405,6 +407,8 @@ internal fun TaskPanel(
     /** Adds a task that waits for this one. */
     /** Ways to fix a task that does not fit, under its verdict. */
     waysOut: @Composable () -> Unit = {},
+    /** Null where the parts of a task cannot be changed. */
+    parts: PartsActions? = null,
 ) {
     val zone = ZoneId.systemDefault()
     val stamp = DateTimeFormatter.ofPattern("EEE MMM d, h:mm a")
@@ -451,6 +455,7 @@ internal fun TaskPanel(
                 OutlinedButton(onClick = { onSession(true) }) { Text("Part done") }
             }
         }
+        parts?.let { PartsSection(task, tasks, it) }
         TaskBreakdown(task, learning.plan(task),
             change = { commands?.change(task.id, it) },
             finish = { commands?.finishItem(task.id, it) },

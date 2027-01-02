@@ -1,6 +1,7 @@
 package com.lifeops.briefing.voice
 
 import com.lifeops.briefing.tasks.QuickAdd
+import com.lifeops.briefing.tasks.QuickWhole
 import com.lifeops.briefing.tasks.parseQuickAdd
 import java.time.LocalDateTime
 
@@ -45,7 +46,7 @@ private val DONE = listOf(
     pattern("(.+?) (?:is )?done"),
 )
 
-fun parseVoice(said: String, now: LocalDateTime): VoiceCommand {
+fun parseVoice(said: String, now: LocalDateTime, wholes: List<QuickWhole> = emptyList()): VoiceCommand {
     val text = said.replace("\u0000", "").replace('\u2019', '\'').replace(Regex("\\s+"), " ").trim()
     if (text.length > MAX_COMMAND) return VoiceCommand.Unknown(text)
     val line = text.trimEnd('.', '?', '!', ' ').replace(pattern("^(?:please |hey |ok |okay )+|,? please$"), "")
@@ -54,7 +55,7 @@ fun parseVoice(said: String, now: LocalDateTime): VoiceCommand {
     val asked = AND_BREAK.find(line)
     val adding = asked?.let { line.substring(0, it.range.first).trimEnd('.', ',', ' ') } ?: line
     ADD.firstNotNullOfOrNull { it.matchEntire(adding) }
-        ?.let { return VoiceCommand.Add(spokenTask(it.groupValues[1], now), asked != null) }
+        ?.let { return VoiceCommand.Add(spokenTask(it.groupValues[1], now, wholes), asked != null) }
     if (whole(BREAK_LAST) != null) return VoiceCommand.BreakDown(null)
     BREAK.firstNotNullOfOrNull { whole(it) }?.let { return VoiceCommand.BreakDown(it.groupValues[1]) }
     if (whole(UNDO) != null) return VoiceCommand.Undo
@@ -95,13 +96,13 @@ private val SPOKEN: List<Pair<Regex, (MatchResult) -> String>> = listOf(
 )
 
 /** A phrase that was not used goes back into the title as it was said. */
-private fun spokenTask(said: String, now: LocalDateTime): QuickAdd {
+private fun spokenTask(said: String, now: LocalDateTime, wholes: List<QuickWhole>): QuickAdd {
     var line = said.replace(pattern(",(?= (?:for|due|by|deadline|high|\\d|$NUMBER\\b))"), "")
     val changed = mutableListOf<Pair<String, String>>()
     for ((regex, to) in SPOKEN) {
         line = regex.replace(line) { match -> to(match).also { changed += it to match.value } }
     }
-    val read = parseQuickAdd(line, now)
+    val read = parseQuickAdd(line, now, wholes)
     if (!read.understoodSomething) return QuickAdd(said.trim())
     var title = read.title
     for ((now_, before) in changed.asReversed()) {

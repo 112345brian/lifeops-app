@@ -36,7 +36,7 @@ class PageReachTest {
     @Test
     fun `the sidebar leads to every page`() {
         show()
-        for (page in Page.entries) {
+        for (page in Page.entries.filter { it.shown }) {
             // The Tasks page is reached through its views.
             val row = if (page == Page.TASKS) TaskView.All.title else page.label
             compose.onAllNodes(hasText(row) and hasClickAction()).onFirst().performClick()
@@ -47,7 +47,7 @@ class PageReachTest {
     @Test
     fun `search finds every page by name`() {
         show()
-        for (page in Page.entries) {
+        for (page in Page.entries.filter { it.shown }) {
             compose.runOnIdle { searching.value = true }
             compose.onNodeWithText("Search tasks").performTextClearance()
             compose.onNodeWithText("Search tasks").performTextInput(page.label.takeLast(6))

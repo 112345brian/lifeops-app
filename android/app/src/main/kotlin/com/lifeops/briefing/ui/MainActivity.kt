@@ -218,13 +218,20 @@ private fun LifeOpsApp(open: String?) {
                     onOpenRules = { navController.navigate("rules") },
                     hoursAt = entry.arguments?.getString("at"))
             }
+            // Reached only through PartsEntry, which shows nothing until the screen is drawn.
+            composable("parts/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
+                PhonePartsScreen(entry.arguments?.getString("id").orEmpty(),
+                    onOpenTask = { navController.navigate("task/" + Uri.encode(it)) },
+                    onBack = { navController.popBackStack() })
+            }
             composable("task/{taskId}", arguments = listOf(navArgument("taskId") { type = NavType.StringType })) { entry ->
-                LocalTasksScreen(open = entry.arguments?.getString("taskId"), onOpenLimit = openLimit, view = view, onView = onView,
+                LocalTasksScreen(open = entry.arguments?.getString("taskId"), onOpenParts = { navController.navigate("parts/" + Uri.encode(it)) }, onOpenLimit = openLimit, view = view, onView = onView,
                     onEditTags = { editingTags = true })
             }
             composable(TopLevelDestination.TASKS.route) {
                 Box(Modifier.fillMaxSize()) {
-                    LocalTasksScreen(onOpenLimit = openLimit, view = view, onView = onView,
+                    LocalTasksScreen(onOpenParts = { navController.navigate("parts/" + Uri.encode(it)) },
+                        onOpenLimit = openLimit, view = view, onView = onView,
                         onEditTags = { editingTags = true })
                     // Centred above the screen's own add button.
                     MicButton(Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 84.dp))

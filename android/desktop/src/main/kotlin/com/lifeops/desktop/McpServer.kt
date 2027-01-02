@@ -65,6 +65,7 @@ import com.lifeops.briefing.scheduling.taskOrder
 import com.lifeops.briefing.scheduling.label
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.tasks.parseQuickAdd
+import com.lifeops.briefing.tasks.wholesIn
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -206,7 +207,7 @@ class McpServer(
         "complete_task" -> saved(store.setCompleted(args.id(), args.flag("done") ?: true))
         "edit_task" -> saved(
             // Read first, so a bad value changes nothing.
-            options(args).let { options -> store.edit(
+            (options(args) to McpParts.read(args)).let { (options, links) -> store.edit(
                 id = args.id(),
                 title = args.text("title"),
                 minutes = args.whole("minutes"),
@@ -217,7 +218,7 @@ class McpServer(
                 tags = args.tags(store.list().tasks.find { it.id == args.id() }?.tags.orEmpty()),
                 hours = args.text("hours"),
                 waitsFor = args.ids("waits_for"),
-            ).let { edited -> options?.let { store.update(edited.id, it) } ?: edited }.let { edited -> args.text("sheet")?.let { sheet -> store.update(edited.id) { it.copy(sheet = sheet.take(2000).ifBlank { null }) } } ?: edited } },
+            ).let { edited -> options?.let { store.update(edited.id, it) } ?: edited }.let { edited -> args.text("sheet")?.let { sheet -> store.update(edited.id) { it.copy(sheet = sheet.take(2000).ifBlank { null }) } } ?: edited }.let { edited -> links?.let { it(edited, store) } ?: edited } },
         )
         "list_events" -> listEvents(args.whole("days")?.toInt() ?: 7)
         "list_hours" -> {
@@ -254,7 +255,7 @@ class McpServer(
     private fun addTask(args: JSONObject): String {
         val line = args.text("line")
         require(line == null || args.text("title") == null) { "Give a title or a line, not both" }
-        val read = line?.let { parseQuickAdd(it, LocalDateTime.ofInstant(now(), zone)) }
+        val read = line?.let { parseQuickAdd(it, LocalDateTime.ofInstant(now(), zone), wholesIn(store.list().tasks)) }
         val title = (read?.title ?: args.text("title"))?.takeIf { it.isNotBlank() }
             ?: throw IllegalArgumentException("A title is needed")
         // Null: not given, so learned from earlier work and marked as guessed.
@@ -268,14 +269,16 @@ class McpServer(
             return JSONObject().put("preview", true).put("title", title)
                 .put("minutes", minutes ?: (suggestDuration(title, kind, past).millis / 60_000))
                 .put("minutes_guessed", minutes == null).putOpt("kind", cleanKind(kind))
-                .putOpt("due", due).putOpt("available_from", from).put("priority", priority).putOpt("understood", read?.summary()).toString()
+                .putOpt("due", due).putOpt("available_from", from).put("priority", priority).putOpt("part_of", read?.partOf).putOpt("understood", read?.summary()).toString()
         }
         val options = options(args)
+        val links = McpParts.read(args)
         val plain = store.add(title, minutes, due, priority, args.text("kind"), read?.repeat?.toJson(read.deadline),
             from, cleanTags(read?.tags.orEmpty() + args.tags().orEmpty()), args.text("hours"),
-            TaskExtras(priorityPicked = (args.whole("priority")?.toInt() ?: read?.priority) == 0),
+            TaskExtras(priorityPicked = (args.whole("priority")?.toInt() ?: read?.priority) == 0, partOf = read?.partOf),
             waitsFor = args.ids("waits_for").orEmpty())
         var added = options?.let { store.update(plain.id, it) } ?: plain
+        links?.let { added = it(added, store) }
         // A missed occurrence of a fixed-schedule repeat is let go unless asked otherwise; a habit stays owed.
         val ignore = savedIgnore(args.flag("drop_if_missed"), Recurrence.parse(added.recurrenceJson), null, false)
         if (ignore != added.dropIfMissed) added = store.update(added.id) { it.copy(dropIfMissed = ignore) }
@@ -559,7 +562,7 @@ class McpServer(
         sets: HourSets = store.hourSets(),
     ): JSONObject {
         val plan = learning.plan(task)
-        val json = fields(task, sets)
+        val json = McpParts.describe(task, all, fields(task, sets))
             .put("estimate_from", plan.estimate.source.label)
             .put("likely_minutes", plan.estimate.typical / 60_000)
             .put("planning_minutes", plan.estimate.upper / 60_000)
@@ -709,11 +712,11 @@ class McpServer(
                 tool("list_tasks", "Tasks shared with the phone, with their steps or items. Read a task's sheet and use rate_items when items are unrated", emptyList(),
                     "include_done" to field("boolean", "Also list finished tasks"),
                     "include_upcoming" to field("boolean", "Also list tasks not yet available or waiting"),
-                    "tag" to field("string", "Only tasks with this tag")),
+                    "tag" to field("string", "Only tasks with this tag"), *McpParts.listFields(::field)),
                 tool("add_task", "Add a task: a title, or one typed line", emptyList(),
                     "line" to field("string", "Instead of title, e.g. essay 2h @friday !high every week from monday"),
                     title, minutes, due, priority, kind, sheet, from, tags, hours, oneSitting, shortest, dropMissed,
-                    notes, location, colour, before, after, waitsFor,
+                    notes, location, colour, before, after, waitsFor, *McpParts.fields(::field),
                     "preview" to field("boolean", "Only show what would be saved")),
                 tool("start_task", "Start timing a task, when the user says they are starting it", listOf("id"), id),
                 tool("stop_task", "Stop timing and record the session", emptyList(),
@@ -728,7 +731,7 @@ class McpServer(
                     "done" to field("boolean", "False reopens; default true")),
                 tool("edit_task", "Change a task; only the fields given. An empty due removes the deadline", listOf("id"),
                     id, title, minutes, due, priority, kind, sheet, from, tags, hours, oneSitting, shortest, dropMissed,
-                    notes, location, colour, before, after, waitsFor),
+                    notes, location, colour, before, after, waitsFor, *McpParts.fields(::field)),
                 tool("deadline_fit", "Whether there is enough time before each deadline", emptyList(),
                     "hours_per_day" to field("integer", "The same hours every working day; default is the desktop's hours by weekday")),
                 tool("list_hours", "Named scheduling hours, the default, each tag's, and days off", emptyList()),

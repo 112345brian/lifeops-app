@@ -82,6 +82,7 @@ import kotlin.math.abs
 import java.time.format.TextStyle
 import java.util.Locale
 import com.lifeops.briefing.tasks.parseQuickAdd
+import com.lifeops.briefing.tasks.wholesIn
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -103,6 +104,8 @@ data class TaskDraft(
     val breakDown: Boolean = false,
     /** What the task waits for; null leaves it as stored. */
     val waitsFor: List<String>? = null,
+    /** For a new task: the one it is to be a part of, as typed with "+name". */
+    val partOf: String? = null,
 )
 
 /** Add a task, or change [task]. Only the title is needed; the rest is learned or defaulted.
@@ -218,7 +221,7 @@ fun TaskEditor(
     )
 
     val found = if (task == null && title != initialText) {
-        parseQuickAdd(title, LocalDateTime.now()).takeIf { it.understoodSomething }
+        parseQuickAdd(title, LocalDateTime.now(), wholesIn(tasks.map { it.toSync() })).takeIf { it.understoodSomething }
     } else {
         null
     }
@@ -330,7 +333,7 @@ fun TaskEditor(
         // Nothing is cleared here: the caller closes the form once the save has worked.
         return TaskDraft(read?.title ?: title, estimate, due, priority, rule, kind, guessed, options,
             breakDown && offers.any { it.field == Field.BREAKDOWN },
-            if (task == null) waits else waits.takeIf { it != held })
+            if (task == null) waits else waits.takeIf { it != held }, partOf = read?.partOf)
     }
 
     // The menu and the checkbox act at once; the screen behind follows the database.

@@ -125,6 +125,7 @@ import com.lifeops.briefing.scheduling.label
 import com.lifeops.briefing.suggestKind
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.tasks.parseQuickAdd
+import com.lifeops.briefing.tasks.wholesIn
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -244,7 +245,7 @@ internal fun TaskForm(
     )
 
     // A new task's line is read; a picked field wins over it.
-    val found = if (task == null) parseQuickAdd(title, LocalDateTime.now()).takeIf { it.understoodSomething } else null
+    val found = if (task == null) parseQuickAdd(title, LocalDateTime.now(), wholesIn(tasks)).takeIf { it.understoodSomething } else null
     val read = found.takeUnless { asTyped }
     val tags = tagPick.applied(heldTags, read?.tags.orEmpty(), tagNames)
     var typedTag by remember { mutableStateOf("") }
@@ -326,6 +327,7 @@ internal fun TaskForm(
             waitsFor = waits.filter { id -> tasks.any { it.id == id } || id == follows?.id },
             breakDown = breakDown && offers.any { it.field == Field.BREAKDOWN },
             priorityPicked = task == null && (pickedPriority ?: read?.priority) == 0,
+            partOf = read?.partOf,
         )
         return TaskFormResult(
             read?.title ?: title, draft.minutes, deadline?.let(::dueInput).orEmpty(), priority, kind, readRepeat,

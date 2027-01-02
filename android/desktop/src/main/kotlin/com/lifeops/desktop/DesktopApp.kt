@@ -121,13 +121,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 
-enum class Page(val label: String, val icon: ImageVector) {
+enum class Page(
+    val label: String, val icon: ImageVector,
+    /** False for a page not drawn yet: nothing lists it or leads there. */
+    val shown: Boolean = true,
+) {
     TODAY("Today", Icons.Default.DateRange),
     TASKS("Tasks", Icons.Default.DateRange),
     CALENDAR("Calendar", Icons.Default.DateRange),
     ROUTINES("Routines", Icons.Default.Refresh),
     BRIEFING("Daily briefing", Icons.Default.DateRange),
     SETTINGS("Settings", Icons.Default.Settings),
+    PARTS("Parts", Icons.Default.DateRange, PARTS_PAGE_READY),
+    TABLE("Table", Icons.Default.DateRange, TABLE_PAGE_READY),
 }
 
 @Composable
@@ -270,6 +276,12 @@ fun DesktopApp(
                             timers = shared.timers, breakdowns = breakdowns,
                             scheduled = { scheduled(it, config.workHours.including(shared.hourSets)) },
                             onOpenLimit = ::openLimit)
+                        Page.PARTS -> PartsPage(shared.tasks, undoable, config.workHours.including(shared.hourSets),
+                            Instant.ofEpochMilli(nowEpochMillis), state.snapshot?.busyTime().orEmpty(),
+                            onOpenTask = { opened = it; onPage(Page.TASKS) })
+                        Page.TABLE -> TablePage(shared.tasks, undoable, config.workHours.including(shared.hourSets),
+                            Instant.ofEpochMilli(nowEpochMillis), state.snapshot?.busyTime().orEmpty(),
+                            onOpenTask = { opened = it; onPage(Page.TASKS) })
                         Page.ROUTINES -> phone?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit, onMoveDone, onRoutineDef, shortcuts) } ?: NothingYet()
                         Page.BRIEFING -> DailyBriefingPage(config, shared, phone)
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours,
@@ -309,7 +321,7 @@ internal fun TaskSearch(
     }
     if (searching.value) SearchDialog(
         tasks, onDismiss = { searching.value = false }, events = events,
-        places = Page.entries.map { page -> page.label to { searching.value = false; onPage(page) } },
+        places = Page.entries.filter { it.shown }.map { page -> page.label to { searching.value = false; onPage(page) } },
         onPick = {
             searching.value = false
             onPick(it)
@@ -361,6 +373,7 @@ private fun Sidebar(
         show(TaskView.All)
         show(TaskView.Completed)
         to(Page.CALENDAR)
+        listOf(Page.PARTS, Page.TABLE).filter { it.shown }.forEach { to(it) }
         val tags = LocalTags.current
         if (tags.isNotEmpty()) Text("Tags", Modifier.padding(start = 18.dp, top = 16.dp, bottom = 4.dp),
             color = Signboard.BoardMuted, style = MaterialTheme.typography.labelMedium)

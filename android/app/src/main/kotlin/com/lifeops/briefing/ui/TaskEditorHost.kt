@@ -26,6 +26,7 @@ import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.OwnedTaskRepository
 import com.lifeops.briefing.data.TaskOptions
 import com.lifeops.briefing.data.toPast
+import com.lifeops.briefing.data.hourSets
 import com.lifeops.briefing.lastSession
 import com.lifeops.briefing.localTasksChanged
 import com.lifeops.briefing.scheduling.Fit
@@ -43,6 +44,30 @@ import kotlinx.coroutines.launch
 /** The phone's one task editor, for a new item or an existing one, wherever it is opened from. */
 @Composable
 internal fun TaskEditorHost(
+    task: OwnedTaskEntity?,
+    tasks: List<OwnedTaskEntity>,
+    now: Instant,
+    verdicts: Map<String, Fit>,
+    limits: Map<String, Limit>,
+    follows: OwnedTaskEntity? = null,
+    at: TimeSpan? = null,
+    inTag: String? = null,
+    onAddNext: (String) -> Unit,
+    onOpenLimit: (Limit) -> Unit,
+    onClose: () -> Unit,
+    onDelete: ((OwnedTaskEntity) -> Unit)? = null,
+) {
+    // Another task opened from this one's parts, shown in its place.
+    var opened by remember(task?.id) { mutableStateOf<String?>(null) }
+    val other = opened?.let { id -> tasks.find { it.id == id } }
+    key(other?.id) {
+        HostedTask(other ?: task, tasks, now, verdicts, limits, follows.takeIf { other == null },
+            at.takeIf { other == null }, inTag, onAddNext, onOpenLimit, onClose, onDelete) { opened = it }
+    }
+}
+
+@Composable
+private fun HostedTask(
     /** The task as it was opened; null for a new item. */
     task: OwnedTaskEntity?,
     tasks: List<OwnedTaskEntity>,
@@ -59,7 +84,8 @@ internal fun TaskEditorHost(
     onOpenLimit: (Limit) -> Unit,
     onClose: () -> Unit,
     /** Deleting from the form, once it has closed, for a screen that offers Undo; null deletes at once. */
-    onDelete: ((OwnedTaskEntity) -> Unit)? = null,
+    onDelete: ((OwnedTaskEntity) -> Unit)?,
+    onOpenTask: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val db = remember(context) { LifeOpsDatabase.getInstance(context) }
@@ -117,6 +143,16 @@ internal fun TaskEditorHost(
         }
     }
 
+    val parts = object : PartsActions {
+        override fun change(id: String, edit: (SyncTask) -> SyncTask) = command { repository.change(id, edit) }
+        override fun add(wholeId: String, title: String) = command {
+            val made = repository.create(title, db.hourSets().defaultEstimate, System.currentTimeMillis(),
+                estimateGuessed = true)
+            repository.addPart(wholeId, made.id)
+        }
+        override fun open(id: String) = onOpenTask(id)
+    }
+
     // Set by the round button: after the save, start another instead of closing.
     var again by remember { mutableStateOf(false) }
     var round by rememberSaveable { mutableIntStateOf(0) }
@@ -141,7 +177,7 @@ internal fun TaskEditorHost(
             canBreakDown = PhoneCloud.isOn(context),
             panel = live?.let { current -> @Composable {
                 TaskPanel(current, tasks, now, verdicts[current.id], timers[current.id], block, busy,
-                    limit = limits[current.id], onLimit = onOpenLimit, actions = actions(current),
+                    limit = limits[current.id], onLimit = onOpenLimit, actions = actions(current), parts = parts,
                     extras = { PhoneBreakdown(current.toSync(), repository) })
             } }, follows = follows.takeIf { round == 0 }, inTag = inTag, tasks = tasks, at = at.takeIf { round == 0 },
             deleteLater = if (task == null || onDelete == null) null else ({ onDelete(task) }),
@@ -186,6 +222,7 @@ internal suspend fun createTask(context: Context, repository: OwnedTaskRepositor
     // One deleted while the form was open is left out.
     val waits = draft.waitsFor.orEmpty().filter { repository.exists(it) }
     if (waits.isNotEmpty()) repository.setDependencies(made.id, waits)
+    draft.partOf?.let { repository.addPart(it, made.id) }
     if (draft.breakDown) PhoneAsks.send(context, made.id, breakdown = true)
     return made
 }

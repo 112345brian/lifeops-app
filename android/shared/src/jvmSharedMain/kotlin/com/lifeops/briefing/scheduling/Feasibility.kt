@@ -80,6 +80,8 @@ private fun counted(tasks: List<Due>, now: Instant) =
 fun fits(
     tasks: List<Due>, now: Instant, hours: WorkHours, zone: ZoneId, busy: List<TimeSpan> = emptyList(),
 ): Map<String, Fit> {
+    @Suppress("NAME_SHADOWING")
+    val tasks = planParts(tasks)
     val calendar = Capacity(now, hours, zone, busy)
     // Overdue goes by a task's own deadline, not one taken from what waits for it.
     val past = tasks.filter { it.deadline <= now }.mapTo(mutableSetOf()) { it.id }

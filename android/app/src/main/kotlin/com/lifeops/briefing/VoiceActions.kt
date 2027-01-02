@@ -18,6 +18,7 @@ import com.lifeops.briefing.routines.RoutineView
 import com.lifeops.briefing.rules.RoutineRules
 import com.lifeops.briefing.data.TaskOptions
 import com.lifeops.briefing.tasks.QuickAdd
+import com.lifeops.briefing.tasks.wholesIn
 import com.lifeops.briefing.tasks.supersededRemoteIds
 import com.lifeops.briefing.ui.savedRule
 import com.lifeops.briefing.voice.VoiceCommand
@@ -68,7 +69,8 @@ internal class VoiceActions(
         LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(clock()), ZoneId.systemDefault())
 
     suspend fun handle(said: String): VoiceReply = try {
-        when (val command = parseVoice(said, now())) {
+        val wholes = wholesIn(db.ownedTaskDao().getAll().map { it.toSync() })
+        when (val command = parseVoice(said, now(), wholes)) {
             is VoiceCommand.Add -> add(command.task).let { added ->
                 if (!command.breakDown) added
                 else added.copy(text = added.text + "\n" + requested(added.taskId!!))
@@ -112,6 +114,7 @@ internal class VoiceActions(
                     .map { it.name }),
             ),
         )
+        task.partOf?.let { repository.addPart(it, created.id) }
         journal(JSONObject().put("type", "add").put("id", created.id).put("label", created.title))
         prefs().edit().putString("added", created.id).putLong("addedAt", clock()).commit()
         changed()

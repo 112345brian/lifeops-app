@@ -1,6 +1,7 @@
 package com.lifeops.desktop
 
 import com.lifeops.briefing.tasks.splitSteps
+import com.lifeops.briefing.tasks.withPart
 import com.lifeops.briefing.tags.PRIORITY_AUTO
 import com.lifeops.briefing.tags.PRIORITY_PICKED
 import com.lifeops.briefing.tags.allTags
@@ -218,7 +219,8 @@ class TaskStore(
         val saved = change { tasks ->
             val past = tasks.map { it.toPastTask() }
             val sort = if (kind == null) suggestKind(name, past)?.kind else cleanKind(kind)
-            tasks + task.copy(
+            // A new task can make no loop, so no rule is asked before linking it.
+            tasks.map { if (it.id == extras.partOf) it.withPart(id) else it } + task.copy(
                 kind = sort,
                 estimatedDurationMillis = if (minutes == null) suggestDuration(name, sort, past).millis
                     else task.estimatedDurationMillis,

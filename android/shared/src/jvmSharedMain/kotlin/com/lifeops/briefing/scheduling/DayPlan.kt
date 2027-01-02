@@ -40,6 +40,8 @@ fun dayPlan(
     sets: HourSets = HourSets(),
     limit: Duration? = null,
 ): List<Pair<String, TimeSpan>> {
+    @Suppress("NAME_SHADOWING")
+    val tasks = planParts(tasks)
     val gaps = mutableListOf<TimeSpan>()
     var free = maxOf(window.start, now)
     for (span in busy.sortedBy { it.start }) {

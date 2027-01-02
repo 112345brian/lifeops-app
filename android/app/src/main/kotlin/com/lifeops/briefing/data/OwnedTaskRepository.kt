@@ -17,6 +17,7 @@ import com.lifeops.briefing.Learning
 import com.lifeops.briefing.TaskDetails
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.withChanges
+import com.lifeops.briefing.tasks.withPart
 import com.lifeops.briefing.toEntity
 import com.lifeops.briefing.toSync
 import com.lifeops.briefing.tasks.duplicated
@@ -70,6 +71,12 @@ class OwnedTaskRepository(private val database: LifeOpsDatabase) {
         database.ownedTaskDao().insert(copy)
         applyLearned()
         requireNotNull(database.ownedTaskDao().getById(copy.id))
+    }
+
+    /** Links a task just made to the one it is a part of; nothing if that one is gone. A new
+     * task can make no loop, so no rule is asked. */
+    suspend fun addPart(wholeId: String, partId: String) {
+        if (exists(wholeId)) change(wholeId) { it.withPart(partId) }
     }
 
     suspend fun exists(id: String): Boolean = database.ownedTaskDao().getById(id) != null
