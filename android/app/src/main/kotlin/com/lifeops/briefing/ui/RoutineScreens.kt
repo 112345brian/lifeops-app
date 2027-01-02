@@ -276,6 +276,8 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
     var saving by remember { mutableStateOf(false) }
     // Errors appear under their fields once Save has been pressed.
     var tried by remember { mutableStateOf(false) }
+    // Everything past the name and the count stays folded until asked for.
+    var more by remember { mutableStateOf(false) }
     // A since-last routine does not ask for a number of times; it keeps the one it had.
     var sinceLastTimes by remember { mutableStateOf(1) }
 
@@ -340,9 +342,6 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(12.dp))
-            Text("How often", style = MaterialTheme.typography.labelLarge)
-            CountChoice("A number of times in a period", !sinceLast) { anchor = RoutineEntity.ANCHOR_WINDOW }
-            CountChoice("A while after I last did it", sinceLast) { anchor = RoutineEntity.ANCHOR_SINCE_LAST }
             Sentence {
                 if (sinceLast) {
                     Words("Again")
@@ -350,55 +349,63 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                     Words("days after the last time")
                 } else {
                     NumberField(timesPerWindow, { timesPerWindow = it }, "Times", shown.times != null)
-                    Words("times in any")
+                    Words("times every")
                     NumberField(perDays, { perDays = it }, "Days", shown.days != null)
                     Words("days")
                 }
             }
             FieldError(shown.times)
             FieldError(shown.days)
-            Spacer(Modifier.height(12.dp))
-            Text(text = "When it is due", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = onDue == RoutineEntity.ON_DUE_NOTIFY,
-                    onClick = { onDue = RoutineEntity.ON_DUE_NOTIFY },
-                    label = { Text("Notify me") },
-                )
-                FilterChip(
-                    selected = onDue == RoutineEntity.ON_DUE_SCHEDULE_TASK,
-                    onClick = { onDue = RoutineEntity.ON_DUE_SCHEDULE_TASK },
-                    label = { Text("Schedule a task") },
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            AvailabilityFields(constraintsJson, rememberPlanningHours().sets) { constraintsJson = it }
-            if (ends) {
+            // An error must not hide in the folded part.
+            val open = more || shown.endsOn != null || shown.endAfter != null
+            TextButton(onClick = { more = !open }) { Text(if (open) "Less" else "More") }
+            if (open) {
+                Text("How to count", style = MaterialTheme.typography.labelLarge)
+                CountChoice("A number of times in a period", !sinceLast) { anchor = RoutineEntity.ANCHOR_WINDOW }
+                CountChoice("A while after I last did it", sinceLast) { anchor = RoutineEntity.ANCHOR_SINCE_LAST }
                 Spacer(Modifier.height(12.dp))
-                Text("Ends (optional)", style = MaterialTheme.typography.labelLarge)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val lastDay = runCatching { LocalDate.parse(endsOn) }.getOrNull()
-                    Text("Last day")
-                    DateButton(lastDay, "Never") { endsOn = it.toString() }
-                    if (endsOn.isNotEmpty()) TextButton(onClick = { endsOn = "" }) { Text("Clear") }
+                Text(text = "When it is due", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = onDue == RoutineEntity.ON_DUE_NOTIFY,
+                        onClick = { onDue = RoutineEntity.ON_DUE_NOTIFY },
+                        label = { Text("Notify me") },
+                    )
+                    FilterChip(
+                        selected = onDue == RoutineEntity.ON_DUE_SCHEDULE_TASK,
+                        onClick = { onDue = RoutineEntity.ON_DUE_SCHEDULE_TASK },
+                        label = { Text("Schedule a task") },
+                    )
                 }
-                FieldError(shown.endsOn)
-                Sentence {
-                    Words("Stop after")
-                    NumberField(endAfter, { endAfter = it }, "End after times", shown.endAfter != null)
-                    Words("times done")
+                Spacer(Modifier.height(12.dp))
+                AvailabilityFields(constraintsJson, rememberPlanningHours().sets) { constraintsJson = it }
+                if (ends) {
+                    Spacer(Modifier.height(12.dp))
+                    Text("Ends (optional)", style = MaterialTheme.typography.labelLarge)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val lastDay = runCatching { LocalDate.parse(endsOn) }.getOrNull()
+                        Text("Last day")
+                        DateButton(lastDay, "Never") { endsOn = it.toString() }
+                        if (endsOn.isNotEmpty()) TextButton(onClick = { endsOn = "" }) { Text("Clear") }
+                    }
+                    FieldError(shown.endsOn)
+                    Sentence {
+                        Words("Stop after")
+                        NumberField(endAfter, { endAfter = it }, "End after times", shown.endAfter != null)
+                        Words("times done")
+                    }
+                    FieldError(shown.endAfter)
                 }
-                FieldError(shown.endAfter)
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = tags,
+                    onValueChange = { tags = it },
+                    label = { Text("Tags (optional)") },
+                    supportingText = { Text("For rule scripts. Separate with commas.") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = tags,
-                onValueChange = { tags = it },
-                label = { Text("Tags (optional)") },
-                supportingText = { Text("For rule scripts. Separate with commas.") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
 
             Spacer(Modifier.height(20.dp))
             if (shown != RoutineFormErrors()) FieldError("Fix the marked fields to save.")

@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -32,6 +33,7 @@ internal fun RoutineForm(was: RoutineShape?, onDismiss: () -> Unit, onSave: (Rou
     var anchor by remember { mutableStateOf(was?.anchor ?: "window") }
     var onDue by remember { mutableStateOf(was?.onDue ?: "notify") }
     val shape = RoutineShape(title, times.trim().toIntOrNull() ?: 0, days.trim().toIntOrNull() ?: 0, anchor, onDue)
+    var more by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
@@ -48,21 +50,31 @@ internal fun RoutineForm(was: RoutineShape?, onDismiss: () -> Unit, onSave: (Rou
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth().focusRequester(focus))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Reads as one line: "4 times every 7 days".
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     // Since-last routines count from the last time, so times do not apply.
-                    if (anchor == "window") OutlinedTextField(times, { times = it }, label = { Text("Times") },
-                        singleLine = true, modifier = Modifier.width(110.dp))
-                    OutlinedTextField(days, { days = it }, label = { Text("Per days") }, singleLine = true,
-                        modifier = Modifier.width(110.dp))
+                    if (anchor == "window") {
+                        OutlinedTextField(times, { times = it }, label = { Text("Times") },
+                            singleLine = true, modifier = Modifier.width(90.dp))
+                        Text("times every")
+                    } else {
+                        Text("Again")
+                    }
+                    OutlinedTextField(days, { days = it }, label = { Text("Days") }, singleLine = true,
+                        modifier = Modifier.width(90.dp))
+                    Text(if (anchor == "window") "days" else "days after the last time")
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    choice(anchor == "window", "In any period") { anchor = "window" }
-                    choice(anchor == "since_last", "Since last time") { anchor = "since_last" }
-                }
-                Text("When due", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    choice(onDue == "notify", "Notify me") { onDue = "notify" }
-                    choice(onDue == "schedule_task", "Schedule a task") { onDue = "schedule_task" }
+                TextButton(onClick = { more = !more }) { Text(if (more) "Less" else "More") }
+                if (more) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        choice(anchor == "window", "In any period") { anchor = "window" }
+                        choice(anchor == "since_last", "Since last time") { anchor = "since_last" }
+                    }
+                    Text("When due", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        choice(onDue == "notify", "Notify me") { onDue = "notify" }
+                        choice(onDue == "schedule_task", "Schedule a task") { onDue = "schedule_task" }
+                    }
                 }
             }
         },
