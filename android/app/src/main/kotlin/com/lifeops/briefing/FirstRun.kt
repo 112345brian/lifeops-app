@@ -51,12 +51,25 @@ object FirstRun {
         }
     }
 
-    /** Whether to show the setup screen. Opens the database, so not for the main thread on a first start. */
+    /**
+     * What [pending] would say, where that is saved; null where only the opened
+     * database can tell. The file is there before the callback above has run, so
+     * its being there says nothing.
+     */
+    fun known(context: Context): Boolean? {
+        val prefs = prefs(context)
+        if (!context.getDatabasePath(LifeOpsDatabase.DATABASE_NAME).exists() || !prefs.contains("askSetup")) return null
+        return prefs.getBoolean("askSetup", false)
+    }
+
+    /** Whether to show the setup screen. Opens the database, so not for the main thread. */
     fun pending(context: Context): Boolean {
-        if (!context.getDatabasePath(LifeOpsDatabase.DATABASE_NAME).exists()) {
-            LifeOpsDatabase.getInstance(context).openHelper.writableDatabase
-        }
-        return prefs(context).getBoolean("askSetup", false)
+        // Returns only once the database is made and its callback has run, whoever opened it first.
+        LifeOpsDatabase.getInstance(context).openHelper.writableDatabase
+        val prefs = prefs(context)
+        // An existing install: saved, so that the next start need not wait.
+        if (!prefs.contains("askSetup")) prefs.edit().putBoolean("askSetup", false).apply()
+        return prefs.getBoolean("askSetup", false)
     }
 
     /** Never ask again. */

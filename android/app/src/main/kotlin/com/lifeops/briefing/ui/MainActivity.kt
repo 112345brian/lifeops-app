@@ -1,6 +1,27 @@
 package com.lifeops.briefing.ui
 
 import com.lifeops.briefing.tags.TagAction
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import com.lifeops.briefing.TaskDeletion
+import com.lifeops.briefing.TaskTimers
+import com.lifeops.briefing.TimerNotice
+import com.lifeops.briefing.data.OwnedTaskEntity
+import com.lifeops.briefing.data.PhoneCalendar
+import com.lifeops.briefing.data.ownedFits
+import com.lifeops.briefing.data.ownedLimits
+import com.lifeops.briefing.localTasksChanged
+import com.lifeops.briefing.rememberPlanningHours
+import com.lifeops.briefing.scheduling.TimeSpan
+import com.lifeops.briefing.toSync
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import com.lifeops.briefing.tags.cleanTag
 import androidx.compose.runtime.CompositionLocalProvider
 import com.lifeops.briefing.ui.LocalTags
@@ -132,9 +153,8 @@ class MainActivity : ComponentActivity() {
             }
             LifeOpsTheme(darkTheme = dark) {
                 val context = LocalContext.current
-                // Only a first start has to make the database before it knows.
-                val made = remember { getDatabasePath(LifeOpsDatabase.DATABASE_NAME).exists() }
-                var setup by remember { mutableStateOf(if (made) FirstRun.pending(context) else null) }
+                // Only where nothing is saved yet does it wait for the database before it knows.
+                var setup by remember { mutableStateOf(FirstRun.known(context)) }
                 LaunchedEffect(Unit) {
                     if (setup == null) setup = withContext(Dispatchers.IO) { FirstRun.pending(context.applicationContext) }
                 }
@@ -161,6 +181,21 @@ private enum class TopLevelDestination(val route: String, val label: String) {
 @Composable
 private fun LifeOpsApp(open: String?) {
     val navController = rememberNavController()
+    val context = LocalContext.current
+    // The task whose editor is over the screen on show.
+    var shown by rememberSaveable { mutableStateOf(open) }
+    // Held here, so that the offer to undo outlasts the editor.
+    val deleting = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val deletion = remember {
+        DeleteOffer(deleting, scope) { id ->
+            try {
+                TaskDeletion.delete(context, LifeOpsDatabase.getInstance(context), id)
+                localTasksChanged(context)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { deleting.showSnackbar(e.message ?: "Couldn't delete the task.") }
+        }
+    }
     // Where the setting behind a "short" verdict is.
     val openLimit = { limit: Limit ->
         navController.navigate(when (limit) {
@@ -189,7 +224,12 @@ private fun LifeOpsApp(open: String?) {
     }) { editingTags = false }
     Scaffold(
         bottomBar = { LifeOpsBottomBar(navController) { viewKey = TaskView.All.key } },
-        snackbarHost = { AddedBar() },
+        snackbarHost = {
+            Column {
+                SnackbarHost(deleting)
+                AddedBar()
+            }
+        },
         // Each screen handles the status bar, so Today's sign can reach the top.
         contentWindowInsets = WindowInsets(0),
     ) { padding ->
@@ -200,16 +240,12 @@ private fun LifeOpsApp(open: String?) {
             modifier = Modifier.padding(padding).consumeWindowInsets(padding),
         ) {
             composable(TopLevelDestination.TODAY.route) {
-                Box(Modifier.fillMaxSize()) {
-                    TodayScreen(
-                        onOpenTask = { id -> navController.navigate("task/${Uri.encode(id)}") },
-                        onOpenRoutine = { id -> navController.navigate("routines/edit/${Uri.encode(id)}") },
-                        onOpenSettings = { navController.navigate(TopLevelDestination.SYSTEM.route) },
-                        onOpenSystem = { navController.navigate("diagnostics") },
-                    )
-                    // Above the screen's own add button, as on Tasks.
-                    MicButton(Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 84.dp))
-                }
+                TodayScreen(
+                    onOpenTask = { id -> shown = id },
+                    onOpenRoutine = { id -> navController.navigate("routines/edit/${Uri.encode(id)}") },
+                    onOpenSettings = { navController.navigate(TopLevelDestination.SYSTEM.route) },
+                    onOpenSystem = { navController.navigate("diagnostics") },
+                )
             }
             composable("hours/{at}", arguments = listOf(navArgument("at") { type = NavType.StringType })) { entry ->
                 val context = LocalContext.current
@@ -221,21 +257,13 @@ private fun LifeOpsApp(open: String?) {
             // Reached only through PartsEntry, which shows nothing until the screen is drawn.
             composable("parts/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
                 PhonePartsScreen(entry.arguments?.getString("id").orEmpty(),
-                    onOpenTask = { navController.navigate("task/" + Uri.encode(it)) },
+                    onOpenTask = { shown = it },
                     onBack = { navController.popBackStack() })
             }
-            composable("task/{taskId}", arguments = listOf(navArgument("taskId") { type = NavType.StringType })) { entry ->
-                LocalTasksScreen(open = entry.arguments?.getString("taskId"), onOpenParts = { navController.navigate("parts/" + Uri.encode(it)) }, onOpenLimit = openLimit, view = view, onView = onView,
-                    onEditTags = { editingTags = true })
-            }
             composable(TopLevelDestination.TASKS.route) {
-                Box(Modifier.fillMaxSize()) {
-                    LocalTasksScreen(onOpenParts = { navController.navigate("parts/" + Uri.encode(it)) },
-                        onOpenLimit = openLimit, view = view, onView = onView,
-                        onEditTags = { editingTags = true })
-                    // Centred above the screen's own add button.
-                    MicButton(Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 84.dp))
-                }
+                LocalTasksScreen(onOpenParts = { navController.navigate("parts/" + Uri.encode(it)) },
+                    onOpenLimit = openLimit, view = view, onView = onView,
+                    onEditTags = { editingTags = true })
             }
             composable(TopLevelDestination.CALENDAR.route) {
                 CalendarScreen(onOpenLimit = openLimit)
@@ -269,16 +297,67 @@ private fun LifeOpsApp(open: String?) {
             }
             composable("rules") { RulesScreen() }
         }
-        LaunchedEffect(Unit) {
-            if (open != null) navController.navigate("task/${Uri.encode(open)}")
+    }
+    shown?.let { id ->
+        key(id) {
+            TaskOver(id, deletion.hidden, onClose = { shown = null }, onOpenLimit = { shown = null; openLimit(it) },
+                onDelete = { deletion.offer(it.id, deletedWords(it.toSync())) })
         }
     }
     }
 }
 
+/** One task's editor over whatever is on screen, so that closing it goes back there. */
+@Composable
+private fun TaskOver(
+    id: String,
+    /** Tasks being deleted, while Undo is offered. */
+    hidden: Set<String>,
+    onClose: () -> Unit,
+    onOpenLimit: (Limit) -> Unit,
+    onDelete: (OwnedTaskEntity) -> Unit,
+) {
+    val context = LocalContext.current
+    val db = remember(context) { LifeOpsDatabase.getInstance(context) }
+    val stored by db.ownedTaskDao().observeAll().collectAsState(initial = emptyList())
+    val tasks = stored.filter { it.id !in hidden }
+    // The task as the form opened it; kept across a rotation with what was typed.
+    var editing by rememberSaveable(stateSaver = TaskSaver) { mutableStateOf<OwnedTaskEntity?>(null) }
+    // A new task added after this one, once it is saved.
+    var after by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(tasks) {
+        if (editing == null && after == null) editing = tasks.find { it.id == id }
+    }
+    val tick = rememberTimerTick(context)
+    val timers = remember(tick) { TaskTimers.all(context) }
+    LaunchedEffect(timers) { TimerNotice.sync(context) }
+    // Until the task is read there is nothing to show: the editor takes no task to mean a new one.
+    if (editing == null && after == null) return
+
+    val hours = rememberPlanningHours()
+    val now = Instant.now()
+    val zone = ZoneId.systemDefault()
+    val lastDeadline = tasks.filter { !it.completed }.mapNotNull { it.deadlineEpochMillis }.maxOrNull()
+    val busyTime by produceState(emptyList<TimeSpan>(), lastDeadline) {
+        value = withContext(Dispatchers.IO) {
+            val endOfToday = LocalDate.now().plusDays(1).atStartOfDay(zone).toInstant()
+            PhoneCalendar.busy(context, now, maxOf(endOfToday, lastDeadline?.let(Instant::ofEpochMilli) ?: endOfToday))
+        }
+    }
+    val minute = now.epochSecond / 60
+    val verdicts by computed(tasks, hours, busyTime, minute, initial = emptyMap()) {
+        ownedFits(tasks, hours, now, zone, busyTime)
+    }
+    val limits by computed(tasks, hours, busyTime, verdicts, initial = emptyMap()) {
+        ownedLimits(tasks, hours, now, zone, busyTime, verdicts)
+    }
+    TaskEditorHost(editing, tasks, now, verdicts, limits, follows = tasks.find { it.id == after },
+        onAddNext = { after = it; editing = null }, onOpenLimit = onOpenLimit, onClose = onClose, onDelete = onDelete)
+}
+
 /** One press and the app is listening. */
 @Composable
-private fun MicButton(modifier: Modifier) {
+private fun MicButton(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     SmallFloatingActionButton(onClick = { context.startActivity(Intent(context, VoiceActivity::class.java)) },
         modifier = modifier, containerColor = androidx.compose.material3.MaterialTheme.colorScheme.primary,
@@ -294,7 +373,7 @@ private fun NavHostController.openTop(destination: TopLevelDestination) = naviga
 }
 
 @Composable
-private fun LifeOpsBottomBar(navController: NavHostController, onTab: () -> Unit) {
+internal fun LifeOpsBottomBar(navController: NavHostController, onTab: () -> Unit) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination
 
@@ -308,8 +387,11 @@ private fun LifeOpsBottomBar(navController: NavHostController, onTab: () -> Unit
                 Box(Modifier.fillMaxWidth().height(4.dp).background(if (selected) Signboard.Yellow else Signboard.Charcoal))
                 Text(destination.label, color = if (selected) Signboard.Yellow else Signboard.BoardMuted,
                     fontWeight = FontWeight.Bold, style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+                    maxLines = 1, softWrap = false,
                     modifier = Modifier.padding(vertical = 17.dp))
             }
         }
+        // In the bar, where it covers no row.
+        MicButton(Modifier.align(Alignment.CenterVertically).padding(horizontal = 4.dp))
     }
 }
