@@ -419,7 +419,7 @@ internal fun TaskForm(
                 struck = task?.completed == true,
                 leading = task?.let { held ->
                     {
-                        RoundCheck(held.completed, MaterialTheme.colorScheme.primary, "Done") {
+                        RoundCheck(held.completed, MaterialTheme.colorScheme.onSurface, "Done") {
                             save(if (held.completed) FormAction.REOPEN else FormAction.COMPLETE)
                         }
                     }

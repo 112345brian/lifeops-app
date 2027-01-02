@@ -91,7 +91,7 @@ private val MONTH = DateTimeFormatter.ofPattern("MMM yyyy", Locale.US)
 private val SHORT_MONTH = DateTimeFormatter.ofPattern("MMM", Locale.US)
 private val DAY = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
 private val YEAR = Regex("\\d{4}")
-private val HEADER_SHAPE = RoundedCornerShape(8.dp)
+private val HEADER_SHAPE = RoundedCornerShape(6.dp)
 /** The narrowest width that holds the whole header in one row. */
 private val ONE_ROW_WIDTH = 760.dp
 
@@ -348,7 +348,7 @@ private fun Header(
     @Composable
     fun title(wide: Boolean, modifier: Modifier = Modifier) = HeaderAction(onMonth, modifier) {
         val text = periodTitle(first, last)
-        val year = SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Normal)
+        val year = SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 buildAnnotatedString {
@@ -357,7 +357,7 @@ private fun Header(
                 },
                 Modifier.weight(1f, fill = false),
                 style = if (wide) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Black,
                 // A range of two years takes two lines on a narrow phone rather than being cut.
                 maxLines = 2,
             )
@@ -382,9 +382,13 @@ private fun Header(
         // A touch screen has a round button at the bottom instead.
         if (!touch) HeaderAction(onAdd) { Text("+", style = MaterialTheme.typography.headlineSmall) }
         Box {
-            OutlinedButton(
+            // A flat block, as the sign has them; a hairline outline hardly showed.
+            FilledTonalButton(
                 onClick = { views = true },
                 shape = HEADER_SHAPE,
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface),
                 contentPadding = PaddingValues(start = 12.dp, end = 4.dp),
             ) {
                 HeaderText(settings.view.label)
@@ -433,6 +437,7 @@ private fun Header(
                 Spacer(Modifier.weight(1f))
                 choices()
                 recalculate()
+                Spacer(Modifier.width(4.dp))
             }
         } else Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             title(wide = true)
