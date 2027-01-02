@@ -44,3 +44,28 @@ Copilot Money. Those were not re-checked here.
   is left. Needs a monthly total, which the Today tile does not have.
 - **Customize Today:** reorder and hide sections, possibly reusing the
   scheduled widgets' blocks and conditions.
+
+## One screen, several domains
+
+Surveyed 2027-01-01 from vendor help pages, reviews and design guides. Nobody's
+ranking logic is published, and no usability study turned up.
+`docs/similar_apps.md` has the earlier per-app notes.
+
+| Pattern | Who does it |
+|---|---|
+| Everything with a time shares one list, sorted by time; habits get their own section under it | [TickTick](https://tidbits.com/2025/08/14/ticktick-provides-a-focused-daily-task-list-and-more/) |
+| A few large slots and a few small metric slots; the user picks what fills them, the rest goes to another page | [Garmin Connect](https://www.dcrainmaker.com/2024/01/garmin-connect-mobile-revamp-walk-through.html) |
+| Context picks what surfaces (time, place, activity); pinned items stay above suggestions | [Apple Smart Stack](https://support.apple.com/guide/watch/apdecf142fb9), [MacStories on watchOS 11](https://www.macstories.net/stories/watchos-11-the-macstories-review/2/) |
+| The user switches each source on or off for a daily brief | [Samsung Now Brief](https://www.samsung.com/uk/support/mobile-devices/how-to-set-up-and-use-now-brief-on-your-samsung-galaxy-device/) |
+| A module with nothing to act on is not shown | [OVO design system](https://design.ovo.com/latest/ovo-app/app-overview/home-T7O1L3aR-T7O1L3aR), [Home Assistant conditional cards](https://contributors.home-assistant.io/design/dashboards/conditional-card/) |
+| One lead item above the rest | Oura, above |
+
+### What this means for Today
+
+Proposed, not built:
+
+1. The lead item (the yellow sign).
+2. One list for tasks and events.
+3. Routines as one compact row each, not a card each.
+4. Small tiles (money, gym) that the user picks and orders.
+5. Anything with nothing to act on is hidden; a pinned item never is.
