@@ -81,4 +81,27 @@ class NewsWidgetTest {
         provideComposable { GlanceTheme { NewsContent(emptyList(), hasSources = true) } }
         onNode(hasText("Nothing new")).assertExists()
     }
+
+    @Test fun aVeryShortWidgetDropsTheSourceRatherThanCuttingIt() = runGlanceAppWidgetUnitTest {
+        setContext(context)
+        setAppWidgetSize(DpSize(250.dp, 40.dp))
+        provideComposable { GlanceTheme { NewsContent(listOf(STORY), hasSources = true) } }
+        onNode(hasText("Bridge reopens")).assertExists()
+        onNode(hasText("Kagi News")).assertDoesNotExist()
+    }
+
+    @Test fun beforeTheFirstFetchItSaysItIsWaiting() = runGlanceAppWidgetUnitTest {
+        setContext(context)
+        setAppWidgetSize(DpSize(250.dp, 110.dp))
+        provideComposable { GlanceTheme { NewsContent(emptyList(), hasSources = true, read = false) } }
+        onNode(hasText("Waiting for headlines")).assertExists()
+    }
+
+    @Test fun aNewKeyMakesTheHeadlinesDue() = runBlocking {
+        onlyKagi()
+        refreshHeadlinesIfDue(context, placed = true, reader = { listOf(STORY) }, now = NOW)
+        HeadlineStore.expire(context)
+        assertNull(HeadlineStore.read(context).fetchedAt)
+        assertEquals(1, HeadlineStore.read(context).items.size)
+    }
 }

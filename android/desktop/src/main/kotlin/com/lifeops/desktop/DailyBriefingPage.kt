@@ -1,5 +1,9 @@
 package com.lifeops.desktop
 
+import androidx.compose.runtime.collectAsState
+import com.lifeops.briefing.sync.writeAtomically
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -48,11 +52,17 @@ internal class DesktopBriefingStore(
     private val dir: File = File(System.getenv("APPDATA") ?: System.getProperty("user.home"), "LifeOps"),
     private val cipher: SecretCipher = DpapiCipher,
 ) : NewsFile {
+    companion object {
+        /** Moves whenever any store here writes the news settings, so that an open page rereads. */
+        val changes = MutableStateFlow(0)
+    }
+
     private fun read(name: String) = File(dir, name).takeIf { it.isFile }?.readText()
 
     private fun write(name: String, text: String) {
         dir.mkdirs()
-        File(dir, name).writeText(text)
+        // Sync writes from its own thread while the page reads.
+        writeAtomically(File(dir, name), text)
     }
 
     var settings: NewsSettings
@@ -63,7 +73,10 @@ internal class DesktopBriefingStore(
     override fun update(change: (NewsSettings) -> NewsSettings) = synchronized(DesktopBriefingStore::class.java) {
         val old = settings
         val next = change(old)
-        if (next != old) settings = next
+        if (next != old) {
+            settings = next
+            changes.update { it + 1 }
+        }
     }
 
     /** Keeps what the screen changed from [before] to [after]. */
@@ -99,8 +112,9 @@ internal fun DailyBriefingPage(config: DesktopConfig, shared: TaskList, snapshot
     var problem by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    // The list changes after a sync, which may have brought settings with it.
-    LaunchedEffect(shared) { settings = store.settings }
+    // A sync may bring settings and nothing else.
+    val changed by DesktopBriefingStore.changes.collectAsState()
+    LaunchedEffect(changed) { settings = store.settings }
 
     fun refresh() {
         busy = true

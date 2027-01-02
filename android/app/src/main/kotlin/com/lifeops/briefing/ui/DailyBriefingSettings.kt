@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.news.HeadlineStore
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -56,7 +57,10 @@ internal fun DailyBriefingPage(context: Context) {
             LifeOpsComputeWorker.enqueueOnce(context)
         },
         guardianKey = remember { WidgetConfigStore.getGuardianKey(context) },
-        onGuardianKey = { WidgetConfigStore.saveGuardianKey(context, it) },
+        onGuardianKey = {
+            WidgetConfigStore.saveGuardianKey(context, it)
+            HeadlineStore.expire(context)
+        },
         delivery = true,
         modifier = Modifier.padding(horizontal = 16.dp),
     )

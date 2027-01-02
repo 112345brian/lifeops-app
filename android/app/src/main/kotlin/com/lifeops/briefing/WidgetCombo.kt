@@ -58,7 +58,7 @@ internal fun ComboGridContent(
     val weather = widgetWeather(phoneWeather, nextTasks, state)
     val placedSize = LocalSize.current
     val scale = effectiveWidgetScale(placedSize, config, solo = false, comboGrid = true)
-    val headline = if (WidgetSection.NEWS in config.hiddenSections) null else rememberTopHeadline()
+    val headline = if (config.showsHeadline) rememberTopHeadline() else null
     val cells = comboCells(state, nextTasks, config, comboLayoutFor(placedSize), LocalRuleLabels.current,
         LocalSocialCadence.current, weather.temperatureF, headline)
     val board = comboBoard(cells, placedSize, config.stripLayout, state.nudges.isNotEmpty()) ?: return

@@ -72,4 +72,19 @@ class HeadlinesTest {
         assertEquals(HeadlineCache(), HeadlineCache.fromJson("{"))
         assertEquals(HeadlineCache(), HeadlineCache.fromJson(null))
     }
+
+    @Test fun aFetchTimeInTheFutureIsDue() {
+        assertTrue(HeadlineCache(emptyList(), all, NOW.plus(Duration.ofDays(1))).due(two, NOW))
+    }
+
+    @Test fun aFeedNamedLikeAFailedSourceKeepsNothingOld() {
+        val mine = NewsSettings().withFeed("https://own.test/rss", "AP")!!
+        val own = mine.added.single().id
+        val settings = mine.copy(widgetSources = setOf("ap", own))
+        val cache = HeadlineCache(listOf(at(own, "AP", 3, "old own")), setOf("ap", own), NOW.minusSeconds(8000))
+        val next = cache.refreshed(settings, { source ->
+            if (source.id == "ap") error("down") else listOf(at(own, "AP", 1, "new own"))
+        }, NOW)
+        assertEquals(listOf("new own"), next.items.map { it.title })
+    }
 }

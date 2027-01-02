@@ -41,6 +41,10 @@ private const val TALL_DP = 80
 
 private fun titleLines(heightDp: Float) = if (heightDp < TALL_DP) 1 else 2
 
+/** Whether one line of title has room for its source under it. */
+private fun showsSource(heightDp: Float, fontScale: Float) =
+    heightDp >= (TITLE_SP + SOURCE_SP) * 1.35f * fontScale + 20
+
 /** How many headlines fit whole: fewer in a small widget, never smaller text. */
 internal fun headlineRows(heightDp: Float, fontScale: Float): Int {
     val row = (titleLines(heightDp) * TITLE_SP + SOURCE_SP) * 1.35f * fontScale + 8
@@ -53,24 +57,34 @@ class NewsWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         provideContent {
             val version by HeadlineStore.version.collectAsState()
-            val (items, hasSources) = remember(version) {
+            val (items, hasSources, read) = remember(version) {
                 val settings = DailyBriefingStore.settings(context)
-                headlines(HeadlineStore.read(context), settings, Instant.now()) to settings.widgetFeeds().isNotEmpty()
+                val cache = HeadlineStore.read(context)
+                Triple(
+                    headlines(cache, settings, Instant.now()), settings.widgetFeeds().isNotEmpty(),
+                    // A new key expires the cache but keeps what it read.
+                    cache.fetchedAt != null || cache.items.isNotEmpty(),
+                )
             }
-            GlanceTheme { NewsContent(items, hasSources) }
+            GlanceTheme { NewsContent(items, hasSources, read) }
         }
     }
 }
 
 @Composable
-internal fun NewsContent(items: List<NewsItem>, hasSources: Boolean) {
+internal fun NewsContent(items: List<NewsItem>, hasSources: Boolean, read: Boolean = true) {
     val height = LocalSize.current.height.value
     val fontScale = LocalContext.current.resources.configuration.fontScale
     val card = GlanceModifier.fillMaxSize().background(GlanceTheme.colors.widgetBackground).padding(horizontal = 10.dp, vertical = 6.dp)
     val muted = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = SOURCE_SP.sp)
     if (!hasSources || items.isEmpty()) {
         Box(card, contentAlignment = Alignment.Center) {
-            Text(if (hasSources) "Nothing new" else "Turn on a news source", style = muted)
+            val why = when {
+                !hasSources -> "Turn on a news source"
+                read -> "Nothing new"
+                else -> "Waiting for headlines"
+            }
+            Text(why, style = muted)
         }
         return
     }
@@ -85,7 +99,7 @@ internal fun NewsContent(items: List<NewsItem>, hasSources: Boolean) {
                     style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = TITLE_SP.sp, fontWeight = FontWeight.Medium),
                     maxLines = titleLines(height),
                 )
-                Text(item.outlet, style = muted, maxLines = 1)
+                if (showsSource(height, fontScale)) Text(item.outlet, style = muted, maxLines = 1)
             }
         }
     }

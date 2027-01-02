@@ -141,7 +141,7 @@ internal fun WidgetPreview(
                 continue
             }
             when (group.first()) {
-                WidgetSection.NEWS -> Unit // a Combo and Strip cell only
+                WidgetSection.NEWS -> Unit // a Combo cell only
                 WidgetSection.SEVERITY_DOTS -> if (previewState.reasons.isNotEmpty()) {
                     PreviewSeverityDots(previewState.reasons, scale)
                 }

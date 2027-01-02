@@ -1,5 +1,6 @@
 package com.lifeops.briefing.data
 
+import org.junit.Assert.assertFalse
 import org.json.JSONException
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
@@ -180,5 +181,13 @@ class WidgetDisplayConfigTest : PlatformTest() {
         assertEquals(listOf(WidgetSection.WEATHER, WidgetSection.NEWS, WidgetSection.GYM_RING), order.take(3))
         assertEquals(combo.sectionOrder.toSet(), order.toSet())
         assertEquals(combo.sectionOrder.size, order.size)
+    }
+
+    @Test fun onlyAComboGridWithNewsOnShowsAHeadline() {
+        fun WidgetDisplayConfig.withNews() = copy(hiddenSections = hiddenSections - WidgetSection.NEWS)
+        assertTrue(WidgetDisplayConfig.comboGrid().withNews().showsHeadline)
+        assertFalse(WidgetDisplayConfig.comboGrid().showsHeadline)
+        assertFalse(WidgetDisplayConfig.strip().withNews().showsHeadline)
+        assertFalse(WidgetDisplayConfig.default().withNews().showsHeadline)
     }
 }

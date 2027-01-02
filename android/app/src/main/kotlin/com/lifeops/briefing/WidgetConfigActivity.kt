@@ -206,7 +206,7 @@ class WidgetConfigActivity : ComponentActivity() {
             enqueueForcedYnabRefresh(this)
         }
         // Read the headlines now if the news cell was just turned on.
-        if (WidgetSection.NEWS !in config.hiddenSections) LifeOpsComputeWorker.enqueueOnce(this)
+        if (config.showsHeadline) LifeOpsComputeWorker.enqueueOnce(this)
         BriefingWidget().update(this, glanceId)
         setResult(Activity.RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
         finish()

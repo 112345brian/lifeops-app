@@ -19,7 +19,7 @@ enum class WidgetSection {
     // distinct from TODAY_EVENTS, which is every timed event happening TODAY
     // regardless of how often it recurs.
     NOTABLE_EVENTS,
-    // The top news headline; a Combo and Strip cell only.
+    // The top news headline; a Combo cell only.
     NEWS,
 }
 
@@ -102,6 +102,9 @@ data class WidgetDisplayConfig(
         put("comboGrid", comboGrid)
         put("stripLayout", stripLayout)
     }.toString()
+
+    /** Whether this widget draws the top headline: a strip's share for a cell is too narrow to read one. */
+    val showsHeadline: Boolean get() = comboGrid && !stripLayout && WidgetSection.NEWS !in hiddenSections
 
     companion object {
         // Matches WidgetConfigActivity's Slider range -- a corrupted or

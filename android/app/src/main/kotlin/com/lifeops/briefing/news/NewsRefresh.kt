@@ -1,6 +1,5 @@
 package com.lifeops.briefing.news
 
-import com.lifeops.briefing.data.WidgetSection
 import com.lifeops.briefing.data.WidgetDisplayConfig
 import com.lifeops.briefing.WidgetKeys
 import com.lifeops.briefing.BriefingWidget
@@ -34,6 +33,9 @@ internal object HeadlineStore {
 
     fun read(context: Context) = HeadlineCache.fromJson(prefs(context).getString("cache", null))
 
+    /** Keeps the headlines, and has them read again at the next tick. */
+    fun expire(context: Context) = write(context, read(context).copy(fetchedAt = null))
+
     fun write(context: Context, cache: HeadlineCache) = prefs(context).edit().putString("cache", cache.toJson()).apply()
 }
 
@@ -44,14 +46,15 @@ internal suspend fun newsPlaced(context: Context): Boolean {
     return own || GlanceAppWidgetManager(context).getGlanceIds(BriefingWidget::class.java).any { id ->
         val saved = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)[WidgetKeys.DISPLAY_CONFIG_JSON]
         val config = saved?.let { runCatching { WidgetDisplayConfig.fromJson(it) }.getOrNull() }
-        config?.comboGrid == true && WidgetSection.NEWS !in config.hiddenSections
+        config?.showsHeadline == true
     }
 }
 
 internal suspend fun redrawNews(context: Context) {
+    // Task widgets first, so that a fault in News cannot hold them back.
     HeadlineStore.version.update { it + 1 }
-    NewsWidget().updateAll(context)
     BriefingWidget().updateAll(context)
+    NewsWidget().updateAll(context)
 }
 
 internal suspend fun refreshHeadlinesIfDue(

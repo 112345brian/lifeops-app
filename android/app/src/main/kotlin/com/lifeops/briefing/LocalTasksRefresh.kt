@@ -34,7 +34,7 @@ import java.time.Duration
 /** Call after changing tasks on the phone: redraws the widgets now and queues a tick
  * so attention and hours catch up. */
 suspend fun localTasksChanged(context: Context) {
-    // Redraws the task widgets too; a sync may have brought news settings.
+    // The task widgets, and News too: a sync may have brought news settings.
     com.lifeops.briefing.news.redrawNews(context)
     com.lifeops.briefing.board.BoardRefresh.redraw(context)
     // Now, not at the next tick: a finished task's reminder should not linger.

@@ -142,4 +142,26 @@ class NewsSyncTest {
         assertTrue("golf" in sent)
         assertTrue("example.test" !in sent)
     }
+
+    /** A screen saves only through [edited], so a setting it does not copy is silently lost. */
+    @Test fun everySettingAScreenChangesIsKept() {
+        val base = NewsSettings()
+        val changes = mapOf<String, Pair<NewsSettings, (NewsSettings) -> Any?>>(
+            "switches" to (base.switched("npr", false) to { it.switches }),
+            "added" to (base.withFeed("https://own.test/rss", "Mine")!! to { it.added }),
+            "deliver" to (base.copy(deliver = true) to { it.deliver }),
+            "minuteOfDay" to (base.copy(minuteOfDay = 60) to { it.minuteOfDay }),
+            "weeklyDay" to (base.copy(weeklyDay = java.time.DayOfWeek.MONDAY) to { it.weeklyDay }),
+            "muted" to (base.mute("golf") to { it.muted }),
+            "widgetSources" to (base.copy(widgetSources = setOf("kagi")) to { it.widgetSources }),
+            "syncOn" to (base.copy(syncOn = false) to { it.syncOn }),
+        )
+        val fields = NewsSettings::class.java.declaredFields
+            .filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) }.map { it.name }.toSet()
+        assertEquals("add the new setting here and to edited()", fields - "stamps", changes.keys)
+        changes.forEach { (name, change) ->
+            val (after, read) = change
+            assertEquals(name, read(after), read(base.edited(base, after, 100)))
+        }
+    }
 }

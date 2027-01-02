@@ -1,5 +1,6 @@
 package com.lifeops.briefing.daily
 
+import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Duration
@@ -15,15 +16,17 @@ data class HeadlineCache(
     val sourceIds: Set<String> = emptySet(),
     val fetchedAt: Instant? = null,
 ) {
-    fun due(settings: NewsSettings, now: Instant): Boolean = fetchedAt == null ||
+    fun due(settings: NewsSettings, now: Instant): Boolean = fetchedAt == null || fetchedAt > now ||
         now >= fetchedAt + REFRESH_AFTER || settings.widgetFeeds().map { it.id }.toSet() != sourceIds
 
     /** Reads the widgets' sources; one that fails keeps what it had. Blocks. */
     fun refreshed(settings: NewsSettings, reader: NewsReader, now: Instant): HeadlineCache {
         val feeds = settings.widgetFeeds()
-        val fetched = fetchNews(feeds, reader = reader)
+        // By id: an added feed may share its name with a built-in one.
+        val answered = ConcurrentHashMap.newKeySet<String>()
+        val fetched = fetchNews(feeds, reader = { source -> reader.read(source).also { answered += source.id } })
         if (feeds.isNotEmpty() && fetched.failed.size == feeds.size) return this
-        val failed = feeds.filter { it.name in fetched.failed }.map { it.id }.toSet()
+        val failed = feeds.map { it.id }.toSet() - answered
         val next = (fetched.items + items.filter { it.sourceId in failed })
             .groupBy { it.sourceId }
             .flatMap { (_, own) -> freshItems(own, now, DAILY_AGE).take(KEPT_PER_SOURCE) }

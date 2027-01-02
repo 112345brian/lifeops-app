@@ -98,8 +98,7 @@ internal fun comboCells(
                     (layout == ComboLayout.TALL_4X3 && !config.stripLayout && state.nudges.isNotEmpty() &&
                         sections.size <= 5)
                 ) add(ComboCell(section))
-                // A strip's share for one cell is too narrow to read a headline in.
-                WidgetSection.NEWS -> headline?.takeUnless { config.stripLayout }
+                WidgetSection.NEWS -> headline?.takeIf { config.showsHeadline }
                     ?.let { add(ComboCell(section, headline = it)) }
                 else -> Unit
             }
