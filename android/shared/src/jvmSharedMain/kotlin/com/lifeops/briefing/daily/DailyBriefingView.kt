@@ -180,6 +180,9 @@ fun NewsSettingsView(
         Toggle("Widgets use the briefing's sources", shared == null) { same ->
             onChange(settings.copy(widgetSources = if (same) null else settings.widgetFeeds().map { it.id }.toSet()))
         }
+        TextButton(onClick = { onChange(settings.copy(widgetSources = setOf("kagi"))) }) {
+            Text("Widgets: Kagi News only")
+        }
         if (shared != null) settings.sources().forEach { source ->
             Toggle("In widgets: ${source.name}", source.id in shared) { on ->
                 onChange(settings.copy(widgetSources = if (on) shared + source.id else shared - source.id))

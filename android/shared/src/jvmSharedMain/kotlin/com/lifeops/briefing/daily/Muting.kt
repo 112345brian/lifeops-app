@@ -1,5 +1,9 @@
 package com.lifeops.briefing.daily
 
+/** [titles] without those that have a muted word or phrase. */
+fun unmutedTitles(titles: List<String>, muted: Set<String>): List<String> =
+    unmuted(titles.map { NewsItem("", "", it, "", null) }, muted).map { it.title }
+
 /** [items] without those whose title or summary has a muted word or phrase. */
 fun unmuted(items: List<NewsItem>, muted: Set<String>): List<NewsItem> {
     val words = muted.filter { it.isNotBlank() }

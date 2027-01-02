@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.lifeops.briefing.DailyBriefingStore
 import com.lifeops.briefing.LifeOpsComputeWorker
+import com.lifeops.briefing.board.BoardRefresh
 import com.lifeops.briefing.news.redrawNews
 import kotlinx.coroutines.launch
 import com.lifeops.briefing.WidgetConfigStore
@@ -48,7 +49,10 @@ internal fun DailyBriefingPage(context: Context) {
             DailyBriefingStore.edit(context, settings, next)
             settings = DailyBriefingStore.settings(context)
             // Muting shows at once; a new source is read by the tick.
-            scope.launch { redrawNews(context) }
+            scope.launch {
+                redrawNews(context)
+                BoardRefresh.redraw(context)
+            }
             LifeOpsComputeWorker.enqueueOnce(context)
         },
         guardianKey = remember { WidgetConfigStore.getGuardianKey(context) },

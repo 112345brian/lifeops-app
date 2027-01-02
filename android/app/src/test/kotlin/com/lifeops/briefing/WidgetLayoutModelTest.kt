@@ -76,6 +76,14 @@ class WidgetLayoutModelTest {
         assertEquals(WidgetSection.NEWS, (column.children.first() as ComboNode.Cell).cell.section)
     }
 
+    @Test fun aStripHasNoRoomForAHeadline() {
+        val config = WidgetDisplayConfig.strip().let { it.copy(hiddenSections = it.hiddenSections - WidgetSection.NEWS) }
+        val story = NewsItem("kagi", "Kagi News", "Bridge reopens", "https://e.test/a", null)
+        val cells = comboCells(BriefingState.empty(), NextTasksState.empty(), config, ComboLayout.STRIP_4X1,
+            emptyMap(), SocialCadence(), temperatureF = 70, headline = story)
+        assertFalse(cells.any { it.section == WidgetSection.NEWS })
+    }
+
     @Test fun compactSquarePutsWeatherOverMoneyAndGym() {
         val board = comboBoard(
             cells(WidgetSection.SLEEP_TILE, WidgetSection.GYM_RING, WidgetSection.MONEY_TILE, WidgetSection.WEATHER),

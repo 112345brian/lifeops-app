@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.sync.newsOp
 import com.lifeops.briefing.MoneyReading
 import com.lifeops.briefing.data.AttentionReason
 import com.lifeops.briefing.data.BriefingState
@@ -79,6 +80,20 @@ class EncryptedSyncTest {
         phone.putSnapshot(snapshot.toJson())
         phone.create(listOf(task("t1", "Secretfund task")))
         phone.putFile("0123456789abcdef", "Secretfund statement".toByteArray())
+    }
+
+    @Test
+    fun `under a key with no secret no feed address is uploaded`() {
+        remote(newSyncKey()).create(
+            listOf(
+                newsOp("desk", 1, "mute:golf", "1"),
+                newsOp("desk", 2, "feed:https://private.test/token", "Mine"),
+                newsOp("desk", 3, "on:added:https://private.test/token", "0"),
+                newsOp("desk", 4, "widgets", "=added:https://private.test/token"),
+            ),
+        )
+        assertTrue("golf" in serverSees())
+        assertFalse("private.test" in serverSees())
     }
 
     @Test

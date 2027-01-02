@@ -47,6 +47,14 @@ class NewsSyncTest {
         }
     }
 
+    @Test fun aLeftoverSwitchAtItsDefaultDoesNotUndoAChoice() {
+        // Switched on and off again before times were kept, on the device that wins ties.
+        phone.settings = NewsSettings().switched("kagi", true).switched("kagi", false)
+        desk.settings = NewsSettings().switched("kagi", true)
+        converge()
+        listOf(phone, desk).forEach { assertTrue(it.settings.sources().first { s -> s.id == "kagi" }.on) }
+    }
+
     @Test fun laterChangeWins() {
         phone.change(20) { it.switched("bbc", false).copy(weeklyDay = DayOfWeek.MONDAY, widgetSources = emptySet()) }
         desk.change(10) { it.switched("bbc", true).copy(weeklyDay = DayOfWeek.FRIDAY, widgetSources = setOf("kagi")) }

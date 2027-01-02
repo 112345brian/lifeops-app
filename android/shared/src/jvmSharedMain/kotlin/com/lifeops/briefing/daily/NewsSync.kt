@@ -69,6 +69,9 @@ fun NewsSettings.edited(before: NewsSettings, after: NewsSettings, now: Long): N
     return next
 }
 
+private fun NewsSettings.isDefaultSwitch(id: String): Boolean =
+    switches[id] == copy(switches = emptyMap()).sources().firstOrNull { it.id == id }?.on
+
 data class NewsSynced(val settings: NewsSettings, val ops: List<TaskOp>)
 
 /** [settings] with what [log] has that is as new, and the operations for what is newer here. */
@@ -79,7 +82,9 @@ fun syncNews(settings: NewsSettings, log: Collection<TaskOp>, device: String): N
     var next = settings
     val ops = mutableListOf<TaskOp>()
     (mine.keys + settings.stamps.keys + theirs.keys).forEach { key ->
-        val own = key in mine || key in settings.stamps
+        val untouched = key.startsWith(ON) && key !in settings.stamps && settings.isDefaultSwitch(key.removePrefix(ON))
+        val own = !untouched && (key in mine || key in settings.stamps)
+        // A switch left at its default and never timed is no choice, so it beats none.
         // A choice from before times were kept counts as the oldest there is.
         val at = settings.stamps[key] ?: 1L
         val value = mine[key].orEmpty()

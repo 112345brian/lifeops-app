@@ -420,7 +420,9 @@ private fun WidgetConfigScreen(
                             return@forEachIndexed
                         }
                         if (!hasMoney && section == WidgetSection.MONEY_TILE) return@forEachIndexed
-                        if (!loaded.config.comboGrid && section == WidgetSection.NEWS) return@forEachIndexed
+                        if ((!loaded.config.comboGrid || loaded.config.stripLayout) && section == WidgetSection.NEWS) {
+                            return@forEachIndexed
+                        }
                         if (index > 0) HorizontalDivider()
                         SectionRow(
                             label = sectionLabel(section),
