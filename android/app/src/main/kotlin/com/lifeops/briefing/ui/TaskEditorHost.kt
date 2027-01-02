@@ -99,6 +99,10 @@ internal fun TaskEditorHost(
         override fun partDone() { portion = current }
         override fun nextBlock() = command { Pomodoro.next(context, repository) }
         override fun change(edit: (SyncTask) -> SyncTask) = command { repository.change(current.id, edit) }
+        override fun finish(edit: (SyncTask) -> SyncTask) = command {
+            repository.change(current.id, edit)
+            TaskCompletion.set(context, db, current.id, true)
+        }
         override fun undoBreakdown() = command {
             repository.unbreak(current.id, TaskSync.estimateBeforeBreakdown(context, current.id))
         }

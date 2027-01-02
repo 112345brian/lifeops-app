@@ -23,9 +23,13 @@ import kotlin.math.roundToLong
 
 private const val STEP = 5 * 60_000L
 
-/** How much of a task is done: tap the time to type it, or drag the bar. */
+/**
+ * How much of a task is done: tap the time to type it, or drag the bar. [onSet]'s
+ * `full` says the time was raised to all of it.
+ */
 @Composable
-fun ProgressCard(spent: Long, total: Long, onSet: (millis: Long) -> Unit) {
+fun ProgressCard(spent: Long, total: Long, onSet: (millis: Long, full: Boolean) -> Unit) {
+    fun set(millis: Long) = onSet(millis, millis >= total && millis > spent)
     var dragged by remember(spent) { mutableStateOf<Float?>(null) }
     var typing by remember { mutableStateOf(false) }
     val whole = maxOf(total, spent, STEP)
@@ -41,7 +45,7 @@ fun ProgressCard(spent: Long, total: Long, onSet: (millis: Long) -> Unit) {
             Slider(
                 dragged ?: (spent.toFloat() / whole), { dragged = it }, Modifier.fillMaxWidth(),
                 // Saved when the finger lifts, not at every pixel on the way.
-                onValueChangeFinished = { dragged?.let { onSet(millisAt(it, whole)) } },
+                onValueChangeFinished = { dragged?.let { set(millisAt(it, whole)) } },
                 // The theme's default left the empty part as bright as the done part.
                 colors = SliderDefaults.colors(inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant),
             )
@@ -49,7 +53,7 @@ fun ProgressCard(spent: Long, total: Long, onSet: (millis: Long) -> Unit) {
     }
     if (typing) DurationDialog(spent / 60_000, { typing = false }) {
         typing = false
-        onSet(it * 60_000)
+        set(it * 60_000)
     }
 }
 

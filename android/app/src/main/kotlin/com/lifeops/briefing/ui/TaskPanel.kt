@@ -38,6 +38,8 @@ internal interface TaskPanelActions {
     /** The next Pomodoro block, after a break. */
     fun nextBlock()
     fun change(edit: (SyncTask) -> SyncTask)
+    /** [change], then mark it done. */
+    fun finish(edit: (SyncTask) -> SyncTask)
     fun finishItem(item: String)
     fun undoBreakdown()
 }
@@ -80,8 +82,10 @@ internal fun TaskPanel(
         limit?.let { LimitLine(it, onLimit) }
         waysOut()
         if (done) Text("Done", style = MaterialTheme.typography.bodySmall)
-        else ProgressCard(task.spentDurationMillis, task.estimatedDurationMillis) { millis ->
-            actions.change { it.completedFor(millis, System.currentTimeMillis()) }
+        else ProgressCard(task.spentDurationMillis, task.estimatedDurationMillis) { millis, full ->
+            val edit = { it: SyncTask -> it.completedFor(millis, System.currentTimeMillis()) }
+            // One that still waits for something cannot be finished: only its time is kept.
+            if (full && !later) actions.finish(edit) else actions.change(edit)
         }
         if (isLingering(task.deadlineEpochMillis, task.earliestStartEpochMillis, done, now.toEpochMilli())) {
             Text("Lingering", style = MaterialTheme.typography.bodySmall)

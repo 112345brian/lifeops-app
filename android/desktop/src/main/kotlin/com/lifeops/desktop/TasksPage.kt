@@ -135,6 +135,8 @@ interface TaskCommands {
     fun stopTimer(id: String, part: String?, minutes: Long?)
     fun fixLast(id: String, minutes: Long)
     fun change(id: String, edit: (SyncTask) -> SyncTask)
+    /** [change], then mark it done. */
+    fun finish(id: String, edit: (SyncTask) -> SyncTask) { change(id, edit); setCompleted(id, true) }
     fun finishItem(id: String, item: String)
     /** Keeps what the user put ahead of what. */
     fun remember(made: List<Choice>)
@@ -417,8 +419,10 @@ internal fun TaskPanel(
         }
         waysOut()
         if (done) Text("Done", style = MaterialTheme.typography.bodySmall)
-        else ProgressCard(task.spentDurationMillis, task.estimatedDurationMillis) { millis ->
-            commands?.change(task.id) { it.completedFor(millis, System.currentTimeMillis()) }
+        else ProgressCard(task.spentDurationMillis, task.estimatedDurationMillis) { millis, full ->
+            val edit = { it: SyncTask -> it.completedFor(millis, System.currentTimeMillis()) }
+            // One that still waits for something cannot be finished: only its time is kept.
+            if (full && !later) commands?.finish(task.id, edit) else commands?.change(task.id, edit)
         }
         if (lingering(task, now)) Text("Lingering", style = MaterialTheme.typography.bodySmall)
         started?.let {

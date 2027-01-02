@@ -51,6 +51,7 @@ class TaskPanelTest {
         override fun stop() { calls += "stop" }
         override fun partDone() { calls += "part" }
         override fun nextBlock() { calls += "next" }
+        override fun finish(edit: (SyncTask) -> SyncTask) { calls += "finish" }
         override fun change(edit: (SyncTask) -> SyncTask) { calls += "change" }
         override fun finishItem(item: String) { calls += "item $item" }
         override fun undoBreakdown() { calls += "unbreak" }

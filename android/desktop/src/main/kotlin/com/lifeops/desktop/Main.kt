@@ -169,6 +169,8 @@ fun main() = application {
                 override fun stopTimer(id: String, part: String?, minutes: Long?) = run { stopTimer(id, part, minutes) }
                 override fun fixLast(id: String, minutes: Long) = run { fixLast(id, minutes) }
                 override fun change(id: String, edit: (SyncTask) -> SyncTask) = run { update(id, edit) }
+                // One change, so the two cannot run out of order.
+                override fun finish(id: String, edit: (SyncTask) -> SyncTask) = run { update(id, edit); setCompleted(id, true) }
                 override fun remember(made: List<Choice>) = run { changeHours(remembering(storedHours(), made)) }
                 override fun finishItem(id: String, item: String) = run { finishItem(id, item) }
                 override fun undoBreakdown(id: String) = run { unbreak(id) }
