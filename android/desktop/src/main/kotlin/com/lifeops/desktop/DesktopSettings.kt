@@ -62,7 +62,7 @@ fun moveLocalHours(settings: DesktopSettings, store: TaskStore) {
 
 class DesktopSettings(
     private val file: File = defaultSettingsFile(),
-    private val cipher: SecretCipher = DpapiCipher,
+    private val cipher: SecretCipher = systemCipher,
 ) {
     fun load(): DesktopConfig {
         val p = properties()

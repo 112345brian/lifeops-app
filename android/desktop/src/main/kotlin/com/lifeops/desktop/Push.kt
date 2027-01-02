@@ -31,7 +31,7 @@ class Push(
     private val tokenEndpoint: String = "https://oauth2.googleapis.com/token",
     private val sendEndpoint: String = "https://fcm.googleapis.com",
     private val now: () -> Long = System::currentTimeMillis,
-    private val cipher: SecretCipher = DpapiCipher,
+    private val cipher: SecretCipher = systemCipher,
 ) : Pusher {
     private var access: String? = null
     private var accessUntil = 0L

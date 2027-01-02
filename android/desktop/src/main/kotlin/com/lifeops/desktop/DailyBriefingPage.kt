@@ -50,7 +50,7 @@ import kotlinx.coroutines.withContext
 /** This computer's briefing files, beside its settings. */
 internal class DesktopBriefingStore(
     private val dir: File = File(System.getenv("APPDATA") ?: System.getProperty("user.home"), "LifeOps"),
-    private val cipher: SecretCipher = DpapiCipher,
+    private val cipher: SecretCipher = systemCipher,
 ) : NewsFile {
     companion object {
         /** Moves whenever any store here writes the news settings, so that an open page rereads. */

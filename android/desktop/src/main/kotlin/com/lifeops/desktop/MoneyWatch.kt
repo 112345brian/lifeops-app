@@ -32,7 +32,7 @@ private fun loadMoney(dir: File, cipher: SecretCipher): MoneyFile? = try {
 }
 
 /** What the phone is told about money; null when nothing has been found out. */
-fun moneyReport(dir: File, cipher: SecretCipher = DpapiCipher): MoneyReport? = loadMoney(dir, cipher)?.report
+fun moneyReport(dir: File, cipher: SecretCipher = systemCipher): MoneyReport? = loadMoney(dir, cipher)?.report
 
 /**
  * The computer's money source: reads the YNAB categories through Claude's
@@ -46,7 +46,7 @@ class MoneyWatch(
     private val read: () -> String,
     private val publish: () -> String?,
     private val now: () -> Long = System::currentTimeMillis,
-    private val cipher: SecretCipher = DpapiCipher,
+    private val cipher: SecretCipher = systemCipher,
 ) {
     /** Reads when due. Returns what to log, or null. */
     fun tick(config: WatcherConfig): String? {

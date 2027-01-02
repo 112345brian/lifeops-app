@@ -46,7 +46,7 @@ data class DesktopState(
  * screen.
  */
 fun refresh(
-    previous: DesktopState, snapshotFile: File, tasks: Tasks?, now: LocalDateTime, cipher: SecretCipher = DpapiCipher,
+    previous: DesktopState, snapshotFile: File, tasks: Tasks?, now: LocalDateTime, cipher: SecretCipher = systemCipher,
 ): DesktopState {
     var snapshot = previous.snapshot
     var snapshotProblem: String? = null

@@ -181,7 +181,7 @@ private fun PhoneRow(syncKey: String, syncStatus: String, onNewKey: () -> Unit) 
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Phone", Modifier.weight(1f), fontWeight = FontWeight.Bold)
         TextButton(onClick = { shown = !shown }) { Text(if (shown) "Hide key" else "Show key") }
-        TextButton(onClick = { copyFailed = !copySecret(syncKey) }) { Text(if (copyFailed) "Copy failed" else "Copy key") }
+        TextButton(onClick = { copyFailed = !copyPrivately(syncKey) }) { Text(if (copyFailed) "Copy failed" else "Copy key") }
         TextButton(onClick = {
             if (replacing) onNewKey()
             replacing = !replacing

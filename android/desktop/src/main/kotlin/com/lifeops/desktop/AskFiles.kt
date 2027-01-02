@@ -47,7 +47,7 @@ fun saveStatus(dir: File, status: AskStatus) {
 }
 
 /** The computer's document for the phone: the latest suggestion and what became of its requests. */
-fun outbox(dir: File, cipher: SecretCipher = DpapiCipher): String? {
+fun outbox(dir: File, cipher: SecretCipher = systemCipher): String? {
     val suggestion = Suggestion.load(dir)
     val statuses = loadStatuses(dir).takeLast(SENT)
     val attachments = AttachmentStore(dir)

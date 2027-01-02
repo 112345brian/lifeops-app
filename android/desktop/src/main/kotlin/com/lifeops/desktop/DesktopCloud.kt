@@ -33,7 +33,7 @@ fun bundledFirebaseProject(): FirebaseProject? {
  */
 class DesktopCloud(
     private val dir: File = TaskStore.defaultStateDir(),
-    private val cipher: SecretCipher = DpapiCipher,
+    private val cipher: SecretCipher = systemCipher,
     private val project: FirebaseProject? = bundledFirebaseProject(),
     private val endpoint: String = "https://firestore.googleapis.com",
     private val push: Pusher = Push(),
