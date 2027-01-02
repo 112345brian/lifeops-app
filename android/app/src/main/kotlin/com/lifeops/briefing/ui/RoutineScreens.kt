@@ -1,5 +1,11 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.TaskSync
+import com.lifeops.briefing.tasks.routineTaskId
+import com.lifeops.briefing.routines.allHistory
+import com.lifeops.briefing.routines.saveRoutine
+import com.lifeops.briefing.routines.routine
+import com.lifeops.briefing.routines.offRoutineIds
 import com.lifeops.briefing.rememberPlanningHours
 import com.lifeops.briefing.RoutineSwitch
 import kotlinx.coroutines.withContext
@@ -69,7 +75,6 @@ import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.data.RoutineEntity
 import com.lifeops.briefing.data.cadenceLabel
-import com.lifeops.briefing.data.offIds
 import com.lifeops.briefing.data.toRoutine
 import com.lifeops.briefing.rules.RoutineRules
 import com.lifeops.briefing.status
@@ -124,7 +129,7 @@ fun RoutineListScreen(onOpenRoutine: (String) -> Unit, onNewRoutine: () -> Unit,
         }
         routines = keepOrder(routines, withContext(Dispatchers.IO) { RoutineRules.load(context).first })
         offered = withContext(Dispatchers.IO) {
-            val off = LifeOpsDatabase.getInstance(context).routineDao().offIds()
+            val off = LifeOpsDatabase.getInstance(context).offRoutineIds()
             RoutineDefaults.ALL.filter { it.id in off }
         }
         loaded = true
@@ -275,9 +280,7 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
     var onDue by remember { mutableStateOf(RoutineEntity.ON_DUE_NOTIFY) }
     var endsOn by remember { mutableStateOf("") }
     var endAfter by remember { mutableStateOf("") }
-    var countFrom by remember { mutableStateOf<Long?>(null) }
     var off by remember { mutableStateOf(false) }
-    var savedEndAfter by remember { mutableStateOf<Int?>(null) }
     var constraintsJson by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf("") }
     var loaded by remember { mutableStateOf(routineId == null) }
@@ -292,7 +295,7 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
 
     LaunchedEffect(routineId) {
         if (routineId != null) {
-            val existing = LifeOpsDatabase.getInstance(context).routineDao().getById(routineId)
+            val existing = LifeOpsDatabase.getInstance(context).routine(routineId)
             if (existing != null) {
                 title = existing.title
                 timesPerWindow = existing.timesPerWindow.toString()
@@ -302,8 +305,6 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                 onDue = existing.onDue
                 endsOn = existing.endsOn.orEmpty()
                 endAfter = existing.endAfter?.toString().orEmpty()
-                savedEndAfter = existing.endAfter
-                countFrom = existing.endCountFrom
                 off = existing.off
                 constraintsJson = existing.constraintsJson ?: ""
                 tags = tagsOf(constraintsJson)
@@ -401,7 +402,7 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                     Sentence {
                         Words("Stop after")
                         NumberField(endAfter, { endAfter = it }, "End after times", shown.endAfter != null)
-                        Words("times done")
+                        Words("more times done")
                     }
                     FieldError(shown.endAfter)
                 }
@@ -432,10 +433,10 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                     saving = true
                     scope.launch {
                         val db = LifeOpsDatabase.getInstance(context)
-                        val id = routineId ?: newRoutineId(db, title)
+                        val id = routineId ?: newRoutineId(db, title, TaskSync.deletedIds(context, db))
                         // The new routine is not the removed one.
                         if (routineId == null) RoutineRemoval.forget(context, id)
-                        db.routineDao().upsert(
+                        db.saveRoutine(
                             RoutineEntity(
                                 id = id,
                                 title = title.trim().ifBlank { id },
@@ -446,13 +447,10 @@ fun RoutineEditScreen(routineId: String?, onSaved: () -> Unit, modifier: Modifie
                                 constraintsJson = withTags(constraintsJson, tags).ifBlank { null },
                                 endsOn = lastDay,
                                 endAfter = count?.toInt(),
-                                // An unchanged limit keeps counting from where it did.
-                                endCountFrom = count?.toInt()?.let {
-                                    countFrom.takeIf { _ -> it == savedEndAfter } ?: System.currentTimeMillis()
-                                },
                                 off = off,
                             ),
                         )
+                        localTasksChanged(context)
                         onSaved()
                     }
                 },
@@ -594,11 +592,13 @@ private suspend fun removeRoutine(context: Context, id: String) {
 
 /** A new routine's id, made from its title. One that a routine has, or had and left
  * history under, is passed over. Never holds "_", which marks a routine's skips. */
-internal suspend fun newRoutineId(db: LifeOpsDatabase, title: String): String {
+internal suspend fun newRoutineId(db: LifeOpsDatabase, title: String, deleted: Set<String> = emptySet()): String {
     val words = title.lowercase(Locale.ROOT).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
     val base = words.joinToString("-").take(40).trimEnd('-').ifEmpty { "routine" }
-    suspend fun used(id: String) = RoutineDefaults.isBuiltIn(id) || db.routineDao().getById(id) != null ||
-        db.historyEventDao().getForDomain(id).isNotEmpty() || db.historyEventDao().getForDomain("${id}_skip").isNotEmpty()
+    val taken = db.ownedTaskDao().getAll().map { it.id } + deleted
+    val history = db.allHistory().map { it.domain.removeSuffix("_skip") }.toSet()
+    suspend fun used(id: String) = RoutineDefaults.isBuiltIn(id) || db.routine(id) != null || id in history ||
+        taken.any { it == routineTaskId(id) || it.startsWith(routineTaskId(id) + "~") }
     var id = base
     var next = 2
     while (used(id)) id = "$base-${next++}"

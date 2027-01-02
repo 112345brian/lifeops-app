@@ -1,7 +1,9 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.routines.routineSkipTimes
+import com.lifeops.briefing.routines.routineDoneTimes
+import com.lifeops.briefing.routines.liveRoutines
 import com.lifeops.briefing.data.hourSets
-import com.lifeops.briefing.data.activeRoutines
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.RoutineEntity
@@ -169,8 +171,8 @@ internal fun taskMoments(
     }
 }
 
-/** Saved routines plus the defaults not saved yet, less those switched off. */
-internal suspend fun routinesWithDefaults(db: LifeOpsDatabase): List<RoutineEntity> = db.routineDao().activeRoutines()
+/** Every routine less those switched off. */
+internal suspend fun routinesWithDefaults(db: LifeOpsDatabase): List<RoutineEntity> = db.liveRoutines()
 
 /**
  * The morning a routine that notifies next comes due. Only those counted from
@@ -187,7 +189,7 @@ internal suspend fun routineMoments(
     if (gate.windowed) return@mapNotNull null
     val routine = entity.toRoutine()
     if (routine.anchor != Anchor.SINCE_LAST) return@mapNotNull null
-    val done = db.historyEventDao().getTimestampsIsoForDomain(entity.id)
+    val done = db.routineDoneTimes(entity.id)
     val last = done.maxOfOrNull { it.take(10) }?.let(java.time.LocalDate::parse) ?: return@mapNotNull null
     val day = nextDueDate(routine, last)
     if (entity.endsOn?.let { day.toString() > it } == true || RoutineRemoval.countReached(db, entity)) {
@@ -195,7 +197,7 @@ internal suspend fun routineMoments(
     }
     val at = day.atTime(MORNING, 0)
     if (!gate.openAt(at)) return@mapNotNull null
-    val skips = db.historyEventDao().getTimestampsIsoForDomain("${entity.id}_skip")
+    val skips = db.routineSkipTimes(entity.id)
     if (isSkipped(routine.times, routine.perDays, skips, done, at)) return@mapNotNull null
     if (entity.id in silenced(at.atZone(zone).toInstant())) return@mapNotNull null
     Moment("routine:${entity.id}:$day", entity.title.ifBlank { entity.id }, at.atZone(zone).toInstant(), day.toString())

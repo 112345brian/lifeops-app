@@ -1,5 +1,6 @@
 package com.lifeops.briefing.rules
 
+import com.lifeops.briefing.routines.routine
 import com.lifeops.briefing.data.OwnedTaskRepository
 import com.lifeops.briefing.tasks.cleanTitle
 import com.lifeops.briefing.tasks.parseDueAt
@@ -133,7 +134,7 @@ internal class RuleActions(
 
     /** The routine whose check or done asked for this, if it exists. */
     private suspend fun madeBy(args: JSONObject): String? =
-        args.text("routine")?.takeIf { db.routineDao().getById(it)?.off == false }
+        args.text("routine")?.takeIf { db.routine(it)?.off == false }
 
     private suspend fun localTask(args: JSONObject): OwnedTaskEntity? {
         val id = requireNotNull(args.text("id")) { "A task id is needed" }

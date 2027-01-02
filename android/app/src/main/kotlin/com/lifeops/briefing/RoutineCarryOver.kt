@@ -17,6 +17,10 @@ import com.lifeops.briefing.sync.RoutineShape
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.TaskSyncState
 import com.lifeops.briefing.sync.writeAtomically
+import com.lifeops.briefing.sync.dayEntries
+import com.lifeops.briefing.sync.daysJson
+import com.lifeops.briefing.tasks.DONE_DAY
+import com.lifeops.briefing.tasks.SKIP_DAY
 import com.lifeops.briefing.tasks.RoutineSettings
 import com.lifeops.briefing.tasks.SCHEDULE
 import com.lifeops.briefing.tasks.routine
@@ -101,7 +105,8 @@ internal object RoutineCarryOver {
                     val skips = db.historyEventDao().getForDomain("${entity.id}_skip")
                     // Nothing of the user's yet: looked at again next time.
                     if (done.isEmpty() && skips.isEmpty() && entity in RoutineDefaults.ALL) continue
-                    if (!exists(entity.id)) add(entity, done, skips)
+                    // A task made before this ran (a tick on a built-in) gets the old history too.
+                    if (!exists(entity.id)) add(entity, done, skips) else addHistory(entity.id, done, skips)
                     note(entity.id)
                 } catch (e: CancellationException) {
                     throw e
@@ -137,6 +142,17 @@ internal object RoutineCarryOver {
         private fun SyncTask.notAgainToday(doneDays: Set<LocalDate>): SyncTask {
             val tomorrow = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
             return if (today in doneDays && earliestStartEpochMillis < tomorrow) copy(earliestStartEpochMillis = tomorrow) else this
+        }
+
+        /** Only days the task says nothing about, so one taken back stays taken back. */
+        private suspend fun addHistory(routineId: String, done: List<HistoryEventEntity>, skips: List<HistoryEventEntity>) {
+            val task = routineTaskOf(tasks(), routineId) ?: return
+            val held = dayEntries(task.daysJson)
+            val old = skips.associate { day(it).toString() to SKIP_DAY } + done.associate { day(it).toString() to DONE_DAY }
+            val merged = old + held
+            if (merged == held) return
+            repository.save(task.copy(daysJson = daysJson(merged)).toEntity())
+            changed = true
         }
 
         private suspend fun add(entity: RoutineEntity, done: List<HistoryEventEntity>, skips: List<HistoryEventEntity>) {

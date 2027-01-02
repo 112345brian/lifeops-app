@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.routines.routines
 import com.lifeops.briefing.scheduling.DueBadges
 import android.app.Activity
 import android.appwidget.AppWidgetManager
@@ -191,7 +192,7 @@ class WidgetConfigActivity : ComponentActivity() {
             fallback
         }
         val stored = BriefingStore.read(this)
-        val routines = LifeOpsDatabase.getInstance(this).routineDao().getAll()
+        val routines = LifeOpsDatabase.getInstance(this).routines()
         val off = routines.filter { it.off }.map { it.id }.toSet()
         return ConfigScreenData(
             config, stored.briefing?.withoutRoutines(off), stored.nextTasks?.withoutRoutines(off),

@@ -1,5 +1,7 @@
 package com.lifeops.briefing.rules
 
+import com.lifeops.briefing.routines.allHistory
+import com.lifeops.briefing.routines.routines
 import com.lifeops.briefing.tasks.openPartsQuestion
 import com.lifeops.briefing.PartsAutomations
 import com.lifeops.briefing.toSync
@@ -19,7 +21,6 @@ import com.lifeops.briefing.GymAction
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.GymRing
 import com.lifeops.briefing.data.LifeOpsDatabase
-import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.data.RoutineEntity
 import com.lifeops.briefing.data.SnapshotRule
 import com.lifeops.briefing.data.toIsoLocalDateTime
@@ -247,10 +248,9 @@ object RoutineRules {
     }
 
     internal suspend fun input(context: Context, db: LifeOpsDatabase, now: LocalDateTime): RuleInput {
-        db.routineDao().insertIfAbsent(RoutineDefaults.ALL)
-        val (off, routines) = db.routineDao().getAll().partition { it.off }
+        val (off, routines) = db.routines().partition { it.off }
         val since = now.minusDays(HISTORY_DAYS).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val history = db.historyEventDao().getSince(since).map {
+        val history = db.allHistory().filter { it.timestampEpochMillis >= since }.sortedBy { it.timestampEpochMillis }.map {
             RuleEvent(it.domain.removeSuffix("_skip"), it.toIsoLocalDateTime(), skipped = it.domain.endsWith("_skip"))
         }
         val store = RuleStore(context)

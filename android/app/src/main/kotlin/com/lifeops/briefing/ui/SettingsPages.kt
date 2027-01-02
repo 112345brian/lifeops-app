@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.routines.observeRoutines
 import com.lifeops.briefing.scheduling.Limit
 import com.lifeops.briefing.availability.RoutineGate
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -326,7 +327,7 @@ internal fun HoursPage(context: Context, start: String? = null) {
     val scope = rememberCoroutineScope()
     val db = remember(context) { LifeOpsDatabase.getInstance(context) }
     val tasks by remember(db) { db.ownedTaskDao().observeAll() }.collectAsState(emptyList())
-    val routines by remember(db) { db.routineDao().observeAll() }.collectAsState(emptyList())
+    val routines by remember(db) { db.observeRoutines() }.collectAsState(emptyList())
     if (open != null && hours.sets.byId(open) != null) BackHandler { open = null }
     Column(Modifier.padding(horizontal = 16.dp)) {
         HoursScreen(

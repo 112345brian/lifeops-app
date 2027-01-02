@@ -1,22 +1,21 @@
 package com.lifeops.briefing
 
-import com.lifeops.briefing.data.OwnedTaskRepository
+import com.lifeops.briefing.routines.ensureRoutineTask
+import com.lifeops.briefing.routines.routineSkipTimes
+import com.lifeops.briefing.routines.routineDoneTimes
+import com.lifeops.briefing.routines.liveRoutines
 import com.lifeops.briefing.data.hourSets
-import com.lifeops.briefing.data.activeRoutines
 import android.content.Context
 import android.util.Log
 import com.lifeops.briefing.availability.RoutineGate
 import com.lifeops.briefing.availability.Span
 import com.lifeops.briefing.data.LifeOpsDatabase
-import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.RoutineEntity
 import com.lifeops.briefing.data.toRoutine
 import org.json.JSONArray
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.ZoneId
-import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.sync.withLock
 import com.lifeops.briefing.routines.windowTime
@@ -60,9 +59,7 @@ internal fun routineTaskCreator(context: Context, baseUrl: String?, token: Strin
         null
     }
 
-/** Marks an on-phone task as made by a routine; its source id is the routine's. */
-private const val TASK_SOURCE = "routine"
-/** A routine has no duration of its own; the task can be edited on the phone. */
+/** A routine has no duration of its own; the task can be edited there. */
 private const val TASK_MINUTES = 30L
 private const val TASKS_PREFS = "lifeops_routine_tasks"
 
@@ -70,8 +67,8 @@ private const val TASKS_PREFS = "lifeops_routine_tasks"
 private val SILENT_UNTIL_LOGGED = setOf("partner", "friends")
 
 /**
- * Carries out each routine's on-due setting: a notification, or a task. The
- * task is made on this phone unless [flowSavvy] is given (see [routineTaskCreator]).
+ * Carries out each routine's on-due setting: a notification, or a task. On this
+ * phone the task is the routine's own; with [flowSavvy] (see [routineTaskCreator]) one is sent there.
  *
  * One due instance is one last completion (plus the last skip, and for
  * "N in any period" routines the count), so a routine that stays due is
@@ -89,8 +86,7 @@ internal suspend fun runRoutineOnDue(
     /** Windows a rule script set, over the ones stored with the routine. */
     gates: Map<String, RoutineGate> = emptyMap(),
 ) = RoutineRemoval.lock.withLock {
-    // Defaults are only written when the Routines screen is first opened.
-    for (entity in db.routineDao().activeRoutines()) {
+    for (entity in db.liveRoutines()) {
         try {
             val gate = gates[entity.id] ?: RoutineGate.of(entity.constraintsJson, db.hourSets())
             runOnDue(context, db, entity, now, gymPlanned, flowSavvy, entity.id in silenced || !gate.openAt(now), gate)
@@ -113,8 +109,8 @@ private suspend fun runOnDue(
     gate: RoutineGate,
 ) {
     val routine = entity.toRoutine()
-    val done = db.historyEventDao().getTimestampsIsoForDomain(entity.id)
-    val skips = db.historyEventDao().getTimestampsIsoForDomain("${entity.id}_skip")
+    val done = db.routineDoneTimes(entity.id)
+    val skips = db.routineSkipTimes(entity.id)
     val status = status(routine, done, now)
     val lastDone = done.maxOfOrNull { it.take(10) }
     // A several-times routine stays "due" after today's session; do not nag about it today.
@@ -151,21 +147,21 @@ private suspend fun runOnDue(
         RoutineEntity.ON_DUE_SCHEDULE_TASK -> {
             // The gym planner already books gym sessions.
             if (entity.id == "gym" && gymPlanned) return
+            // On this phone the routine's own task is what gets scheduled: never a second one.
+            if (flowSavvy == null) {
+                try {
+                    db.ensureRoutineTask(entity.id, now.toLocalDate())
+                } catch (e: Exception) {
+                    notifyDue()
+                    throw e
+                }
+                return
+            }
             val handled = context.getSharedPreferences(TASKS_PREFS, Context.MODE_PRIVATE)
             if (handled.getString(entity.id, null) == instance) return
             try {
-                if (flowSavvy != null) {
-                    val marker = "[routine:${entity.id}]"
-                    if (!flowSavvy.hasOpenTask(entity.title, marker)) flowSavvy.create(remoteTask(entity, marker, now, span))
-                } else {
-                    val open = db.ownedTaskDao().getAll()
-                        .any { !it.completed && it.sourceProvider == TASK_SOURCE && it.sourceId == entity.id }
-                    if (!open) {
-                        val repository = OwnedTaskRepository(db)
-                        repository.insert(repository.withDefaultBuffer(routineTask(entity, now, span))
-                            .copy(createdAtEpochMillis = System.currentTimeMillis()))
-                    }
-                }
+                val marker = "[routine:${entity.id}]"
+                if (!flowSavvy.hasOpenTask(entity.title, marker)) flowSavvy.create(remoteTask(entity, marker, now, span))
             } catch (e: Exception) {
                 notifyDue()
                 throw e
@@ -194,18 +190,3 @@ private fun remoteTask(entity: RoutineEntity, marker: String, now: LocalDateTime
     "canBeStartedAt" to (span?.start?.let { "$it:00".take(19) } ?: "${now.toLocalDate()}T00:00:00"),
     "dueDateTime" to (span?.end?.let { "$it:00".take(19) } ?: "${dueDay(now)}T20:00:00"),
 )
-
-private fun routineTask(entity: RoutineEntity, now: LocalDateTime, span: Span?): OwnedTaskEntity {
-    val today: LocalDate = now.toLocalDate()
-    val due = dueDay(now)
-    fun millis(at: LocalDateTime) = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-    return OwnedTaskEntity(
-        id = "local:${UUID.randomUUID()}",
-        title = entity.title.ifBlank { entity.id },
-        estimatedDurationMillis = TASK_MINUTES * 60_000L,
-        earliestStartEpochMillis = millis(span?.start ?: today.atStartOfDay()),
-        deadlineEpochMillis = millis(span?.end ?: due.atTime(20, 0)),
-        sourceProvider = TASK_SOURCE,
-        sourceId = entity.id,
-    )
-}

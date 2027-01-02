@@ -1,5 +1,6 @@
 package com.lifeops.briefing.scheduling
 
+import com.lifeops.briefing.tasks.routine
 import com.lifeops.briefing.sync.SyncTask
 import java.time.Duration
 import java.time.Instant
@@ -15,4 +16,5 @@ fun SyncTask.toDue(deadline: Instant, after: List<String>) = Due(
 )
 
 /** The work still to find time for; a task with none of its own has its parts' only. */
-internal val SyncTask.plannedMillis: Long get() = if (noOwnWork) 0L else remainingDurationMillis
+internal val SyncTask.plannedMillis: Long get() =
+    if (noOwnWork || routine?.off == true) 0L else remainingDurationMillis

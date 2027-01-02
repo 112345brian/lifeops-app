@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.tasks.routine
 import com.lifeops.briefing.calendar.CalEvent
 import com.lifeops.briefing.calendar.Urgency
 import com.lifeops.briefing.calendar.rowUrgency
@@ -32,7 +33,8 @@ sealed class TaskView(val key: String, val title: String) {
     data object Completed : TaskView("done", "Completed")
     data class Named(val name: String) : TaskView(LIST + name, name)
 
-    fun holds(task: SyncTask): Boolean = holds(task.tags, task.completed)
+    fun holds(task: SyncTask): Boolean =
+        holds(task.tags, task.completed) && (task.completed || task.routine?.off != true)
 
     fun holds(tags: List<String>, completed: Boolean): Boolean =
         viewFilter.holdsTags(tags) && (completed || Status.DONE !in viewFilter.statuses)

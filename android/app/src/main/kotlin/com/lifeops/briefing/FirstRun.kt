@@ -1,11 +1,11 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.routines.offRoutineIds
+import com.lifeops.briefing.routines.startBuiltInsOff
 import android.content.Context
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.lifeops.briefing.data.LifeOpsDatabase
-import com.lifeops.briefing.data.RoutineDefaults
-import com.lifeops.briefing.data.offIds
 import com.lifeops.briefing.ui.computerCategories
 import com.lifeops.briefing.scheduling.DEFAULT_MAX
 import com.lifeops.briefing.scheduling.WorkHours
@@ -39,14 +39,7 @@ object FirstRun {
     /** Run by Room only when it creates the database, never on an upgrade. */
     fun databaseCallback(context: Context): RoomDatabase.Callback = object : RoomDatabase.Callback() {
         override fun onCreate(db: SupportSQLiteDatabase) {
-            RoutineDefaults.ALL.forEach {
-                db.execSQL(
-                    "INSERT OR IGNORE INTO routines " +
-                        "(id, title, timesPerWindow, perDays, anchor, onDue, constraintsJson, off) " +
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
-                    arrayOf<Any?>(it.id, it.title, it.timesPerWindow, it.perDays, it.anchor, it.onDue, it.constraintsJson),
-                )
-            }
+            startBuiltInsOff(db)
             prefs(context).edit().putBoolean("askSetup", true).commit()
         }
     }
@@ -83,7 +76,7 @@ object FirstRun {
 
     /** What setup starts from: nothing on a new install, what is in use otherwise. */
     suspend fun current(context: Context): SetupAnswers {
-        val off = LifeOpsDatabase.getInstance(context).routineDao().offIds()
+        val off = LifeOpsDatabase.getInstance(context).offRoutineIds()
         val picks = Pick.entries.filter {
             when (it) {
                 Pick.TASKS -> wantsTasks(context)
@@ -123,7 +116,7 @@ object FirstRun {
             saveHourSettings(context, maxChanges(WorkHours(perDay, weekly = weekly)))
         }
         prefs(context).edit().putBoolean("tasks", Pick.TASKS in after.picks).apply()
-        val off = db.routineDao().offIds()
+        val off = db.offRoutineIds()
         Pick.entries.forEach { pick ->
             val id = pick.routine ?: return@forEach
             val on = pick in after.picks
