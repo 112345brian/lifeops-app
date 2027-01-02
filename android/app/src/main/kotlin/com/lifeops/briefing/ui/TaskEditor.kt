@@ -571,7 +571,6 @@ fun TaskEditor(
             DependencyField(taskId, synced, waits) { waitsPicked = it.joinToString("\n") }
         }
         if (shows(placeSection)) LocationCard(details.location.orEmpty()) { details = details.copy(location = it) }
-        ColourCard(details.colour) { details = details.copy(colour = it) }
         NotesCard(details.notes.orEmpty()) { details = details.copy(notes = it) }
         }
         panel?.invoke()

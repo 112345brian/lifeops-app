@@ -67,13 +67,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.lifeops.briefing.TASK_COLOURS
 import com.lifeops.briefing.calendar.CalCalendar
 import com.lifeops.briefing.calendar.MAX_TRAVEL
 import com.lifeops.briefing.calendar.NewEvent
 import com.lifeops.briefing.calendar.Repeat
 import com.lifeops.briefing.calendar.allDaySpan
-import com.lifeops.briefing.colourArgb
 import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.durationWords
 import com.lifeops.briefing.scheduling.HourSets
@@ -633,30 +631,6 @@ private fun NoteButtons(field: TextFieldValue, change: (TextFieldValue) -> Unit)
 @Composable
 fun LocationCard(location: String, onChange: (String) -> Unit) {
     SettingCard(FormIcons.Place) { PlainField(location, onChange, "Location") }
-}
-
-/** A task's own colour; without one its tags and dates colour it. */
-@Composable
-fun ColourCard(colour: String?, onPick: (String?) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    val name = TASK_COLOURS.firstOrNull { it.second.equals(colour, ignoreCase = true) }?.first ?: colour ?: "Automatic"
-    SettingCard(FormIcons.Palette) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { open = true },
-            verticalAlignment = Alignment.CenterVertically) {
-            Text("Colour", Modifier.weight(1f))
-            Box {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    colourArgb(colour)?.let { Box(Modifier.size(12.dp).background(Color(it), CircleShape)) }
-                    Text(name, Modifier.padding(end = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                EditorMenu(open, { open = false }) {
-                    (listOf("Automatic" to null) + TASK_COLOURS).forEach { (label, hex) ->
-                        MenuChoice(label, hex.equals(colour, ignoreCase = true), colourArgb(hex)) { open = false; onPick(hex) }
-                    }
-                }
-            }
-        }
-    }
 }
 
 /** A menu of the editor's choices. */

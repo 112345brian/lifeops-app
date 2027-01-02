@@ -37,15 +37,6 @@ class TaskFormCardsTest {
     }
 
     @Test
-    fun `the colour card sets the task's colour`() = runComposeUiTest {
-        form()
-        press("Colour")
-        onNodeWithText("Green").performClick()
-        onNodeWithText("Add").performClick()
-        assertEquals("#388E3C", saved!!.extras.details!!.colour)
-    }
-
-    @Test
     fun `the priority line and the hours value open their choices`() = runComposeUiTest {
         form()
         press("Normal priority")

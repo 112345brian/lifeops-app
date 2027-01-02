@@ -1,7 +1,6 @@
 package com.lifeops.desktop
 
 import com.lifeops.briefing.ui.BufferCard
-import com.lifeops.briefing.ui.ColourCard
 import com.lifeops.briefing.ui.DateValue
 import com.lifeops.briefing.ui.EditorHeader
 import com.lifeops.briefing.ui.EditorTheme
@@ -522,7 +521,6 @@ internal fun TaskForm(
             }
             val rest: @Composable () -> Unit = {
                 if (shows(placeSection)) LocationCard(details.location.orEmpty()) { details = details.copy(location = it) }
-                ColourCard(details.colour) { details = details.copy(colour = it) }
                 NotesCard(details.notes.orEmpty()) { details = details.copy(notes = it) }
                 panel?.invoke()
             }

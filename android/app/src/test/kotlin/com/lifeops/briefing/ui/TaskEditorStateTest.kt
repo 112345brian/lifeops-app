@@ -152,7 +152,7 @@ class TaskEditorStateTest {
         idle()
         await { host.field().config.getOrNull(SemanticsProperties.Focused) == true }
         assertEquals("the name has focus", true, host.field().config.getOrNull(SemanticsProperties.Focused))
-        for (shown in listOf("I need", "during", "Due by", "Normal priority", "Auto-schedule", "Tags", "Colour", "Add")) {
+        for (shown in listOf("I need", "during", "Due by", "Normal priority", "Auto-schedule", "Tags", "Add")) {
             assertTrue(shown, host.has(shown))
         }
         assertTrue(host.described("Task name"))
@@ -173,7 +173,7 @@ class TaskEditorStateTest {
         FormHost.content = { TaskEditor(task, busy = false, onBadInput = {}, onClose = {}) {} }
         val host = Robolectric.buildActivity(FormHost::class.java).setup().get()
         idle()
-        for (shown in listOf("Repeat", "Splittable", "Buffer before", "Can be started", "Waits for", "Colour")) {
+        for (shown in listOf("Repeat", "Splittable", "Buffer before", "Can be started", "Waits for")) {
             assertTrue(shown, host.has(shown))
         }
         assertTrue(!host.has("More options"))
