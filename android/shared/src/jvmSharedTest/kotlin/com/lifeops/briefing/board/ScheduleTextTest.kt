@@ -63,6 +63,17 @@ class ScheduleTextTest {
     }
 
     @Test
+    fun severalStretchesAndExceptions() {
+        assertEquals(Condition.Any(listOf(Condition.Time(at(9), at(12)), Condition.Time(at(13), at(17)))),
+            condition("9-12 13-17"))
+        assertEquals(Condition.All(listOf(weekdays, Condition.Not(Condition.Days(setOf(DayOfWeek.FRIDAY))))),
+            condition("weekdays except fri"))
+        val board = read("9-12 13-17 weekdays except 2027-01-18")
+        assertEquals(board, read(ScheduleText.format(board)).copy())
+        assertEquals(Block(Block.Content.Habits(contains = "gym")), block("habits matching gym"))
+    }
+
+    @Test
     fun everyKindOfBlock() {
         assertEquals(Block(Block.Content.Commute("Work", "Mom's house", TravelMode.TRANSIT, 20)),
             block("commute Work to Mom's house by transit 20min"))
@@ -89,7 +100,8 @@ class ScheduleTextTest {
         assertTrue(why("25-26").contains("25"))
         assertTrue(why("5-7pm").contains("both"))
         assertTrue(why("13pm-2pm").contains("13"))
-        assertTrue(why("9-12 13-17").contains("two"))
+        assertTrue(why("except 9-12").contains("left out"))
+        assertTrue(why("show: every match\notherwise").startsWith("Line 2"))
         assertTrue(why("2027-02-30").contains("2027-02-30"))
         assertTrue(why("\"open name").startsWith("Line 1"))
         assertTrue(why("always if {nonsense").startsWith("Line 1"))

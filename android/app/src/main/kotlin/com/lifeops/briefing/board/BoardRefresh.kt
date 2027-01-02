@@ -103,10 +103,21 @@ object BoardRefresh {
 
     private fun set(context: Context, at: LocalDateTime) {
         val manager = context.getSystemService(AlarmManager::class.java) ?: return
-        val millis = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val millis = alarmMillis(at, ZoneId.systemDefault(), System.currentTimeMillis())
         val exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms()
         if (exact) manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis, alarm(context))
         else manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis, alarm(context))
+    }
+
+    /**
+     * In the hour the clocks repeat, the first reading of [at] may be past: an alarm there would
+     * fire at once, over and over.
+     */
+    internal fun alarmMillis(at: LocalDateTime, zone: ZoneId, now: Long): Long {
+        val zoned = at.atZone(zone)
+        var millis = zoned.toInstant().toEpochMilli()
+        if (millis <= now) millis = zoned.withLaterOffsetAtOverlap().toInstant().toEpochMilli()
+        return maxOf(millis, now + 5_000)
     }
 
     private fun alarm(context: Context): PendingIntent = PendingIntent.getBroadcast(
@@ -126,11 +137,16 @@ object BoardRefresh {
     }
 
     internal fun Board.looksAtPlace(): Boolean =
-        conditions().any { it is Condition.Near || it is Condition.Script } ||
+        conditions().any { it is Condition.Near || it is Condition.Script } || hasScriptBlock() ||
             scenes.any { s -> s.blocks.any { (it.content as? Block.Content.Commute)?.let { c -> c.from == HERE || c.to == HERE } == true } }
 
     internal fun Board.looksAtWeather(): Boolean =
-        conditions().any { it is Condition.Weather || it is Condition.Script }
+        conditions().any { it is Condition.Weather || it is Condition.Script } || hasScriptBlock() ||
+            shownContent().any { it is Block.Content.Text && ("{temp}" in it.text || "{condition}" in it.text) }
+
+    private fun Board.shownContent() = scenes.filter { it.enabled }.flatMap { s -> s.blocks.map { it.content } }
+
+    private fun Board.hasScriptBlock() = shownContent().any { it is Block.Content.Script }
 }
 
 class BoardRefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {

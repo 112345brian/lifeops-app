@@ -104,6 +104,11 @@ internal fun BoardContent(view: BoardView, openEditor: GlanceModifier = GlanceMo
                 }
             }
         }
+        // A short widget has no header to say why it is empty, or to tap.
+        if (view.cards.isEmpty() && view.errors.isEmpty() && LocalSize.current.height < HEADER_FROM) {
+            Text("Nothing scheduled now", GlanceModifier.fillMaxWidth().padding(8.dp).then(openEditor),
+                TextStyle(color = muted, fontSize = 13.sp))
+        }
         LazyColumn(GlanceModifier.fillMaxSize()) {
             items(view.cards.size + view.errors.size) { index ->
                 val card = view.cards.getOrNull(index)
@@ -128,8 +133,13 @@ internal fun BoardContent(view: BoardView, openEditor: GlanceModifier = GlanceMo
                                 Text(it, style = TextStyle(color = text, fontSize = 28.sp, fontWeight = FontWeight.Bold),
                                     maxLines = 1)
                             }
-                            card.lines.take(10).forEach {
-                                Text(it, style = TextStyle(color = text, fontSize = 13.sp), maxLines = 2)
+                            // Glance drops a column's children past the tenth.
+                            card.lines.chunked(10).forEach { group ->
+                                Column(GlanceModifier.fillMaxWidth()) {
+                                    group.forEach {
+                                        Text(it, style = TextStyle(color = text, fontSize = 13.sp), maxLines = 2)
+                                    }
+                                }
                             }
                         }
                     }

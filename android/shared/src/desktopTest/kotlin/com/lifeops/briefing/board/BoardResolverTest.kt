@@ -23,7 +23,9 @@ class BoardResolverTest {
     )
 
     private fun view(moment: Moment, board: Board = exampleBoard(), fetched: Fetched = Fetched()) =
+        // The "Next" card has its own tests, in BoardResolverNextTest.
         runBlocking { resolver.resolve(board, moment, fetched) }
+            .let { it.copy(cards = it.cards.filterNot { card -> card.kind == "next" }) }
 
     @Test
     fun theMorningShowsTheWeather() {
