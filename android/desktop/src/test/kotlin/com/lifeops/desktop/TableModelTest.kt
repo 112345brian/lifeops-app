@@ -55,6 +55,33 @@ class TableModelTest {
     }
 
     @Test
+    fun `a task with no work of its own shows no length`() {
+        val project = task("w").copy(noOwnWork = true).withPart("a")
+        val ctx = ctx(project, task("a"))
+        assertEquals("none", cellText(project, TableColumn.WORK, ctx))
+        // Other edits leave it that way.
+        val moved = changes(listOf("w"), TableColumn.DUE, "2027-01-08", ctx).single().second
+        assertEquals("none", cellText(moved, TableColumn.WORK, ctx))
+    }
+
+    @Test
+    fun `columns widen with the text, and the pinned title leaves room for the rest`() {
+        assertEquals(140, columnWidth(TableColumn.DUE, 1f, 1000f))
+        assertEquals(210, columnWidth(TableColumn.DUE, 1.5f, 1000f))
+        assertEquals(140, columnWidth(TableColumn.DUE, 0.8f, 1000f))
+        assertEquals(280, columnWidth(TableColumn.TITLE, 1f, 1000f))
+        assertEquals(270, columnWidth(TableColumn.TITLE, 1.5f, 600f))
+        assertEquals(160, columnWidth(TableColumn.TITLE, 1f, 0f))
+    }
+
+    @Test
+    fun `no two columns share a name, and none speaks of parts`() {
+        val labels = TableColumn.values().map { it.label }
+        assertEquals(labels, labels.distinct())
+        assertTrue(labels.none { it.startsWith("Part") })
+    }
+
+    @Test
     fun `typed values are read`() {
         assertEquals(90L, typedLength("1h 30m"))
         assertEquals(90L, typedLength("1.5 h"))

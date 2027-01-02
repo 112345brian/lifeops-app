@@ -41,6 +41,7 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import kotlin.math.roundToInt
 
 /* What the Table page shows and changes (issue #28), with no Compose in it. */
 
@@ -58,14 +59,24 @@ internal enum class TableColumn(val label: String, val width: Int, val bulk: Boo
     HOURS("Hours", 140),
     PLACE("Place", 130),
     DETAIL("Detail", 220),
-    PART_OF("Part of", 180),
-    PARTS("Parts", 220, bulk = false),
+    PART_OF("Needed by", 180),
+    PARTS("Waits for", 220, bulk = false),
     IN_ORDER("In order", 76),
-    WAITS_FOR("Waits for", 200),
+    WAITS_FOR("Also waits for", 200),
     WAITING_ON("Waiting on", 160),
     CHECK_AGAIN("Check again", 140),
     /** Where the task came from: shown only. */
     SOURCE("Source", 110, bulk = false),
+}
+
+/** The title column is no narrower than this, in dp, however little room there is. */
+private const val TITLE_LEAST = 160
+
+/** How wide [column] is drawn, in dp: wider with larger text, but the title, which stays on
+ * screen while the others scroll, takes under half of the [room] dp the table has. */
+internal fun columnWidth(column: TableColumn, fontScale: Float, room: Float): Int {
+    val wide = (column.width * maxOf(1f, fontScale)).roundToInt()
+    return if (column != TableColumn.TITLE) wide else minOf(wide, maxOf(TITLE_LEAST, (room * 0.45f).roundToInt()))
 }
 
 /** What reading and editing a cell needs besides the task. */
@@ -237,8 +248,8 @@ internal sealed interface TableEdit {
 
 /**
  * [text] typed into [column] for the tasks [ids]. All of them take it or none does. With one
- * task, text equal to what the cell shows changes nothing. With several, "part of" adds to what
- * each is part of; with "+" in front, tags and waits-for add too. [TableColumn.DONE] is not
+ * task, text equal to what the cell shows changes nothing. With several, "needed by" adds to what
+ * needs each; with "+" in front, tags and waits-for add too. [TableColumn.DONE] is not
  * edited here: finishing goes through the task commands.
  */
 internal fun tableEdit(ids: List<String>, column: TableColumn, text: String, ctx: TableContext): TableEdit {
