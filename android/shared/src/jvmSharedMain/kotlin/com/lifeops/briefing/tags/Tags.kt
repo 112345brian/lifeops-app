@@ -1,5 +1,6 @@
 package com.lifeops.briefing.tags
 
+import com.lifeops.briefing.pins.HIDDEN_TAG
 import com.lifeops.briefing.calendar.TAG_CALENDAR_KEY
 import com.lifeops.briefing.colourArgb
 import com.lifeops.briefing.scheduling.isInbox
@@ -210,8 +211,8 @@ fun tagEdit(action: TagAction, stored: Map<String, String>, tasks: List<SyncTask
             } else {
                 changeable(was.name)
                 tagNameProblem(name, tags, renaming = was.name)?.let { throw IllegalArgumentException(it) }
-                val carried = listOf(HOURS, PRIORITY, LENGTH).associate { it + name to stored[it + was.name].orEmpty() }
-                val gone = listOf(COLOUR, HOURS, PRIORITY, LENGTH).associate { it + was.name to "" }
+                val carried = listOf(HOURS, PRIORITY, LENGTH, HIDDEN_TAG).associate { it + name to stored[it + was.name].orEmpty() }
+                val gone = listOf(COLOUR, HOURS, PRIORITY, LENGTH, HIDDEN_TAG).associate { it + was.name to "" }
                 val calendar = stored[TAG_CALENDAR_KEY + was.name]?.let {
                     mapOf(TAG_CALENDAR_KEY + was.name to "", TAG_CALENDAR_KEY + name to it)
                 }.orEmpty()
@@ -221,7 +222,7 @@ fun tagEdit(action: TagAction, stored: Map<String, String>, tasks: List<SyncTask
         is TagAction.Delete -> {
             val was = changeable(action.name)
             val calendar = (TAG_CALENDAR_KEY + was.name).takeIf { it in stored }?.let { mapOf(it to "") }.orEmpty()
-            TagEdit(retagged(was.name, null), listOf(COLOUR, HOURS, PRIORITY, LENGTH).associate { it + was.name to "" } + calendar)
+            TagEdit(retagged(was.name, null), listOf(COLOUR, HOURS, PRIORITY, LENGTH, HIDDEN_TAG).associate { it + was.name to "" } + calendar)
         }
         TagAction.Record -> TagEdit(
             settings = tags.filter { COLOUR + it.name !in stored }.associate { COLOUR + it.name to it.colour },
