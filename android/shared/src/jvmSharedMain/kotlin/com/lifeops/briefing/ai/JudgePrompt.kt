@@ -21,8 +21,7 @@ private const val MAX_TITLE = 120
 fun judgePrompt(
     tasks: List<SyncTask>, events: List<CalendarEvent>, now: Instant, zone: ZoneId, fits: Map<String, Fit> = emptyMap(),
     hours: WorkHours? = null,
-    /** The taste note, see tasteNote. */
-    taste: String = "",
+    person: Person = Person(),
 ): String {
     val date = DateTimeFormatter.ofPattern("EEE yyyy-MM-dd HH:mm", Locale.US).withZone(zone)
     fun title(text: String) = text.replace(Regex("\\s+"), " ").trim().take(MAX_TITLE)
@@ -56,6 +55,7 @@ fun judgePrompt(
             val time = if (it.allDay) "all day" else "${Duration.between(it.span.start, it.span.end).toMinutes()} min"
             appendLine("- ${date.format(it.span.start)} | $time | ${title(it.title)}")
         }
-        append(taste)
+        appendLine()
+        append(planningContext(person, tasks, emptyList(), hours, now, zone))
     }
 }

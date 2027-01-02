@@ -285,11 +285,11 @@ fun DesktopApp(
                             propose = if (!config.ai.ready) null else ({ listed ->
                                 val at = Instant.now()
                                 val zone = java.time.ZoneId.systemDefault()
-                                val note = tasteNote(shared.stored)
-                                val answer = config.ai.provider().complete(orderPrompt(listed,
-                                    state.snapshot?.calendar.orEmpty(), at, zone, note), 400)
+                                val answer = config.ai.provider().complete(orderPrompt(listed, shared.tasks,
+                                    state.snapshot?.calendar.orEmpty(), config.workHours.including(shared.hourSets),
+                                    at, zone, desktopPerson(shared.stored, state.snapshot)), 400)
                                 proposeOrder(answer, shared.tasks, listed, state.snapshot?.busyTime().orEmpty(),
-                                    config.workHours.including(shared.hourSets), at, zone, note.isNotEmpty())
+                                    config.workHours.including(shared.hourSets), at, zone, tasteNote(shared.stored).isNotEmpty())
                             }),
                             onOpenLimit = ::openLimit, saved = savedViews(shared.stored)) }
                         Page.CALENDAR -> CalendarPage(shared.tasks, state.snapshot, config.workHours.including(shared.hourSets),

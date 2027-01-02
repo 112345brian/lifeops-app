@@ -66,9 +66,9 @@ data class Summary(val reply: String?, val tasks: List<String> = emptyList())
 /** Asks with [complete] for the call, unless nothing competes. */
 fun askSummary(
     tasks: List<SyncTask>, events: List<CalendarEvent>, fits: Map<String, Fit>, hours: WorkHours, now: Instant,
-    zone: ZoneId, taste: String = "", complete: (String) -> String,
+    zone: ZoneId, person: Person, complete: (String) -> String,
 ): Summary {
     val pressed = competingTasks(tasks, events, fits, now, zone)
     return if (pressed.isEmpty()) Summary(null)
-    else Summary(complete(judgePrompt(tasks, events, now, zone, fits, hours, taste)), pressed)
+    else Summary(complete(judgePrompt(tasks, events, now, zone, fits, hours, person)), pressed)
 }

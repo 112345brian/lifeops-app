@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ai.Person
 import com.lifeops.briefing.scheduling.bufferChange
 import com.lifeops.briefing.attach.TOTAL
 import com.lifeops.briefing.ai.SUGGESTION_FILE_NAME
@@ -396,7 +397,7 @@ class WatcherTest {
         val sent = listOf(Trigger(TriggerKind.NO_ESTIMATE, "k", id, 0), Trigger(TriggerKind.UNRATED_ITEMS, "r", id, 0))
         assertTrue(grantFor(sent, listOf(task), hooks).none)
         val message = judgmentMessage(sent, listOf(task), emptyList(), emptyMap(), WorkHours(Duration.ofHours(3)), now, ZONE,
-            hooks, grant = Grant(estimate = listOf(id)))
+            hooks, grant = Grant(estimate = listOf(id)), person = Person())
         assertFalse(message.contains('@'))
     }
 
@@ -406,7 +407,7 @@ class WatcherTest {
         val scheduled = listOf(NextTask(task.id, "Already here", null), NextTask("fs-9", "Essay in FlowSavvy", "2027-01-04T10:00:00"))
         fun message(about: String) = judgmentMessage(
             listOf(Trigger(TriggerKind.ASKED, "ask:1", about, 0)), listOf(task), emptyList(), emptyMap(),
-            WorkHours(Duration.ofHours(3)), now, ZONE, scheduled = scheduled,
+            WorkHours(Duration.ofHours(3)), now, ZONE, scheduled = scheduled, person = Person(),
         )
         assertTrue(message("").contains("Essay in FlowSavvy"))
         assertFalse(message("").contains("Already here"))

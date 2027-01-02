@@ -11,7 +11,6 @@ import androidx.compose.runtime.collectAsState
 import com.lifeops.briefing.ai.Refresher
 import com.lifeops.briefing.taste.Choice
 import com.lifeops.briefing.taste.remembering
-import com.lifeops.briefing.taste.tasteNote
 import com.lifeops.briefing.ai.askSummary
 import com.lifeops.briefing.ai.pressedTasks
 import com.lifeops.briefing.ui.computed
@@ -299,7 +298,7 @@ fun main() = application {
                             val fits = syncFits(list.tasks, hours, now, zone,
                                 state.snapshot?.busyTime().orEmpty())
                             askSummary(list.tasks, state.snapshot?.calendar.orEmpty(), fits, hours, now, zone,
-                                tasteNote(store.storedHours())) {
+                                desktopPerson(list.stored, state.snapshot)) {
                                 ai.provider().complete(it, 30)
                             }
                         },

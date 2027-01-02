@@ -102,6 +102,7 @@ when a client you configured starts it. It reaches the network only to sync.
 
    - Tasks: `list_tasks`, `add_task` (a title or one typed line), `edit_task`,
      `complete_task`, `deadline_fit`, `list_events`.
+   - Context: `get_context` (About me and what is going on; read before rearranging).
    - Time: `start_task`, `stop_task`, `task_stats` (usual times by kind and part).
    - Steps and item sets: `set_steps`, `set_items`, `finish_item`, `rate_items`
      (Claude's judgement of each item), `set_estimate` (Claude's figure for a

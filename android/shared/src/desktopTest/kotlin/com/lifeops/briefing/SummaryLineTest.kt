@@ -2,6 +2,7 @@ package com.lifeops.briefing
 
 import com.lifeops.briefing.ai.SUMMARY_MAX
 import com.lifeops.briefing.ai.Suggestion
+import com.lifeops.briefing.ai.Person
 import com.lifeops.briefing.ai.askSummary
 import com.lifeops.briefing.ai.competingTasks
 import com.lifeops.briefing.ai.summaryLine
@@ -69,10 +70,10 @@ class SummaryLineTest {
     fun `no call to make means no call to the model`() {
         val hours = WorkHours(Duration.ofHours(3))
         val easy = listOf(task("a", 30, 72), task("b", 30, 72))
-        assertNull(askSummary(easy, emptyList(), fits(easy), hours, now, zone) { error("asked") }.reply)
+        assertNull(askSummary(easy, emptyList(), fits(easy), hours, now, zone, Person()) { error("asked") }.reply)
         val tasks = listOf(task("paper", 1200, 30), task("gym", 60, null))
         var prompt = ""
-        val answer = askSummary(tasks, emptyList(), fits(tasks), hours, now, zone) { prompt = it; "Paper first. Gym can wait." }
+        val answer = askSummary(tasks, emptyList(), fits(tasks), hours, now, zone, Person()) { prompt = it; "Paper first. Gym can wait." }
         assertEquals("Paper first. Gym can wait.", answer.reply)
         assertEquals(listOf("paper"), answer.tasks)
         for (needed in listOf("40 characters", "| SHORT: ", "Working hours per day: Mon 3.0, Tue 3.0", "due ", "min left")) {

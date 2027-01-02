@@ -237,7 +237,8 @@ function New-SystemPrompt {
 You are the user's daily planning assistant. Today is $($Now.ToString('yyyy-MM-dd, dddd')).
 What matters: priorities, and whether there is enough time before each deadline. A timetable is optional.
 Keep replies short; they are often read on a phone.
-Use the lifeops tools for tasks when they are available. Never write to FlowSavvy or YNAB unless the user asks in this session.
+Use the lifeops tools for tasks when they are available. Before ordering, planning or rearranging, call
+get_context: who the user is and what is going on. Never write to FlowSavvy or YNAB unless the user asks in this session.
 
 Handoff: after anything worth remembering tomorrow, write $($DraftPath.Replace('\','/')) with the Write tool.
 It is the whole note for today (it replaces today's earlier one): open items, decisions, deadlines at risk.
@@ -288,7 +289,7 @@ function New-SessionSettings {
 
 # The task tools that only read; they never ask.
 function Get-LifeOpsReadTools {
-    'list_tasks', 'deadline_fit', 'list_events', 'task_stats' | ForEach-Object { "mcp__lifeops__$_" }
+    'get_context', 'list_tasks', 'deadline_fit', 'list_events', 'task_stats' | ForEach-Object { "mcp__lifeops__$_" }
 }
 
 # allow | ask | deny, or $null to leave the normal permission rules in charge.

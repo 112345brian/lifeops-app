@@ -8,8 +8,6 @@ import com.lifeops.briefing.scheduling.syncFits
 import com.lifeops.briefing.ai.provider
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.PhoneCalendar
-import com.lifeops.briefing.data.tasteSettings
-import com.lifeops.briefing.taste.tasteNote
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -33,10 +31,10 @@ object PhoneRefresh {
                 // Without the calendar permission the tasks are still judged.
                 val events = runCatching { PhoneCalendar.events(app, now, now.plus(Duration.ofDays(7)), zone) }
                     .getOrDefault(emptyList())
-                val taste = tasteNote(LifeOpsDatabase.getInstance(app).tasteSettings())
+                val person = phonePerson(app, LifeOpsDatabase.getInstance(app))
                 val hours = planningHours(app)
                 val fits = syncFits(tasks, hours, now, zone, runCatching { upcomingBusy(app) }.getOrDefault(emptyList()))
-                askSummary(tasks, events, fits, hours, now, zone, taste) { ai.provider().complete(it, 30) }
+                askSummary(tasks, events, fits, hours, now, zone, person) { ai.provider().complete(it, 30) }
             },
             keep = { it.save(app.filesDir) },
         )
