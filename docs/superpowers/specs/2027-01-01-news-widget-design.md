@@ -53,6 +53,11 @@ left to show it says there is nothing new.
 existing Combo and Strip widgets do not change. Hidden when there is no
 headline.
 
+**Desktop.** The desktop app keeps its own news settings and reads the feeds
+itself, as it does today. Sources and muted words are set on each device and do
+not sync. The widgets are phone only; muting also applies to the desktop
+briefing.
+
 **Credit.** Kagi's summaries are CC BY-NC 4.0. Headlines name their source, and
 the news settings carry the same credit line the briefing shows.
 
