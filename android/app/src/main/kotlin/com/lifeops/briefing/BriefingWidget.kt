@@ -181,7 +181,10 @@ internal fun BriefingContent(
     phoneWeather: WeatherInfo? = null,
     ruleLabels: Map<String, String> = emptyMap(),
     cadence: SocialCadence = SocialCadence(),
-) = CompositionLocalProvider(LocalRuleLabels provides ruleLabels, LocalSocialCadence provides cadence) {
+) = CompositionLocalProvider(
+    LocalRuleLabels provides ruleLabels, LocalSocialCadence provides cadence,
+    LocalSnapshotFetchedAt provides state.fetchedAtEpochMillis,
+) {
     @Suppress("NAME_SHADOWING")
     val state = quietGym(state, nextTasks.gymRing)
     if (config.comboGrid) {
@@ -219,7 +222,7 @@ internal fun BriefingContent(
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
-            .then(if (solo) GlanceModifier else GlanceModifier.cornerRadius(22.dp).background(Sign.Screen))
+            .then(if (solo) GlanceModifier else GlanceModifier.cornerRadius(WIDGET_OUTER_RADIUS_DP.dp).background(Sign.Screen))
             .padding(outerPadding)
             .clickable(actionRunCallback<OpenPanelAction>()),
     ) {
@@ -312,12 +315,17 @@ internal fun BriefingContent(
                         // filled out to 2x1 as you can"); a plain top margin
                         // otherwise, when it's sharing the widget with a
                         // badge/other sections above it.
-                        WeatherCard(
-                            temperatureF, w.highF, w.lowF, w.condition,
-                            scale,
-                            modifier = if (solo) GlanceModifier.fillMaxSize() else GlanceModifier.fillMaxWidth().padding(top = 4.dp),
-                            appPackage = config.weatherAppPackage,
-                            compact = fit.compact || bucket == WidgetSizeBucket.SMALL)
+                        // The gap is on a wrapper: on the card itself its background would fill it.
+                        Column(if (solo) GlanceModifier.fillMaxSize() else GlanceModifier.fillMaxWidth().padding(top = 4.dp)) {
+                            WeatherCard(
+                                temperatureF, w.highF, w.lowF, w.condition,
+                                scale,
+                                modifier = if (solo) GlanceModifier.fillMaxSize() else GlanceModifier.fillMaxWidth(),
+                                // Alone, the card is the widget's own edge.
+                                cornerRadiusDp = (if (solo) WIDGET_OUTER_RADIUS_DP else WIDGET_INNER_RADIUS_DP).dp,
+                                appPackage = config.weatherAppPackage,
+                                compact = fit.compact || bucket == WidgetSizeBucket.SMALL)
+                        }
                     } else if (solo) {
                         NoDataTile("WEATHER", scale)
                     }

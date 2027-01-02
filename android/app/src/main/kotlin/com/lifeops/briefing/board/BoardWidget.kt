@@ -41,7 +41,11 @@ import androidx.glance.layout.padding
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
 import com.lifeops.briefing.Sign
+import com.lifeops.briefing.WIDGET_INNER_RADIUS_DP
+import com.lifeops.briefing.WIDGET_OUTER_RADIUS_DP
+import com.lifeops.briefing.WIDGET_TOUCH_DP
 
 /** The scheduled widget: the cards of whichever scene its board shows now. */
 class BoardWidget : GlanceAppWidget() {
@@ -72,7 +76,7 @@ class RefreshBoardAction : ActionCallback {
     }
 }
 
-private val TOUCH = 48.dp
+private val TOUCH = WIDGET_TOUCH_DP.dp
 private val HEADER_FROM = 110.dp
 
 @Composable
@@ -80,7 +84,8 @@ internal fun BoardContent(view: BoardView, openEditor: GlanceModifier = GlanceMo
     // The same board as the other widgets: white on black panels, on the screen colour.
     val text = Sign.PanelInk
     val muted = Sign.Muted
-    Column(GlanceModifier.fillMaxSize().cornerRadius(20.dp).background(Sign.Screen).padding(8.dp)) {
+    Column(GlanceModifier.fillMaxSize().cornerRadius(WIDGET_OUTER_RADIUS_DP.dp).background(Sign.Screen)
+        .padding((WIDGET_OUTER_RADIUS_DP - WIDGET_INNER_RADIUS_DP).dp)) {
         // A short widget gives all its room to the answer; the scheduled refresh still runs.
         if (LocalSize.current.height >= HEADER_FROM) {
             Row(GlanceModifier.fillMaxWidth().height(TOUCH).padding(start = 4.dp),
@@ -103,15 +108,20 @@ internal fun BoardContent(view: BoardView, openEditor: GlanceModifier = GlanceMo
             items(view.cards.size + view.errors.size) { index ->
                 val card = view.cards.getOrNull(index)
                 if (card == null) {
-                    Text(view.errors[index - view.cards.size],
-                        style = TextStyle(color = GlanceTheme.colors.error, fontSize = 12.sp))
+                    // On a panel: the risk colour is too pale to read on the day screen.
+                    Column(GlanceModifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                        Text(view.errors[index - view.cards.size],
+                            GlanceModifier.fillMaxWidth().cornerRadius(WIDGET_INNER_RADIUS_DP.dp)
+                                .background(Sign.Board).padding(horizontal = 10.dp, vertical = 6.dp),
+                            TextStyle(color = ColorProvider(Sign.severityAccent("risk")), fontSize = 12.sp))
+                    }
                 } else {
                     // The outer column is the gap: without it one card's lines run into the next.
-                    Column(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp).then(openEditor)) {
-                        Column(GlanceModifier.fillMaxWidth().cornerRadius(10.dp).background(Sign.Board)
+                    Column(GlanceModifier.fillMaxWidth().padding(bottom = 4.dp).then(openEditor)) {
+                        Column(GlanceModifier.fillMaxWidth().cornerRadius(WIDGET_INNER_RADIUS_DP.dp).background(Sign.Board)
                             .padding(horizontal = 10.dp, vertical = 6.dp)) {
                             if (card.title.isNotEmpty()) {
-                                Text(card.title, style = TextStyle(color = Sign.Time, fontSize = 12.sp,
+                                Text(card.title, style = TextStyle(color = Sign.PanelMuted, fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold), maxLines = 1)
                             }
                             card.headline?.let {
