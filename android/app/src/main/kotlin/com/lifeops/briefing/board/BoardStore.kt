@@ -90,6 +90,26 @@ object BoardStore {
         return listOf(exampleBoard().toJson())
     }
 
+    /**
+     * What the Today screen shows. Kept apart from the widget boards: widgets.yaml replaces those,
+     * and the widget picker lists them.
+     */
+    fun today(context: Context): Board {
+        val saved = prefs(context).getString("today", null) ?: return todayBoard()
+        return try {
+            Board.fromJson(saved)
+        } catch (e: IllegalArgumentException) {
+            // Kept aside before it is written over.
+            prefs(context).edit().putString("today_unreadable", saved).apply()
+            todayBoard()
+        }
+    }
+
+    fun saveToday(context: Context, board: Board) =
+        prefs(context).edit().putString("today", board.toJson().toString()).apply()
+
+    fun resetToday(context: Context) = prefs(context).edit().remove("today").apply()
+
     private fun idOf(entry: Any): String? = (entry as? JSONObject)?.optString("id")
 
     private fun write(context: Context, entries: List<Any>) {

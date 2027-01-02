@@ -1,0 +1,1 @@
+Breaking a task down or asking about it now keeps a short assessment on the task (why, key facts, assumptions, open questions). Later requests about it or its parts get that instead of reading unchanged attachments again. It can be read, edited or cleared on the task.

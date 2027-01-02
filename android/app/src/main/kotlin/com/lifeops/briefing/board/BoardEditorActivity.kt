@@ -239,9 +239,9 @@ internal fun BoardEditor(widget: Int?, close: () -> Unit, savedForWidget: () -> 
     }
 }
 
-private fun <T> List<T>.replaced(at: Int, value: T) = mapIndexed { i, old -> if (i == at) value else old }
+internal fun <T> List<T>.replaced(at: Int, value: T) = mapIndexed { i, old -> if (i == at) value else old }
 
-private fun <T> List<T>.moved(at: Int, by: Int): List<T> {
+internal fun <T> List<T>.moved(at: Int, by: Int): List<T> {
     val to = (at + by).coerceIn(indices)
     return toMutableList().apply { add(to, removeAt(at)) }
 }

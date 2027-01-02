@@ -120,6 +120,9 @@ data class SyncTask(
     val completedAtEpochMillis: Long? = null,
     /** [{"at":epoch millis}, {"before":minutes ahead of the due time}]. */
     val remindersJson: String = "[]",
+    /** Why an AI broke it down or sized it so, with what that covers; see
+     * [com.lifeops.briefing.ai.ownAssessment]. */
+    val assessment: String? = null,
 ) {
     val spentDurationMillis: Long
         get() = spentMillis(completedDurationMillis, spentJson)
@@ -171,6 +174,7 @@ data class SyncTask(
         "createdAtEpochMillis" to createdAtEpochMillis,
         "completedAtEpochMillis" to completedAtEpochMillis,
         "remindersJson" to remindersJson,
+        "assessment" to assessment,
     ) + partOrder(partOrderJson).mapKeys { HAS + it.key } + logEntries(spentJson).mapKeys { SPENT + it.key } + partMarks(partsJson).mapKeys { PART + it.key } +
         itemMap(itemsJson).flatMap { (id, props) -> props.map { "$ITEM$id:${it.key}" to it.value.wire() } }
 
@@ -262,7 +266,7 @@ data class TaskOp(
                 "checkAgainEpochMillis", "createdAtEpochMillis", "completedAtEpochMillis" ->
                     if (raw == null) Checked(null) else number(Long.MIN_VALUE..Long.MAX_VALUE)
                 "recurrenceJson", "sourceProvider", "sourceId", "sourceJson", "kind", "shape", "claudeWhy", "sheet", "tags", "listName", "hoursSpec",
-                "notes", "location", "colour", "placedAfter", "waitingOn", "syncCalendar" -> optionalText()
+                "notes", "location", "colour", "placedAfter", "waitingOn", "syncCalendar", "assessment" -> optionalText()
                 "bufferBeforeMinutes", "bufferAfterMinutes" -> number(0..1440L)
                 "claudeMillis" -> number(0..Long.MAX_VALUE / 1000)
                 "prioritySource" -> number(PRIORITY_AUTO.toLong()..PRIORITY_PICKED.toLong())
@@ -373,6 +377,7 @@ fun materialize(ops: Collection<TaskOp>): List<SyncTask> =
             createdAtEpochMillis = fields["createdAtEpochMillis"] as? Long,
             completedAtEpochMillis = fields["completedAtEpochMillis"] as? Long,
             remindersJson = fields["remindersJson"] as? String ?: "[]",
+            assessment = fields["assessment"] as? String,
             itemsJson = itemsJson(
                 fields.entries.filter { it.key.startsWith(ITEM) && it.value != null }
                     .groupBy { it.key.removePrefix(ITEM).substringBeforeLast(':') }

@@ -39,7 +39,7 @@ object BoardSchedule {
             scene.blocks.forEach { block ->
                 walk(block.showIf)
                 // A calendar list drops an event when it ends.
-                if (block.content is Block.Content.Calendar) moment.events.forEach { times += it.end ?: it.start.plusHours(1) }
+                if (block.content is Block.Content.Calendar || block.content is Block.Content.Agenda) moment.events.forEach { times += it.end ?: it.start.plusHours(1) }
             }
         }
         return times.filter { it > now }.min()

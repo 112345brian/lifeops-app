@@ -47,6 +47,7 @@ class TaskPanelTest {
 
     private val calls = mutableListOf<String>()
     private val actions = object : TaskPanelActions {
+        override fun changeOther(id: String, edit: (SyncTask) -> SyncTask) { calls += "change $id" }
         override fun start() { calls += "start" }
         override fun stop() { calls += "stop" }
         override fun partDone() { calls += "part" }
@@ -108,6 +109,16 @@ class TaskPanelTest {
             .first { it.says(label) && it.config.getOrNull(SemanticsActions.OnClick) != null }
             .config[SemanticsActions.OnClick].action!!.invoke()
         idle()
+    }
+
+    @Test
+    fun `the assessment is closed until asked for and can be cleared`() {
+        val screen = show(task.copy(assessment = "{\"text\":\"Two loads\"}"))
+        assertTrue(screen.has("Assessment"))
+        assertTrue(!screen.has("Clear"))
+        screen.press("Assessment")
+        screen.press("Clear")
+        assertEquals(listOf("change local:1"), calls)
     }
 
     @Test

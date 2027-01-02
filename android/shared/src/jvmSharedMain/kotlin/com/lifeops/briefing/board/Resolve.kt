@@ -1,7 +1,9 @@
 package com.lifeops.briefing.board
 
+import com.lifeops.briefing.gymSegments
 import com.lifeops.briefing.rules.JavaScriptRuntime
 import com.lifeops.briefing.rules.ScriptRuntime
+import com.lifeops.briefing.ui.formatMoney
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -20,6 +22,8 @@ data class BoardTask(
     val start: LocalDateTime? = null,
     /** Higher matters more. */
     val priority: Int = 0,
+    /** Lets Today tick and open the task; widgets only read it. */
+    val id: String? = null,
 )
 
 data class BoardHabit(val title: String, val due: Boolean, val doneToday: Boolean, val note: String = "")
@@ -37,6 +41,11 @@ data class Moment(
     val places: List<Place> = emptyList(),
     /** What the server has up, by key. */
     val pushed: Map<String, PushedCard> = emptyMap(),
+    val money: Int? = null,
+    val gymDone: Int? = null,
+    val gymTarget: Int? = null,
+    /** The computer's pick of events ahead; only the day of [BoardEvent.start] is meant. */
+    val notable: List<BoardEvent> = emptyList(),
 ) {
     fun pushed(key: String): List<PushedCard> =
         if (key.isBlank()) pushed.values.toList() else listOfNotNull(pushed[key.trim()])
@@ -69,6 +78,7 @@ data class Card(val kind: String, val title: String, val headline: String? = nul
 data class BoardView(val scenes: List<String>, val cards: List<Card>, val errors: List<String> = emptyList())
 
 private val TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
+private val COMING_DAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.US)
 private val DAY_TIME = DateTimeFormatter.ofPattern("EEE h:mm a", Locale.US)
 
 /**
@@ -96,17 +106,23 @@ class BoardResolver(private val runtime: ScriptRuntime = JavaScriptRuntime()) {
         return scenes to blocks
     }
 
+    /** The cards of one block, whatever its condition; no "Next" card. */
+    suspend fun cards(block: Block, moment: Moment, fetched: Fetched = Fetched()): List<Card> =
+        cards(block, Run(moment), fetched).map(::cut)
+
+    private suspend fun cards(block: Block, run: Run, fetched: Fetched): List<Card> {
+        val content = block.content
+        return if (content is Block.Content.Pushed) {
+            run.moment.pushed(content.key).map {
+                Card("pushed", block.title.ifBlank { it.title }, it.headline, it.lines)
+            }
+        } else listOfNotNull(card(block, run, fetched))
+    }
+
     suspend fun resolve(board: Board, moment: Moment, fetched: Fetched = Fetched()): BoardView {
         val run = Run(moment)
         val (scenes, blocks) = active(board, run)
-        val cards = blocks.flatMap { block ->
-            val content = block.content
-            if (content is Block.Content.Pushed) {
-                moment.pushed(content.key).map {
-                    Card("pushed", block.title.ifBlank { it.title }, it.headline, it.lines)
-                }
-            } else listOfNotNull(card(block, run, fetched))
-        }
+        val cards = blocks.flatMap { cards(it, run, fetched) }
         return BoardView(
             scenes.map { it.name },
             withNext(cards, moment).take(MAX_CARDS).map(::cut),
@@ -136,9 +152,11 @@ class BoardResolver(private val runtime: ScriptRuntime = JavaScriptRuntime()) {
                 val at = next.start ?: next.due
                 if (at == null) next.title else "${whenLabel(at, now.toLocalDate())}  ${next.title}"
             }
-        val lines = listOfNotNull(event, task)
+        // An agenda card may already show either one.
+        val shown = cards.take(2).flatMap { it.lines }
+        val lines = listOfNotNull(event, task).filterNot { it in shown }
         if (lines.isEmpty()) return cards
-        val after = if (cards.firstOrNull()?.kind.let { it == "calendar" || it == "tasks" }) 1 else 0
+        val after = if (cards.firstOrNull()?.kind.let { it == "calendar" || it == "tasks" || it == "agenda" }) 1 else 0
         return cards.take(after) + Card("next", "Next", lines = lines) + cards.drop(after)
     }
 
@@ -289,6 +307,33 @@ class BoardResolver(private val runtime: ScriptRuntime = JavaScriptRuntime()) {
                 values.forEach { (k, v) -> text = text.replace("{$k}", v) }
                 card("text", "", lines = text.lines())
             }
+
+            is Block.Content.Agenda -> {
+                val today = now.toLocalDate()
+                val events = moment.events
+                    .filter { (it.end ?: it.start.plusHours(1)) > now && it.start.toLocalDate() <= today }
+                    .map { it.start as LocalDateTime? to it.title }
+                val tasks = moment.tasks(TaskFilter.TODAY).map { (it.start ?: it.due) to it.title }
+                val lines = (events + tasks).sortedBy { it.first ?: LocalDateTime.MAX }.take(c.count)
+                    .map { (at, title) -> if (at == null) title else "${whenLabel(at, today)}  $title" }
+                list("agenda", "Today", lines, "All caught up")
+            }
+
+            // Nothing to say is no card, not an empty one.
+            Block.Content.Money -> moment.money?.let { card("money", "Left to spend", formatMoney(it)) }
+
+            Block.Content.Gym -> {
+                val done = moment.gymDone
+                val target = moment.gymTarget
+                if (done == null || target == null) null else {
+                    val segments = gymSegments(done, target)?.joinToString("") { if (it) "■" else "□" }
+                    card("gym", "Gym", "$done/$target", listOfNotNull(segments))
+                }
+            }
+
+            is Block.Content.ComingUp -> moment.notable.take(c.count)
+                .map { "${it.start.format(COMING_DAY)}  ${it.title}" }
+                .takeIf { it.isNotEmpty() }?.let { card("comingUp", "Coming up", lines = it) }
 
             // Several cards at once, so resolve draws it.
             is Block.Content.Pushed -> null

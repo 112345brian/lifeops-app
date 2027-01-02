@@ -1,5 +1,8 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ai.ASSESSMENT_MAX
+import com.lifeops.briefing.ai.assessmentOf
+import com.lifeops.briefing.ai.wholeOf
 import com.lifeops.briefing.ai.planningContext
 import com.lifeops.briefing.ai.Person
 import com.lifeops.briefing.ai.dataText
@@ -350,6 +353,17 @@ internal fun cleanText(text: String, max: Int = 120): String = dataText(text, ma
 private const val MAX_TASKS = 30
 private const val MAX_EVENTS = 20
 
+/** The short names the message gives the tasks its questions are about. */
+fun handles(triggers: List<Trigger>, tasks: List<SyncTask>): Map<String, String> {
+    val there = tasks.mapTo(mutableSetOf()) { it.id }
+    return triggers.flatMap { listOf(it.taskId) + it.others }.filter { it in there }.distinct().take(MAX_TASKS)
+        .withIndex().associate { it.value to "T${it.index + 1}" }
+}
+
+/** The tasks a run analyzes one by one, and so is to assess: a late choice weighs several. */
+fun assessed(triggers: List<Trigger>): Set<String> =
+    triggers.filter { it.kind != TriggerKind.LATE_CHOICE && it.taskId.isNotEmpty() }.mapTo(mutableSetOf()) { it.taskId }
+
 /** Task and event text goes only inside the data block, as JSON strings, between markers it cannot guess. */
 fun judgmentMessage(
     triggers: List<Trigger>,
@@ -365,13 +379,16 @@ fun judgmentMessage(
     /** FlowSavvy's next tasks from the phone; those also in [tasks] are not repeated. */
     scheduled: List<NextTask> = emptyList(),
     person: Person,
+    /** Tasks whose worksheet the assessment covers as it is now: not sent. */
+    coveredSheets: Set<String> = emptySet(),
 ): String {
     /** The taste profile: what the user has tended to put first. */
     val taste = profile(choices(person.settings))
     val byId = tasks.associateBy { it.id }
-    val wanted = triggers.flatMap { listOf(it.taskId) + it.others }.filter { it in byId }.distinct().take(MAX_TASKS)
     // Short handles, so that nothing from a synced id appears outside the data block.
-    val handle = wanted.withIndex().associate { it.value to "T${it.index + 1}" }
+    val handle = handles(triggers, tasks)
+    val wanted = handle.keys.toList()
+    val assess = assessed(triggers).filter { it in handle }
     val asked = triggers.any { it.kind == TriggerKind.ASKED }
     val questions = triggers.mapNotNull { trigger ->
         if (trigger.kind == TriggerKind.ASKED && trigger.taskId.isEmpty()) {
@@ -397,6 +414,13 @@ fun judgmentMessage(
                 .putOpt("due", task.deadlineEpochMillis?.let { dueText(it, zone) })
                 .put("priority", task.priority).put("minutes_guessed", task.estimateGuessed)
                 .putOpt("verdict", fits[id]?.pressure())
+                .also { o ->
+                    if (id !in assess) return@also
+                    val whole = wholeOf(task, tasks)
+                    if (whole.id != id) o.put("part_of", cleanText(whole.title))
+                    assessmentOf(task, tasks)?.let { o.put("assessment", cleanText(it.text, ASSESSMENT_MAX)) }
+                    if (id in coveredSheets) o.put("worksheet", "unchanged, covered by the assessment, not sent")
+                }
         }))
         .put("events", JSONArray(calendar.filter { it.busy && it.span.end > now }.sortedBy { it.span.start }.take(MAX_EVENTS).map {
             JSONObject().put("title", cleanText(it.title)).put("start", dueText(it.span.start.toEpochMilli(), zone))
@@ -433,6 +457,13 @@ fun judgmentMessage(
         appendLine("Now: ${dueText(now.toEpochMilli(), zone)}. Working hours today: ${hours.on(now.atZone(zone).toLocalDate()).toMinutes() / 60.0}.")
         appendLine(hoursLine(hours, now, zone))
         appendLine(summaryRules("A task with a verdict is short of time or barely has enough"))
+        if (assess.isNotEmpty()) {
+            appendLine("After the answer, for each of ${assess.mapNotNull(handle::get).joinToString(", ")} add a section that starts on its own line with")
+            appendLine("\"ASSESSMENT ${handle[assess.first()]}:\" (that task's name). It is kept and sent to later runs in place of the task's sources:")
+            appendLine("in at most $ASSESSMENT_MAX characters, why you judge it this way, the facts you used, assumptions and open")
+            appendLine("questions. A task's \"assessment\" in the data is the earlier one: yours replaces it, so carry over what")
+            appendLine("still holds. For a task with part_of it describes that whole.")
+        }
         if (taste.isNotEmpty()) {
             appendLine("user_usually is how they have ordered work before: lean that way, but it is not a rule.")
         }

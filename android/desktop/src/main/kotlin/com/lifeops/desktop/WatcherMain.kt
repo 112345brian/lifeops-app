@@ -1,5 +1,11 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ai.assessmentOf
+import com.lifeops.briefing.ai.wholeOf
+import com.lifeops.briefing.ai.withAssessment
+import com.lifeops.briefing.ai.splitAssessments
+import com.lifeops.briefing.ai.breakdownAssessment
+import com.lifeops.briefing.attach.sha256Hex
 import com.lifeops.briefing.ai.Person
 import com.lifeops.briefing.scheduling.inTaskOrder
 import com.lifeops.briefing.ai.competingTasks
@@ -234,18 +240,58 @@ class Watcher(
             calls = state.calls + 1,
         )
         state.save(stateFile)
+        val rated = ratedSheets(grant, list.tasks)
         val reply = judge.ask(message, grant)
         when (reply) {
             is Reply.NotStarted -> waiting.save(stateFile)
             is Reply.Failed -> record(at, sent, "failed", reply.reason)
             is Reply.Answered -> {
-                val text = reply.text.take(MAX_SUGGESTION)
+                val text = keepAssessments(reply.text, sent, list.tasks, rated).take(MAX_SUGGESTION)
                 record(at, sent, "answered", text)
                 suggest(at, text, sent, list.tasks, calendar, evaluation)
                 return Poll(evaluation, reply, publish() ?: problem)
             }
         }
         return Poll(evaluation, reply, problem)
+    }
+
+    /** The worksheet a run is given, as it was before: task to its file's hash and items. */
+    private fun ratedSheets(grant: Grant, tasks: List<SyncTask>): Map<String, Pair<String, String>> {
+        val id = grant.rate.singleOrNull() ?: return emptyMap()
+        val task = tasks.find { it.id == id } ?: return emptyMap()
+        val file = grant.sheet ?: return emptyMap()
+        return mapOf(id to (sha(file) to task.itemsJson))
+    }
+
+    /**
+     * Keeps each "ASSESSMENT" section of [reply] on its task's whole and returns the
+     * rest. A worksheet counts as covered only where the run also rated its items.
+     */
+    private fun keepAssessments(
+        reply: String, about: List<Trigger>, tasks: List<SyncTask>, sheets: Map<String, Pair<String, String>>,
+    ): String {
+        val (rest, found) = splitAssessments(reply)
+        if (found.isEmpty()) return rest
+        val handle = handles(about, tasks)
+        val now = store.list().tasks
+        assessed(about).forEach { id ->
+            val said = found[handle[id]] ?: return@forEach
+            val task = now.find { it.id == id } ?: return@forEach
+            val read = sheets[id]?.takeIf { it.second != task.itemsJson }?.let { SHEET to it.first }
+            // A worksheet sent but not rated is no longer covered, whatever was held for it.
+            keep(task, now, said) { held -> if (id !in sheets) held else if (read == null) held - SHEET else held + read }
+        }
+        return rest
+    }
+
+    /** Stores [text] on the whole [task] belongs to, adding to what the one in use covers. */
+    private fun keep(
+        task: SyncTask, tasks: List<SyncTask>, text: String, seen: (Map<String, String>) -> Map<String, String>,
+    ) {
+        val covered = seen(assessmentOf(task, tasks)?.seen.orEmpty())
+        // The task may have gone while Claude was busy.
+        runCatching { store.update(wholeOf(task, tasks).id) { it.withAssessment(text, covered) } }
+            .onFailure { log(stateDir, "Assessment not kept: ${it.message}") }
     }
 
     /** Keeps the line in [reply], or a blank one that shows nothing; returns the line. */
@@ -321,7 +367,11 @@ class Watcher(
 
         val others = if (task != null) emptyList()
         else inTaskOrder(open, hours.sets.prefer).take(MAX_ASKED_TASKS).map { it.id }
-        val sheet = task?.takeIf { t -> t.shape != null && items(t).any { !isDone(it, t) } }?.let(hooks::worksheet)
+        val worksheet = task?.takeIf { t -> t.shape != null && items(t).any { !isDone(it, t) } }?.let(hooks::worksheet)
+        // Read again only when it changed, or has items nothing has judged yet.
+        val covered = worksheet != null && hooks.unratedItems(task) == 0 &&
+            assessmentOf(task, tasks)?.covers(SHEET, sha(worksheet)) == true
+        val sheet = worksheet?.takeUnless { covered }
         val grant = when {
             sheet != null -> Grant(rate = listOf(task.id), sheet = sheet)
             else -> Grant(estimate = (task?.let(::listOf) ?: open.filter { it.id in others })
@@ -329,10 +379,11 @@ class Watcher(
         }
         val trigger = Trigger(TriggerKind.ASKED, "ask:${ask.id}", task?.id.orEmpty(), ask.at, others)
         val message = judgmentMessage(listOf(trigger), tasks, calendar, evaluation.fits, hours, at, zone, hooks, grant = grant,
-            scheduled = scheduled, person = person)
+            scheduled = scheduled, person = person, coveredSheets = if (covered) setOf(task!!.id) else emptySet())
 
         state.copy(manualCalls = state.manualCalls + 1).save(stateFile)
         set(AskState.WORKING, "")
+        val rated = ratedSheets(grant, tasks)
         val reply = judge.ask(message, grant)
         return reply to when (reply) {
             is Reply.NotStarted -> {
@@ -346,7 +397,7 @@ class Watcher(
                 set(AskState.FAILED, reply.reason.ifBlank { NO_ANSWER })
             }
             is Reply.Answered -> {
-                val text = reply.text.take(MAX_SUGGESTION)
+                val text = keepAssessments(reply.text, listOf(trigger), tasks, rated).take(MAX_SUGGESTION)
                 record(at, listOf(trigger), "answered", text)
                 val line = suggest(at, text, listOf(trigger), tasks, calendar, evaluation)
                 set(AskState.ANSWERED, line ?: NOTHING_COMPETES)
@@ -389,9 +440,13 @@ class Watcher(
         }
         val attached = attachments.list(task.id)
         val files = attachments.localFiles(task.id)
-        val message = breakdownMessage(task, attached, files.map { it.first }, tasks, at, zone, total = ask.estimate,
-            person = person, hours = hours)
-        val grant = Grant(breakdown = task.id, files = files.map { it.second })
+        // A file is sent unless the assessment covers these very bytes.
+        val earlier = assessmentOf(task, tasks)
+        val hashes = files.associate { (file, path) -> file.id to sha(path) }
+        val (covered, sent) = files.partition { (file, _) -> earlier?.covers(file.id, hashes.getValue(file.id)) == true }
+        val message = breakdownMessage(task, attached, sent.map { it.first }, tasks, at, zone, total = ask.estimate,
+            person = person, hours = hours, covered = covered.map { it.first })
+        val grant = Grant(breakdown = task.id, files = sent.map { it.second })
         val trigger = Trigger(TriggerKind.ASKED, "breakdown:${ask.id}", task.id, ask.at)
 
         state.copy(manualCalls = state.manualCalls + 1).save(stateFile)
@@ -415,6 +470,15 @@ class Watcher(
                     set(AskState.FAILED, if (ask.estimate) "No usable total. Ask again." else "No usable steps. Ask again.")
                 } else {
                     attachments.save(proposal)
+                    val (said, read) = breakdownAssessment(reply.text)
+                    if (said.isNotEmpty()) {
+                        val now = store.list().tasks
+                        keep(now.find { it.id == task.id } ?: task, now, said) { held ->
+                            // One sent but not read is no longer covered, whatever was held for it.
+                            held - sent.map { it.first.id }.toSet() + sent.filterIndexed { i, _ -> i + 1 in read }
+                                .associate { it.first.id to hashes.getValue(it.first.id) }
+                        }
+                    }
                     val text = when {
                         proposal.shape == TOTAL -> "Total proposed"
                         proposal.steps.isEmpty() -> "Claude has questions"
@@ -433,6 +497,11 @@ class Watcher(
         File(stateDir, "suggestions.jsonl").appendText("$line\n")
     }
 }
+
+/** The worksheet among the sources an assessment covers; attachments go by their ids. */
+private const val SHEET = "sheet"
+
+private fun sha(file: File): String = sha256Hex(file.readBytes())
 
 private fun log(dir: File, text: String) {
     val file = File(dir, "watcher.log")

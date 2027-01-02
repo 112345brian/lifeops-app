@@ -62,6 +62,20 @@ boards:
 
 Hours that cross midnight keep the day they began on: Friday with 22:00 to 02:00 is Friday night.
 
+## Block types
+
+`weather`, `commute`, `calendar`, `tasks`, `habits`, `news`, `text`, `pushed` and `script`,
+plus `agenda` (today's events and tasks in one list, `count`), `money` (left to spend), `gym`
+(sessions against the target) and `comingUp` (the computer's pick of events ahead, `count`).
+`money`, `gym` and `comingUp` draw nothing when there is no figure or event.
+
+## Today
+
+The Today screen is a board too. **Edit Today**, at the foot of the screen, switches its parts on
+and off, orders them, adds and removes blocks, and sets when each shows. The yellow sign stays on
+top. Only the phone keeps this board: `widgets.yaml` does not change it, and the desktop shows the
+default.
+
 ## The "Next" card
 
 Every board shows an upcoming event and an upcoming task. When a scene's first two cards do not

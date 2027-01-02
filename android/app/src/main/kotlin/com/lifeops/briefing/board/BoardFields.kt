@@ -233,6 +233,10 @@ internal enum class BlockKind(val label: String, val start: () -> Block.Content)
     TEXT("Text", { Block.Content.Text("Good {day}. It is {temp} {condition}.") }),
     PUSHED("From my server", { Block.Content.Pushed() }),
     SCRIPT("Script", { Block.Content.Script("function show(input) {\n  return input.tasks.length + \" tasks open\";\n}") }),
+    AGENDA("Tasks and events", { Block.Content.Agenda() }),
+    MONEY("Money", { Block.Content.Money }),
+    GYM("Gym", { Block.Content.Gym }),
+    COMING_UP("Coming up", { Block.Content.ComingUp() }),
 }
 
 internal fun Block.kind(): BlockKind = when (content) {
@@ -245,10 +249,14 @@ internal fun Block.kind(): BlockKind = when (content) {
     is Block.Content.Text -> BlockKind.TEXT
     is Block.Content.Pushed -> BlockKind.PUSHED
     is Block.Content.Script -> BlockKind.SCRIPT
+    is Block.Content.Agenda -> BlockKind.AGENDA
+    Block.Content.Money -> BlockKind.MONEY
+    Block.Content.Gym -> BlockKind.GYM
+    is Block.Content.ComingUp -> BlockKind.COMING_UP
 }
 
 @Composable
-internal fun BlockFields(block: Block, places: List<String>, onChange: (Block) -> Unit) {
+internal fun BlockFields(block: Block, places: List<String>, onChange: (Block) -> Unit, onToday: Boolean = false) {
     fun set(content: Block.Content) = onChange(block.copy(content = content))
     val ends = listOf(HERE) + places
     when (val c = block.content) {
@@ -287,5 +295,9 @@ internal fun BlockFields(block: Block, places: List<String>, onChange: (Block) -
         is Block.Content.Pushed -> StringField("Card key (blank: every card)", c.key, { set(c.copy(key = it)) })
         is Block.Content.Script -> StringField("JavaScript: function show(input)", c.code,
             { set(c.copy(code = it)) }, lines = 5)
+        // Today lists the whole day, so a count would do nothing there.
+        is Block.Content.Agenda -> if (!onToday) IntField("How many", c.count, { set(c.copy(count = it.coerceIn(1, 20))) })
+        Block.Content.Money, Block.Content.Gym -> Unit
+        is Block.Content.ComingUp -> IntField("How many", c.count, { set(c.copy(count = it.coerceIn(1, 20))) })
     }
 }

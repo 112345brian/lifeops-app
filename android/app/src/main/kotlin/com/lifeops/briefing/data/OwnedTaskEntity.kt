@@ -70,6 +70,7 @@ data class OwnedTaskEntity(
     val createdAtEpochMillis: Long? = null,
     val completedAtEpochMillis: Long? = null,
     @ColumnInfo(defaultValue = "'[]'") val remindersJson: String = "[]",
+    val assessment: String? = null,
 ) {
     init {
         require(id.isNotBlank()) { "Task ID must not be blank" }

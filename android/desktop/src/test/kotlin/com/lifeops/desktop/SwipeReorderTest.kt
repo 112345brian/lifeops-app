@@ -27,7 +27,7 @@ class SwipeReorderTest {
                 TodaySummary(
                     briefing = BriefingState.empty(),
                     nextTasks = NextTasksState(tasks = emptyList()),
-                    routines = order.map { id -> RoutineLane(id, id, "Due", RowActions(onDone = { done += id })) },
+                    routines = order.map { id -> RoutineLane(id, id, "Due", RowActions(onDone = { done += id }), due = true) },
                 )
             }
         }
