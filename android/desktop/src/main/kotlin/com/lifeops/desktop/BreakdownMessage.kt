@@ -2,6 +2,9 @@ package com.lifeops.desktop
 
 import com.lifeops.briefing.ai.Person
 import com.lifeops.briefing.ai.planningContext
+import com.lifeops.briefing.ai.ASSESSMENT_MAX
+import com.lifeops.briefing.ai.assessmentOf
+import com.lifeops.briefing.ai.wholeOf
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.Learning
 import com.lifeops.briefing.attach.Attachment
@@ -72,10 +75,17 @@ fun breakdownMessage(
     total: Boolean = false,
     person: Person,
     hours: WorkHours,
+    /** Files the assessment covers as they are now: named, not sent. */
+    covered: List<Attachment> = emptyList(),
 ): String {
+    val whole = wholeOf(task, tasks)
+    val earlier = assessmentOf(task, tasks)
     val listed = JSONArray()
     files.forEachIndexed { index, file ->
         listed.put(JSONObject().put("type", "file").put("n", index + 1).put("name", cleanText(file.name)))
+    }
+    covered.forEach {
+        listed.put(JSONObject().put("type", "file").put("name", cleanText(it.name)).put("covered", "not sent"))
     }
     attachments.forEach {
         when (it.kind) {
@@ -97,6 +107,10 @@ fun breakdownMessage(
             .put("minutes_estimate", task.estimatedDurationMillis / 60_000).put("estimate_guessed", task.estimateGuessed)
             .put("steps_now", steps))
         .put("attachments", listed)
+        .also { o ->
+            if (whole.id != task.id) o.put("part_of", cleanText(whole.title))
+            if (earlier != null) o.put("assessment", cleanText(earlier.text, ASSESSMENT_MAX))
+        }
         .put("history", history(task, tasks))
         .put("about_them_and_now", planningContext(person, tasks, emptyList(), hours, now, zone, nonce = nonce))
     return buildString {
@@ -104,17 +118,27 @@ fun breakdownMessage(
             else "The user asked LifeOps to break one task into steps. Nobody is reading live.")
         appendLine("Read the attachment files listed below, if any, then answer with one JSON object and nothing else:")
         if (total) {
-            appendLine("""{"minutes":600,"why":"..."}""")
+            appendLine("""{"minutes":600,"why":"...","assessment":"...","read":[1]}""")
             appendLine("\"minutes\" is what the whole task will really take this person, time already spent included,")
             appendLine("judged from the attachments and the history below. \"why\" is one short line, in your own words.")
         } else {
-            appendLine("""{"shape":"steps","steps":[{"name":"...","minutes":30,"why":"..."}],"questions":["..."]}""")
+            appendLine("""{"shape":"steps","steps":[{"name":"...","minutes":30,"why":"..."}],"questions":["..."],""" +
+                """"assessment":"...","read":[1]}""")
             appendLine("Use \"units\" as the shape when the work is a set of similar problems or items, one step each.")
             appendLine("A name is at most 40 characters. \"minutes\" is what it will really take this person, judged from the")
             appendLine("attachments and the history below. \"why\" is one short line for that number, in your own words.")
             appendLine("Keep steps that are already done, under the same names. If the brief is unclear, add up to 5 short")
             appendLine("questions, and still propose what you can. The user reviews it before anything changes.")
             appendLine("The minutes cover the whole task, time already spent included.")
+        }
+        appendLine("\"assessment\" is kept with the ${if (whole.id == task.id) "task" else "whole task this is part of"} and sent to later runs in place of its sources, so in at")
+        appendLine("most $ASSESSMENT_MAX characters give why you split or sized it this way, the facts you took from the attachments")
+        appendLine("and notes, your assumptions and open questions. \"read\" lists the numbers of the files you read.")
+        if (earlier != null) {
+            appendLine("The data has an earlier assessment. Yours replaces it, so carry over what still holds.")
+        }
+        if (covered.isNotEmpty()) {
+            appendLine("Files marked covered are unchanged since that assessment was made and are not sent: rely on it.")
         }
         appendLine("Links are only listed: you cannot open them. Ask if you need what is behind one.")
         appendLine("Now: ${dueText(now.toEpochMilli(), zone)}.")

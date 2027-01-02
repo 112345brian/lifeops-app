@@ -41,6 +41,8 @@ internal interface TaskPanelActions {
     /** The next Pomodoro block, after a break. */
     fun nextBlock()
     fun change(edit: (SyncTask) -> SyncTask)
+    /** [change] on another task, such as the whole this is a part of. */
+    fun changeOther(id: String, edit: (SyncTask) -> SyncTask)
     /** [change], then mark it done. */
     fun finish(edit: (SyncTask) -> SyncTask)
     fun finishItem(item: String)
@@ -133,6 +135,7 @@ internal fun TaskPanel(
         parts?.let { PartsSection(shared, synced, it) }
         TaskBreakdown(shared, learning.plan(shared), change = actions::change, finish = actions::finishItem,
             unbreak = actions::undoBreakdown, ask = askSteps)
+        AssessmentNote(shared, synced, actions::changeOther)
         // Files and notes can be added before the task can be started.
         if (!done) extras()
     }

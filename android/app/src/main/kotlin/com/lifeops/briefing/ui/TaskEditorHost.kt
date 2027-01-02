@@ -130,6 +130,7 @@ private fun HostedTask(
         override fun partDone() { portion = current }
         override fun nextBlock() = command { Pomodoro.next(context, repository) }
         override fun change(edit: (SyncTask) -> SyncTask) = command { repository.change(current.id, edit) }
+        override fun changeOther(id: String, edit: (SyncTask) -> SyncTask) = command { repository.change(id, edit) }
         override fun finish(edit: (SyncTask) -> SyncTask) {
             partsAsk.before(listOf(current.id), tasks.map { it.toSync() }, "Finish") {
                 command {

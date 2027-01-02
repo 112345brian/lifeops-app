@@ -143,7 +143,9 @@ class NewAttributesTest : PlatformTest() {
         assertTrue(TaskSyncState.load(file).reread)
         loaded.received("r", Fetched(emptyList(), emptySet(), "10")).save(file)
         assertFalse(TaskSyncState.load(file).reread)
-        assertFalse(TaskSyncState.load(stateFile(9)).reread)
+        assertFalse(TaskSyncState.load(stateFile(10)).reread)
+        // 9 dropped a task's assessment.
+        assertTrue(TaskSyncState.load(stateFile(9)).reread)
         // 7 dropped a task's calendar.
         assertTrue(TaskSyncState.load(stateFile(8)).reread)
         // 6 was both the News build, without parts, and the parts build, without news.

@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.AssessmentNote
 import com.lifeops.briefing.ui.PartsAsk
 import com.lifeops.briefing.ui.PartsAskDialog
 import com.lifeops.briefing.tasks.repeatsWaitFor
@@ -556,6 +557,7 @@ internal fun TaskPanel(
             finish = { commands?.finishItem(task.id, it) },
             unbreak = { commands?.undoBreakdown(task.id) },
             ask = breakdowns?.takeIf { !done }?.let { host -> { host.actions(task.id).breakDown() } })
+        AssessmentNote(task, tasks) { id, edit -> commands?.change(id, edit) }
         // Files and notes can be added before the task can be started.
         if (!done) {
             breakdowns?.let { DesktopBreakdown(task, it) }
