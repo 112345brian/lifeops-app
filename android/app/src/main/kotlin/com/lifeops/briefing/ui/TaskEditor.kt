@@ -822,7 +822,7 @@ internal fun savedRule(rule: Recurrence?, deadline: LocalDateTime?, task: OwnedT
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FieldRow(label: String, value: @Composable RowScope.() -> Unit) {
+internal fun FieldRow(label: String, value: @Composable RowScope.() -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         // The label is measured first, so wide values wrap beside it instead of squeezing it.
         Text(label, Modifier.padding(end = 12.dp))

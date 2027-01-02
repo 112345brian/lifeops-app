@@ -136,18 +136,30 @@ class TaskEditorStateTest {
     private fun FormHost.has(label: String) =
         nodes(this).any { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true }
 
+    /** Focus and opening come from Compose's shared dispatcher, which one [idle] does not always drain. */
+    private fun await(done: () -> Boolean) {
+        var tries = 0
+        while (!done() && tries++ < 10) idle()
+    }
+
     @Test
     fun `a new task is ready to type, with the rest folded away`() {
         FormHost.content = { TaskEditor(null, busy = false, onBadInput = {}, onClose = {}) {} }
         val host = Robolectric.buildActivity(FormHost::class.java).setup().get()
         idle()
-        assertEquals(true, host.field().config.getOrNull(SemanticsProperties.Focused))
+        await { host.field().config.getOrNull(SemanticsProperties.Focused) == true }
+        assertEquals("the name has focus", true, host.field().config.getOrNull(SemanticsProperties.Focused))
         for (shown in listOf("Task name", "I need", "during", "Due by", "Priority", "Add")) {
             assertTrue(shown, host.has(shown))
         }
         val folded = listOf("Repeat", "Splittable", "Buffer before", "Location", "Waits for", "Notes", "Colour", "Kind")
         for (label in folded) assertTrue(label, !host.has(label))
-        for (part in listOf("Notes", "Repeat", "Waits for", "Location", "More options")) host.open(part)
+        // Each is waited for: a press before the last one is drawn would close it again.
+        for ((part, inside) in listOf("Notes" to "Notes", "Repeat" to "Repeat", "Waits for" to "Waits for",
+            "Location" to "Location", "More options" to "Splittable")) {
+            host.open(part)
+            await { host.has(inside) }
+        }
         for (label in folded - listOf("Colour", "Kind")) assertTrue(label, host.has(label))
         assertTrue(!host.has("Colour") && !host.has("Kind"))
     }
