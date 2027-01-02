@@ -1,5 +1,9 @@
 package com.lifeops.desktop
 
+import androidx.compose.runtime.collectAsState
+import com.lifeops.briefing.sync.writeAtomically
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -9,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,7 +27,9 @@ import com.lifeops.briefing.ai.provider
 import com.lifeops.briefing.daily.DailyBriefing
 import com.lifeops.briefing.daily.DailyBriefingView
 import com.lifeops.briefing.daily.HttpDownload
+import com.lifeops.briefing.daily.NewsFile
 import com.lifeops.briefing.daily.NewsSettings
+import com.lifeops.briefing.daily.edited
 import com.lifeops.briefing.daily.NewsSettingsView
 import com.lifeops.briefing.daily.agenda
 import com.lifeops.briefing.daily.historyFromJson
@@ -44,17 +51,40 @@ import kotlinx.coroutines.withContext
 internal class DesktopBriefingStore(
     private val dir: File = File(System.getenv("APPDATA") ?: System.getProperty("user.home"), "LifeOps"),
     private val cipher: SecretCipher = DpapiCipher,
-) {
-    private fun read(name: String) = File(dir, name).takeIf { it.isFile }?.readText()
+) : NewsFile {
+    companion object {
+        /** Moves whenever any store here writes the news settings, so that an open page rereads. */
+        val changes = MutableStateFlow(0)
+    }
+
+    // Not while a store here replaces the file: Windows fails a read made during the rename.
+    private fun read(name: String) = synchronized(DesktopBriefingStore::class.java) {
+        File(dir, name).takeIf { it.isFile }?.readText()
+    }
 
     private fun write(name: String, text: String) {
         dir.mkdirs()
-        File(dir, name).writeText(text)
+        // Sync writes from its own thread while the page reads.
+        writeAtomically(File(dir, name), text)
     }
 
     var settings: NewsSettings
         get() = NewsSettings.fromJson(read("briefing-settings.json"))
-        set(value) = write("briefing-settings.json", value.toJson())
+        private set(value) = write("briefing-settings.json", value.toJson())
+
+    // The page and the sync each have their own store on the same files.
+    override fun update(change: (NewsSettings) -> NewsSettings) = synchronized(DesktopBriefingStore::class.java) {
+        val old = settings
+        val next = change(old)
+        if (next != old) {
+            settings = next
+            changes.update { it + 1 }
+        }
+    }
+
+    /** Keeps what the screen changed from [before] to [after]. */
+    fun edit(before: NewsSettings, after: NewsSettings) =
+        update { it.edited(before, after, System.currentTimeMillis()) }
 
     var aiOn: Boolean
         get() = read("briefing-ai") == "on"
@@ -84,6 +114,10 @@ internal fun DailyBriefingPage(config: DesktopConfig, shared: TaskList, snapshot
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+
+    // A sync may bring settings and nothing else.
+    val changed by DesktopBriefingStore.changes.collectAsState()
+    LaunchedEffect(changed) { settings = store.settings }
 
     fun refresh() {
         busy = true
@@ -128,7 +162,7 @@ internal fun DailyBriefingPage(config: DesktopConfig, shared: TaskList, snapshot
             }
             NewsSettingsView(
                 settings,
-                onChange = { settings = it; store.settings = it },
+                onChange = { store.edit(settings, it); settings = store.settings },
                 guardianKey = remember { store.guardianKey },
                 onGuardianKey = { store.guardianKey = it },
                 delivery = false,

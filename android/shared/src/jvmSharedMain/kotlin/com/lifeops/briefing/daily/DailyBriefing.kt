@@ -110,8 +110,8 @@ fun makeBriefing(
     val nothingLoaded = on.isNotEmpty() && fetched.failed.size == on.size
     // While offline this is retried often, so the model waits for fresh news.
     val model = ai.takeUnless { nothingLoaded }
-    val daily = digest(fetched.items, now, DAILY_AGE, model)
-    val weekly = if (today.dayOfWeek == settings.weeklyDay) digest(week, now, WEEKLY_AGE, model) else null
+    val daily = digest(unmuted(fetched.items, settings.muted), now, DAILY_AGE, model)
+    val weekly = if (today.dayOfWeek == settings.weeklyDay) digest(unmuted(week, settings.muted), now, WEEKLY_AGE, model) else null
     return Made(
         DailyBriefing(
             today.toString(), agenda, daily.digest,

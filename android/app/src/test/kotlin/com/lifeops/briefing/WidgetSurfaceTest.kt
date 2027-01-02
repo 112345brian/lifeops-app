@@ -22,6 +22,13 @@ class WidgetSurfaceTest {
     }
 
     @Test
+    fun newsPreview_isOneSharedPanel() {
+        val xml = File("src/main/res/layout/widget_preview_news.xml").readText()
+        assertTrue(xml.contains("widget_preview_solo_bg"))
+        assertTrue(!xml.contains("#CFDAF2"))
+    }
+
+    @Test
     fun compactWeather_hasNoTextUnderTheMinimum() {
         for (size in listOf(COMPACT_WEATHER_UNIT_SP, COMPACT_WEATHER_HILO_SP, COMPACT_WEATHER_CONDITION_SP)) {
             assertTrue(size >= WIDGET_MIN_TEXT_SP)

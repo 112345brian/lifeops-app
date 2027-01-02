@@ -163,6 +163,7 @@ fun NewsSettingsView(
                 }
             }
         }
+        Toggle("Sync news settings", settings.syncOn) { onChange(settings.copy(syncOn = it)) }
         TextButton(onClick = { onChange(settings.copy(weeklyDay = settings.weeklyDay.plus(1))) }) {
             Text("Weekly roundup: ${settings.weeklyDay.getDisplayName(TextStyle.FULL, Locale.US)}")
         }
@@ -175,6 +176,19 @@ fun NewsSettingsView(
                 if (source.added) TextButton(onClick = { onChange(settings.removed(source.id)) }) { Text("Remove") }
             }
         }
+        val shared = settings.widgetSources
+        Toggle("Widgets use the briefing's sources", shared == null) { same ->
+            onChange(settings.copy(widgetSources = if (same) null else settings.widgetFeeds().map { it.id }.toSet()))
+        }
+        TextButton(onClick = { onChange(settings.copy(widgetSources = setOf("kagi"))) }) {
+            Text("Widgets: Kagi News only")
+        }
+        if (shared != null) settings.sources().forEach { source ->
+            Toggle("In widgets: ${source.name}", source.id in shared) { on ->
+                onChange(settings.copy(widgetSources = if (on) shared + source.id else shared - source.id))
+            }
+        }
+        Note("Kagi News: AI-written summaries, CC BY-NC 4.0")
         var key by remember(guardianKey) { mutableStateOf(guardianKey) }
         OutlinedTextField(
             key, { key = it; onGuardianKey(it.trim()) }, Modifier.fillMaxWidth(),
@@ -197,6 +211,19 @@ fun NewsSettingsView(
             }
         }) { Text("Add") }
         if (refused) Note("Not a new web address")
+        var word by remember { mutableStateOf("") }
+        Heading("Muted words")
+        settings.muted.sorted().forEach { muted ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(muted, Modifier.weight(1f))
+                TextButton(onClick = { onChange(settings.unmute(muted)) }) { Text("Remove") }
+            }
+        }
+        OutlinedTextField(word, { word = it }, Modifier.fillMaxWidth(), label = { Text("Word or phrase") }, singleLine = true)
+        Button(enabled = word.isNotBlank(), onClick = {
+            onChange(settings.mute(word))
+            word = ""
+        }) { Text("Mute") }
     }
 }
 

@@ -284,8 +284,12 @@ class TaskSyncTest : PlatformTest() {
         try {
             file.writeText("""{"device":"a","fmt":4,"remote":"r","cursor":"9"}""")
             assertEquals(null, TaskSyncState.load(file).since("r"))
-            file.writeText("""{"device":"a","fmt":5,"remote":"r","cursor":"9"}""")
-            assertEquals("9", TaskSyncState.load(file).since("r"))
+            // From 5 on the cursor stays and only the operations are read again.
+            for (format in 5..6) {
+                file.writeText("""{"device":"a","fmt":$format,"remote":"r","cursor":"9"}""")
+                assertEquals("9", TaskSyncState.load(file).since("r"))
+                assertTrue(TaskSyncState.load(file).reread)
+            }
         } finally {
             file.delete()
         }

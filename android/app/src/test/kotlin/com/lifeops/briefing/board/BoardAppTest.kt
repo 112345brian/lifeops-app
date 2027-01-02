@@ -1,5 +1,8 @@
 package com.lifeops.briefing.board
 
+import org.json.JSONObject
+import com.lifeops.briefing.daily.NewsSettings
+import com.lifeops.briefing.DailyBriefingStore
 import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
@@ -61,6 +64,13 @@ class BoardAppTest {
             .putString("boards", """[{"id":"x","scenes":[{"blocks":[{"type":"nope"}]}]},${mine.toJson()}]""").apply()
         assertEquals(listOf(mine), BoardStore.boards(context))
         assertEquals(mine, BoardStore.board(context, "gone"))
+    }
+
+    @Test
+    fun mutedWordsHideBoardHeadlines() {
+        DailyBriefingStore.edit(context, NewsSettings(), NewsSettings().mute("crypto"))
+        BoardStore.saveCache(context, JSONObject("""{"news":{"f":{"titles":["Crypto falls","Bridge reopens"],"at":1}}}"""))
+        assertEquals(listOf("Bridge reopens"), BoardData.fetched(context).news.getValue("f"))
     }
 
     @Test

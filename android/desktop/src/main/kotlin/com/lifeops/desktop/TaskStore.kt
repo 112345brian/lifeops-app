@@ -2,6 +2,8 @@ package com.lifeops.desktop
 
 import com.lifeops.briefing.availability.partLinks
 import com.lifeops.briefing.tasks.stamped
+import com.lifeops.briefing.daily.NewsFile
+import com.lifeops.briefing.daily.syncNews
 import com.lifeops.briefing.tasks.splitSteps
 import com.lifeops.briefing.tasks.withPart
 import com.lifeops.briefing.tags.PRIORITY_AUTO
@@ -103,6 +105,8 @@ class TaskStore(
     private val stateDir: File = defaultStateDir(),
     private val now: () -> Long = System::currentTimeMillis,
     private val zone: ZoneId = ZoneId.systemDefault(),
+    /** Only the window has these to share; the others leave them in the log for it. */
+    private val news: NewsFile? = null,
 ) {
     private val stateFile = File(stateDir, "tasks-state.jsonl")
 
@@ -152,7 +156,12 @@ class TaskStore(
                 appendAsks(stateDir, fetched.asks)
                 AttachmentStore(stateDir, now).receive(fetched.notes)
                 fetched.pushToken?.let { writeAtomically(File(stateDir, PUSH_TOKEN_FILE), it) }
-                val state = TaskSyncState.load(stateFile).received(remote.id, fetched)
+                var state = TaskSyncState.load(stateFile).received(remote.id, fetched)
+                news?.update { settings ->
+                    val synced = syncNews(settings, state.log, state.device)
+                    state = state.merge(synced.ops)
+                    synced.settings
+                }
                 state.save(stateFile)
                 state.unsent(remote.id)
             }

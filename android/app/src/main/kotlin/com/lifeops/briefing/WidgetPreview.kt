@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.daily.NewsItem
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -164,6 +165,7 @@ internal fun WidgetPreview(
                 continue
             }
             when (group.first()) {
+                WidgetSection.NEWS -> Unit // a Combo cell only
                 WidgetSection.SEVERITY_DOTS -> problemDomains(previewState.reasons)?.let {
                     PreviewText(it, DOMAIN_FONT_SP, scale, maxLines = 2)
                 }
@@ -278,6 +280,8 @@ internal enum class ComboShape(
     STRIP_TALL(DpSize(250.dp, 150.dp), 250f / 110f),
 }
 
+private val SAMPLE_HEADLINE = NewsItem("sample", "Kagi News", "Harbour bridge reopens after repairs", "", null)
+
 /** The combo and strip presets, drawn from the widget's own [comboBoard]. */
 @Composable
 internal fun ComboGridPreview(
@@ -294,7 +298,7 @@ internal fun ComboGridPreview(
     val scale = config.scale
     val weather = widgetWeather(null, previewTasks, previewState)
     val cells = comboCells(previewState, previewTasks, config, comboLayoutFor(shape.placed), ruleLabels, cadence,
-        weather.temperatureF)
+        weather.temperatureF, SAMPLE_HEADLINE)
     val board = comboBoard(cells, shape.placed, config.stripLayout, previewState.nudges.isNotEmpty())
     val content = PreviewCombo(weather, ruleLabels, scale)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -412,6 +416,14 @@ private fun PreviewCell(cell: ComboCell, content: PreviewCombo, modifier: Modifi
                 val target = cell.gymTarget ?: 0
                 PreviewRing("$done/$target", gymFallbackStatPresentation(done ?: 0, target).accent, scale)
             }
+        }
+        return
+    }
+    // As [ComboHeadlineTile] draws it.
+    cell.headline?.let { story ->
+        Column(panel.padding(horizontal = 8.dp, vertical = 4.dp), Arrangement.Center) {
+            PreviewText(story.title, HEADLINE_SP, scale, maxLines = 2)
+            PreviewText(story.outlet, WIDGET_MIN_TEXT_SP, scale, PREVIEW_PANEL_MUTED, bold = false)
         }
         return
     }

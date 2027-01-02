@@ -1,5 +1,9 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.data.WidgetDisplayConfig
+import com.lifeops.briefing.data.NextTasksState
+import com.lifeops.briefing.data.BriefingState
+import com.lifeops.briefing.daily.NewsItem
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.data.RoutineEntity
@@ -50,6 +54,34 @@ class WidgetLayoutModelTest {
         assertFalse(comboBoard(quiet, tallStrip, stripLayout = true, hasNudges = false)!!.eventRow)
         assertTrue(comboBoard(emptyList(), strip, stripLayout = true, hasNudges = true)!!.eventRow)
         assertNull(comboBoard(emptyList(), strip, stripLayout = false, hasNudges = true))
+    }
+
+    @Test fun newsCellOnlyWithAHeadline() {
+        val config = WidgetDisplayConfig.comboGrid().copy(
+            hiddenSections = WidgetSection.entries.filter { it != WidgetSection.NEWS }.toSet(),
+        )
+        fun news(headline: NewsItem?) = comboCells(BriefingState.empty(), NextTasksState.empty(), config,
+            ComboLayout.WIDE_4X2, emptyMap(), SocialCadence(), temperatureF = null, headline = headline)
+        assertTrue(news(null).isEmpty())
+        val story = NewsItem("kagi", "Kagi News", "Bridge reopens", "https://e.test/a", null)
+        assertEquals(story, news(story).single().headline)
+    }
+
+    @Test fun aSmallSquareStillShowsTheHeadline() {
+        val board = comboBoard(
+            cells(WidgetSection.WEATHER, WidgetSection.NEWS, WidgetSection.MONEY_TILE, WidgetSection.GYM_RING),
+            DpSize(180.dp, 180.dp), stripLayout = false, hasNudges = false,
+        )!!
+        val column = board.row.single() as ComboNode.Column
+        assertEquals(WidgetSection.NEWS, (column.children.first() as ComboNode.Cell).cell.section)
+    }
+
+    @Test fun aStripHasNoRoomForAHeadline() {
+        val config = WidgetDisplayConfig.strip().let { it.copy(hiddenSections = it.hiddenSections - WidgetSection.NEWS) }
+        val story = NewsItem("kagi", "Kagi News", "Bridge reopens", "https://e.test/a", null)
+        val cells = comboCells(BriefingState.empty(), NextTasksState.empty(), config, ComboLayout.STRIP_4X1,
+            emptyMap(), SocialCadence(), temperatureF = 70, headline = story)
+        assertFalse(cells.any { it.section == WidgetSection.NEWS })
     }
 
     @Test fun compactSquarePutsWeatherOverMoneyAndGym() {

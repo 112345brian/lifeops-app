@@ -1,5 +1,8 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.daily.NewsFile
+import com.lifeops.briefing.daily.syncNews
+import com.lifeops.briefing.sync.TaskOp
 import com.lifeops.briefing.sync.costOp
 import com.lifeops.briefing.sync.costValues
 import com.lifeops.briefing.data.OwnedTaskRepository
@@ -53,7 +56,7 @@ object TaskSync {
         try {
             // Tasks from the computer reach widgets and alerts now, not at the next tick.
             syncAndTell(LifeOpsDatabase.getInstance(context), remote, stateFile(context),
-                costs = PhoneCosts.file(context), events = EventInbox(context)) {
+                costs = PhoneCosts.file(context), events = EventInbox(context), news = DailyBriefingStore.news(context)) {
                 localTasksChanged(context)
             }
             PhoneCloud.succeeded(context)
@@ -74,11 +77,12 @@ object TaskSync {
         now: Long = System.currentTimeMillis(),
         costs: CostFile? = null,
         events: EventInbox? = null,
+        news: NewsFile? = null,
         tell: suspend () -> Unit,
     ) {
         var changed = false
         try {
-            withContext(Dispatchers.IO) { sync(db, remote, stateFile, now, { changed = true }, costs, events) }
+            withContext(Dispatchers.IO) { sync(db, remote, stateFile, now, { changed = true }, costs, events, news) }
         } finally {
             if (changed) tell()
         }
@@ -127,6 +131,7 @@ object TaskSync {
         onChange: () -> Unit = {},
         costs: CostFile? = null,
         events: EventInbox? = null,
+        news: NewsFile? = null,
     ): Boolean = mutex.withLock {
         var changed = false
         val table = tableStamp(db)
@@ -139,7 +144,7 @@ object TaskSync {
                 throw SyncException("Wrong sync key, or the computer has not synced yet")
             }
             shareOps(remote, since, take = { fetched ->
-                val merged = apply(db, remote.id, fetched, stateFile, table, now, costs, events) { changed = true }
+                val merged = apply(db, remote.id, fetched, stateFile, table, now, costs, events, news) { changed = true }
                 state = merged
                 if (changed) onChange()
                 merged.unsent(remote.id)
@@ -155,7 +160,7 @@ object TaskSync {
     /** Takes [fetched] into the table and the state file; [changed] is called for any difference. */
     private suspend fun apply(
         db: LifeOpsDatabase, remoteId: String, fetched: Fetched, stateFile: File, table: Int, now: Long,
-        costs: CostFile?, events: EventInbox?, changed: () -> Unit,
+        costs: CostFile?, events: EventInbox?, news: NewsFile?, changed: () -> Unit,
     ): TaskSyncState {
         // Before the cursor is saved, so a crash fetches them again; applying twice does nothing.
         // Before the windows, so that one set on a new routine finds it.
@@ -193,7 +198,15 @@ object TaskSync {
             val myCosts = costs?.load().orEmpty()
                 .filter { (key, it) -> theirCosts[key].let { there -> there == null || it.at > there.at } }
                 .map { (key, it) -> costOp(before.device, it.at, key, it.value) }
-            val merged = before.merge(mine + myHours + myCosts).received(remoteId, fetched).copy(table = table)
+            // News settings, which carry their own times as well.
+            var myNews = emptyList<TaskOp>()
+            news?.update { settings ->
+                val synced = syncNews(settings, before.log + fetched.ops, before.device)
+                myNews = synced.ops
+                if (synced.settings != settings) changed()
+                synced.settings
+            }
+            val merged = before.merge(mine + myHours + myCosts + myNews).received(remoteId, fetched).copy(table = table)
             // Saved before the table changes, so a delete is never forgotten.
             merged.save(stateFile)
             val tasks = materialize(merged.log)

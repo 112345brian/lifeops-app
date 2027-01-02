@@ -143,7 +143,9 @@ class NewAttributesTest : PlatformTest() {
         assertTrue(TaskSyncState.load(file).reread)
         loaded.received("r", Fetched(emptyList(), emptySet(), "10")).save(file)
         assertFalse(TaskSyncState.load(file).reread)
-        assertFalse(TaskSyncState.load(stateFile(6)).reread)
+        assertFalse(TaskSyncState.load(stateFile(7)).reread)
+        // 6 was both the News build, without parts, and the parts build, without news.
+        assertTrue(TaskSyncState.load(stateFile(6)).reread)
         // Older still starts over, as before; there is nothing more to ask for.
         assertFalse(TaskSyncState.load(stateFile(4)).reread)
     }

@@ -1,5 +1,16 @@
 package com.lifeops.briefing
 
+import java.time.Instant
+import com.lifeops.briefing.news.openStory
+import com.lifeops.briefing.news.HeadlineStore
+import com.lifeops.briefing.daily.headlines
+import com.lifeops.briefing.daily.NewsItem
+import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.action.clickable
+import androidx.glance.LocalContext
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -52,8 +63,9 @@ internal fun ComboGridContent(
     val weather = widgetWeather(phoneWeather, nextTasks, state)
     val placedSize = LocalSize.current
     val scale = effectiveWidgetScale(placedSize, config, solo = false, comboGrid = true)
+    val headline = if (config.showsHeadline) rememberTopHeadline() else null
     val cells = comboCells(state, nextTasks, config, comboLayoutFor(placedSize), LocalRuleLabels.current,
-        LocalSocialCadence.current, weather.temperatureF)
+        LocalSocialCadence.current, weather.temperatureF, headline)
     val board = comboBoard(cells, placedSize, config.stripLayout, state.nudges.isNotEmpty()) ?: return
     val content = ComboContent(state, weather, scale, systemFontScale())
     val card = GlanceModifier
@@ -290,6 +302,7 @@ internal fun ComboRenderCell(
             WeatherCard(it, highF, lowF, condition, scale, modifier = modifier,
                 appPackage = cell.appPackage, compact = cell.compact, oneLine = shortWeather)
         }
+        WidgetSection.NEWS -> cell.headline?.let { ComboHeadlineTile(it, scale, height, fontScale, modifier) }
         WidgetSection.NOTABLE_EVENTS -> ComboEventsTile(state.notableEvents, state.nudges, scale, size,
             fontScale, modifier = modifier)
         else -> cell.stat?.let { stat ->
@@ -323,6 +336,37 @@ internal fun ComboStatTile(stat: SoloStatPresentation, scale: Float, size: DpSiz
 @Composable
 private fun ComboGapDown() {
     Spacer(GlanceModifier.height(COMBO_GAP))
+}
+
+@Composable
+private fun rememberTopHeadline(): NewsItem? {
+    val context = LocalContext.current
+    val version by HeadlineStore.version.collectAsState()
+    return remember(version) {
+        headlines(HeadlineStore.read(context), DailyBriefingStore.settings(context), Instant.now()).firstOrNull()
+    }
+}
+
+/** The top story over its source, with as many title lines as the cell holds whole. */
+@Composable
+private fun ComboHeadlineTile(item: NewsItem, scale: Float, heightDp: Float, fontScale: Float, modifier: GlanceModifier) {
+    val open = openStory(item.url)
+    val titleSp = scaledSp(HEADLINE_SP, scale)
+    val sourceSp = scaledSp(WIDGET_MIN_TEXT_SP, scale)
+    val lines = ((heightDp - 8 - lineDp(sourceSp, fontScale)) / lineDp(titleSp, fontScale)).toInt().coerceIn(1, 3)
+    Column(
+        modifier = (if (open == null) modifier else modifier.clickable(actionStartActivity(open)))
+            .cornerRadius(WIDGET_INNER_RADIUS_DP.dp)
+            .background(ColorProvider(MONEY_SOLO_BG))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            item.title, maxLines = lines,
+            style = TextStyle(color = Sign.PanelInk, fontSize = titleSp.sp, fontWeight = FontWeight.Bold),
+        )
+        Text(item.outlet, maxLines = 1, style = TextStyle(color = Sign.PanelMuted, fontSize = sourceSp.sp))
+    }
 }
 
 @Composable

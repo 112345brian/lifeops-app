@@ -23,6 +23,8 @@ internal val MONEY_SOLO_BG = Sign.PanelColor
 // The events cell is a dense agenda list, so it has its own smaller sizes.
 internal const val COMBO_TILE_VALUE_SP = 14f
 internal const val COMBO_EVENTS_HEADER_SP = 11f
+/** A story in a combo cell. */
+internal const val HEADLINE_SP = 12f
 
 internal fun courseworkStatPresentation(hours: Double, severity: String?): SoloStatPresentation {
     val status = when (severity) {

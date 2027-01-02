@@ -1,5 +1,7 @@
 package com.lifeops.briefing.board
 
+import com.lifeops.briefing.DailyBriefingStore
+import com.lifeops.briefing.daily.unmutedTitles
 import android.content.Context
 import android.util.Log
 import com.lifeops.briefing.BriefingStore
@@ -122,13 +124,15 @@ object BoardData {
         val commutes = cache.optJSONObject("commutes") ?: JSONObject()
         val news = cache.optJSONObject("news") ?: JSONObject()
         val errors = cache.optJSONObject("errors") ?: JSONObject()
+        val muted = DailyBriefingStore.settings(context).muted
         return Fetched(
             commutes = commutes.keys().asSequence().mapNotNull { key ->
                 val c = commutes.getJSONObject(key)
                 if (now - c.getLong("at") > COMMUTE_SHOWN_MS) return@mapNotNull null
                 key to CommuteReading(c.getInt("minutes"), c.intOrNull("delay"), c.intOrNull("meters"))
             }.toMap(),
-            news = news.keys().asSequence().associateWith { news.getJSONObject(it).getJSONArray("titles").strings() },
+            news = news.keys().asSequence()
+                .associateWith { unmutedTitles(news.getJSONObject(it).getJSONArray("titles").strings(), muted) },
             errors = errors.keys().asSequence().associateWith { errors.getString(it) },
         )
     }

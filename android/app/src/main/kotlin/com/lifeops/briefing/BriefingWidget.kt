@@ -278,6 +278,7 @@ internal fun BriefingContent(
                 return@forEachIndexed
             }
             when (val section = group.first()) {
+                WidgetSection.NEWS -> Unit // a Combo cell only
                 WidgetSection.SEVERITY_DOTS -> StandaloneSeverityDots(state.reasons, scale)
                 WidgetSection.GYM_RING, WidgetSection.MONEY_TILE, WidgetSection.COURSEWORK_TILE,
                 WidgetSection.SLEEP_TILE ->
