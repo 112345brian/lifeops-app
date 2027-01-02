@@ -4,6 +4,7 @@ import com.lifeops.briefing.sync.SyncTask
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 
@@ -46,6 +47,21 @@ class Issue34TimelineTest {
         val back = applied(since, undoEdits(step))
         assertEquals(at(20), back[1].deadlineEpochMillis)
         assertEquals(tasks[0], back[0])
+    }
+
+    @Test
+    fun `a whole waits for its parts, once each`() {
+        val whole = task("w", 8, 10, """["a"]""").copy(partOrderJson = """{"a":0,"b":1}""")
+        assertEquals(listOf("a", "b"), beforeIds(whole))
+        assertEquals(listOf("w"), dependentsOf("b", listOf(tasks[1], whole)).map { it.id })
+    }
+
+    @Test
+    fun `a bar says its name, dates and that it is late`() {
+        val row = timelineRows(listOf(tasks[0]), emptyList(), zone).single()
+        fun day(n: Int) = LocalDate.of(2027, 1, n).format(DAY_FORMAT)
+        assertEquals("a, start ${day(4)}, due ${day(6)}", barWords(row, LocalDate.of(2027, 1, 6), zone))
+        assertEquals("a, start ${day(4)}, due ${day(6)}, late", barWords(row, LocalDate.of(2027, 1, 7), zone))
     }
 
     @Test
