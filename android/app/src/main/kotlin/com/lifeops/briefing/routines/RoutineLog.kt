@@ -204,6 +204,53 @@ object RoutineLog {
         localTasksChanged(context)
     }
 
+    /** What [setDay] changed, for [undoDay]. */
+    data class DayChange(val added: Long? = null, val removed: List<HistoryEventEntity> = emptyList())
+
+    /**
+     * Makes [day] done or not done. Null when it already is. Ticking today asks
+     * the window like any other tick; a past day is a correction, so it does not.
+     * Unticking removes every completion made that day.
+     */
+    suspend fun setDay(
+        db: LifeOpsDatabase, routineId: String, day: LocalDate, done: Boolean, gate: RoutineGate? = null,
+        now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(),
+    ): DayChange? {
+        val dao = db.historyEventDao()
+        val onDay = dao.getForDomain(routineId)
+            .filter { Instant.ofEpochMilli(it.timestampEpochMillis).atZone(zone).toLocalDate() == day }
+        if (done == onDay.isNotEmpty()) return null
+        if (!done) {
+            onDay.forEach { dao.deleteById(it.id) }
+            return DayChange(removed = onDay)
+        }
+        if (day == Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) {
+            return DayChange(added = record(db, routineId, skipped = false, atEpochMillis = now, gate = gate))
+        }
+        val at = movedMillis(now, day, now, zone)
+        return DayChange(added = dao.insert(
+            HistoryEventEntity(domain = routineId, timestampEpochMillis = at, eventType = HistoryEventEntity.EVENT_COMPLETED),
+        ))
+    }
+
+    suspend fun undoDay(db: LifeOpsDatabase, change: DayChange) {
+        change.added?.let { db.historyEventDao().deleteById(it) }
+        change.removed.forEach { db.historyEventDao().insert(it) }
+    }
+
+    suspend fun setDay(context: Context, routineId: String, day: LocalDate, done: Boolean, gate: RoutineGate? = null): DayChange? {
+        val db = LifeOpsDatabase.getInstance(context)
+        val change = setDay(db, routineId, day, done, gate) ?: return null
+        movedOn(context, db, routineId)
+        return change
+    }
+
+    suspend fun undoDay(context: Context, routineId: String, change: DayChange) {
+        val db = LifeOpsDatabase.getInstance(context)
+        undoDay(db, change)
+        movedOn(context, db, routineId)
+    }
+
     suspend fun mark(context: Context, routineId: String, skipped: Boolean, gate: RoutineGate? = null): Long {
         val db = LifeOpsDatabase.getInstance(context)
         val id = record(db, routineId, skipped, gate = gate)
