@@ -35,11 +35,7 @@ class Shortcuts {
     fun handle(key: Key, type: KeyEventType, modified: Boolean, page: Page, onPage: (Page) -> Unit): Boolean {
         if (typing || modified || type != KeyEventType.KeyUp) return false
         when (key) {
-            Key.N -> {
-                // Routines has its own new thing; every other page means a task.
-                if (page != Page.ROUTINES) onPage(Page.TASKS)
-                newWanted = true
-            }
+            Key.N -> askNew(page, onPage)
             // As in FlowSavvy: a task, wherever this is pressed.
             Key.C -> {
                 onPage(Page.TASKS)
@@ -52,6 +48,13 @@ class Shortcuts {
             else -> return false
         }
         return true
+    }
+
+    /** What N does, and the sidebar's button for it. */
+    fun askNew(page: Page, onPage: (Page) -> Unit) {
+        // Routines has its own new thing; every other page means a task.
+        if (page != Page.ROUTINES) onPage(Page.TASKS)
+        newWanted = true
     }
 
     fun handle(event: KeyEvent, page: Page, onPage: (Page) -> Unit): Boolean = handle(

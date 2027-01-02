@@ -194,6 +194,8 @@ fun DesktopApp(
         state.copy(snapshot = state.snapshot?.withEventRequests(eventRequests))
     }
     val scope = rememberCoroutineScope()
+    // One holder even where no window passes one, so the sidebar's new button always works.
+    val keys = remember(shortcuts) { shortcuts ?: Shortcuts() }
     val ticks = remember { Ticks(scope) }
     val phone = state.snapshot?.withMoves(completionMoves)?.withRoutineDefs(routineDefs)
     // The task tapped on Today, shown when the Tasks page opens.
@@ -225,15 +227,23 @@ fun DesktopApp(
         val narrow = maxWidth < NARROW
         var picked by remember(narrow) { mutableStateOf<Boolean?>(null) }
         val collapsed = picked ?: narrow
+        // Only where there is something that could be made.
+        val canAdd = if (page == Page.ROUTINES) onRoutineDef != null && phone != null else commands != null
+        val add = {
+            opened = null; openHours = null; showLimit = null
+            keys.askNew(page, onPage)
+        }
         Row {
-            Sidebar(page, view, collapsed, onEditTags = { editingTags = true }, onCollapse = { picked = !collapsed },
+            Sidebar(page, view, collapsed, onNew = add.takeIf { canAdd },
+                onEditTags = { editingTags = true }, onCollapse = { picked = !collapsed },
                 onSearch = { searching.value = true },
                 onPage = { opened = null; openHours = null; showLimit = null; onPage(it) },
                 onView = { opened = null; view = it; onPage(Page.TASKS) })
             Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
                 // The calendar and Today take the whole window: a week and two columns need the width.
                 Column(modifier = if (page == Page.CALENDAR || page == Page.TODAY) Modifier else Modifier.widthIn(max = 1100.dp)) {
-                    SyncLine(state, syncProblem, onRefresh, refreshState.takeIf { config.ai.ready }, nowEpochMillis)
+                    SyncLine(state, syncProblem, onRefresh, refreshState.takeIf { config.ai.ready }, nowEpochMillis,
+                        signSaysNoPhone = page == Page.TODAY && shared.tasks.isEmpty())
                     shared.problem?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
@@ -256,10 +266,10 @@ fun DesktopApp(
                             breakdowns = breakdowns, events = eventSink(state.snapshot, onEventRequest))
                         Page.TASKS -> key(found) { TasksPage(shared.tasks, undoable, config.workHours.including(shared.hourSets),
                             Instant.ofEpochMilli(nowEpochMillis),
-                            state.snapshot?.busyTime().orEmpty(), shared.timers, breakdowns = breakdowns, shortcuts = shortcuts,
+                            state.snapshot?.busyTime().orEmpty(), shared.timers, breakdowns = breakdowns, shortcuts = keys,
                             events = eventSink(state.snapshot, onEventRequest),
                             // A key asking for something else must not reopen the last task from Today.
-                            open = opened.takeUnless { shortcuts?.newWanted == true },
+                            open = opened.takeUnless { keys.newWanted },
                             view = view, scheduled = { scheduled(it, config.workHours.including(shared.hourSets)) },
                             propose = if (!config.ai.ready) null else ({ listed ->
                                 val at = Instant.now()
@@ -282,7 +292,7 @@ fun DesktopApp(
                         Page.TABLE -> TablePage(shared.tasks, undoable, config.workHours.including(shared.hourSets),
                             Instant.ofEpochMilli(nowEpochMillis), state.snapshot?.busyTime().orEmpty(),
                             onOpenTask = { opened = it; onPage(Page.TASKS) })
-                        Page.ROUTINES -> phone?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit, onMoveDone, onRoutineDef, shortcuts) } ?: NothingYet()
+                        Page.ROUTINES -> phone?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit, onMoveDone, onRoutineDef, keys) } ?: NothingYet()
                         Page.BRIEFING -> DailyBriefingPage(config, shared, phone)
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours,
                             routines = state.snapshot?.routines.orEmpty().map { it.title to it.window },
@@ -294,7 +304,7 @@ fun DesktopApp(
         }
         }
     }
-    TaskSearch(shared.tasks, searching, shortcuts, onPage = { opened = null; openHours = null; showLimit = null; onPage(it) },
+    TaskSearch(shared.tasks, searching, keys, onPage = { opened = null; openHours = null; showLimit = null; onPage(it) },
         events = snapshotEvents(state.snapshot)) {
         opened = it
         view = TaskView.All
@@ -337,12 +347,19 @@ private val NARROW = 900.dp
 private fun Sidebar(
     page: Page, view: TaskView, collapsed: Boolean, onEditTags: () -> Unit, onCollapse: () -> Unit,
     onSearch: () -> Unit, onPage: (Page) -> Unit, onView: (TaskView) -> Unit,
+    /** Null where nothing can be added. */
+    onNew: (() -> Unit)?,
 ) {
     val board = Modifier.fillMaxHeight().background(Signboard.Charcoal)
     if (collapsed) {
         Column(board.width(48.dp).padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             IconButton(onClick = onCollapse) {
                 Icon(Icons.Default.Menu, contentDescription = "Show sidebar", tint = Signboard.BoardInk)
+            }
+            onNew?.let {
+                IconButton(onClick = it) {
+                    Icon(Icons.Default.Add, contentDescription = newLabel(page), tint = Signboard.BoardInk)
+                }
             }
             Spacer(Modifier.weight(1f))
             IconButton(onClick = { onPage(Page.SETTINGS) }) {
@@ -366,7 +383,8 @@ private fun Sidebar(
             SidebarRow(of.title, page == Page.TASKS && view == of, dot) { onView(of) }
         // The rows scroll; Settings stays put under them, however short the window.
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-        SidebarRow("Search  Ctrl+K", false, onClick = onSearch)
+        onNew?.let { SidebarRow(newLabel(page), false, onClick = it) }
+        SidebarRow("Search  / or Ctrl+K", false, onClick = onSearch)
         to(Page.TODAY)
         to(Page.BRIEFING)
         show(TaskView.Inbox)
@@ -387,6 +405,9 @@ private fun Sidebar(
     }
 }
 
+/** The button's name, with the key that does the same. */
+private fun newLabel(page: Page) = if (page == Page.ROUTINES) "New routine  N" else "New task  N"
+
 @Composable
 private fun SidebarRow(label: String, selected: Boolean, dot: Long? = null, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 10.dp),
@@ -400,17 +421,22 @@ private fun SidebarRow(label: String, selected: Boolean, dot: Long? = null, onCl
 /** Phone data older than this is worth saying. */
 private const val STALE_PHONE_MS = 24 * 60 * 60 * 1000L
 
+private const val NO_PHONE = "No phone data yet. Add the key from Settings, Connections to your phone."
+
 /**
  * Says only what there is something to do about. [refresh] is null without a
  * model key: the data reloads by itself, and there is no button.
  */
 @Composable
-private fun SyncLine(state: DesktopState, syncProblem: String?, onRefresh: () -> Unit, refresh: RefreshState?, nowEpochMillis: Long) {
+private fun SyncLine(
+    state: DesktopState, syncProblem: String?, onRefresh: () -> Unit, refresh: RefreshState?, nowEpochMillis: Long,
+    /** True where the page's own sign already says there is no phone data. */
+    signSaysNoPhone: Boolean,
+) {
     val snapshot = state.snapshot
     val stale = when {
         // With tasks live there may be no phone at all.
-        snapshot == null -> "No phone data yet. Add the key from Settings, Connections to your phone."
-            .takeUnless { state.live }
+        snapshot == null -> NO_PHONE.takeUnless { state.live || signSaysNoPhone }
         nowEpochMillis - snapshot.exportedAtEpochMillis > STALE_PHONE_MS ->
             "Phone data ${ageText(snapshot.exportedAtEpochMillis, nowEpochMillis)}. Open LifeOps on your phone."
         else -> null
@@ -428,7 +454,9 @@ private fun SyncLine(state: DesktopState, syncProblem: String?, onRefresh: () ->
             refresh?.let { RefreshControl(it, onRefresh) }
         }
     }
-    listOfNotNull(state.snapshotProblem, state.tasksProblem).forEach {
+    // A missing file is the same news as the line above; only a file that will not read is more.
+    val unread = state.snapshotProblem?.takeUnless { snapshot == null && it.startsWith("No phone data yet") }
+    listOfNotNull(unread, state.tasksProblem).forEach {
         Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
 }
@@ -499,7 +527,12 @@ private fun TodayPage(
             }.orEmpty()),
             nextTasks = shown,
             later = laterTasks(shown, shared, planned, at, zone),
-            notice = "Waiting for the phone's first sync.".takeIf { state.snapshot == null },
+            notice = when {
+                state.snapshot != null -> null
+                // Otherwise the line above the page says what to do.
+                !state.live && shared.isEmpty() -> NO_PHONE
+                else -> "Waiting for the phone's first sync."
+            },
             loading = verdicts == null,
             oldOverdue = ranked.oldOverdue,
             notes = taskNotes(shared, verdicts.orEmpty(), now.toLocalDate(), zone),
