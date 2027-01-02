@@ -35,7 +35,7 @@ import kotlin.math.min
 // straight from the original reference mockup image -- confirmed
 // 2026-07-13 that the old #3B4A78 didn't tie into anything else in the
 // app's palette, it just happened to be close in hue.
-internal val WEATHER_BG = Signboard.Blue
+internal val WEATHER_BG = Sign.PanelColor
 
 internal const val BASE_WEATHER_TEMP_SP = 40f
 

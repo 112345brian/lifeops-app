@@ -15,10 +15,10 @@ import com.lifeops.briefing.ui.MONEY_SOLO_RISK_ACCENT
 
 // The words, figures and colours of the single-stat tiles.
 
-internal val MONEY_TILE_OK_BG = Signboard.Blue
+internal val MONEY_TILE_OK_BG = Sign.PanelColor
 internal val MONEY_TILE_WATCH_BG = Signboard.Yellow
 internal val MONEY_TILE_RISK_BG = Color(0xFFAE281C)
-internal val MONEY_SOLO_BG = Signboard.Blue
+internal val MONEY_SOLO_BG = Sign.PanelColor
 
 // One opaque background behind the whole combo grid.
 internal val COMBO_BG = MONEY_SOLO_BG
