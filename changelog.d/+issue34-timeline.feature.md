@@ -1,0 +1,1 @@
+The computer has a Timeline page: a bar from start to due for each task, lines to what waits for it, planned time and a daily load strip. Bars and their ends can be dragged, with Undo, a choice to move the tasks that wait too, and a warning of what would no longer fit (#34).
