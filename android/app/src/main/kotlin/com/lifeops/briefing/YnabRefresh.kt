@@ -102,4 +102,4 @@ private suspend fun refreshFromComputer(context: Context, gatePrefs: SharedPrefe
 
 private const val MIN_REFRESH_INTERVAL_MS = 45 * 60 * 1000L
 private const val MIN_PULL_INTERVAL_MS = 30 * 60 * 1000L
-private const val KEY_MONEY_PULLED_AT = "money_pulled_at"
+internal const val KEY_MONEY_PULLED_AT = "money_pulled_at"

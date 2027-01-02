@@ -29,6 +29,8 @@ object PhoneCloud {
         prefs(context).edit().clear().apply()
         // Another key is another computer.
         ComputerMoney.forget(context)
+        context.getSharedPreferences(WidgetKeys.YNAB_REFRESH_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().remove(KEY_MONEY_PULLED_AT).apply()
         if (trimmed != null) forgetFolder(context)
         return true
     }
