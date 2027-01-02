@@ -118,6 +118,9 @@ data class SyncTask(
     val createdAtEpochMillis: Long? = null,
     /** When it was finished; null while open, or where it was never noted. */
     val completedAtEpochMillis: Long? = null,
+    /** The days a repeating series was done, date to "done", or "" once taken back.
+     * Every instance of the series reads the same one, merged from all devices. */
+    val daysJson: String = "{}",
     /** [{"at":epoch millis}, {"before":minutes ahead of the due time}]. */
     val remindersJson: String = "[]",
     /** Why an AI broke it down or sized it so, with what that covers; see
@@ -175,7 +178,7 @@ data class SyncTask(
         "completedAtEpochMillis" to completedAtEpochMillis,
         "remindersJson" to remindersJson,
         "assessment" to assessment,
-    ) + partOrder(partOrderJson).mapKeys { HAS + it.key } + logEntries(spentJson).mapKeys { SPENT + it.key } + partMarks(partsJson).mapKeys { PART + it.key } +
+    ) + partOrder(partOrderJson).mapKeys { HAS + it.key } + logEntries(spentJson).mapKeys { SPENT + it.key } + dayEntries(daysJson).mapKeys { DAY + it.key } + partMarks(partsJson).mapKeys { PART + it.key } +
         itemMap(itemsJson).flatMap { (id, props) -> props.map { "$ITEM$id:${it.key}" to it.value.wire() } }
 
     private fun Any.wire(): Any = if (this is Int) toLong() else this
@@ -183,6 +186,20 @@ data class SyncTask(
 
 private const val SPENT = "spent:"
 private const val PART = "part:"
+private const val DAY = "day:"
+
+/** [SyncTask.daysJson] as date to mark. */
+fun dayEntries(json: String): Map<String, String> = JSONObject(json).let { o ->
+    o.keys().asSequence().sorted().associateWith { o.getString(it) }
+}
+
+fun daysJson(entries: Map<String, String>): String =
+    JSONObject().apply { entries.toSortedMap().forEach { (day, mark) -> put(day, mark) } }.toString()
+
+/** The ID its repeating series started with. */
+private fun seriesOf(id: String) = if (previousInstanceId(id) == null) id else id.substringBeforeLast('~')
+
+private val stampOrder = compareBy<TaskOp> { it.at }.thenBy { it.device }
 private const val HAS = "has:"
 private const val ITEM = "item:"
 /** Lets a repeat that was undone be made again, past its delete. */
@@ -273,6 +290,7 @@ data class TaskOp(
                 else -> when {
                     key.startsWith(SPENT) && key.length > SPENT.length -> number(0..MAX_LOG_MILLIS)
                     key.startsWith(PART) && key.length > PART.length -> text()
+                    key.startsWith(DAY) && key.length > DAY.length -> text()
                     key.startsWith(HAS) && key.length > HAS.length -> number(REMOVED_PART..Long.MAX_VALUE)
                     key.startsWith(HOUR_KEY) && key.length > HOUR_KEY.length -> text()
                     key.startsWith(COST_KEY) && key.length > COST_KEY.length -> text()
@@ -295,8 +313,17 @@ data class TaskOp(
 fun parseOps(content: String): List<TaskOp> = content.lineSequence().mapNotNull(TaskOp::parse).toList()
 
 /** The tasks that exist after [ops]. Ordered by ID. */
-fun materialize(ops: Collection<TaskOp>): List<SyncTask> =
-    ops.groupBy { it.id }.toSortedMap().mapNotNull { (id, forTask) ->
+fun materialize(ops: Collection<TaskOp>): List<SyncTask> {
+    // A series' days are counted from every instance's operations, a deleted one's
+    // too: two devices finishing one instance on different days did it twice.
+    val days = mutableMapOf<String, MutableMap<String, String>>()
+    ops.filter { op -> op.set?.keys?.any { it.startsWith(DAY) } == true }.sortedWith(stampOrder).forEach { op ->
+        val series = days.getOrPut(seriesOf(op.id)) { mutableMapOf() }
+        op.set!!.forEach { (key, value) ->
+            if (key.startsWith(DAY) && value is String) series[key.removePrefix(DAY)] = value
+        }
+    }
+    return ops.groupBy { it.id }.toSortedMap().mapNotNull { (id, forTask) ->
         if (isDeleted(forTask)) return@mapNotNull null
         val fields = mutableMapOf<String, Any?>()
         var tags = emptyList<String>()
@@ -323,6 +350,7 @@ fun materialize(ops: Collection<TaskOp>): List<SyncTask> =
         val paired = provider != null && sourceId != null
         SyncTask(
             id = id,
+            daysJson = daysJson(days[seriesOf(id)].orEmpty()),
             title = title,
             estimatedDurationMillis = estimate,
             completedDurationMillis = fields["completedDurationMillis"] as? Long ?: 0,
@@ -385,6 +413,7 @@ fun materialize(ops: Collection<TaskOp>): List<SyncTask> =
             ),
         )
     }
+}
 
 /** [tags] once a device with lists moved the task from the list [was] to [now]:
  * the new one takes the old one's place, and the other tags stay. */
@@ -429,6 +458,11 @@ private fun isDeleted(forTask: List<TaskOp>): Boolean {
 /** Time logged and finishes, each named so that devices can tell which they know of. */
 private fun work(forTask: Collection<TaskOp>): Set<String> = buildSet {
     forTask.forEach { op ->
+        // Each device that made a repeat instance made it for itself: an undo that
+        // heard of one of them does not take back another's.
+        if (previousInstanceId(op.id) != null && op.at <= 2 && op.set?.containsKey("title") == true) {
+            add("made@${op.device}:${op.at}")
+        }
         op.set?.forEach { (key, value) ->
             if (key.startsWith(SPENT) && value is Long && value > 0) add(key)
             if (key == "completed" && value == true) add("done@${op.device}:${op.at}")
@@ -561,7 +595,12 @@ fun changes(
         val due = gone.deadlineEpochMillis
         val rolled = gone.dropIfMissed && !gone.completed && due != null && due < now &&
             after.any { later -> generateSequence(previousInstanceId(later.id), ::previousInstanceId).any { it == gone.id } }
-        TaskOp(device, ++clock, gone.id, null, if (rolled) work(log.filter { it.id == gone.id }) else null)
+        // Taking back a finish removes the next one this device made, not one another
+        // device made by finishing the same instance.
+        val undone = previousInstanceId(gone.id)?.let { from ->
+            old[from]?.completed == true && now2[from]?.completed == false
+        } == true
+        TaskOp(device, ++clock, gone.id, null, if (rolled || undone) work(log.filter { it.id == gone.id }) else null)
     }
     return puts + derived + deletes
 }

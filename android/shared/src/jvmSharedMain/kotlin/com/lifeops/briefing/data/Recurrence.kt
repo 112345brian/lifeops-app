@@ -8,6 +8,7 @@ import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.details
 import com.lifeops.briefing.freshItems
 import com.lifeops.briefing.sync.SyncTask
+import com.lifeops.briefing.sync.dayEntries
 import java.time.DateTimeException
 import java.time.DayOfWeek
 import java.time.Duration
@@ -36,8 +37,8 @@ import org.json.JSONObject
  * "times" (2 or more, on a plain count of days counted from done only) makes it
  * "times in every that many rolling days": finishing one opens the next the
  * following day while fewer days than that are done, and otherwise on the day
- * the oldest of them leaves the window. "doneOn" holds those days, carried from
- * each instance to the next; one day counts once. It has no lead.
+ * the oldest of them leaves the window. The days are [SyncTask.daysJson]; one
+ * day counts once. It has no lead.
  *
  * A missed one of a fixed schedule is ignored (see [isIgnored]) unless "keep"
  * is set. One counted "from":"done" is a habit: owed until it is done. */
@@ -57,7 +58,6 @@ data class Recurrence(
     val count: Int? = null,
     val except: Set<LocalDate> = emptySet(),
     val times: Int = 1,
-    val doneOn: Set<LocalDate> = emptySet(),
 ) {
     enum class Unit { DAY, WEEK, MONTH, YEAR }
 
@@ -76,7 +76,6 @@ data class Recurrence(
             count?.let { put("count", it) }
             if (except.isNotEmpty()) put("except", JSONArray(except.sorted().map(LocalDate::toString)))
             if (times > 1) put("times", times)
-            if (doneOn.isNotEmpty()) put("doneOn", JSONArray(doneOn.sorted().map(LocalDate::toString)))
         }.toString()
 
     /** This rule as [count] times in every [every] days; 1 is a plain repeat again.
@@ -84,16 +83,16 @@ data class Recurrence(
     fun timesPer(count: Int): Recurrence {
         require(unit == Unit.DAY && !weekdays) { "Only a count of days can have times" }
         val wanted = count.coerceIn(1, MAX_TIMES)
-        return if (wanted == 1) copy(times = 1, doneOn = emptySet())
+        return if (wanted == 1) copy(times = 1)
         else copy(times = wanted, afterDone = true, leadMinutes = null)
     }
 
     /** With a [times] count: the days counted once one is done [today], and the
      * day the next opens. */
-    internal fun window(today: LocalDate): Pair<Set<LocalDate>, LocalDate> {
+    internal fun opensAfter(today: LocalDate, doneOn: Set<LocalDate>): LocalDate {
         val recent = (doneOn + today).filter { it > today.minusDays(every.toLong()) }.sorted()
         val opens = if (recent.size < times) today.plusDays(1) else recent[recent.size - times].plusDays(every.toLong())
-        return recent.toSet() to opens
+        return opens
     }
 
     fun step(date: LocalDate): LocalDate = when (unit) {
@@ -170,9 +169,6 @@ data class Recurrence(
                     times = o.optInt("times", 1).takeIf {
                         unit == Unit.DAY && !o.optBoolean("weekdays") && o.optString("from") == "done"
                     }?.coerceIn(1, MAX_TIMES) ?: 1,
-                    doneOn = o.optJSONArray("doneOn")?.let { list ->
-                        (0 until list.length()).map { LocalDate.parse(list.getString(it)) }.toSet()
-                    }.orEmpty(),
                     afterDone = o.optString("from") == "done",
                     weekdays = unit == Unit.DAY && o.optBoolean("weekdays"),
                     days = o.optJSONArray("days")?.takeIf { unit != Unit.DAY }?.let { list ->
@@ -251,12 +247,12 @@ fun nextInstance(task: SyncTask, now: Long, zone: ZoneId = ZoneId.systemDefault(
     fun local(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone)
     /** How many instances of a counted series this move passes. */
     var used = 0
-    val window = if (rule.times > 1) rule.window(local(now).toLocalDate()) else null
+    val window = if (rule.times > 1) rule.opensAfter(local(now).toLocalDate(), task.doneDays()) else null
     fun following(from: LocalDate, stepper: Recurrence = rule): LocalDate? {
         if (window != null) {
             used = 1
             if (rule.count != null && used >= rule.count) return null
-            var opens = window.second
+            var opens: LocalDate = window
             while (opens in rule.except) opens = opens.plusDays(1)
             return opens.takeIf { rule.until == null || it <= rule.until }
         }
@@ -330,8 +326,7 @@ fun nextInstance(task: SyncTask, now: Long, zone: ZoneId = ZoneId.systemDefault(
         }
     }
     return task.copy(
-        recurrenceJson = if (rule.count == null && window == null) task.recurrenceJson else
-            rule.copy(count = rule.count?.let { it - used }, doneOn = window?.first.orEmpty()).toJson(),
+        recurrenceJson = if (rule.count == null) task.recurrenceJson else rule.copy(count = rule.count - used).toJson(),
         id = nextInstanceId(task.id), completed = false, completedDurationMillis = 0, spentJson = "{}", partsJson = "{}",
         itemsJson = freshItems(task.itemsJson), claudeMillis = 0, claudeWhy = null, sheet = null, assessment = null,
         earliestStartEpochMillis = start, deadlineEpochMillis = deadline,
@@ -361,7 +356,7 @@ fun isUntouchedSuccessor(previous: SyncTask, successor: SyncTask): Boolean {
 private fun sameRule(a: String?, b: String?): Boolean {
     if (a == b) return true
     val first = Recurrence.parse(a) ?: return false
-    fun Recurrence.asSet() = copy(count = null, doneOn = emptySet())
+    fun Recurrence.asSet() = copy(count = null)
     return first.asSet() == Recurrence.parse(b)?.asSet()
 }
 
@@ -374,3 +369,9 @@ fun previousInstanceId(id: String): String? {
 /** Whether [task] was made by finishing the one before it. */
 fun isRepeat(task: SyncTask): Boolean = task.sourceProvider == null && previousInstanceId(task.id) != null &&
     runCatching { JSONObject(task.sourceJson.orEmpty()).has("repeatDeadline") }.getOrDefault(false)
+
+/** The days its series is marked done. */
+fun SyncTask.doneDays(): Set<LocalDate> =
+    dayEntries(daysJson).filterValues { it == "done" }.keys.mapNotNullTo(mutableSetOf()) {
+        runCatching { LocalDate.parse(it) }.getOrNull()
+    }

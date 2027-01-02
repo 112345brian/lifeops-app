@@ -28,7 +28,7 @@ class TaskRowRoundTripTest {
         hoursSpec = "mon 09:00-10:00", wholeBlock = true, dropIfMissed = true, notes = "n", location = "l",
         colour = "#123456", bufferBeforeMinutes = 5, bufferAfterMinutes = 6, placedAfter = "x", freshEachRepeat = true, partOrderJson = "{\"a\":0,\"b\":-1}", partsInOrder = true,
         noOwnWork = true, waitingOn = "post", checkAgainEpochMillis = 7, createdAtEpochMillis = 8,
-        completedAtEpochMillis = 9, remindersJson = "[{\"at\":5}]", syncCalendar = "cal:ab:Work",
+        completedAtEpochMillis = 9, daysJson = "{\"2027-01-01\":\"done\"}", remindersJson = "[{\"at\":5}]", syncCalendar = "cal:ab:Work",
     )
 
     @Test
@@ -45,13 +45,14 @@ class TaskRowRoundTripTest {
         val added = listOf(
             "partOrderJson", "partsInOrder", "noOwnWork", "waitingOn", "checkAgainEpochMillis",
             "createdAtEpochMillis", "completedAtEpochMillis", "remindersJson", "syncCalendar", "assessment",
+            "daysJson",
         )
         fun open() = Room.databaseBuilder(context, LifeOpsDatabase::class.java, name)
             .allowMainThreadQueries().addMigrations(*LifeOpsDatabase.MIGRATIONS).build()
         val before = full.copy(
             partOrderJson = "{}", partsInOrder = false, noOwnWork = false, waitingOn = null,
             checkAgainEpochMillis = null, createdAtEpochMillis = null, completedAtEpochMillis = null,
-            remindersJson = "[]", syncCalendar = null, assessment = null,
+            remindersJson = "[]", syncCalendar = null, assessment = null, daysJson = "{}",
         )
         context.deleteDatabase(name)
         open().apply { ownedTaskDao().insert(full) }.close()

@@ -1,5 +1,10 @@
 package com.lifeops.briefing.tasks
 
+import java.time.Instant
+import com.lifeops.briefing.sync.daysJson
+import com.lifeops.briefing.sync.dayEntries
+import com.lifeops.briefing.data.doneDays
+import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.availability.completedAs
 import com.lifeops.briefing.data.isUntouchedSuccessor
 import com.lifeops.briefing.data.nextInstance
@@ -36,7 +41,16 @@ fun completedWithRepeat(
     all: List<SyncTask>, id: String, completed: Boolean, now: Long, zone: ZoneId = ZoneId.systemDefault(),
 ): List<SyncTask> {
     val task = requireNotNull(all.find { it.id == id }) { "No such task" }
-    val changed = task.completedAs(completed, now, all)
+    var changed = task.completedAs(completed, now, all)
+    val rule = Recurrence.parse(task.recurrenceJson)
+    // What is counted from when it is done keeps the days it was.
+    if (rule != null && (rule.afterDone || rule.times > 1) && completed != task.completed) {
+        fun date(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+        val day = if (completed) date(now) else task.completedAtEpochMillis?.let(::date) ?: task.doneDays().maxOrNull()
+        if (day != null) {
+            changed = changed.copy(daysJson = daysJson(dayEntries(changed.daysJson) + (day.toString() to if (completed) "done" else "")))
+        }
+    }
     val after = all.map { if (it.id == id) changed else it }
     val next = after.find { it.id == nextInstanceId(id) }
     if (completed && !task.completed && next == null) {

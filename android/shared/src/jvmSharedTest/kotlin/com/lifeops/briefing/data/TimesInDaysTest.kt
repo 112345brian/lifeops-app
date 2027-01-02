@@ -1,6 +1,8 @@
 package com.lifeops.briefing.data
 
 import com.lifeops.briefing.sync.SyncTask
+import com.lifeops.briefing.sync.dayEntries
+import com.lifeops.briefing.sync.daysJson
 import com.lifeops.briefing.tasks.duplicated
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -23,19 +25,20 @@ class TimesInDaysTest {
         recurrenceJson = rule.toJson(),
     )
 
-    private fun finish(task: SyncTask, n: Int) = nextInstance(task.copy(completed = true), at(n), zone)
-    private fun done(task: SyncTask) = Recurrence.parse(task.recurrenceJson)!!.doneOn
+    private fun finish(task: SyncTask, n: Int): SyncTask? {
+        val days = daysJson(dayEntries(task.daysJson) + (day(n).toString() to "done"))
+        return nextInstance(task.copy(completed = true, daysJson = days), at(n), zone)
+    }
+    private fun done(task: SyncTask) = task.doneDays()
 
     @Test fun `it survives being written and read`() {
-        val rule = gym.copy(doneOn = setOf(day(1), day(3)))
-        assertEquals(rule, Recurrence.parse(rule.toJson()))
+        assertEquals(gym, Recurrence.parse(gym.toJson()))
     }
 
     @Test fun `several times only means something for days counted from done`() {
         assertEquals(1, Recurrence.parse("""{"every":7,"unit":"day","times":4}""")!!.times)
         assertEquals(1, Recurrence.parse("""{"every":1,"unit":"week","from":"done","times":4}""")!!.times)
         assertEquals(1, Recurrence.parse("""{"every":7,"unit":"day","from":"done","times":0}""")!!.times)
-        assertNull(Recurrence.parse("""{"every":7,"unit":"day","from":"done","times":4,"doneOn":["soon"]}"""))
     }
 
     @Test fun `it opens the next day while some are owed, then when the oldest leaves`() {
@@ -49,13 +52,13 @@ class TimesInDaysTest {
         assertEquals(setOf(day(1), day(2), day(4), day(5)), done(task))
         task = finish(task, 8)!!
         assertEquals(at(9, 0), task.earliestStartEpochMillis)
-        assertEquals(setOf(day(2), day(4), day(5), day(8)), done(task))
+        assertEquals(setOf(day(1), day(2), day(4), day(5), day(8)), done(task))
     }
 
-    @Test fun `old days are dropped and one day counts once`() {
+    @Test fun `every day is kept and one day counts once`() {
         val first = finish(task(), 1)!!
         assertEquals(setOf(day(1)), done(finish(first, 1)!!))
-        assertEquals(setOf(day(20)), done(finish(first, 20)!!))
+        assertEquals(setOf(day(1), day(20)), done(finish(first, 20)!!))
     }
 
     @Test fun `an unfinished one has no next`() {
@@ -88,9 +91,8 @@ class TimesInDaysTest {
     }
 
     @Test fun `one time is an ordinary repeat again`() {
-        val plain = gym.copy(doneOn = setOf(day(1))).timesPer(1)
+        val plain = gym.timesPer(1)
         assertEquals(1, plain.times)
-        assertTrue(plain.doneOn.isEmpty())
         assertNotNull(Recurrence.parse(plain.toJson()))
     }
 

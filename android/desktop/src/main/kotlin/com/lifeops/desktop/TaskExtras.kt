@@ -86,8 +86,6 @@ internal fun repeatFor(picked: String, old: String?, oldDeadline: Long?, deadlin
     return rule.copy(
         dayOfMonth = if (rule.unit == Recurrence.Unit.MONTH) kept ?: deadline?.let { date(it).dayOfMonth } ?: rule.dayOfMonth else null,
         leadMinutes = (rule.leadMinutes ?: before?.leadMinutes).takeIf { rule.times == 1 },
-        // A typed or picked rule does not say what was already done.
-        doneOn = if (rule.times > 1) rule.doneOn.ifEmpty { before?.doneOn.orEmpty() } else emptySet(),
     ).toJson()
 }
 
