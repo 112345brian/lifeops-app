@@ -9,6 +9,9 @@ import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.data.TodayEvent
 import com.lifeops.briefing.scheduling.Fit
+import com.lifeops.briefing.scheduling.eventRank
+import com.lifeops.briefing.scheduling.rankedTasks
+import com.lifeops.briefing.scheduling.taskRank
 import com.lifeops.briefing.scheduling.howShort
 import com.lifeops.briefing.scheduling.words
 import com.lifeops.briefing.sync.SyncTask
@@ -17,6 +20,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.time.ZoneId
 
 /**
@@ -37,8 +41,8 @@ data class TaskNote(val text: String, val short: Boolean, val flag: String? = nu
 
 /**
  * Of [next]'s tasks, by id, those that are not for today: not [planned] into today,
- * not due today or before, and not one FlowSavvy has at a time up to today. Today
- * folds them under "Later"; the list itself (see todayTasks) keeps them all.
+ * not due today or before, and not one FlowSavvy has at a time up to today. The
+ * Overview takes its next task from the others first; see [overviewTasks].
  */
 fun laterTasks(
     next: NextTasksState, tasks: List<SyncTask>, planned: Set<String>, now: Instant,
@@ -61,6 +65,58 @@ fun laterTasks(
 fun plannedToday(tasks: List<SyncTask>, busy: List<TimeSpan>, hours: WorkHours, now: Instant, zone: ZoneId): Set<String> =
     runCatching { StandingPlan.shared.today(tasks, busy, hours, now, zone).mapTo(HashSet()) { it.first } }
         .getOrDefault(HashSet())
+
+/** How much of one task a day realistically takes, however long the day's hours are. */
+private val ONE_TASK_A_DAY = Duration.ofHours(2)
+
+/**
+ * Whether [task] realistically has to be started by now: the days left to its due day
+ * are no more than the days its remaining work takes, and one to spare. A day takes
+ * [ONE_TASK_A_DAY] of it, or the daily maximum where that is less.
+ */
+fun mustStart(task: SyncTask, hours: WorkHours, now: Instant, zone: ZoneId): Boolean {
+    val deadline = task.deadlineEpochMillis ?: return false
+    if (task.completed || task.noOwnWork || task.remainingDurationMillis <= 0) return false
+    val day = hours.perDay.takeIf { it > Duration.ZERO && it < ONE_TASK_A_DAY } ?: ONE_TASK_A_DAY
+    val needed = (task.remainingDurationMillis + day.toMillis() - 1) / day.toMillis()
+    // A deadline at midnight belongs to the day it ends.
+    val due = Instant.ofEpochMilli(deadline - 1).atZone(zone).toLocalDate()
+    return ChronoUnit.DAYS.between(now.atZone(zone).toLocalDate(), due) <= needed + 1
+}
+
+/**
+ * The tasks whose own work or schedule asks for the Overview: short or tight by
+ * [verdicts], with a block [planned] today, or that [mustStart].
+ */
+fun pressingForOverview(
+    tasks: List<SyncTask>, verdicts: Map<String, Fit>, planned: Set<String>, hours: WorkHours, now: Instant,
+    zone: ZoneId = ZoneId.systemDefault(),
+): Set<String> = planned + tasks.filter { task ->
+    val fit = verdicts[task.id]?.takeUnless { it.released }
+    !task.completed && (fit?.short == true || fit?.tight == true || mustStart(task, hours, now, zone))
+}.map { it.id }
+
+/** From this widget rank up (see [taskRank]) a thing is worth knowing about whenever it is. */
+private val WORTH_KNOWING = eventRank(1)
+
+/**
+ * The few of [tasks] the Overview shows, in their order; the rest are on the Tasks
+ * page. Those [pressing] (see [pressingForOverview]), those the widgets rank as
+ * important (overdue, ASAP, due within a day, high priority) and always the next one:
+ * the widgets' first pick, from today's before [later] ones.
+ */
+fun overviewTasks(tasks: List<NextTask>, later: Set<String>, pressing: Set<String>, now: Instant): List<NextTask> {
+    val millis = now.toEpochMilli()
+    val next = rankedTasks(tasks.sortedBy { it.id in later }, millis).firstOrNull()
+    return tasks.filter { it == next || it.id in pressing || taskRank(it, millis) >= WORTH_KNOWING }
+}
+
+/** Of today's [events], the important ones and always the next one. */
+fun overviewEvents(events: List<TodayEvent>): List<TodayEvent> {
+    // One with no time of day is next only when nothing has one.
+    val next = events.minByOrNull { it.start ?: "~" }
+    return events.filter { it == next || eventRank(it.priority) >= WORTH_KNOWING }
+}
 
 private val EVENT_TIME = DateTimeFormatter.ofPattern("H:mm")
 

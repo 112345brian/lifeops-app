@@ -60,13 +60,19 @@ ranking logic is published, and no usability study turned up.
 | A module with nothing to act on is not shown | [OVO design system](https://design.ovo.com/latest/ovo-app/app-overview/home-T7O1L3aR-T7O1L3aR), [Home Assistant conditional cards](https://contributors.home-assistant.io/design/dashboards/conditional-card/) |
 | One lead item above the rest | Oura, above |
 
-### What this means for Today
+### What this means for the Overview
+
+The screen first called Today.
 
 Built on `feat/today-board`:
 
 1. The lead item (the yellow sign).
-2. One list for tasks and events.
-3. Routines as one compact row each, not a card each.
+2. Not a task list: work overdue, due, short or tight, planned today, or long
+   enough that it has to be started (two hours a day of one task, less under a
+   lower daily maximum); the next task and event; important ones. The rest is on
+   the Tasks page.
+3. Routines as one compact row each, not a card each; only those due, and the
+   gym tile only while a session is due. The Routines page has the rest.
 4. Small tiles (money, gym) that the user picks and orders.
 5. Anything with nothing to act on is hidden; a pinned item never is.
 

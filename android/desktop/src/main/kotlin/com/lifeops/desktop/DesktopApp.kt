@@ -117,6 +117,7 @@ import androidx.compose.runtime.LaunchedEffect
 import com.lifeops.briefing.ui.TodaySummary
 import com.lifeops.briefing.ui.laterTasks
 import com.lifeops.briefing.ui.plannedToday
+import com.lifeops.briefing.ui.pressingForOverview
 import com.lifeops.briefing.ui.MissingSource
 import com.lifeops.briefing.ui.RowActions
 import com.lifeops.briefing.ui.reasonTaskId
@@ -137,7 +138,7 @@ enum class Page(
     /** False for a page not drawn yet: nothing lists it or leads there. */
     val shown: Boolean = true,
 ) {
-    TODAY("Today", Icons.Default.Home),
+    TODAY("Overview", Icons.Default.Home),
     TASKS("Tasks", Icons.Default.CheckCircle),
     CALENDAR("Calendar", Icons.Default.DateRange),
     BRIEFING("Daily briefing", Icons.Default.Notifications),
@@ -643,7 +644,7 @@ private fun TodayPage(
     val verdicts by computed(shared, hours, state.snapshot, at, initial = null) {
         syncFits(shared, hours, at, zone, state.snapshot?.busyTime().orEmpty())
     }
-    // What the day's schedule has work for; the rest is folded under "Later".
+    // What the day's schedule has work for.
     val planned by computed(shared, hours, state.snapshot, at, initial = emptySet()) {
         plannedToday(shared, state.snapshot?.busyTime().orEmpty(), hours, at, zone)
     }
@@ -663,6 +664,8 @@ private fun TodayPage(
             }.orEmpty()),
             nextTasks = shown,
             later = laterTasks(shown, shared, planned, at, zone),
+            pressing = pressingForOverview(shared, verdicts.orEmpty(), planned, hours, at, zone),
+            gymDue = gymDue(state.snapshot, hours, now),
             notice = when {
                 state.snapshot != null -> null
                 // Otherwise the line above the page says what to do.
@@ -806,6 +809,14 @@ internal class Ticks(private val scope: CoroutineScope, private val wait: Long =
 }
 
 private const val UNDO_MS = 8_000L
+
+/** Whether the phone's gym routine asks for a session [now]; null where the phone has none. */
+private fun gymDue(snapshot: PhoneSnapshot?, hours: WorkHours, now: LocalDateTime): Boolean? {
+    val gym = snapshot?.routines?.firstOrNull { it.id == "gym" } ?: return null
+    val day = snapshot.routineDay(gym, now, hours.sets)
+    return gym.gate(hours.sets).openAt(now) && day.status.due && day.skippedOn == null &&
+        now.toLocalDate() !in day.doneDays
+}
 
 /** [next] with today's events from the phone's calendar added. */
 internal fun withPhoneEvents(next: NextTasksState, snapshot: PhoneSnapshot?, now: LocalDateTime): NextTasksState {

@@ -171,7 +171,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class TopLevelDestination(val route: String, val label: String) {
-    TODAY("today", "Today"),
+    TODAY("today", "Overview"),
     TASKS("tasks", "Tasks"),
     CALENDAR("calendar", "Calendar"),
     ROUTINES("routines", "Routines"),
