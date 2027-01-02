@@ -85,7 +85,7 @@ class ListsTest {
         assertEquals(listOf("b"), deleted)
     }
 
-    @Test fun `Today does not list the sign's task again, folds the rest and opens the others`() = runComposeUiTest {
+    @Test fun `Today does not list the sign's task again, shows the rest of it`() = runComposeUiTest {
         val reasons = listOf(
             AttentionReason("coursework", "risk", "Submit essay", "Overdue", taskId = "a"),
             AttentionReason("coursework", "watch", "Call the bank", "Due today", taskId = "z"),
@@ -106,8 +106,6 @@ class ListsTest {
         onNodeWithText("Laundry").assertDoesNotExist()
         onNodeWithText("Later (1)").performClick()
         onNodeWithText("Laundry").assertExists()
-        onNodeWithText("Call the bank").assertDoesNotExist()
-        onNodeWithText("+1 more").performClick()
         onNodeWithText("Call the bank").assertExists()
     }
 

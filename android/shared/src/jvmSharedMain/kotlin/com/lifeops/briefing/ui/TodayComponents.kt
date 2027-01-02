@@ -298,37 +298,29 @@ private fun Mechanical(
                         ) {
                             Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                                 big(title)
-                                first.recommendedAction?.let { Text(it, fontWeight = FontWeight.Bold) }
+                                first.detail()?.let { Text(it, fontWeight = FontWeight.Bold) }
                             }
-                            actions.onDone?.let { RoundCheck(actions.done, ink, "Done: $title", it) }
+                            actions.onDone?.takeIf { first.isTask() }?.let { RoundCheck(actions.done, ink, "Done: $title", it) }
                         }
                     }
                 }
-                val more = briefing.reasons.size - 1 + oldOverdue
-                if (more > 0) {
-                    var all by remember { mutableStateOf(false) }
-                    Text(if (all) "Show less" else "+$more more",
-                        Modifier.clickable(role = Role.Button) { all = !all }.heightIn(min = 48.dp).wrapContentHeight(),
-                        fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline)
-                    if (all) {
-                        briefing.reasons.drop(1).forEach { reason ->
-                            key(reason.domain, reason.taskId ?: reason.title) {
-                                val actions = actionsFor(reason)
-                                val title = reason.title ?: reason.domain.replaceFirstChar { it.uppercase() }
-                                Row(Modifier.fillMaxWidth().opens(title, actions.onOpen).heightIn(min = 48.dp),
-                                    verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(title, fontWeight = FontWeight.Bold)
-                                        reason.recommendedAction?.let { Text(it, fontSize = 12.sp) }
-                                    }
-                                    actions.onDone?.let { RoundCheck(actions.done, ink, "Done: $title", it) }
-                                }
+                briefing.reasons.drop(1).forEach { reason ->
+                    key(reason.domain, reason.taskId ?: reason.title) {
+                        val actions = actionsFor(reason)
+                        val title = reason.title ?: reason.domain.replaceFirstChar { it.uppercase() }
+                        val done = actions.onDone?.takeIf { reason.isTask() }
+                        Row(Modifier.fillMaxWidth().opens(title, actions.onOpen).padding(vertical = if (done == null) 4.dp else 0.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(title, fontWeight = FontWeight.Bold)
+                                reason.detail()?.let { Text(it, fontSize = 12.sp) }
                             }
+                            done?.let { RoundCheck(actions.done, ink, "Done: $title", it) }
                         }
-                        // Only counted on the sign; the tasks themselves are in the list below.
-                        if (oldOverdue > 0) small("$oldOverdue long overdue")
                     }
                 }
+                // Only counted on the sign; the tasks themselves are in the list below.
+                if (oldOverdue > 0) small("$oldOverdue long overdue")
             }
             oldOverdue > 0 -> big("$oldOverdue overdue")
             // Unknown is not the same as clear.

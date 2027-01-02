@@ -10,6 +10,7 @@ import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.ownedFits
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
+import com.lifeops.briefing.ui.detail
 import com.lifeops.briefing.ui.rankSign
 import java.time.Instant
 import java.time.ZoneId
@@ -91,6 +92,6 @@ private fun BriefingState.withReasons(kept: List<AttentionReason>): BriefingStat
     return copy(
         reasons = kept, attentionState = severity, attentionLabel = severity.uppercase(),
         attentionSymbol = SEVERITY_SYMBOLS[severity],
-        attentionHeadline = worst?.let { it.recommendedAction ?: it.title },
+        attentionHeadline = worst?.let { it.detail() ?: it.title },
     )
 }
