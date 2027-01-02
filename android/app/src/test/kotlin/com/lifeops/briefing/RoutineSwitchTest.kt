@@ -269,6 +269,8 @@ class RoutineSwitchTest {
                 "RoutineSwitch.kt", "RoutineLog.kt", "SettingsPages.kt",
                 // Puts every built-in in off on a new install.
                 "FirstRun.kt", "SettingsScreen.kt",
+                // Tells a model the routines that are on.
+                "PhonePerson.kt",
                 // Offers the off built-ins while there is nothing else to show.
                 "RoutineScreens.kt", "SnapshotExport.kt", "WidgetConfigActivity.kt",
             ),

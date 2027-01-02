@@ -1,7 +1,6 @@
 package com.lifeops.desktop
 
-import com.lifeops.briefing.taste.choices
-import com.lifeops.briefing.taste.profile
+import com.lifeops.briefing.ai.Person
 import com.lifeops.briefing.scheduling.inTaskOrder
 import com.lifeops.briefing.ai.competingTasks
 import com.lifeops.briefing.ai.summaryLine
@@ -216,7 +215,8 @@ class Watcher(
         if (config.judge && state.manualCalls < config.maxManualPerDay) redoChanged(list.tasks, at)
 
         // The user's own request comes first, without waiting for a batch.
-        handleAsk(config, evaluation, list.tasks, calendar, hours, hooks, at, phone?.nextTasks?.tasks.orEmpty())?.let {
+        handleAsk(config, evaluation, list.tasks, calendar, hours, hooks, at, phone?.nextTasks?.tasks.orEmpty(),
+            desktopPerson(list.stored, phone))?.let {
             return Poll(evaluation, it.first, it.second ?: problem)
         }
 
@@ -225,7 +225,7 @@ class Watcher(
         val sent = nextBatch(state.pending)
         val grant = grantFor(sent, list.tasks, hooks)
         val message = judgmentMessage(sent, list.tasks, calendar, evaluation.fits, hours, at, zone, hooks, grant = grant,
-            scheduled = phone?.nextTasks?.tasks.orEmpty(), taste = profile(choices(list.stored)))
+            scheduled = phone?.nextTasks?.tasks.orEmpty(), person = desktopPerson(list.stored, phone))
         val waiting = state
         // Recorded before the call, so a crash in the middle cannot ask twice.
         state = state.copy(
@@ -273,7 +273,7 @@ class Watcher(
      */
     private fun handleAsk(
         config: WatcherConfig, evaluation: Evaluation, tasks: List<SyncTask>, calendar: List<CalendarEvent>,
-        hours: WorkHours, hooks: JudgmentHooks, at: Instant, scheduled: List<NextTask>,
+        hours: WorkHours, hooks: JudgmentHooks, at: Instant, scheduled: List<NextTask>, person: Person,
     ): Pair<Reply?, String?>? {
         val now = at.toEpochMilli()
         var statuses = loadStatuses(stateDir)
@@ -311,7 +311,7 @@ class Watcher(
         val task = ask.task?.let { id -> open.find { it.id == id } ?: return refuse("That task is done or gone.") }
         if (ask.breakdown) {
             if (task == null) return refuse("No task named. Ask from a task.")
-            return breakDown(ask, task, tasks, state, before, at)
+            return breakDown(ask, task, tasks, state, before, at, person, hours)
         }
 
         if (task == null && competingTasks(tasks, calendar, evaluation.fits, at, zone).isEmpty()) {
@@ -329,7 +329,7 @@ class Watcher(
         }
         val trigger = Trigger(TriggerKind.ASKED, "ask:${ask.id}", task?.id.orEmpty(), ask.at, others)
         val message = judgmentMessage(listOf(trigger), tasks, calendar, evaluation.fits, hours, at, zone, hooks, grant = grant,
-            scheduled = scheduled, taste = profile(choices(store.list().stored)))
+            scheduled = scheduled, person = person)
 
         state.copy(manualCalls = state.manualCalls + 1).save(stateFile)
         set(AskState.WORKING, "")
@@ -380,6 +380,7 @@ class Watcher(
      */
     private fun breakDown(
         ask: Ask, task: SyncTask, tasks: List<SyncTask>, state: WatchState, before: AskStatus?, at: Instant,
+        person: Person, hours: WorkHours,
     ): Pair<Reply?, String?> {
         val now = at.toEpochMilli()
         fun set(status: AskState, text: String): String? {
@@ -388,7 +389,8 @@ class Watcher(
         }
         val attached = attachments.list(task.id)
         val files = attachments.localFiles(task.id)
-        val message = breakdownMessage(task, attached, files.map { it.first }, tasks, at, zone, total = ask.estimate)
+        val message = breakdownMessage(task, attached, files.map { it.first }, tasks, at, zone, total = ask.estimate,
+            person = person, hours = hours)
         val grant = Grant(breakdown = task.id, files = files.map { it.second })
         val trigger = Trigger(TriggerKind.ASKED, "breakdown:${ask.id}", task.id, ask.at)
 
@@ -451,7 +453,7 @@ fun dryRun(stateDir: File, hours: WorkHours, snapshot: PhoneSnapshot?, store: Ta
         later = snapshot?.later.orEmpty())
     val message = nextBatch(evaluation.state.pending).takeIf { it.isNotEmpty() }
         ?.let { judgmentMessage(it, tasks, calendar, evaluation.fits, hours.including(list.hourSets), now, zone, hooks,
-            scheduled = snapshot?.nextTasks?.tasks.orEmpty(), taste = profile(choices(list.stored))) }
+            scheduled = snapshot?.nextTasks?.tasks.orEmpty(), person = desktopPerson(list.stored, snapshot)) }
     return "Plan: ${planJson(evaluation, now, zone)}\n" +
         (message?.let { "Would send:\n$it" } ?: "Nothing needs judgment.")
 }

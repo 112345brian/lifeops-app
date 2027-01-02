@@ -169,7 +169,7 @@ Test 'guard decisions' {
         'mcp__abc__delete_item', 'mcp__lifeops__add_task', 'mcp__plugin_x__ctx_execute', 'mcp__odd') {
         Assert ((& $d $n) -eq 'ask') $n
     }
-    foreach ($n in 'list_tasks', 'deadline_fit', 'list_events', 'task_stats') {
+    foreach ($n in 'get_context', 'list_tasks', 'deadline_fit', 'list_events', 'task_stats') {
         Assert ((& $d "mcp__lifeops__$n") -eq 'allow') $n
     }
     foreach ($n in 'set_estimate', 'rate_items', 'start_task') { Assert ((& $d "mcp__lifeops__$n") -eq 'ask') $n }

@@ -1,5 +1,8 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ai.Person
+import com.lifeops.briefing.ai.planningContext
+import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.Learning
 import com.lifeops.briefing.attach.Attachment
 import com.lifeops.briefing.attach.Kind
@@ -67,6 +70,8 @@ fun breakdownMessage(
     zone: ZoneId,
     nonce: String = ByteArray(8).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it.toInt() and 0xff) },
     total: Boolean = false,
+    person: Person,
+    hours: WorkHours,
 ): String {
     val listed = JSONArray()
     files.forEachIndexed { index, file ->
@@ -93,6 +98,7 @@ fun breakdownMessage(
             .put("steps_now", steps))
         .put("attachments", listed)
         .put("history", history(task, tasks))
+        .put("about_them_and_now", planningContext(person, tasks, emptyList(), hours, now, zone, nonce = nonce))
     return buildString {
         appendLine(if (total) "The user asked LifeOps how long one task takes in all. Nobody is reading live."
             else "The user asked LifeOps to break one task into steps. Nobody is reading live.")

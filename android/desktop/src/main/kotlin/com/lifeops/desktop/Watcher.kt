@@ -1,5 +1,10 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ai.planningContext
+import com.lifeops.briefing.ai.Person
+import com.lifeops.briefing.ai.dataText
+import com.lifeops.briefing.taste.choices
+import com.lifeops.briefing.taste.profile
 import com.lifeops.briefing.scheduling.handOrder
 import com.lifeops.briefing.calendar.todayPlan
 import com.lifeops.briefing.scheduling.syncFits
@@ -340,20 +345,7 @@ fun planJson(evaluation: Evaluation, now: Instant, zone: ZoneId): String = JSONO
     .toString()
 
 /** Titles are other people's text: no line breaks or hidden characters, and not long. */
-internal fun cleanText(text: String, max: Int = 120): String {
-    val clean = StringBuilder()
-    // By code point: the invisible tag characters are pairs of chars, neither hidden on its own.
-    text.codePoints().forEach { if (hidden(it)) clean.append(' ') else clean.appendCodePoint(it) }
-    // An "@path" in a message attaches that file without any tool call.
-    val cut = clean.toString().replace('@', '\uFF20').trim().take(max)
-    return if (cut.lastOrNull()?.isHighSurrogate() == true) cut.dropLast(1) else cut
-}
-
-private fun hidden(code: Int): Boolean = code in 0xE0000..0xE0FFF || when (Character.getType(code)) {
-    Character.CONTROL.toInt(), Character.FORMAT.toInt(), Character.SURROGATE.toInt(),
-    Character.LINE_SEPARATOR.toInt(), Character.PARAGRAPH_SEPARATOR.toInt() -> true
-    else -> false
-}
+internal fun cleanText(text: String, max: Int = 120): String = dataText(text, max)
 
 private const val MAX_TASKS = 30
 private const val MAX_EVENTS = 20
@@ -372,9 +364,10 @@ fun judgmentMessage(
     grant: Grant = grantFor(triggers, tasks, hooks),
     /** FlowSavvy's next tasks from the phone; those also in [tasks] are not repeated. */
     scheduled: List<NextTask> = emptyList(),
-    /** The taste profile: what the user has tended to put first. */
-    taste: List<String> = emptyList(),
+    person: Person,
 ): String {
+    /** The taste profile: what the user has tended to put first. */
+    val taste = profile(choices(person.settings))
     val byId = tasks.associateBy { it.id }
     val wanted = triggers.flatMap { listOf(it.taskId) + it.others }.filter { it in byId }.distinct().take(MAX_TASKS)
     // Short handles, so that nothing from a synced id appears outside the data block.
@@ -420,6 +413,8 @@ fun judgmentMessage(
     if (taste.isNotEmpty()) data.put("user_usually", JSONArray(taste.map(::cleanText)))
     val byHand = handOrder(tasks, hours.sets.prefer)
     if (byHand.isNotEmpty()) data.put("user_order", JSONArray(byHand.map { cleanText(it.title) }))
+    // The profile and the calendar are in the data already.
+    data.put("about_them_and_now", planningContext(person, tasks, emptyList(), hours, now, zone, lean = false, nonce = nonce))
     return buildString {
         appendLine(
             if (asked) "The user asked this from LifeOps; the answer is shown to them there."

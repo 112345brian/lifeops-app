@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.AboutMeSettings
 import com.lifeops.briefing.data.PhoneSnapshot
 import com.lifeops.briefing.sync.isEncryptedSyncKey
 import androidx.compose.foundation.layout.Arrangement
@@ -132,7 +133,10 @@ internal fun SettingsPage(
                     Pane.IMPORT -> ImportExportPane(shared.tasks)
                     Pane.WIDGETS -> WidgetsPane(isEncryptedSyncKey(syncKey))
                     Pane.ADVANCED -> OutlinedButton(onClick = { docs = true }) { Text("Script docs") }
-                    Pane.EVENTS -> TasteSettings(shared.stored, onHours)
+                    Pane.EVENTS -> {
+                        AboutMeSettings(shared.stored, onHours)
+                        TasteSettings(shared.stored, onHours)
+                    }
                     Pane.HOURS -> HoursScreen(
                         hours = config.workHours.including(shared.hourSets),
                         tasks = shared.tasks.filter { !it.completed }.map { it.title to it.hoursSpec },

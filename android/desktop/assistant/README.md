@@ -30,7 +30,7 @@ Remove with `Unregister-ScheduledTask -TaskName 'LifeOps assistant'`.
 ## Permissions
 
 - Shell tools are refused. Any tool that is not a read asks first (on the phone too), except writing the handoff.
-- The LifeOps read tools (`list_tasks`, `deadline_fit`, `list_events`, `task_stats`) never ask.
+- The LifeOps read tools (`get_context`, `list_tasks`, `deadline_fit`, `list_events`, `task_stats`) never ask.
 - Your global Claude settings, plugins and MCP servers are not loaded or changed (`useUserSettings`).
 - FlowSavvy, YNAB and other claude.ai connectors are off. `"claudeAiConnectors": true` turns them on; writes still ask.
 
@@ -103,7 +103,7 @@ Attach files (PDF, images, text, Markdown, LaTeX, CSV, Word `.docx`, `.odt`; 10 
 ### What it may do
 
 - The message goes into today's session (`claude -p --resume`), or starts it. If that session is open, a copy is asked instead and nothing is written to it, so the answer is not in the open chat.
-- The run can call `list_tasks`, `deadline_fit`, `list_events` and `task_stats`. No shell, web, FlowSavvy, YNAB or other task changes.
+- The run can call `get_context`, `list_tasks`, `deadline_fit`, `list_events` and `task_stats`. No shell, web, FlowSavvy, YNAB or other task changes.
 - For a task asked about for its estimate it may also call `set_estimate`, on that task only. Your own numbers are never replaced.
 - A guard hook checks every tool call. If it cannot run or times out, the call is refused; `set_estimate` and `rate_items` have no allow rule of their own, so only the hook lets them through.
 - `@path` in the message attaches nothing, and a task id with `@` or hidden characters gets no grant.

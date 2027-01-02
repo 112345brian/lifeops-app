@@ -24,8 +24,11 @@ private const val HORIZON_DAYS = 60L
 
 private fun title(text: String) = text.replace(Regex("\\s+"), " ").trim().take(120)
 
-/** Asks for an order of [listed], the open tasks as shown; [note] is the taste note. */
-fun orderPrompt(listed: List<SyncTask>, events: List<CalendarEvent>, now: Instant, zone: ZoneId, note: String): String {
+/** Asks for an order of [listed], the open tasks as shown; [tasks] is every task. */
+fun orderPrompt(
+    listed: List<SyncTask>, tasks: List<SyncTask>, events: List<CalendarEvent>, hours: WorkHours, now: Instant,
+    zone: ZoneId, person: Person,
+): String {
     val date = DateTimeFormatter.ofPattern("EEE yyyy-MM-dd HH:mm", Locale.US).withZone(zone)
     val week = now.plus(Duration.ofDays(7))
     return buildString {
@@ -50,7 +53,8 @@ fun orderPrompt(listed: List<SyncTask>, events: List<CalendarEvent>, now: Instan
             val time = if (it.allDay) "all day" else "${Duration.between(it.span.start, it.span.end).toMinutes()} min"
             appendLine("- ${date.format(it.span.start)} | $time | ${title(it.title)}")
         }
-        append(note)
+        appendLine()
+        append(planningContext(person, tasks, emptyList(), hours, now, zone))
     }
 }
 

@@ -1,7 +1,7 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.ui.AboutMeSettings
 import androidx.compose.material3.Checkbox
-import androidx.compose.runtime.rememberCoroutineScope
 import com.lifeops.briefing.localTasksChanged
 import com.lifeops.briefing.data.setHourSettings
 import com.lifeops.briefing.scheduling.summary
@@ -234,10 +234,13 @@ private fun EventsPage(context: Context, open: (SettingsPage) -> Unit) {
     }
     Group {
         val rows by remember(db) { db.hourSettingDao().observeAll() }.collectAsState(emptyList())
-        val scope = rememberCoroutineScope()
-        TasteSettings(rows.associate { it.key to it.value }, { changes ->
-            scope.launch { db.setHourSettings(changes); localTasksChanged(context) }
-        }, Modifier.padding(horizontal = 16.dp))
+        val settings = rows.associate { it.key to it.value }
+        val write: (Map<String, String>) -> Unit = { changes ->
+            // Outlives the page, as "About me" is also saved on leaving it.
+            CoroutineScope(Dispatchers.IO).launch { db.setHourSettings(changes); localTasksChanged(context.applicationContext) }
+        }
+        AboutMeSettings(settings, write, Modifier.padding(horizontal = 16.dp))
+        TasteSettings(settings, write, Modifier.padding(horizontal = 16.dp))
     }
 }
 

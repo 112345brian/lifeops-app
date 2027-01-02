@@ -1,5 +1,6 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.phonePerson
 import com.lifeops.briefing.ui.PartsAsk
 import com.lifeops.briefing.ui.PartsAskDialog
 import androidx.compose.runtime.rememberUpdatedState
@@ -423,10 +424,10 @@ fun LocalTasksScreen(
                     val at = Instant.now()
                     val events = runCatching { PhoneCalendar.events(context, at, at.plus(Duration.ofDays(7)), zone) }
                         .getOrDefault(emptyList())
-                    val saved = runBlocking { db.tasteSettings() }
-                    val note = tasteNote(saved)
-                    val answer = ai.provider().complete(orderPrompt(shownTasks, events, at, zone, note), 400)
-                    proposeOrder(answer, tasks.map { it.toSync() }, shownTasks, busyTime, hours, at, zone, note.isNotEmpty())
+                    val person = runBlocking { phonePerson(context, db) }
+                    val answer = ai.provider().complete(
+                        orderPrompt(shownTasks, tasks.map { it.toSync() }, events, hours, at, zone, person), 400)
+                    proposeOrder(answer, tasks.map { it.toSync() }, shownTasks, busyTime, hours, at, zone, tasteNote(person.settings).isNotEmpty())
                 }, decide = { offered, accepted ->
                     command {
                         if (accepted) offered.changes.forEach { (id, edit) -> repository.change(id, edit) }
