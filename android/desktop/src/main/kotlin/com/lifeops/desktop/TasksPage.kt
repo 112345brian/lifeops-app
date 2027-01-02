@@ -40,6 +40,7 @@ import com.lifeops.briefing.ui.colourOf
 import com.lifeops.briefing.ui.LimitLine
 import com.lifeops.briefing.ui.Crossing
 import com.lifeops.briefing.ui.crossing
+import com.lifeops.briefing.ui.setAside
 import com.lifeops.briefing.ui.taskSections
 import com.lifeops.briefing.ui.FloatingPanel
 import com.lifeops.briefing.ui.computed
@@ -506,10 +507,6 @@ private fun ViewChips(
 
 /** The Repeats chip, kept where a view's id is. */
 private const val REPEATS = "repeats"
-
-/** Not asked of the user now: a switched-off routine, or a repeat skipped [today]. */
-internal fun SyncTask.setAside(today: LocalDate): Boolean =
-    !completed && (routine?.off == true || today in skippedDays())
 
 /** One row per repeating series, its unfinished instance; switched-off ones last. */
 internal fun repeatRows(tasks: List<SyncTask>): List<SyncTask> {

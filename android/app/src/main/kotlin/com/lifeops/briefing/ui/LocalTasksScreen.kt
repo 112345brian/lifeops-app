@@ -1,5 +1,7 @@
 package com.lifeops.briefing.ui
 
+import com.lifeops.briefing.ui.setAside
+import java.time.LocalDate
 import androidx.compose.ui.text.style.TextOverflow
 import com.lifeops.briefing.pins.tagShown
 import com.lifeops.briefing.pins.pinnedTasks
@@ -165,9 +167,11 @@ fun LocalTasksScreen(
         }
     }
     // A task being deleted is gone from the screen while Undo is offered.
-    val tasks = stored.filter { it.id !in deletion.hidden }
-    LaunchedEffect(tasks, toOpen) {
-        tasks.firstOrNull { it.id == toOpen }?.let {
+    val present = stored.filter { it.id !in deletion.hidden }
+    // A switched-off routine, or one skipped today, is not listed.
+    val tasks = present.filterNot { it.toSync().setAside(LocalDate.now()) }
+    LaunchedEffect(present, toOpen) {
+        present.firstOrNull { it.id == toOpen }?.let {
             editing = it
             toOpen = null
         }

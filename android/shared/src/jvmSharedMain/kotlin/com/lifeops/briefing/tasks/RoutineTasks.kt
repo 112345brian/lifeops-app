@@ -37,8 +37,8 @@ data class RoutineSettings(
         .putOpt("constraints", constraints).apply { if (off) put("off", true) }.toString()
 
     companion object {
-        fun parse(json: String?): RoutineSettings? = runCatching {
-            val o = JSONObject(json!!)
+        fun parse(json: String?): RoutineSettings? = if (json == null) null else runCatching {
+            val o = JSONObject(json)
             RoutineSettings(
                 o.getString("id").also { require(it.isNotBlank()) }, o.optString("onDue", NOTIFY),
                 o.optString("anchor", "window"), o.optString("constraints").takeIf { o.has("constraints") },

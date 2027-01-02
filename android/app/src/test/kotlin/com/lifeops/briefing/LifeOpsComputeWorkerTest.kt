@@ -1,8 +1,9 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.log
+import com.lifeops.briefing.routines.saveRoutine
 import androidx.room.Room
 import com.lifeops.briefing.data.BlockedDayEntity
-import com.lifeops.briefing.data.HistoryEventEntity
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.RoutineEntity
 import kotlinx.coroutines.runBlocking
@@ -96,13 +97,7 @@ class LifeOpsComputeWorkerTest {
     private fun insertGymEvent(daysAgo: Long) {
         val ts = now.minusDays(daysAgo)
         runBlocking {
-            db.historyEventDao().insert(
-                HistoryEventEntity(
-                    domain = "gym",
-                    timestampEpochMillis = ts.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
-                    eventType = HistoryEventEntity.EVENT_COMPLETED,
-                ),
-            )
+            db.log("gym", ts.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
         }
     }
 
@@ -161,7 +156,7 @@ class LifeOpsComputeWorkerTest {
 
     @Test
     fun computeGymRing_usesPersistedTargetAndRealHistory() = runBlocking {
-        db.routineDao().insert(
+        db.saveRoutine(
             RoutineEntity(
                 id = "gym", title = "Gym", timesPerWindow = 3, perDays = 7,
                 anchor = RoutineEntity.ANCHOR_WINDOW, onDue = RoutineEntity.ON_DUE_NOTIFY,
@@ -189,13 +184,7 @@ class LifeOpsComputeWorkerTest {
 
     @Test
     fun computeGymRing_skippedTodayStopsAsking_butCountsNothing() = runBlocking {
-        db.historyEventDao().insert(
-            HistoryEventEntity(
-                domain = "gym_skip",
-                timestampEpochMillis = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
-                eventType = HistoryEventEntity.EVENT_SKIPPED,
-            ),
-        )
+        db.log("gym_skip", now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
 
         val ring = computeGymRing(db, now)
 
@@ -261,7 +250,7 @@ class LifeOpsComputeWorkerTest {
 
     @Test
     fun computeGymPlanRespectingBlocks_usesPersistedGymTargetWhenPresent() = runBlocking {
-        db.routineDao().insert(
+        db.saveRoutine(
             RoutineEntity(
                 id = "gym", title = "Gym", timesPerWindow = 2, perDays = 7,
                 anchor = RoutineEntity.ANCHOR_WINDOW, onDue = RoutineEntity.ON_DUE_NOTIFY,
@@ -291,13 +280,7 @@ class LifeOpsComputeWorkerTest {
 
     @Test
     fun computeSocialNudges_firesWhenOverdue() = runBlocking {
-        db.historyEventDao().insert(
-            HistoryEventEntity(
-                domain = "partner",
-                timestampEpochMillis = now.minusDays(10).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
-                eventType = HistoryEventEntity.EVENT_COMPLETED,
-            ),
-        )
+        db.log("partner", now.minusDays(10).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
 
         val nudges = computeSocialNudges(db, now)
 
@@ -322,7 +305,7 @@ class LifeOpsComputeWorkerTest {
 
     @Test
     fun runComputeTick_okState_whenNothingIsWrong() = runBlocking {
-        db.routineDao().insert(
+        db.saveRoutine(
             RoutineEntity(
                 id = "gym", title = "Gym", timesPerWindow = 4, perDays = 7,
                 anchor = RoutineEntity.ANCHOR_WINDOW, onDue = RoutineEntity.ON_DUE_NOTIFY,

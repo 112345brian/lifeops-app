@@ -20,6 +20,7 @@ import com.lifeops.briefing.routines.RoutineView
 import com.lifeops.briefing.rules.RoutineRules
 import com.lifeops.briefing.data.TaskOptions
 import com.lifeops.briefing.tasks.QuickAdd
+import com.lifeops.briefing.tasks.RoutineSettings
 import com.lifeops.briefing.tasks.wholesIn
 import com.lifeops.briefing.tasks.supersededRemoteIds
 import com.lifeops.briefing.ui.savedRule
@@ -148,7 +149,9 @@ internal class VoiceActions(
         }
     }
 
-    private suspend fun openTasks(): List<OwnedTaskEntity> = db.ownedTaskDao().getAll().filter { !it.completed }
+    /** Open tasks to name; a switched-off routine's is not one. */
+    private suspend fun openTasks(): List<OwnedTaskEntity> = db.ownedTaskDao().getAll()
+        .filter { !it.completed && RoutineSettings.parse(it.routineJson)?.off != true }
 
     private suspend fun routines(): List<RoutineView> = RoutineRules.loadRuled(context, db, now()).first
 
@@ -197,7 +200,8 @@ internal class VoiceActions(
 
     private suspend fun done(name: String): VoiceReply {
         val all = db.ownedTaskDao().getAll()
-        val targets = all.filter { !it.completed }.map { Target.Task(it) } +
+        // A routine's task is answered as the routine, which keeps to its window.
+        val targets = all.filter { !it.completed && it.routineJson == null }.map { Target.Task(it) } +
             routines().map { Target.Routine(it) } + remoteTasks(all)
         return pick(name, targets) { target ->
             when (target) {
@@ -225,7 +229,8 @@ internal class VoiceActions(
     }
 
     private suspend fun skip(name: String): VoiceReply {
-        val targets = routines().map { Target.Routine(it) } + openTasks().map { Target.Task(it) }
+        val targets = routines().map { Target.Routine(it) } +
+            openTasks().filter { it.routineJson == null }.map { Target.Task(it) }
         return pick(name, targets) { target ->
             if (target is Target.Routine) answer(target.view, skipped = true)
             else VoiceReply("Only routines can be skipped")
@@ -351,8 +356,11 @@ internal class VoiceActions(
         val due = routines().filter {
             it.isOpen(now()) && !it.skipped && it.status.due && now().toLocalDate() !in it.doneDays
         }
+        // A due routine is listed as due, not as a task too.
+        val dueIds = due.map { it.routine.id }.toSet()
         val lines = listOfNotNull(call) + timing.map { "Timing: $it" } +
-            tasks.take(3).mapIndexed { i, task -> "${i + 1}. ${line(task.id, task.title)}" } +
+            tasks.filterNot { RoutineSettings.parse(byId[it.id]?.routineJson)?.id in dueIds }.take(3)
+                .mapIndexed { i, task -> "${i + 1}. ${line(task.id, task.title)}" } +
             due.take(3).map { "Due: ${it.routine.title}" }
         return VoiceReply(lines.joinToString("\n").ifEmpty { "Nothing waiting" })
     }

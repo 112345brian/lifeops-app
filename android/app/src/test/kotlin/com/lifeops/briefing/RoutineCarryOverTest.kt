@@ -8,6 +8,14 @@ import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.data.RoutineEntity
 import com.lifeops.briefing.data.doneDays
+import com.lifeops.briefing.routines.allHistory
+import com.lifeops.briefing.routines.dayOf
+import com.lifeops.briefing.routines.dropRoutine
+import com.lifeops.briefing.routines.routine
+import com.lifeops.briefing.routines.saveRoutine
+import com.lifeops.briefing.routines.startBuiltInsOff
+import com.lifeops.briefing.routines.tickRoutine
+import com.lifeops.briefing.routines.untickRoutine
 import com.lifeops.briefing.sync.RoutineDef
 import com.lifeops.briefing.sync.RoutineEdit
 import com.lifeops.briefing.sync.RoutineShape
@@ -85,6 +93,69 @@ class RoutineCarryOverTest {
         run()
         assertEquals(setOf(day(5)), task("partner")!!.doneDays())
         assertNull(task("gym"))
+    }
+
+    @Test
+    fun `old history joins a task a tick made before this ran, and a day taken back stays so`() {
+        val gym = RoutineDefaults.ALL.single { it.id == "gym" }
+        save(gym.copy(timesPerWindow = 2, constraintsJson = """{"floor":1}"""))
+        log("gym", 5)
+        log("gym", 7)
+        log("gym_skip", 6)
+        runBlocking {
+            db.tickRoutine("gym", at(8).toEpochMilli())
+            db.tickRoutine("gym", at(7).toEpochMilli())
+            db.untickRoutine("gym", day(7))
+        }
+
+        assertTrue(run())
+
+        val open = tasks().single { it.routine?.id == "gym" && !it.completed }
+        assertEquals(setOf(day(5), day(8)), open.doneDays())
+        assertEquals(setOf(day(6)), open.skippedDays())
+        // The user's own figures, not the default's the tick started from.
+        assertEquals(2, Recurrence.parse(open.recurrenceJson)!!.times)
+        assertEquals("""{"floor":1}""", open.routine!!.constraints)
+        val before = tasks()
+        assertFalse(run())
+        assertEquals(before, tasks())
+    }
+
+    @Test
+    fun `a built-in switched off in the old table stays off after an early tick`() {
+        save(RoutineDefaults.ALL.single { it.id == "partner" }.copy(off = true))
+        runBlocking { db.tickRoutine("partner", at(8).toEpochMilli()) }
+        run()
+        assertTrue(tasks().filter { it.routine?.id == "partner" }.all { it.routine!!.off })
+    }
+
+    @Test
+    fun `a task changed since the early tick keeps its own settings`() {
+        val partner = RoutineDefaults.ALL.single { it.id == "partner" }
+        save(partner.copy(title = "Old name"))
+        runBlocking {
+            db.tickRoutine("partner", at(8).toEpochMilli())
+            db.saveRoutine(partner.copy(title = "New name"), day(8))
+        }
+        run()
+        assertTrue(tasks().filter { it.routine?.id == "partner" && !it.completed }.all { it.title == "New name" })
+    }
+
+    @Test
+    fun `a window from the computer leaves a new install's built-in off`() {
+        startBuiltInsOff(db.openHelper.writableDatabase)
+        assertTrue(line(edits = listOf(RoutineEdit.new("gym", "mon 18:00-20:00", "", at = 100))))
+        assertTrue(task("gym")!!.routine!!.off)
+    }
+
+    @Test
+    fun `removing a carried routine keeps its history`() {
+        save(water)
+        log("water-1", 8)
+        run()
+        runBlocking { db.dropRoutine("water-1") }
+        assertEquals(listOf(day(8)), runBlocking { db.allHistory() }.map { dayOf(it.timestampEpochMillis, zone) })
+        assertNull(runBlocking { db.routine("water-1") })
     }
 
     @Test

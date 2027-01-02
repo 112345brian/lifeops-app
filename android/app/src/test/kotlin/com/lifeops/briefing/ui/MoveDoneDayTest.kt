@@ -2,6 +2,9 @@ package com.lifeops.briefing.ui
 
 import com.lifeops.briefing.routines.RoutineLog
 import androidx.room.Room
+import com.lifeops.briefing.doneMillis
+import com.lifeops.briefing.routines.routine
+import com.lifeops.briefing.routines.saveRoutine
 import com.lifeops.briefing.RoutineRemoval
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.RoutineEntity
@@ -31,15 +34,17 @@ class MoveDoneDayTest {
     @After
     fun close() = db.close()
 
-    private fun weekly(endAfter: Int? = null, endCountFrom: Long? = null) = runBlocking {
-        db.routineDao().insert(
+    private fun weekly(endAfter: Int? = null) = runBlocking {
+        db.saveRoutine(
             RoutineEntity("plants", "Plants", 1, 7, RoutineEntity.ANCHOR_SINCE_LAST, RoutineEntity.ON_DUE_NOTIFY,
-                endAfter = endAfter, endCountFrom = endCountFrom),
+                endAfter = endAfter),
+            today,
         )
     }
 
     private fun done(text: String) = runBlocking { RoutineLog.record(db, "plants", false, at(text)) }
-    private fun times() = runBlocking { db.historyEventDao().getForDomain("plants").map { it.timestampEpochMillis } }
+    private fun times() = runBlocking { db.doneMillis("plants") }
+    private fun finished() = runBlocking { db.ownedTaskDao().getAll().filter { it.completed }.map { it.id } }
     private fun view() = runBlocking { RoutineLog.load(db, now).single { it.routine.id == "plants" } }
     private fun move(from: LocalDate, to: LocalDate) =
         runBlocking { RoutineLog.moveDay(db, "plants", from, to, at("2026-12-28T12:00:00")) }
@@ -47,12 +52,15 @@ class MoveDoneDayTest {
     @Test
     fun `yesterday and back changes the one completion and what follows from it`() {
         weekly()
-        val id = done("2026-12-28T09:30:00")
+        done("2026-12-28T09:30:00")
+        val instance = finished()
         assertEquals("Done today", view().summary(today).label)
 
         val moved = move(today, today.minusDays(1))!!
         assertEquals(listOf(at("2026-12-27T09:30:00")), times())
-        assertEquals(id, runBlocking { db.historyEventDao().getForDomain("plants").single().id })
+        // The same finished task, not a second completion.
+        assertEquals(1, instance.size)
+        assertEquals(instance, finished())
         assertEquals(setOf(today.minusDays(1)), view().doneDays)
         assertEquals("On track", view().summary(today).label)
         assertFalse(view().alreadyDone(today))
@@ -107,11 +115,10 @@ class MoveDoneDayTest {
 
     @Test
     fun `an ending by count still counts a completion moved before the ending was set`() {
-        val set = at("2026-12-28T00:00:00")
-        weekly(endAfter = 1, endCountFrom = set)
+        weekly(endAfter = 1)
         done("2026-12-28T09:30:00")
         move(today, today.minusDays(1))
-        val routine = runBlocking { db.routineDao().getById("plants")!! }
+        val routine = runBlocking { db.routine("plants")!! }
         assertTrue(runBlocking { RoutineRemoval.countReached(db, routine) })
     }
 }

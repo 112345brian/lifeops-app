@@ -1,7 +1,7 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.log
 import androidx.room.Room
-import com.lifeops.briefing.data.HistoryEventEntity
 import com.lifeops.briefing.data.LifeOpsDatabase
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -45,15 +45,7 @@ class WeeklyDigestTest {
     private fun epochMillisOf(dateTime: LocalDateTime): Long =
         dateTime.atZone(zone).toInstant().toEpochMilli()
 
-    private suspend fun logEvent(domain: String, at: LocalDateTime) {
-        db.historyEventDao().insert(
-            HistoryEventEntity(
-                domain = domain,
-                timestampEpochMillis = epochMillisOf(at),
-                eventType = HistoryEventEntity.EVENT_COMPLETED,
-            ),
-        )
-    }
+    private suspend fun logEvent(domain: String, at: LocalDateTime) = db.log(domain, epochMillisOf(at))
 
     // ---- isDigestDue ----
 

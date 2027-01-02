@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.routines.saveRoutine
 import android.app.NotificationManager
 import android.content.Context
 import androidx.room.Room
@@ -102,7 +103,7 @@ class AvailabilityAppTest {
     }
 
     @Test fun aWindowedRoutineIsTickedOnlyInsideItsWindow() = runBlocking {
-        db.routineDao().insert(car)
+        db.saveRoutine(car, monday.toLocalDate())
         assertThrows(NotAvailableException::class.java) {
             runBlocking { RoutineLog.record(db, "car", skipped = false, atEpochMillis = millis(monday)) }
         }
@@ -124,8 +125,8 @@ class AvailabilityAppTest {
 
     @Test fun aWindowedRoutineRemindsOnceAndTheReminderGoesWhenItCloses() = runBlocking {
         // Only the car: the built-ins are saved as silent ones.
-        RoutineDefaults.ALL.forEach { db.routineDao().insert(it.copy(onDue = "nothing")) }
-        db.routineDao().insert(car)
+        RoutineDefaults.ALL.forEach { db.saveRoutine(it.copy(onDue = "nothing"), monday.toLocalDate()) }
+        db.saveRoutine(car, monday.toLocalDate())
         runRoutineOnDue(context, db, monday, false)
         assertTrue(posted().isEmpty())
         val evening = monday.withHour(18).withMinute(30)
@@ -141,7 +142,7 @@ class AvailabilityAppTest {
     }
 
     @Test fun closedRoutinesAreSilencedWithoutAScript() = runBlocking {
-        db.routineDao().insert(car)
+        db.saveRoutine(car, monday.toLocalDate())
         assertTrue("car" in RoutineRules.current(context, db, monday).silenced)
         assertFalse("car" in RoutineRules.current(context, db, monday.withHour(19)).silenced)
     }

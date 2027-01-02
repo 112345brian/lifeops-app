@@ -165,7 +165,11 @@ class RoutineTaskStoreTest {
      */
     @Test fun nothingReadsOrWritesRoutinesInTheOldTables() {
         val root = listOf("src/main/kotlin", "app/src/main/kotlin").map(::File).first { it.isDirectory }
-        val allowed = setOf("LifeOpsDatabase.kt", "RoutineDao.kt", "HistoryEventDao.kt")
+        val allowed = setOf(
+            "LifeOpsDatabase.kt", "RoutineDao.kt", "HistoryEventDao.kt",
+            // The migration, which only reads them.
+            "RoutineCarryOver.kt",
+        )
         val old = Regex(
             """\b(routineDao|historyEventDao)\b|\beveryRoutine\b|\b(FROM|INTO|UPDATE)\s+"?\s*(routines|history_events)\b""",
         )

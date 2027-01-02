@@ -3,11 +3,17 @@ package com.lifeops.briefing.tasks
 import com.lifeops.briefing.PlatformTest
 import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.data.doneDays
+import com.lifeops.briefing.sync.SyncTask
+import com.lifeops.briefing.ui.TaskView
+import com.lifeops.briefing.views.PartTaskViews
+import com.lifeops.briefing.views.SavedView
+import com.lifeops.briefing.views.TaskFilter
 import com.lifeops.briefing.sync.decodeTask
 import com.lifeops.briefing.sync.encode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
@@ -46,5 +52,17 @@ class RoutineTasksTest : PlatformTest() {
 
     @Test fun `unreadable settings are no routine`() {
         for (json in listOf(null, "", "{}", """{"id":" "}""", "nonsense")) assertNull(RoutineSettings.parse(json))
+    }
+
+    @Test fun `a switched-off routine's task is in no view and has nothing left to plan`() {
+        val off = gym.copy(routineJson = gym.routine!!.copy(off = true).toJson(), noOwnWork = false)
+        val views = PartTaskViews(DefaultPartRules)
+        fun shown(task: SyncTask) = views
+            .apply(SavedView("all", "All", TaskFilter()), listOf(task), Instant.ofEpochMilli(at(4)), zone)
+            .flatMap { it.tasks }
+        assertEquals(listOf(gym), shown(gym))
+        assertEquals(emptyList<SyncTask>(), shown(off))
+        assertEquals(false, TaskView.All.holds(off))
+        assertEquals(0L, off.remainingDurationMillis)
     }
 }

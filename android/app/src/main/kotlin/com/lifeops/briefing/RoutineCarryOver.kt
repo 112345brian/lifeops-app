@@ -10,7 +10,10 @@ import com.lifeops.briefing.data.Recurrence
 import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.data.RoutineEntity
 import com.lifeops.briefing.data.doneDays
+import com.lifeops.briefing.routines.builtInsStartOff
+import com.lifeops.briefing.routines.moveRoutineDone
 import com.lifeops.briefing.data.everyRoutine
+import com.lifeops.briefing.sync.CompletionMove
 import com.lifeops.briefing.sync.RoutineDef
 import com.lifeops.briefing.sync.RoutineEdit
 import com.lifeops.briefing.sync.RoutineShape
@@ -52,11 +55,11 @@ internal object RoutineCarryOver {
     private fun pendingFile(stateFile: File) = File(stateFile.absoluteFile.parentFile, "routine-lines-pending")
 
     /** Noted before the sync cursor is saved, so a line is not lost before the pull is merged. */
-    fun queue(stateFile: File, defs: List<RoutineDef>, edits: List<RoutineEdit>) {
-        if (defs.isEmpty() && edits.isEmpty()) return
+    fun queue(stateFile: File, defs: List<RoutineDef>, edits: List<RoutineEdit>, moves: List<CompletionMove> = emptyList()) {
+        if (defs.isEmpty() && edits.isEmpty() && moves.isEmpty()) return
         val file = pendingFile(stateFile)
         val held = if (file.isFile) file.readLines() else emptyList()
-        val lines = (held + defs.map { it.toLine() } + edits.map { it.toLine() }).distinct()
+        val lines = (held + defs.map { it.toLine() } + edits.map { it.toLine() } + moves.map { it.toLine() }).distinct()
         writeAtomically(file, lines.joinToString("") { it + "\n" })
     }
 
@@ -105,8 +108,8 @@ internal object RoutineCarryOver {
                     val skips = db.historyEventDao().getForDomain("${entity.id}_skip")
                     // Nothing of the user's yet: looked at again next time.
                     if (done.isEmpty() && skips.isEmpty() && entity in RoutineDefaults.ALL) continue
-                    // A task made before this ran (a tick on a built-in) gets the old history too.
-                    if (!exists(entity.id)) add(entity, done, skips) else addHistory(entity.id, done, skips)
+                    // A task made before this ran (a tick on a built-in) gets what the old tables hold.
+                    if (!exists(entity.id)) add(entity, done, skips) else merge(entity, done, skips)
                     note(entity.id)
                 } catch (e: CancellationException) {
                     throw e
@@ -144,15 +147,58 @@ internal object RoutineCarryOver {
             return if (today in doneDays && earliestStartEpochMillis < tomorrow) copy(earliestStartEpochMillis = tomorrow) else this
         }
 
-        /** Only days the task says nothing about, so one taken back stays taken back. */
-        private suspend fun addHistory(routineId: String, done: List<HistoryEventEntity>, skips: List<HistoryEventEntity>) {
-            val task = routineTaskOf(tasks(), routineId) ?: return
-            val held = dayEntries(task.daysJson)
+        /**
+         * Adds the old history and, to a built-in's task that is still the plain
+         * default (made by a tick before this ran), the old settings. Only days
+         * the task says nothing about are added, so one taken back stays taken back.
+         */
+        private suspend fun merge(entity: RoutineEntity, done: List<HistoryEventEntity>, skips: List<HistoryEventEntity>) {
+            val task = routineTaskOf(tasks(), entity.id) ?: return
+            var next = if (isPlainDefault(task)) withSettings(task, entity) else task
             val old = skips.associate { day(it).toString() to SKIP_DAY } + done.associate { day(it).toString() to DONE_DAY }
+            val held = dayEntries(task.daysJson)
             val merged = old + held
-            if (merged == held) return
-            repository.save(task.copy(daysJson = daysJson(merged)).toEntity())
+            if (merged != held) next = next.copy(daysJson = daysJson(merged))
+            val rule = Recurrence.parse(next.recurrenceJson)
+            // The old days may say it does not open yet.
+            if (!next.completed && rule != null && rule.unit == Recurrence.Unit.DAY) {
+                val doneDays = next.doneDays()
+                val opens = routineTask(next.routine!!, next.title, rule.times, rule.every, doneDays, today = today, zone = zone)
+                    .notAgainToday(doneDays).earliestStartEpochMillis
+                if (opens > next.earliestStartEpochMillis) next = next.copy(earliestStartEpochMillis = opens)
+            }
+            // Switched off is the whole series.
+            val off = next.routine!!.off
+            tasks().filter { it.id != task.id && it.routine?.id == entity.id && it.routine!!.off != off }.forEach {
+                repository.save(it.copy(routineJson = it.routine!!.copy(off = off).toJson()).toEntity())
+                changed = true
+            }
+            if (next == task) return
+            repository.save(next.toEntity())
             changed = true
+        }
+
+        /** Unchanged from the built-in's default, apart from being switched off. */
+        private fun isPlainDefault(task: SyncTask): Boolean {
+            val settings = task.routine ?: return false
+            val default = RoutineDefaults.ALL.find { it.id == settings.id } ?: return false
+            val plain = taskFor(default, emptyList(), emptyList())
+            return task.title == plain.title && task.recurrenceJson == plain.recurrenceJson &&
+                settings.copy(off = false) == plain.routine
+        }
+
+        private fun withSettings(task: SyncTask, entity: RoutineEntity): SyncTask {
+            val old = taskFor(entity, emptyList(), emptyList())
+            val settings = old.routine!!
+            val off = settings.off || task.routine!!.off
+            var next = task.copy(
+                title = old.title, recurrenceJson = old.recurrenceJson,
+                routineJson = settings.copy(off = off).toJson(),
+            )
+            if (settings.onDue != task.routine!!.onDue) {
+                next = next.copy(noOwnWork = old.noOwnWork, estimatedDurationMillis = old.estimatedDurationMillis)
+            }
+            return next
         }
 
         private suspend fun add(entity: RoutineEntity, done: List<HistoryEventEntity>, skips: List<HistoryEventEntity>) {
@@ -222,6 +268,9 @@ internal object RoutineCarryOver {
                 done.appendText(def.id + "\n")
             }
             lines.mapNotNull(RoutineEdit::parse).sortedBy { it.at }.forEach { take(it) }
+            lines.mapNotNull(CompletionMove::parse).sortedBy { it.at }.forEach {
+                if (db.moveRoutineDone(it.routine, it.from, it.to)) changed = true
+            }
             file.delete()
         }
 
@@ -232,7 +281,9 @@ internal object RoutineCarryOver {
         private suspend fun target(routineId: String): SyncTask? {
             routineTaskOf(tasks(), routineId)?.let { return it }
             if (isCarried(routineId) || exists(routineId)) return null
-            return RoutineDefaults.ALL.find { it.id == routineId }?.let { taskFor(it, emptyList(), emptyList()) }
+            // A new install's built-ins start off, and a change from the computer leaves them so.
+            return RoutineDefaults.ALL.find { it.id == routineId }
+                ?.let { taskFor(it.copy(off = db.builtInsStartOff()), emptyList(), emptyList()) }
         }
 
         private suspend fun put(task: SyncTask) {

@@ -5,6 +5,7 @@ import androidx.room.Room
 import com.lifeops.briefing.data.HistoryEventEntity
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.RoutineEntity
+import com.lifeops.briefing.routines.saveRoutine
 import com.lifeops.briefing.ui.newRoutineId
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -32,7 +33,7 @@ class RoutineIdTest {
     private fun id(title: String) = runBlocking { newRoutineId(db, title) }
 
     private fun routine(id: String) = runBlocking {
-        db.routineDao().insert(RoutineEntity(id, id, 1, 7, RoutineEntity.ANCHOR_WINDOW, RoutineEntity.ON_DUE_NOTIFY))
+        db.saveRoutine(RoutineEntity(id, id, 1, 7, RoutineEntity.ANCHOR_WINDOW, RoutineEntity.ON_DUE_NOTIFY))
     }
 
     private fun history(domain: String) = runBlocking {

@@ -1,6 +1,7 @@
 package com.lifeops.briefing.ui
 
 import com.lifeops.briefing.tasks.routine
+import com.lifeops.briefing.tasks.skippedDays
 import com.lifeops.briefing.calendar.CalEvent
 import com.lifeops.briefing.calendar.Urgency
 import com.lifeops.briefing.calendar.rowUrgency
@@ -61,6 +62,10 @@ val TaskView.viewFilter: TaskFilter
         TaskView.Completed -> TaskFilter(statuses = setOf(Status.DONE))
         is TaskView.Named -> TaskFilter(tags = setOf(name))
     }
+
+/** Not asked of the user now: a switched-off routine, or a repeat skipped [today]. */
+fun SyncTask.setAside(today: LocalDate): Boolean =
+    !completed && (routine?.off == true || today in skippedDays())
 
 /** How long a list row says [task] takes. One with no work of its own stores only a
  * placeholder estimate, so it says nothing. */

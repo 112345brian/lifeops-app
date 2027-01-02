@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.routines.setRoutineOff
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
@@ -42,8 +43,8 @@ class BriefingStoreTest {
         db = Room.inMemoryDatabaseBuilder(context, LifeOpsDatabase::class.java).allowMainThreadQueries().build()
         // The app's own database is made new here, where built-ins start off; these are about one in use.
         runBlocking {
-            val dao = LifeOpsDatabase.getInstance(context).routineDao()
-            RoutineDefaults.ALL.forEach { dao.setOff(it.id, false) }
+            val own = LifeOpsDatabase.getInstance(context)
+            RoutineDefaults.ALL.forEach { own.setRoutineOff(it.id, false) }
         }
     }
 

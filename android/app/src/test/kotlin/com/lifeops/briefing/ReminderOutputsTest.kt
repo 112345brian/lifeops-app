@@ -1,5 +1,7 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.log
+import com.lifeops.briefing.routines.saveRoutine
 import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
@@ -359,13 +361,11 @@ class ReminderOutputsTest {
     }
 
     @Test fun aRoutineTheScriptWillSilenceGetsNoEntry() = runBlocking {
-        db.routineDao().upsert(com.lifeops.briefing.data.RoutineEntity(
+        db.saveRoutine(com.lifeops.briefing.data.RoutineEntity(
             id = "plants", title = "Plants", timesPerWindow = 1, perDays = 3, anchor = "since_last",
             onDue = com.lifeops.briefing.data.RoutineEntity.ON_DUE_NOTIFY,
         ))
-        db.historyEventDao().insert(com.lifeops.briefing.data.HistoryEventEntity(
-            domain = "plants", timestampEpochMillis = at("2027-01-03T09:00:00").toEpochMilli(), eventType = "completed",
-        ))
+        db.log("plants", at("2027-01-03T09:00:00").toEpochMilli())
         val asked = mutableListOf<Instant>()
         suspend fun keys(quiet: Set<String>) =
             routineMoments(db, now, zone) { asked += it; quiet }.map { it.key }.filter { it.startsWith("routine:plants") }
@@ -394,13 +394,10 @@ class ReminderOutputsTest {
     @Test fun routinesThatNotifyGetTheirNextMorning() {
         calendarOn()
         runBlocking {
-            db.routineDao().upsert(com.lifeops.briefing.data.RoutineEntity(
+            db.saveRoutine(com.lifeops.briefing.data.RoutineEntity(
                 id = "plants", title = "Plants", timesPerWindow = 1, perDays = 3, anchor = "since_last", onDue = com.lifeops.briefing.data.RoutineEntity.ON_DUE_NOTIFY,
             ))
-            db.historyEventDao().insert(com.lifeops.briefing.data.HistoryEventEntity(
-                domain = "plants", timestampEpochMillis = at("2027-01-03T09:00:00").toEpochMilli(),
-                eventType = "completed",
-            ))
+            db.log("plants", at("2027-01-03T09:00:00").toEpochMilli())
         }
         sync()
         assertEquals(at("2027-01-06T08:00:00").toEpochMilli(), entry("routine:plants:2027-01-06")!!["dtstart"])
@@ -476,9 +473,7 @@ class ReminderOutputsTest {
         Reminders.postOnce(context, "routine:deleted", "1", "Old", "Old is due.")
         Reminders.postOnce(context, "routine:laundry", "1", "Laundry", "Laundry is due.")
         runBlocking {
-            db.historyEventDao().insert(com.lifeops.briefing.data.HistoryEventEntity(
-                domain = "gym", timestampEpochMillis = now.toEpochMilli(), eventType = "completed",
-            ))
+            db.log("gym", now.toEpochMilli())
         }
         sync()
         assertFalse("routine:gym" in shown)

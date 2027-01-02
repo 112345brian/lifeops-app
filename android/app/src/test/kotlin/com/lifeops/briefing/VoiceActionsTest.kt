@@ -1,5 +1,7 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.routines.routineSkipTimes
+import com.lifeops.briefing.routines.routineDoneTimes
 import android.content.Context
 import androidx.room.Room
 import com.lifeops.briefing.data.LifeOpsDatabase
@@ -42,7 +44,9 @@ class VoiceActionsTest {
     private fun undo() = runBlocking { voice().undo() }
     private fun tasks() = runBlocking { db.ownedTaskDao().getAll() }
     private fun task(title: String) = runBlocking { OwnedTaskRepository(db).create(title, 3_600_000, now) }
-    private fun history(domain: String) = runBlocking { db.historyEventDao().getTimestampsIsoForDomain(domain) }
+    private fun history(domain: String) = runBlocking {
+        if (domain.endsWith("_skip")) db.routineSkipTimes(domain.removeSuffix("_skip")) else db.routineDoneTimes(domain)
+    }
 
     @Test
     fun anythingElseIsOfferedAsATask() {

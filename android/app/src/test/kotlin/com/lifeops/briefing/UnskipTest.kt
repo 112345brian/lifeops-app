@@ -45,7 +45,8 @@ class UnskipTest {
         RoutineLog.unskip(db, "gym", now)
 
         assertFalse(gym().skipped)
-        assertTrue(db.historyEventDao().getForDomain("gym").size == 1)
+        assertTrue(db.doneMillis("gym").size == 1)
+        assertTrue(db.skipCount("gym") == 0)
     }
 
     @Test fun unskippingARoutineThatWasNeverSkippedDoesNothing() = runBlocking {

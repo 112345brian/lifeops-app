@@ -1,9 +1,10 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.tasks.routine
+import com.lifeops.briefing.routines.saveRoutine
 import com.lifeops.briefing.data.ChoreCycleStateEntity
 import android.app.NotificationManager
 import androidx.room.Room
-import com.lifeops.briefing.data.HistoryEventEntity
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.data.RoutineEntity
@@ -42,15 +43,13 @@ class BackgroundFixesTest {
     @After
     fun tearDown() = db.close()
 
-    private suspend fun log(domain: String, at: LocalDateTime) {
-        db.historyEventDao().insert(
-            HistoryEventEntity(
-                domain = domain,
-                timestampEpochMillis = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
-                eventType = HistoryEventEntity.EVENT_COMPLETED,
-            ),
-        )
-    }
+    private suspend fun log(domain: String, at: LocalDateTime) = db.log(domain, at)
+
+    private suspend fun save(routine: RoutineEntity) = db.saveRoutine(routine, now.toLocalDate())
+
+    private suspend fun allTasks() = db.ownedTaskDao().getAll().map { it.toSync() }
+
+    private suspend fun tasksOf(id: String) = allTasks().filter { it.routine?.id == id }
 
     private fun routine(
         id: String,
@@ -63,8 +62,8 @@ class BackgroundFixesTest {
 
     /** Saves every default as not due so only [id] can act. */
     private suspend fun only(id: String, entity: RoutineEntity) {
-        RoutineDefaults.ALL.filter { it.id != id }.forEach { db.routineDao().upsert(it.copy(onDue = "none")) }
-        db.routineDao().upsert(entity)
+        RoutineDefaults.ALL.filter { it.id != id }.forEach { save(it.copy(onDue = "none")) }
+        save(entity)
     }
 
     private fun posted(): List<String> =
@@ -166,7 +165,7 @@ class BackgroundFixesTest {
         assertEquals(listOf("Meal"), posted())
 
         manager.cancelAll()
-        db.routineDao().upsert(windowed("06:00-07:00"))
+        save(windowed("06:00-07:00"))
         runRoutineOnDue(context, db, midnight.withHour(6), false)
         assertEquals(listOf("Meal"), posted())
     }
@@ -200,7 +199,7 @@ class BackgroundFixesTest {
     fun neverLoggedSocialAndWindowRoutineDoneTodayStayQuiet() = runBlocking {
         only("partner", routine("partner"))
         runRoutineOnDue(context, db, now, false)
-        db.routineDao().upsert(routine("partner", times = 4, anchor = RoutineEntity.ANCHOR_WINDOW))
+        save(routine("partner", times = 4, anchor = RoutineEntity.ANCHOR_WINDOW))
         log("partner", now.minusHours(1))
         runRoutineOnDue(context, db, now, false)
 
@@ -210,8 +209,8 @@ class BackgroundFixesTest {
     @Test
     fun unreadableRoutineDoesNotStopTheOthers() = runBlocking {
         only("meal", routine("meal"))
-        db.routineDao().upsert(routine("aaa", anchor = "sometimes"))
-        db.routineDao().upsert(routine("bbb", onDue = "email"))
+        save(routine("aaa", anchor = "sometimes"))
+        save(routine("bbb", onDue = "email"))
 
         runRoutineOnDue(context, db, now, false)
 
@@ -221,12 +220,14 @@ class BackgroundFixesTest {
     @Test
     fun aRoutineTheScriptSilencesIsNeitherAnnouncedNorScheduled() = runBlocking {
         only("meal", routine("meal", perDays = 6))
-        db.routineDao().upsert(routine("plants", onDue = RoutineEntity.ON_DUE_SCHEDULE_TASK))
+        save(routine("plants", onDue = RoutineEntity.ON_DUE_SCHEDULE_TASK))
+
+        val before = allTasks()
 
         runRoutineOnDue(context, db, now, true, silenced = setOf("meal", "plants"))
 
         assertTrue(posted().isEmpty())
-        assertTrue(db.ownedTaskDao().getAll().isEmpty())
+        assertEquals(before, allTasks())
     }
 
     // ---- on-due tasks ----
@@ -235,56 +236,47 @@ class BackgroundFixesTest {
 
     private fun millis(at: LocalDateTime) = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
+    /* On the phone the routine's own task is what is scheduled. */
     @Test
     fun scheduleTaskCreatesOneLocalTaskPerDueInstance() = runBlocking {
         only("plants", scheduled("plants"))
-        db.routineDao().upsert(routine("meal", onDue = "none"))
 
         runRoutineOnDue(context, db, now, true)
         runRoutineOnDue(context, db, now.plusMinutes(15), true)
 
-        val task = db.ownedTaskDao().getAll().single()
+        val task = tasksOf("plants").single()
         assertEquals("Plants", task.title)
-        assertEquals("plants", task.sourceId)
-        assertEquals(millis(now.withHour(20)), task.deadlineEpochMillis)
         assertTrue(posted().isEmpty())
 
-        // Deleting it does not bring it back for the same instance.
+        // Deleting it does not bring it back.
         db.ownedTaskDao().deleteById(task.id)
         runRoutineOnDue(context, db, now.plusMinutes(30), true)
-        assertTrue(db.ownedTaskDao().getAll().isEmpty())
+        assertTrue(tasksOf("plants").isEmpty())
     }
 
     @Test
     fun scheduleTaskSkipsAnOpenOneAndReplacesAFinishedOneNextTime() = runBlocking {
         only("plants", scheduled("plants"))
-        db.routineDao().upsert(routine("meal", onDue = "none"))
         runRoutineOnDue(context, db, now, true)
-        val first = db.ownedTaskDao().getAll().single()
+        val first = tasksOf("plants").single()
 
-        log("plants", now) // a new instance, while the first task is still open
         runRoutineOnDue(context, db, now.plusDays(7), true)
-        assertEquals(1, db.ownedTaskDao().getAll().size)
+        assertEquals(listOf(first.id), tasksOf("plants").map { it.id })
 
-        db.ownedTaskDao().update(first.copy(completed = true))
-        runRoutineOnDue(context, db, now.plusDays(7), true)
-        assertEquals(1, db.ownedTaskDao().getAll().size) // that instance was already covered
-
-        log("plants", now.plusDays(7))
+        log("plants", now)
         runRoutineOnDue(context, db, now.plusDays(14), true)
-        assertEquals(2, db.ownedTaskDao().getAll().size)
+
+        assertEquals(listOf(true, false), tasksOf("plants").sortedBy { it.id }.map { it.completed })
     }
 
     @Test
-    fun gymTaskIsLeftToThePlannerOnlyWhenItRuns() = runBlocking {
+    fun aScheduledBuiltInIsNeverGivenASecondTask() = runBlocking {
         only("gym", routine("gym", times = 4, anchor = RoutineEntity.ANCHOR_WINDOW, onDue = RoutineEntity.ON_DUE_SCHEDULE_TASK))
-        db.routineDao().upsert(routine("meal", onDue = "none"))
 
         runRoutineOnDue(context, db, now, true)
-        assertTrue(db.ownedTaskDao().getAll().isEmpty())
-
         runRoutineOnDue(context, db, now, false)
-        assertEquals("Gym", db.ownedTaskDao().getAll().single().title)
+
+        assertEquals("Gym", tasksOf("gym").single().title)
     }
 
     private class FakeTasks(var failures: Int = 0, var open: Boolean = false) : RoutineTaskCreator {
@@ -307,7 +299,7 @@ class BackgroundFixesTest {
     @Test
     fun flowSavvyTaskIsCreatedOnceAndRetriedAfterAFailure() = runBlocking {
         only("plants", scheduled("plants"))
-        db.routineDao().upsert(routine("meal", onDue = "none"))
+        save(routine("meal", onDue = "none"))
         val tasks = FakeTasks(failures = 1)
 
         runRoutineOnDue(context, db, now, true, tasks)
@@ -317,7 +309,7 @@ class BackgroundFixesTest {
         runRoutineOnDue(context, db, now, true, tasks)
         runRoutineOnDue(context, db, now.plusMinutes(15), true, tasks)
         assertEquals("[routine:plants]", tasks.created.single()["notes"])
-        assertTrue(db.ownedTaskDao().getAll().isEmpty())
+        assertTrue(allTasks().all { it.routine != null })
     }
 
     /** Writing to FlowSavvy is the user's choice, so the only way there is the setting. */
@@ -355,16 +347,16 @@ class BackgroundFixesTest {
     fun mealNudgeHonoursSkipsAndTheSavedCadence() = runBlocking {
         log("meal", now.minusDays(8))
         assertNotNull(computeMealNudge(db, now))
-        db.routineDao().upsert(routine("meal", perDays = 14))
+        save(routine("meal", perDays = 14))
         assertNull(computeMealNudge(db, now))
-        db.routineDao().upsert(routine("meal", perDays = 6))
+        save(routine("meal", perDays = 6))
         log("meal_skip", now)
         assertNull(computeMealNudge(db, now))
     }
 
     @Test
     fun mealNudgeCountsAWindowRoutine() = runBlocking {
-        db.routineDao().upsert(routine("meal", times = 2, anchor = RoutineEntity.ANCHOR_WINDOW))
+        save(routine("meal", times = 2, anchor = RoutineEntity.ANCHOR_WINDOW))
         log("meal", now.minusDays(1))
         assertNotNull(computeMealNudge(db, now))
         log("meal", now.minusDays(3))
@@ -397,13 +389,13 @@ class BackgroundFixesTest {
 
     @Test
     fun gymPlanUsesTheStoredFloor() = runBlocking {
-        db.routineDao().upsert(routine("gym", times = 20, anchor = RoutineEntity.ANCHOR_WINDOW, constraints = """{"floor":20}"""))
+        save(routine("gym", times = 20, anchor = RoutineEntity.ANCHOR_WINDOW, constraints = """{"floor":20}"""))
         assertEquals(AlertLevel.HIGH, computeGymPlanRespectingBlocks(db, now).alert.level)
     }
 
     @Test
     fun digestUsesTheSavedGymTarget() = runBlocking {
-        db.routineDao().upsert(routine("gym", times = 2, anchor = RoutineEntity.ANCHOR_WINDOW))
+        save(routine("gym", times = 2, anchor = RoutineEntity.ANCHOR_WINDOW))
         assertEquals(2, buildDigestFacts(db, now).getInt("gym_target"))
     }
 

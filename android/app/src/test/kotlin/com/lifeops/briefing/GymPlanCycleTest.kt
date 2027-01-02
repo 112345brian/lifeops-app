@@ -1,8 +1,9 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.log
+import com.lifeops.briefing.routines.saveRoutine
 import androidx.room.Room
 import com.lifeops.briefing.data.BlockedDayEntity
-import com.lifeops.briefing.data.HistoryEventEntity
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.RoutineEntity
 import kotlinx.coroutines.runBlocking
@@ -92,11 +93,12 @@ class GymPlanCycleTest {
     }
 
     private suspend fun setGymTarget(target: Int) {
-        db.routineDao().insert(
+        db.saveRoutine(
             RoutineEntity(
                 id = "gym", title = "Gym", timesPerWindow = target, perDays = 7,
                 anchor = RoutineEntity.ANCHOR_WINDOW, onDue = RoutineEntity.ON_DUE_NOTIFY,
             ),
+            today,
         )
     }
 
@@ -125,13 +127,7 @@ class GymPlanCycleTest {
     @Test
     fun normalWeek_noActionsNeededWhenAlreadyAtTarget() = runBlocking {
         setGymTarget(1)
-        db.historyEventDao().insert(
-            HistoryEventEntity(
-                domain = "gym",
-                timestampEpochMillis = now.minusDays(1).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
-                eventType = HistoryEventEntity.EVENT_COMPLETED,
-            ),
-        )
+        db.log("gym", now.minusDays(1).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
         val creator = RecordingCreator()
 
         val plan = runGymPlanCycle(db, emptyFetch(), incompleteTasks = emptyList(), creator, RecordingDeleter(), now, booked = booked)
@@ -351,13 +347,7 @@ class GymPlanCycleTest {
     @Test
     fun skippedToday_booksNothingToday() = runBlocking {
         setGymTarget(2)
-        db.historyEventDao().insert(
-            HistoryEventEntity(
-                domain = "gym_skip",
-                timestampEpochMillis = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
-                eventType = HistoryEventEntity.EVENT_COMPLETED,
-            ),
-        )
+        db.log("gym_skip", now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
         val creator = RecordingCreator()
 
         tick(creator)

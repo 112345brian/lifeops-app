@@ -184,7 +184,8 @@ class LocalTaskFirstClassTest {
         val callers = sources.walk()
             .filter { it.extension == "kt" && it.name != "OwnedTaskRepository.kt" }
             .filter { "setCompleted(" in it.readText() }.map { it.name }.toList()
-        assertEquals(listOf("TaskCompletion.kt"), callers)
+        // A routine's tick and its undo go through the same repository gate.
+        assertEquals(listOf("RoutineStore.kt", "TaskCompletion.kt"), callers.sorted())
     }
 
     /** Completion has to go through the repository, or a repeating task stops repeating. */

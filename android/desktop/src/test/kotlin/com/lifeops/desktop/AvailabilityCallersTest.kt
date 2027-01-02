@@ -36,6 +36,10 @@ class AvailabilityCallersTest {
                 // Adds tasks a file says are done; tasks already here keep their own state.
                 "ImportPlan.kt",
                 "Parsers.kt",
+                // Carries an ended routine over as its finished instance.
+                "RoutineCarryOver.kt",
+                // A removed routine's last instance stays as a finished task, to hold its history.
+                "RoutineStore.kt",
                 // Copies a row field for field between the table and sync.
                 "TaskSync.kt",
                 // Draws the gym count; changes nothing stored.
@@ -57,6 +61,8 @@ class AvailabilityCallersTest {
                 // Asks requireCanFinish before ticking a step, and otherwise only reopens.
                 "GoalPage.kt",
                 "Main.kt", "McpServer.kt", "OwnedTaskRepository.kt",
+                // A routine's tick and its undo, through the repository's gate.
+                "RoutineStore.kt",
                 // The table's Undo only reopens.
                 "TableModel.kt", "TablePage.kt", "TaskCompletion.kt",
                 "TaskStore.kt", "TasksPage.kt",
@@ -119,10 +125,13 @@ class AvailabilityCallersTest {
         }
     }
 
+    /** On the phone a routine is ticked or skipped through RoutineLog, which asks its window. */
     @Test
     fun `routine ticks and skips are written in one place`() {
-        assertEquals(listOf("RoutineLog.kt"), using("""historyEventDao\(\)\s*\.insert\("""))
-        assertEquals(listOf("HistoryEventEntity.kt", "RoutineLog.kt"), using("""EVENT_(COMPLETED|SKIPPED)\b"""))
+        assertEquals(listOf("RoutineLog.kt"), using("""(?<!LifeOpsDatabase\.)\b(tickRoutine|skipRoutine)\("""))
+        // Defined in RoutineTasks; the store writes the marks, and the computer's Repeats list
+        // skips and unskips.
+        assertEquals(listOf("RoutineStore.kt", "RoutineTasks.kt", "TasksPage.kt"), using("""\.marked\("""))
         assertTrue(".require(" in sources.single { it.name == "RoutineLog.kt" }.readText())
     }
 }

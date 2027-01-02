@@ -1,5 +1,6 @@
 package com.lifeops.briefing.data
 
+import com.lifeops.briefing.tasks.RoutineSettings
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
@@ -89,8 +90,10 @@ data class OwnedTaskEntity(
     val spentDurationMillis: Long
         get() = spentMillis(completedDurationMillis, spentJson)
 
+    /** As on the synced task: nothing is left of a switched-off routine. */
     val remainingDurationMillis: Long
-        get() = remainingMillis(estimatedDurationMillis, spentDurationMillis, minimumBlockMillis, completed)
+        get() = if (RoutineSettings.parse(routineJson)?.off == true) 0L
+        else remainingMillis(estimatedDurationMillis, spentDurationMillis, minimumBlockMillis, completed)
 }
 
 fun OwnedTaskEntity.toPast() = PastTask(

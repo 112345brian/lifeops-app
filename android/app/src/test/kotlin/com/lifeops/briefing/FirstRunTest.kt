@@ -3,7 +3,9 @@ package com.lifeops.briefing
 import androidx.room.Room
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.RoutineDefaults
-import com.lifeops.briefing.data.offIds
+import com.lifeops.briefing.routines.offRoutineIds
+import com.lifeops.briefing.routines.routines
+import com.lifeops.briefing.routines.setRoutineOff
 import com.lifeops.briefing.routines.RoutineLog
 import java.time.DayOfWeek
 import java.time.Duration
@@ -47,12 +49,12 @@ class FirstRunTest {
     @Test
     fun `a new install has every built-in off and asks for hours`() = runBlocking {
         val db = open("new.db")
-        assertEquals(RoutineDefaults.ALL.map { it.id }.toSet(), db.routineDao().offIds())
+        assertEquals(RoutineDefaults.ALL.map { it.id }.toSet(), db.offRoutineIds())
         assertTrue(asks())
         // What fills in missing built-ins leaves them off, and none is shown.
         assertTrue(RoutineLog.load(db, LocalDateTime.now()).isEmpty())
         // Off, not gone: each keeps its settings for switching on.
-        assertEquals(RoutineDefaults.ALL.map { it.copy(off = true) }.toSet(), db.routineDao().getAll().toSet())
+        assertEquals(RoutineDefaults.ALL.map { it.copy(off = true) }.toSet(), db.routines().toSet())
     }
 
     @Test
@@ -62,7 +64,7 @@ class FirstRunTest {
             it.close()
         }
         val db = open("old.db")
-        assertEquals(emptySet<String>(), db.routineDao().offIds())
+        assertEquals(emptySet<String>(), db.offRoutineIds())
         assertFalse(asks())
     }
 
@@ -97,7 +99,7 @@ class FirstRunTest {
         for (pick in Pick.entries) {
             val db = newInstall()
             answer(pick)
-            assertEquals(pick.name, builtIns - setOfNotNull(pick.routine), db.routineDao().offIds())
+            assertEquals(pick.name, builtIns - setOfNotNull(pick.routine), db.offRoutineIds())
             assertEquals(pick.name, pick == Pick.TASKS, FirstRun.wantsTasks(context))
             assertFalse(pick.name, wroteHours())
             assertFalse(pick.name, asks())
@@ -112,7 +114,7 @@ class FirstRunTest {
     fun `nothing picked is a plain task app`() = runBlocking {
         val db = newInstall()
         answer()
-        assertEquals(RoutineDefaults.ALL.size, db.routineDao().offIds().size)
+        assertEquals(RoutineDefaults.ALL.size, db.offRoutineIds().size)
         assertFalse(wroteHours())
     }
 
@@ -138,7 +140,7 @@ class FirstRunTest {
         answer(Pick.TASKS, Pick.GYM, hours = 5, days = week - DayOfWeek.SUNDAY)
         assertEquals(SetupAnswers(setOf(Pick.TASKS, Pick.GYM), 5, week - DayOfWeek.SUNDAY), FirstRun.current(context))
         answer(Pick.TASKS, Pick.MEALS, hours = 5, days = week - DayOfWeek.SUNDAY)
-        assertEquals(setOf("gym", "partner", "friends"), db.routineDao().offIds())
+        assertEquals(setOf("gym", "partner", "friends"), db.offRoutineIds())
         assertEquals(Duration.ZERO, planningHours(context).weekly[DayOfWeek.SUNDAY])
     }
 
@@ -147,11 +149,11 @@ class FirstRunTest {
         // Made before setup existed: routines on, and never asked.
         val db = newInstall()
         context.getSharedPreferences("first_run", 0).edit().clear().commit()
-        RoutineDefaults.ALL.forEach { db.routineDao().setOff(it.id, false) }
+        RoutineDefaults.ALL.forEach { db.setRoutineOff(it.id, false) }
         val before = FirstRun.current(context)
         assertTrue(Pick.TASKS in before.picks)
         FirstRun.save(context, before, before, changed = {})
-        assertEquals(emptySet<String>(), db.routineDao().offIds())
+        assertEquals(emptySet<String>(), db.offRoutineIds())
         assertFalse(wroteHours())
     }
 }

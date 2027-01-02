@@ -1,5 +1,7 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.routines.tickRoutine
+import com.lifeops.briefing.routines.dayOf
 import androidx.room.Room
 import org.robolectric.RuntimeEnvironment
 import com.lifeops.briefing.data.LifeOpsDatabase
@@ -187,11 +189,21 @@ class TaskSyncTest {
 
     @Test
     fun `a completion moved on the computer moves once`() = runBlocking {
-        db.historyEventDao().insert(HistoryEventEntity(domain = "partner", timestampEpochMillis = 5_000, eventType = "completed"))
+        db.tickRoutine("partner", 5_000)
         cloud.moves = listOf(CompletionMove.new("partner", 5_000, 3_000, at = 6_000))
         assertEquals(true, sync())
         assertEquals(false, sync())
-        assertEquals(listOf(3_000L), db.historyEventDao().getForDomain("partner").map { it.timestampEpochMillis })
+        assertEquals(listOf(3_000L), db.doneMillis("partner"))
+    }
+
+    @Test
+    fun `a completion moved before its routine was carried over moves afterwards`() = runBlocking {
+        File(stateFile.parentFile, "routine-lines-pending").delete()
+        db.historyEventDao().insert(HistoryEventEntity(domain = "partner", timestampEpochMillis = 200_000_000, eventType = "completed"))
+        cloud.moves = listOf(CompletionMove.new("partner", 200_000_000, 50_000_000, at = 300_000_000))
+        sync()
+        carry()
+        assertEquals(listOf(dayOf(50_000_000)), db.doneMillis("partner").map { dayOf(it) })
     }
 
     @Test

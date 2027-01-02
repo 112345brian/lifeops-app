@@ -1,5 +1,6 @@
 package com.lifeops.briefing.sync
 
+import com.lifeops.briefing.tasks.routine
 import com.lifeops.briefing.tasks.wasSplit
 import com.lifeops.briefing.tasks.isSubtask
 import com.lifeops.briefing.tasks.isRepeatSubtask
@@ -132,8 +133,10 @@ data class SyncTask(
     val spentDurationMillis: Long
         get() = spentMillis(completedDurationMillis, spentJson)
 
+    /** Nothing is left of a switched-off routine, so no list or plan takes it up. */
     val remainingDurationMillis: Long
-        get() = remainingMillis(estimatedDurationMillis, spentDurationMillis, minimumBlockMillis, completed)
+        get() = if (routine?.off == true) 0L
+        else remainingMillis(estimatedDurationMillis, spentDurationMillis, minimumBlockMillis, completed)
 
     internal fun fields(): Map<String, Any?> = linkedMapOf(
         "title" to title,

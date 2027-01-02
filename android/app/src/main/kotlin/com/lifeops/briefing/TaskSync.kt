@@ -186,13 +186,14 @@ object TaskSync {
         costs: CostFile?, events: EventInbox?, news: NewsFile?, boards: ((HourValue) -> Boolean)?, changed: () -> Unit,
     ): TaskSyncState {
         // Before the cursor is saved, so a crash fetches them again; applying twice does nothing.
-        // Applied to the routines' tasks once this pull is in them (see carryRoutines).
-        RoutineCarryOver.queue(stateFile, fetched.routineDefs, fetched.routineEdits)
         // Called with nothing new too, so that waiting requests are tried again.
         if (events?.take(fetched.eventRequests) == true) changed()
-        fetched.completionMoves.sortedBy { it.at }.forEach { move ->
-            if (RoutineLog.moveTo(db, move.routine, move.from, move.to)) changed()
+        // One that finds nothing may be for a routine not carried over yet: tried again then.
+        val missed = fetched.completionMoves.sortedBy { it.at }.filterNot { move ->
+            RoutineLog.moveTo(db, move.routine, move.from, move.to).also { if (it) changed() }
         }
+        // Applied to the routines' tasks once this pull is in them (see carryRoutines).
+        RoutineCarryOver.queue(stateFile, fetched.routineDefs, fetched.routineEdits, missed)
         // In one transaction, so an edit made meanwhile cannot be written over.
         val state = db.withTransaction {
             val repository = OwnedTaskRepository(db)

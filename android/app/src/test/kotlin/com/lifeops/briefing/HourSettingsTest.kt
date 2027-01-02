@@ -1,5 +1,6 @@
 package com.lifeops.briefing
 
+import com.lifeops.briefing.routines.saveRoutine
 import java.time.DayOfWeek
 import com.lifeops.briefing.scheduling.maxChanges
 import com.lifeops.briefing.scheduling.daysOffChanges
@@ -80,7 +81,7 @@ class HourSettingsTest {
         val due = Instant.parse("2027-01-05T00:00:00Z").toEpochMilli()
         val task = repository.create("Report", 7_200_000, 0, due, options = TaskOptions(hours = "@s,@w"))
         assertEquals("@s,@w", task.hoursSpec)
-        db.routineDao().insertIfAbsent(listOf(RoutineDefaults.ALL.first().copy(constraintsJson = """{"window":"@s,@w"}""")))
+        db.saveRoutine(RoutineDefaults.ALL.first().copy(constraintsJson = """{"window":"@s,@w"}"""), LocalDate.parse("2027-01-04"))
         val id = RoutineDefaults.ALL.first().id
         fun millis(text: String) = LocalDateTime.parse(text).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         RoutineLog.record(db, id, skipped = false, atEpochMillis = millis("2027-01-04T10:30"))

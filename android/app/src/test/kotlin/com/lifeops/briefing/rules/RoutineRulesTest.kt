@@ -1,8 +1,8 @@
 package com.lifeops.briefing.rules
 
+import com.lifeops.briefing.log
 import androidx.room.Room
 import com.lifeops.briefing.EmptyFlowSavvyFetch
-import com.lifeops.briefing.data.HistoryEventEntity
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.runComputeTick
@@ -60,9 +60,7 @@ class RoutineRulesTest {
     private fun millis(at: LocalDateTime) = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
     private fun history(domain: String, daysAgo: Long) = runBlocking {
-        db.historyEventDao().insert(
-            HistoryEventEntity(domain = domain, timestampEpochMillis = millis(now.minusDays(daysAgo)), eventType = "completed"),
-        )
+        db.log(domain, millis(now.minusDays(daysAgo)))
     }
 
     @Test fun `an action runs once per key however often the tick repeats`() = runBlocking {

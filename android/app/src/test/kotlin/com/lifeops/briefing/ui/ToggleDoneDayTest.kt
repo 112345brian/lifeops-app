@@ -1,6 +1,7 @@
 package com.lifeops.briefing.ui
 
 import androidx.room.Room
+import com.lifeops.briefing.doneMillis
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.routines.RoutineLog
 import java.time.LocalDate
@@ -28,7 +29,7 @@ class ToggleDoneDayTest {
     @After
     fun close() = db.close()
 
-    private fun times() = runBlocking { db.historyEventDao().getForDomain("gym").map { it.timestampEpochMillis }.sorted() }
+    private fun times() = runBlocking { db.doneMillis("gym") }
     private fun set(day: LocalDate, done: Boolean) = runBlocking { RoutineLog.setDay(db, "gym", day, done, now = now) }
 
     @Test

@@ -66,8 +66,11 @@ class OpenPartsPhoneTest {
     fun `every finishing and deleting screen asks about open parts`() {
         val sources = listOf(File("src/main/kotlin"), File("app/src/main/kotlin")).first { it.exists() }
             .walk().filter { it.extension == "kt" }.toList()
-        // The two writers themselves, the undo of a task only just added, and a routine's own tasks.
-        val exempt = setOf("TaskCompletion.kt", "TaskDeletion.kt", "AddedNotice.kt", "RoutineRemoval.kt")
+        // The two writers themselves, the undo of a task only just added, and a routine's own tasks:
+        // removing one, or carrying an old one over into its series.
+        val exempt = setOf(
+            "TaskCompletion.kt", "TaskDeletion.kt", "AddedNotice.kt", "RoutineRemoval.kt", "RoutineCarryOver.kt",
+        )
         val calls = Regex("""TaskCompletion\.set\(|TaskDeletion\.delete\(|completeOwnedTask\(""")
         val silent = sources.filter { it.name !in exempt }.filter { file ->
             val code = file.readText()

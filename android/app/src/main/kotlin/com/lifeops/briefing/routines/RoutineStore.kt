@@ -48,7 +48,7 @@ fun startBuiltInsOff(db: SupportSQLiteDatabase) {
     db.execSQL("CREATE TABLE IF NOT EXISTS $OFF_MARKER (unused INTEGER)")
 }
 
-private fun LifeOpsDatabase.builtInsStartOff(): Boolean = openHelper.writableDatabase
+internal fun LifeOpsDatabase.builtInsStartOff(): Boolean = openHelper.writableDatabase
     .query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '$OFF_MARKER'").use { it.moveToFirst() }
 
 /* ---- reading ---- */
@@ -65,8 +65,8 @@ private fun view(task: SyncTask): RoutineEntity {
     }
     return RoutineEntity(
         id = settings.id, title = task.title, timesPerWindow = rule?.times ?: 1, perDays = days,
-        anchor = if (settings.anchor == RoutineEntity.ANCHOR_SINCE_LAST) RoutineEntity.ANCHOR_SINCE_LAST
-        else RoutineEntity.ANCHOR_WINDOW,
+        /* As stored: one that cannot be read is left alone by what reads it, not guessed at. */
+        anchor = settings.anchor,
         onDue = settings.onDue, constraintsJson = settings.constraints,
         endsOn = rule?.until?.toString(),
         /* The completions still wanted, not a total. */
@@ -113,11 +113,21 @@ internal fun dayOf(millis: Long, zone: ZoneId = ZoneId.systemDefault()): LocalDa
 private fun iso(millis: Long): String =
     LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneId.systemDefault()).toString()
 
-private fun markedDays(series: List<SyncTask>, mark: String): List<LocalDate> =
-    routineTasks(series).firstOrNull()?.let { task ->
-        dayEntries(task.daysJson).filterValues { it == mark }.keys
-            .mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.sorted()
-    }.orEmpty()
+private const val SERIES = "routine:"
+
+private fun removedSeries(tasks: List<SyncTask>): Map<String, List<SyncTask>> {
+    val live = tasks.mapNotNullTo(mutableSetOf()) { it.routine?.id }
+    return tasks.filter { it.routine == null && it.completed && it.id.startsWith(SERIES) }
+        .groupBy { it.id.removePrefix(SERIES).substringBefore('~') }
+        .filterKeys { it !in live }
+}
+
+/** The days marked [mark] on the instance that speaks for the series. */
+private fun markedDays(series: List<SyncTask>, mark: String): List<LocalDate> {
+    val task = routineTasks(series).firstOrNull() ?: series.maxByOrNull { instanceNumber(it.id) } ?: return emptyList()
+    return dayEntries(task.daysJson).filterValues { it == mark }.keys
+        .mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.sorted()
+}
 
 /** One time per done day: when it was finished, or the day's start where no instance says. */
 private fun doneMillis(series: List<SyncTask>): List<Long> {
@@ -147,10 +157,12 @@ suspend fun LifeOpsDatabase.routineLastDone(id: String): Long? = doneMillis(rout
  */
 suspend fun LifeOpsDatabase.allHistory(): List<HistoryEventEntity> {
     val tasks = syncTasks()
-    val ids = routinesFrom(tasks, false).map { it.id }.toSet()
+    // A removed routine's finished tasks are still its history.
+    val all = tasks.filter { it.routine != null }.groupBy { it.routine!!.id } + removedSeries(tasks)
+    val ids = routinesFrom(tasks, false).map { it.id }.toSet() + all.keys
     val other = historyEventDao().getAll().filterNot { it.domain.removeSuffix("_skip") in ids }
     var next = -1L
-    val mine = tasks.filter { it.routine != null }.groupBy { it.routine!!.id }.flatMap { (id, series) ->
+    val mine = all.flatMap { (id, series) ->
         doneMillis(series).map { HistoryEventEntity(next--, id, it, HistoryEventEntity.EVENT_COMPLETED) } +
             skipMillis(series).map { HistoryEventEntity(next--, "${id}_skip", it, HistoryEventEntity.EVENT_SKIPPED) }
     }
@@ -249,11 +261,26 @@ internal suspend fun LifeOpsDatabase.setRoutineOff(id: String, off: Boolean) {
     }
 }
 
-/** Open instances go. Finished ones stay as finished tasks, which keeps the history. */
+/**
+ * Open instances go. Finished ones stay as finished tasks, which keeps the
+ * history: the last of them takes the days noted since. With none finished, as
+ * after carrying an old routine over, the open one stays as finished instead.
+ */
 internal suspend fun LifeOpsDatabase.dropRoutine(id: String) {
-    routineSeries(id).forEach {
-        if (it.completed) put(it.copy(routineJson = null)) else OwnedTaskRepository(this).delete(it.id)
+    val series = routineSeries(id)
+    val days = routineTasks(series).firstOrNull()?.daysJson ?: return
+    val done = markedDays(series, DONE_DAY)
+    val finished = series.filter { it.completed }.sortedBy { instanceNumber(it.id) }
+    val open = series.filterNot { it.completed }
+    finished.forEach {
+        put(it.copy(routineJson = null, daysJson = if (it === finished.last()) days else it.daysJson))
     }
+    val kept = open.maxByOrNull { instanceNumber(it.id) }?.takeIf { finished.isEmpty() && done.isNotEmpty() }
+    kept?.let {
+        val last = done.last().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        put(it.copy(completed = true, completedAtEpochMillis = last, routineJson = null, recurrenceJson = null))
+    }
+    open.filter { it !== kept }.forEach { OwnedTaskRepository(this).delete(it.id) }
 }
 
 /**

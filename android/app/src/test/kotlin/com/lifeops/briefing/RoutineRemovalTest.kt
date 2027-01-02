@@ -5,14 +5,18 @@ import android.app.Application
 import android.app.NotificationManager
 import android.provider.CalendarContract
 import androidx.room.Room
-import com.lifeops.briefing.data.HistoryEventEntity
 import com.lifeops.briefing.data.LifeOpsDatabase
 import com.lifeops.briefing.data.OwnedTaskEntity
+import com.lifeops.briefing.data.RoutineDefaults
 import com.lifeops.briefing.data.RoutineEntity
 import com.lifeops.briefing.data.TaskCacheEntity
 import com.lifeops.briefing.rules.RoutineRules
 import com.lifeops.briefing.rules.RuleEngine
 import com.lifeops.briefing.rules.RuleStore
+import com.lifeops.briefing.routines.allHistory
+import com.lifeops.briefing.routines.routine
+import com.lifeops.briefing.routines.routines
+import com.lifeops.briefing.routines.saveRoutine
 import com.lifeops.briefing.sync.TaskSyncState
 import com.lifeops.briefing.sync.changes
 import com.lifeops.briefing.sync.materialize
@@ -63,13 +67,15 @@ class RoutineRemovalTest {
 
     @After fun close() = db.close()
 
-    private fun routine(id: String, endsOn: String? = null, endAfter: Int? = null, countFrom: Long? = null) =
+    private fun routine(id: String, endsOn: String? = null, endAfter: Int? = null) =
         RoutineEntity(
             id, id.replaceFirstChar(Char::uppercase), 1, 7, RoutineEntity.ANCHOR_SINCE_LAST, RoutineEntity.ON_DUE_NOTIFY,
-            """{"tags":["chore"]}""", endsOn, endAfter, countFrom,
+            """{"tags":["chore"]}""", endsOn, endAfter,
         )
 
-    private fun add(vararg routines: RoutineEntity) = runBlocking { routines.forEach { db.routineDao().insert(it) } }
+    private val today get() = now.atZone(zone).toLocalDate()
+
+    private fun add(vararg routines: RoutineEntity) = runBlocking { routines.forEach { db.saveRoutine(it, today) } }
 
     private fun task(
         id: String, provider: String? = null, source: String? = null, json: String? = null, completed: Boolean = false,
@@ -80,16 +86,13 @@ class RoutineRemovalTest {
 
     private fun put(vararg tasks: OwnedTaskEntity) = runBlocking { tasks.forEach { db.ownedTaskDao().insert(it) } }
     private fun taskIds() = runBlocking { db.ownedTaskDao().getAll().map { it.id }.toSet() }
-    private fun routineIds() = runBlocking { db.routineDao().getAll().map { it.id }.toSet() }
-
-    private fun done(id: String, local: String) = runBlocking {
-        db.historyEventDao().insert(
-            HistoryEventEntity(
-                domain = id, timestampEpochMillis = at(local).toEpochMilli(),
-                eventType = HistoryEventEntity.EVENT_COMPLETED,
-            ),
-        )
+    private fun openTaskIds() = runBlocking { db.ownedTaskDao().getAll().filter { !it.completed }.map { it.id }.toSet() }
+    /** The routines of the user's own; the built-ins are always there. */
+    private fun routineIds() = runBlocking {
+        db.routines().map { it.id }.filterNot(RoutineDefaults::isBuiltIn).toSet()
     }
+
+    private fun done(id: String, local: String) = runBlocking { db.tick(id, local) }
 
     private fun remove(id: String) = runBlocking { RoutineRemoval.remove(context, db, id, now, zone) }
     private fun sweep(at: String = "2027-01-04T12:00:00") =
@@ -127,7 +130,7 @@ class RoutineRemovalTest {
         add(windowed(RoutineEntity.ON_DUE_SCHEDULE_TASK, endAfter = 1))
         done("car", "2026-12-28T19:00:00")
         onDue("2027-01-04T18:30:00")
-        assertTrue(taskIds().isEmpty())
+        assertTrue(openTaskIds().isEmpty())
         assertTrue("routine:car" !in shown)
     }
 
@@ -135,7 +138,7 @@ class RoutineRemovalTest {
         add(windowed())
         onDue("2027-01-04T18:30:00")
         assertTrue("routine:car" in shown)
-        runBlocking { db.routineDao().upsert(windowed(RoutineEntity.ON_DUE_SCHEDULE_TASK)) }
+        add(windowed(RoutineEntity.ON_DUE_SCHEDULE_TASK))
         onDue("2027-01-04T18:31:00")
         assertEquals(1, taskIds().size)
 
@@ -163,10 +166,11 @@ class RoutineRemovalTest {
 
         remove("plants")
 
-        assertEquals(setOf("finished", "other", "lookalike", "typed"), taskIds())
+        // Its finished instance stays, as history.
+        assertEquals(setOf("finished", "other", "lookalike", "typed", "routine:plants", "routine:plants2"), taskIds())
         assertEquals(setOf("plants2"), routineIds())
         assertTrue(TaskTimers.all(context).isEmpty())
-        assertEquals(1, runBlocking { db.historyEventDao().getForDomain("plants").size })
+        assertEquals(1, runBlocking { db.allHistory().count { it.domain == "plants" } })
     }
 
     @Test fun theDeletionReachesTheComputer() {
@@ -184,10 +188,10 @@ class RoutineRemovalTest {
 
     @Test fun builtInsStay() {
         runBlocking { com.lifeops.briefing.routines.RoutineLog.load(db) }
-        runBlocking { db.routineDao().upsert(routine("gym", endsOn = "2020-01-01")) }
+        add(routine("gym", endsOn = "2020-01-01"))
         assertThrows(IllegalArgumentException::class.java) { remove("gym") }
         sweep()
-        assertTrue("gym" in routineIds())
+        assertEquals("2020-01-01", runBlocking { db.routine("gym")!!.endsOn })
     }
 
     @Test fun notificationsAndScriptValuesGoWithIt() {
@@ -230,7 +234,7 @@ class RoutineRemovalTest {
             entry("tight:mine", "2027-01-09T07:00:00")
             entry("routine:car:2027-01-01", "2027-01-01T09:00:00")
             entry("due:typed", "2027-01-09T09:00:00")
-            if (db.let { runBlocking { it.routineDao().getById("plants") } } == null) {
+            if (runBlocking { db.routine("plants") } == null) {
                 add(routine("plants"))
                 put(task("mine", "routine", "plants"))
             }
@@ -282,9 +286,9 @@ class RoutineRemovalTest {
     }
 
     @Test fun aRoutineEndsAfterItsCountOnceUndoIsOver() {
-        val from = at("2027-01-02T00:00:00").toEpochMilli()
-        add(routine("plants", endAfter = 2, countFrom = from))
+        add(routine("plants"))
         done("plants", "2027-01-01T09:00:00") // before the limit was set
+        add(routine("plants", endAfter = 2))
         done("plants", "2027-01-03T09:00:00")
         sweep()
         assertEquals(setOf("plants"), routineIds())

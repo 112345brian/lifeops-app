@@ -16,6 +16,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import com.lifeops.briefing.routines.RoutineLog
+import com.lifeops.briefing.routines.allHistory
+import com.lifeops.briefing.routines.saveRoutine
 import com.lifeops.briefing.withLocalTasks
 
 @RunWith(RobolectricTestRunner::class)
@@ -31,12 +33,12 @@ class RoutineLogTest {
     fun `deleting a routine keeps its history and refuses a built-in`() = runBlocking {
         val db = inMemory()
         try {
-            db.routineDao().insert(custom("plants"))
+            db.saveRoutine(custom("plants"))
             RoutineLog.load(db)
             RoutineLog.record(db, "plants", skipped = false)
             RoutineLog.delete(db, "plants")
             assertTrue(RoutineLog.load(db).none { it.routine.id == "plants" })
-            assertEquals(1, db.historyEventDao().getForDomain("plants").size)
+            assertEquals(1, db.allHistory().count { it.domain == "plants" })
             for (builtIn in listOf("gym", "partner", "friends", "meal")) {
                 assertFalse(RoutineLog.canDelete(builtIn))
                 assertThrows(IllegalArgumentException::class.java) { runBlocking { RoutineLog.delete(db, builtIn) } }
@@ -53,7 +55,7 @@ class RoutineLogTest {
         try {
             val shown = RoutineLog.load(db)
             RoutineLog.record(db, shown.first().routine.id, skipped = false)
-            db.routineDao().insert(custom("aaa"))
+            db.saveRoutine(custom("aaa"))
             val fresh = RoutineLog.load(db)
             assertEquals(shown.map { it.routine.id } + "aaa", keepOrder(shown, fresh).map { it.routine.id })
             assertEquals(fresh, keepOrder(emptyList(), fresh))
@@ -89,12 +91,12 @@ class RoutineLogTest {
             val skip = RoutineLog.record(db, id, skipped = true)
             assertTrue(view().skipped)
             assertEquals(before.status, view().status)
-            db.historyEventDao().deleteById(skip)
+            RoutineLog.undo(db, id, skip)
             assertFalse(view().skipped)
 
             val done = RoutineLog.record(db, id, skipped = false)
             assertEquals(1, view().doneDays.size)
-            db.historyEventDao().deleteById(done)
+            RoutineLog.undo(db, id, done)
             assertEquals(before, view())
         } finally {
             db.close()
