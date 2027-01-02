@@ -1,5 +1,10 @@
 package com.lifeops.briefing.ui
 
+import kotlinx.coroutines.flow.map
+import com.lifeops.briefing.data.setHourSettings
+import com.lifeops.briefing.pins.pinTask
+import com.lifeops.briefing.pins.isPinned
+import com.lifeops.briefing.pins.chainOf
 import com.lifeops.briefing.ui.PartsAsk
 import com.lifeops.briefing.ui.PartsAskDialog
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -173,12 +178,35 @@ private fun HostedTask(
         if (task != null) onAddNext(task.id) else round++
     }
 
-    TaskDrawer(onClose) {
+    val openGoal = LocalOpenGoal.current
+    val settings by remember(db) { db.hourSettingDao().observeAll().map { rows -> rows.associate { it.key to it.value } } }
+        .collectAsState(initial = emptyMap<String, String>())
+    // The goal to open once the form has closed, which may first ask about what was typed.
+    var goal by remember { mutableStateOf<String?>(null) }
+
+    TaskDrawer({
+        onClose()
+        goal?.let { openGoal?.invoke(it) }
+    }) {
+        val guard = LocalCloseGuard.current
+        // Keeping the edit means not going there after all.
+        LaunchedEffect(guard?.asking) { if (guard?.asking == false) goal = null }
+        fun goalMenu(current: OwnedTaskEntity): List<Pair<String, () -> Unit>> {
+            val pinned = isPinned(settings, current.id)
+            val pin = (if (pinned) "Unpin" else "Pin") to {
+                command { db.setHourSettings(pinTask(current.id, !pinned, System.currentTimeMillis())) }
+            }
+            val steps = ("Steps" to {
+                goal = current.id
+                guard?.request() ?: onClose()
+            }).takeIf { openGoal != null && (pinned || chainOf(current.id, tasks.map { it.toSync() }).size > 1) }
+            return listOfNotNull(pin.takeIf { pinned || !current.completed }, steps)
+        }
         key(round) {
         TaskEditor(task, busy, past = past, onBadInput = {}, onClose = onClose, another = { again = it },
             menu = live?.let { current ->
                 val later = !current.isAvailable(now.toEpochMilli(), ownedWaiting(tasks))
-                timingMenu(current, later, timers[current.id], actions(current))
+                timingMenu(current, later, timers[current.id], actions(current)) + goalMenu(current)
             }.orEmpty(),
             spark = live?.takeIf { !it.completed && PhoneCloud.isOn(context) }?.let { current ->
                 { scope.launch { PhoneAsks.send(context, current.id, breakdown = true, estimate = true) }; Unit }

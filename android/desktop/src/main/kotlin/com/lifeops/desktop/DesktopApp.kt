@@ -15,6 +15,8 @@ import com.lifeops.briefing.pins.pinnedTasks
 import com.lifeops.briefing.pins.showTag
 import com.lifeops.briefing.pins.tagShown
 import com.lifeops.briefing.ui.LocalTags
+import com.lifeops.briefing.ui.LocalTagShowing
+import com.lifeops.briefing.ui.TagShowing
 import com.lifeops.briefing.ui.TagsDialog
 import androidx.compose.runtime.CompositionLocalProvider
 import com.lifeops.briefing.calendar.CalEvent
@@ -254,7 +256,9 @@ fun DesktopApp(
     var openHours by remember { mutableStateOf<String?>(null) }
     var showLimit by remember { mutableStateOf<Limit?>(null) }
     CompositionLocalProvider(LocalTags provides tags, LocalPins provides pins.takeIf { commands != null }) {
-    if (editingTags) TagsDialog(tags, shared.tasks, shared.hourSets, { action ->
+    if (editingTags) CompositionLocalProvider(LocalTagShowing provides TagShowing(
+        shown = { tagShown(shared.stored, it) }, set = { name, on -> onHours(showTag(name, on)) },
+    )) { TagsDialog(tags, shared.tasks, shared.hourSets, { action ->
         // The page on show follows its tag.
         val shown = (view as? TaskView.Named)?.name
         if (action is TagAction.Change && action.name == shown) {
@@ -262,8 +266,7 @@ fun DesktopApp(
         }
         if (action is TagAction.Delete && action.name == shown) view = TaskView.All
         onTag(action)
-    }, onDismiss = { editingTags = false }, shown = { tagShown(shared.stored, it) },
-        onShown = { name, shown -> onHours(showTag(name, shown)) })
+    }, onDismiss = { editingTags = false }) }
     Surface(modifier = Modifier.fillMaxSize()) {
         BoxWithConstraints {
         // A narrow window starts with the sidebar put away; crossing the width asks again.
@@ -351,7 +354,8 @@ fun DesktopApp(
                         Page.REPORTS -> ReportsPage(shared.tasks, onOpenTask = { opened = it; onPage(Page.TASKS) })
                         Page.GOAL -> goal?.let { id ->
                             GoalPage(id, shared.tasks, undoable, config.workHours.including(shared.hourSets),
-                                Instant.ofEpochMilli(nowEpochMillis), onOpenTask = { opened = it; onPage(Page.TASKS) })
+                                Instant.ofEpochMilli(nowEpochMillis), onOpenTask = { opened = it; onPage(Page.TASKS) },
+                                busy = state.snapshot?.busyTime().orEmpty())
                         }
                         Page.ROUTINES -> phone?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit, onMoveDone, onRoutineDef, keys) } ?: NothingYet()
                         Page.BRIEFING -> DailyBriefingPage(config, shared, phone)

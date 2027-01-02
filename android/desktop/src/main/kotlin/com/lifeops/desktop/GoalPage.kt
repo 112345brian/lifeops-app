@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.scheduling.TimeSpan
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -73,17 +74,17 @@ internal fun chainTimeLeft(chain: List<SyncTask>): Long =
 @Composable
 internal fun GoalPage(
     goalId: String, tasks: List<SyncTask>, commands: TaskCommands?, hours: WorkHours, now: Instant,
-    onOpenTask: (String) -> Unit,
+    onOpenTask: (String) -> Unit, busy: List<TimeSpan> = emptyList(),
 ) {
     // Another goal starts with nothing scrolled, refused or waiting to be undone.
-    key(goalId) { Goal(goalId, tasks, commands, hours, now, onOpenTask) }
+    key(goalId) { Goal(goalId, tasks, commands, hours, now, onOpenTask, busy) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Goal(
     goalId: String, tasks: List<SyncTask>, commands: TaskCommands?, hours: WorkHours, now: Instant,
-    onOpenTask: (String) -> Unit,
+    onOpenTask: (String) -> Unit, busy: List<TimeSpan>,
 ) {
     val zone = ZoneId.systemDefault()
     val chain = remember(goalId, tasks) { chainOf(goalId, tasks) }
@@ -95,9 +96,9 @@ private fun Goal(
     val ids = remember(chain) { chain.mapTo(HashSet()) { it.id } }
     val steps = remember(chain, now) { goalSteps(chain, tasks, now) }
     val late = remember(chain) { dueAfterWaiting(chain) }
-    val fits by computed(tasks, hours, now, initial = emptyMap<String, Fit>()) { syncFits(tasks, hours, now, zone) }
-    val path by computed(goalId, tasks, hours, now, initial = emptyList<String>()) {
-        finishPath(goalId, tasks, hours, now, zone)
+    val fits by computed(tasks, hours, now, busy, initial = emptyMap<String, Fit>()) { syncFits(tasks, hours, now, zone, busy) }
+    val path by computed(goalId, tasks, hours, now, busy, initial = emptyList<String>()) {
+        finishPath(goalId, tasks, hours, now, zone, busy)
     }
     val titles = remember(tasks) { tasks.associate { it.id to it.title } }
     val short = ids.filter { fits[it]?.short == true }
@@ -178,7 +179,7 @@ private fun Goal(
             }
         }
         Box(Modifier.padding(top = 16.dp)) {
-            TimelinePage(tasks, commands, hours, now, emptyList(), chain = ids, path = path,
+            TimelinePage(tasks, commands, hours, now, busy, chain = ids, path = path,
                 flagged = late.keys + short, onOpenTask = onOpenTask)
         }
     }

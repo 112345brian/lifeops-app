@@ -222,9 +222,18 @@ private fun LifeOpsApp(open: String?) {
 
     val tags = rememberPhoneTags()
     var editingTags by rememberSaveable { mutableStateOf(false) }
+    val openGoal = { id: String ->
+        shown = null
+        val here = navController.currentBackStackEntry
+        // Already on it: closing the editor is enough.
+        if (here?.destination?.route != "goal/{id}" || here.arguments?.getString("id") != id) {
+            navController.navigate("goal/" + Uri.encode(id))
+        }
+    }
     // Holding an add button is how voice is asked for.
     CompositionLocalProvider(
         LocalTags provides tags.tags,
+        LocalOpenGoal provides openGoal,
         LocalVoiceCommand provides { context.startActivity(Intent(context, VoiceActivity::class.java)) },
     ) {
     if (editingTags) tags.Dialog({ action ->
@@ -267,14 +276,13 @@ private fun LifeOpsApp(open: String?) {
                     onOpenRules = { navController.navigate("rules") },
                     hoursAt = entry.arguments?.getString("at"))
             }
-            // Reached only through PartsEntry, which shows nothing until the screen is drawn.
-            composable("parts/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
-                PhonePartsScreen(entry.arguments?.getString("id").orEmpty(),
+            composable("goal/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
+                GoalScreen(entry.arguments?.getString("id").orEmpty(),
                     onOpenTask = { shown = it },
                     onBack = { navController.popBackStack() })
             }
             composable(TopLevelDestination.TASKS.route) {
-                LocalTasksScreen(onOpenParts = { navController.navigate("parts/" + Uri.encode(it)) },
+                LocalTasksScreen(onOpenGoal = openGoal,
                     onOpenLimit = openLimit, view = view, onView = onView,
                     onEditTags = { editingTags = true })
             }

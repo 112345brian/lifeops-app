@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -121,9 +123,9 @@ class SidebarPinsTest {
     fun `the tags dialog hides and shows a tag`() {
         show()
         compose.onNodeWithText("Edit tags").performClick()
-        compose.onNodeWithText("Show").performClick()
+        compose.onNodeWithContentDescription("Show Errands").assertIsOff().performClick()
         compose.waitForIdle()
-        assertEquals(0, count("Show"))
+        compose.onNodeWithContentDescription("Show Errands").assertIsOn()
         compose.onNodeWithText("Close").performClick()
         compose.onNodeWithText("Errands").assertExists()
     }

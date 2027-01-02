@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.calendar.pinned
 import com.lifeops.briefing.calendar.planDays
 import com.lifeops.briefing.scheduling.WorkHours
@@ -74,14 +75,16 @@ private const val PLAN_PAST = 14L
  * the planner finishes last, and so on down. One the planner finds no time for is later than any
  * it places. Empty when nothing open is waited for.
  */
-internal fun finishPath(goalId: String, tasks: List<SyncTask>, hours: WorkHours, now: Instant, zone: ZoneId): List<String> {
+internal fun finishPath(
+    goalId: String, tasks: List<SyncTask>, hours: WorkHours, now: Instant, zone: ZoneId, busy: List<TimeSpan> = emptyList(),
+): List<String> {
     val open = tasks.filter { !it.completed }.associateBy { it.id }
     val goal = open[goalId] ?: return emptyList()
     if (goal.linkIds.none { it in open }) return emptyList()
     val today = now.atZone(zone).toLocalDate()
     val due = goal.deadlineEpochMillis?.let { ChronoUnit.DAYS.between(today, dueDay(it, zone)) } ?: 0L
     val through = today.plusDays((due + PLAN_PAST).coerceIn(PLAN_AT_LEAST, PLAN_AT_MOST))
-    val plan = planDays(tasks, emptyList(), hours, now, through, zone)
+    val plan = planDays(tasks, busy, hours, now, through, zone)
     // Null for a task with no work of its own: it ends when what it waits for does.
     fun end(task: SyncTask): Instant? {
         if (task.noOwnWork) return null
