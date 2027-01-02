@@ -117,6 +117,7 @@ import com.lifeops.briefing.ui.rankSign
 import com.lifeops.briefing.ui.taskNotes
 import com.lifeops.briefing.scheduling.syncFits
 import com.lifeops.briefing.scheduling.comingUp
+import com.lifeops.briefing.views.savedViews
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -252,13 +253,13 @@ fun DesktopApp(
                     }
                     UnsavedLines(unsaved, onDismissUnsaved)
                     Spacer(Modifier.height(12.dp))
-                    // Tasks and Calendar offer the same Undo as Today, which draws its own.
+                    // Tasks, Calendar and Parts offer the same Undo as Today, which draws its own.
                     val latest by rememberUpdatedState(shared.tasks)
                     val partsAsk = remember { PartsAsk() }
                     PartsAskDialog(partsAsk)
                     val asking = commands?.let { askingParts(it, { latest }, partsAsk) }
                     val undoable = commands?.let { askingParts(undoable(it, shared.tasks, ticks), { latest }, partsAsk) }
-                    if (page == Page.TASKS || page == Page.CALENDAR) UndoLine(ticks)
+                    if (page == Page.TASKS || page == Page.CALENDAR || page == Page.PARTS) UndoLine(ticks)
                     fun openLimit(limit: Limit) {
                         if (limit == Limit.Events) onPage(Page.CALENDAR) else {
                             openHours = (limit as? Limit.Hours)?.ids?.firstOrNull()
@@ -287,7 +288,7 @@ fun DesktopApp(
                                 proposeOrder(answer, shared.tasks, listed, state.snapshot?.busyTime().orEmpty(),
                                     config.workHours.including(shared.hourSets), at, zone, note.isNotEmpty())
                             }),
-                            onOpenLimit = ::openLimit) }
+                            onOpenLimit = ::openLimit, saved = savedViews(shared.stored)) }
                         Page.CALENDAR -> CalendarPage(shared.tasks, state.snapshot, config.workHours.including(shared.hourSets),
                             undoable, onEventRequest = onEventRequest, now = Instant.ofEpochMilli(nowEpochMillis),
                             timers = shared.timers, breakdowns = breakdowns,
@@ -298,7 +299,7 @@ fun DesktopApp(
                             onOpenTask = { opened = it; onPage(Page.TASKS) })
                         Page.TABLE -> TablePage(shared.tasks, undoable, config.workHours.including(shared.hourSets),
                             Instant.ofEpochMilli(nowEpochMillis), state.snapshot?.busyTime().orEmpty(),
-                            onOpenTask = { opened = it; onPage(Page.TASKS) })
+                            onOpenTask = { opened = it; onPage(Page.TASKS) }, saved = savedViews(shared.stored))
                         Page.ROUTINES -> phone?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit, onMoveDone, onRoutineDef, keys) } ?: NothingYet()
                         Page.BRIEFING -> DailyBriefingPage(config, shared, phone)
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours,

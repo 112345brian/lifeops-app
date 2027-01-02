@@ -503,15 +503,19 @@ internal enum class TableShow(val label: String, val view: SavedView) {
 
 /** The tasks the table lists, through the shared filter and sort. Projects come with their parts. */
 internal fun tableShown(
-    show: TableShow, text: String, sort: SortBy, showDone: Boolean, tasks: List<SyncTask>, ctx: TableContext,
+    show: SavedView, text: String, sort: SortBy, showDone: Boolean, tasks: List<SyncTask>, ctx: TableContext,
 ): List<SyncTask> {
     val views = PartTaskViews(ctx.rules, ctx.sets.prefer)
-    val filter = show.view.filter.copy(text = text)
-    val matched = views.apply(SavedView("table", "", filter, sort = sort), tasks, ctx.now, ctx.zone)
-        .flatMap { it.tasks }.filter { showDone || !it.completed }
-    if (show != TableShow.PROJECTS) return matched
+    fun matching(filter: TaskFilter) =
+        views.apply(SavedView("table", "", filter, sort = sort), tasks, ctx.now, ctx.zone).flatMap { it.tasks }
+    // A saved view may ask for text of its own, which what is typed narrows rather than replaces.
+    val own = show.filter.text
+    val typed = if (own.isEmpty() || text.isEmpty()) null else matching(TaskFilter(text = text)).mapTo(HashSet()) { it.id }
+    val matched = matching(if (own.isEmpty()) show.filter.copy(text = text) else show.filter)
+        .filter { (typed == null || it.id in typed) && (showDone || !it.completed) }
+    if (show.id != TableShow.PROJECTS.view.id) return matched
     val under = matched.flatMap { ctx.rules.allParts(it.id, tasks) }.mapTo(HashSet()) { it.id }
-    val all = views.apply(SavedView("table", "", TaskFilter(), sort = sort), tasks, ctx.now, ctx.zone).flatMap { it.tasks }
+    val all = matching(TaskFilter())
     val ids = matched.mapTo(HashSet()) { it.id }
     return all.filter { it.id in ids || (it.id in under && (showDone || !it.completed)) }
 }

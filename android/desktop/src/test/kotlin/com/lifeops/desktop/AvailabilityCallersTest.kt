@@ -33,6 +33,9 @@ class AvailabilityCallersTest {
                 "Availability.kt",
                 // Mirrors a task already finished in FlowSavvy.
                 "FlowSavvyImport.kt",
+                // Adds tasks a file says are done; tasks already here keep their own state.
+                "ImportPlan.kt",
+                "Parsers.kt",
                 // Copies a row field for field between the table and sync.
                 "TaskSync.kt",
                 // Draws the gym count; changes nothing stored.
@@ -50,7 +53,9 @@ class AvailabilityCallersTest {
     fun `setCompleted is only reached from these`() {
         assertEquals(
             listOf(
-                "CalendarPage.kt", "DesktopApp.kt", "Main.kt", "McpServer.kt", "OwnedTaskRepository.kt", "TaskCompletion.kt",
+                "CalendarPage.kt", "DesktopApp.kt", "Main.kt", "McpServer.kt", "OwnedTaskRepository.kt",
+                // The board asks boardDrop first; its circle and the table's Undo only reopen otherwise.
+                "PartsPage.kt", "TableModel.kt", "TablePage.kt", "TaskCompletion.kt",
                 "TaskStore.kt", "TasksPage.kt",
             ),
             using("""setCompleted\("""),
@@ -66,6 +71,8 @@ class AvailabilityCallersTest {
                 // Words the "available from" date.
                 "McpServer.kt",
                 "OwnedTaskFits.kt",
+                // Start time of a part whose blockers are checked beside it.
+                "PhonePartsRules.kt",
             ),
             using("""(?<!\.)\bisAvailable\((it\.|task\.)?(earliestStartEpochMillis\b|it,)"""),
         )

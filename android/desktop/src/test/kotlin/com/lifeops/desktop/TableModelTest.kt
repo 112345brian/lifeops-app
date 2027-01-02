@@ -5,6 +5,9 @@ import com.lifeops.briefing.scheduling.HourSets
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.tasks.partIds
 import com.lifeops.briefing.tasks.withPart
+import com.lifeops.briefing.views.SavedView
+import com.lifeops.briefing.views.SortBy
+import com.lifeops.briefing.views.TaskFilter
 import java.lang.reflect.Proxy
 import java.time.Instant
 import java.time.ZoneId
@@ -40,6 +43,15 @@ class TableModelTest {
             if (column == TableColumn.DONE || column == TableColumn.SOURCE) continue
             assertEquals(column.label, emptyList<Any>(), changes(listOf("a"), column, cellText(one, column, ctx), ctx))
         }
+    }
+
+    @Test
+    fun `typing narrows a saved view that has text of its own`() {
+        val tasks = arrayOf(task("a", "Essay draft"), task("b", "Essay notes"), task("c", "Draft letter"))
+        val view = SavedView("1", "Essays", TaskFilter(text = "essay"))
+        fun shown(typed: String) = tableShown(view, typed, SortBy.HAND, false, tasks.toList(), ctx(*tasks)).map { it.id }
+        assertEquals(setOf("a", "b"), shown("").toSet())
+        assertEquals(listOf("a"), shown("draft"))
     }
 
     @Test

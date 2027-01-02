@@ -21,9 +21,13 @@ class TablePageTest {
     private val calls = mutableListOf<Pair<String, Any?>>()
     private val commands = Proxy.newProxyInstance(
         TaskCommands::class.java.classLoader, arrayOf(TaskCommands::class.java),
-    ) { _, method, args ->
-        calls += method.name to args?.get(0)
-        null
+    ) { self, method, args ->
+        // Compose compares the commands between frames, which is not a call to count.
+        when (method.name) {
+            "equals" -> self === args?.get(0)
+            "hashCode" -> System.identityHashCode(self)
+            else -> { calls += method.name to args?.get(0); null }
+        }
     } as TaskCommands
 
     @Test

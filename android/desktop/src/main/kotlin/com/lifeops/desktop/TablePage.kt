@@ -58,6 +58,7 @@ import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.ui.allTagNames
+import com.lifeops.briefing.views.SavedView
 import com.lifeops.briefing.views.SortBy
 import java.time.Instant
 import java.time.ZoneId
@@ -77,9 +78,15 @@ private data class Editing(val row: String, val column: TableColumn, val ids: Li
 @Composable
 internal fun TablePage(
     tasks: List<SyncTask>, commands: TaskCommands?, hours: WorkHours, now: Instant, busy: List<TimeSpan>,
+    /** The views the user saved, offered beside the built-in ones. */
+    saved: List<SavedView> = emptyList(),
     onOpenTask: (String) -> Unit,
 ) {
-    var show by remember { mutableStateOf(TableShow.ALL) }
+    val builtIn = TableShow.values().map { it.view }
+    val choices = builtIn + saved.filter { view -> builtIn.none { it.id == view.id } }
+    var chosen by remember { mutableStateOf(TableShow.ALL.view.id) }
+    // A view deleted on another device falls back to every task.
+    val show = choices.find { it.id == chosen } ?: TableShow.ALL.view
     var sort by remember { mutableStateOf(SortBy.HAND) }
     var showDone by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
@@ -250,8 +257,8 @@ internal fun TablePage(
 
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TableShow.values().forEach { choice ->
-                FilterChip(selected = show == choice, label = { Text(choice.label) }, onClick = { show = choice })
+            choices.forEach { choice ->
+                FilterChip(selected = show.id == choice.id, label = { Text(choice.name) }, onClick = { chosen = choice.id })
             }
             FilterChip(selected = showDone, label = { Text("Done too") }, onClick = { showDone = !showDone })
             TextButton(onClick = {

@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,7 +18,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -45,6 +45,7 @@ import com.lifeops.briefing.scheduling.WorkHours
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.tasks.Blocker
 import com.lifeops.briefing.tasks.DefaultPartRules
+import com.lifeops.briefing.ui.RoundCheck
 import com.lifeops.briefing.ui.ScreenTitle
 import com.lifeops.briefing.views.BuiltInViews
 import com.lifeops.briefing.views.DefaultTaskViews
@@ -194,10 +195,13 @@ internal fun PartsPage(
                     items(parts, key = { it.id }) { part ->
                         Row(Modifier.fillMaxWidth().clickable { open(part.id) }.testTag("part-${part.id}").padding(8.dp, 2.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(part.completed, enabled = commands != null, modifier = Modifier.testTag("tick-${part.id}"),
-                                onCheckedChange = { done ->
-                                    if (done) drop(part.id, Status.DONE) else commands?.setCompleted(part.id, false)
-                                })
+                            Box(Modifier.testTag("tick-${part.id}"), propagateMinConstraints = true) {
+                                RoundCheck(part.completed, MaterialTheme.colorScheme.onSurfaceVariant,
+                                    "Done: ${part.title}", enabled = commands != null) {
+                                    if (!part.completed) drop(part.id, Status.DONE)
+                                    else commands?.setCompleted(part.id, false)
+                                }
+                            }
                             Column(Modifier.weight(1f)) {
                                 Text(part.title)
                                 Text(DefaultTaskViews.status(part, tasks, now).label, style = MaterialTheme.typography.bodySmall)

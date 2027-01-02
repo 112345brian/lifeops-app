@@ -63,8 +63,8 @@ class TasksPageTest {
         override fun undoBreakdown(id: String) = Unit
     }
 
-    private val CHAPTER = 291f
-    private val LAUNDRY = 400f
+    private val CHAPTER = 343f
+    private val LAUNDRY = 452f
 
     private class Screen(width: Int, height: Int, content: @Composable () -> Unit) : AutoCloseable {
         private var time = 0L
@@ -125,7 +125,8 @@ class TasksPageTest {
         Screen(900, 760) { Page() }.use { screen ->
             screen.frame()
             // Down the column of circles until one answers.
-            var y = 60f
+            // From below the view chips, one of which would swap the list for a view.
+            var y = 200f
             while (done.isEmpty() && y < 700) screen.click(22f, y).also { y += 12f }
         }
         assertEquals(listOf("local:1" to true), done)
