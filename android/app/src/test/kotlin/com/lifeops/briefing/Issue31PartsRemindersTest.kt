@@ -11,6 +11,7 @@ import com.lifeops.briefing.tasks.partOrderJson
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,6 +19,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.File
 import java.time.Duration
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -40,7 +42,7 @@ class Issue31PartsRemindersTest {
     @Before fun setUp() {
         db = Room.inMemoryDatabaseBuilder(context, LifeOpsDatabase::class.java).allowMainThreadQueries().build()
         shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        for (name in listOf("reminder_outputs", "lifeops_reminders", "parts_reminders")) {
+        for (name in listOf("reminder_outputs", "lifeops_reminders", "parts_reminders", "deadline_reminders", "parts_automations")) {
             context.getSharedPreferences(name, 0).edit().clear().commit()
         }
     }
@@ -124,6 +126,72 @@ class Issue31PartsRemindersTest {
     @Test fun `only a task with parts and a due date is covered`() {
         val tasks = listOf(whole(), task("a"), task("b"), task("plain").copy(deadlineEpochMillis = 1))
         assertEquals(setOf("w"), coveredByPartsReminders(tasks.map { it.toSync() }))
+    }
+
+    private fun deadlines(local: String, hoursPerDay: Long = 8) = runBlocking {
+        DeadlineReminders.check(
+            context, db.ownedTaskDao().getAll(), at(local), WorkHours(Duration.ofHours(hoursPerDay)), zone,
+        )
+    }
+
+    private fun short() = save(
+        whole(), task("a").copy(estimatedDurationMillis = Duration.ofHours(500).toMillis()), task("b"),
+    )
+
+    @Test fun `the compute tick's run says it, with every automation switched off`() {
+        PartsAutomations.Automation.values().forEach { PartsAutomations.setEnabled(context, it, false) }
+        save(whole(), task("a"), task("b"))
+        runBlocking { PartsAutomations.run(context, db, at("2027-01-12T09:00:00"), zone) }
+        assertEquals(setOf("partsdue:w"), shown)
+    }
+
+    @Test fun `a short task with parts gets one notification, not two`() {
+        short()
+        deadlines("2027-01-04T09:00:00")
+        assertEquals(emptySet<String>(), shown)
+        run("2027-01-04T09:00:00")
+        deadlines("2027-01-04T09:00:00")
+        assertEquals(setOf("partsdue:w"), shown)
+    }
+
+    @Test fun `only tight before the three days, the deadline warning still speaks, then gives way`() {
+        // 14 hours of work against the two 8 hour days that remain: tight, not short.
+        save(
+            whole("2027-01-15T23:00:00"), task("a").copy(estimatedDurationMillis = Duration.ofHours(14).toMillis()),
+            task("b"),
+        )
+        deadlines("2027-01-08T00:00:00", hoursPerDay = 2)
+        val before = shown
+        assertEquals(setOf("deadline:w"), before)
+        run("2027-01-12T09:00:00")
+        deadlines("2027-01-12T09:00:00")
+        assertEquals(setOf("partsdue:w"), shown)
+    }
+
+    @Test fun `all parts done, neither says anything`() {
+        save(
+            whole().copy(estimatedDurationMillis = Duration.ofHours(500).toMillis()),
+            task("a").copy(completed = true), task("b").copy(completed = true),
+        )
+        deadlines("2027-01-12T09:00:00")
+        run("2027-01-12T09:00:00")
+        assertEquals(emptySet<String>(), shown)
+    }
+
+    @Test fun `bringing reminders in step takes down one no longer true and keeps one that is`() {
+        save(whole(), task("a"), task("b"))
+        run("2027-01-12T09:00:00")
+        fun sync() = runBlocking { ReminderOutputs.sync(context, db, at("2027-01-12T10:00:00"), zone) }
+        sync()
+        assertEquals(setOf("partsdue:w"), shown)
+        save(task("a").copy(completed = true), task("b").copy(completed = true))
+        sync()
+        assertEquals(emptySet<String>(), shown)
+    }
+
+    @Test fun `a change to tasks redraws the parts widget`() {
+        val root = listOf(File("src/main/kotlin"), File("app/src/main/kotlin")).first { it.exists() }
+        assertTrue("PartsWidget().updateAll" in File(root, "com/lifeops/briefing/LocalTasksRefresh.kt").readText())
     }
 
     @Test fun `past the due date nothing is said`() {

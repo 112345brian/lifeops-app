@@ -117,6 +117,7 @@ internal object ReminderOutputs {
                 val tasks = data.ownedTaskDao().getAll()
                 if (ReminderSettings.notify(context)) {
                     DeadlineReminders.dismissStale(context, tasks, now)
+                    PartsReminders.dismissStale(context, tasks.map { it.toSync() }, now)
                     dismissSettledRoutines(context, data, now, zone)
                     ReminderAlarm.set(context, DeadlineReminders.nextWake(context, tasks, now, zone))
                 } else {

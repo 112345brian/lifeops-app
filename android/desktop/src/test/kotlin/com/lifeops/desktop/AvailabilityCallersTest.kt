@@ -73,6 +73,8 @@ class AvailabilityCallersTest {
                 "OwnedTaskFits.kt",
                 // Start time of a part whose blockers are checked beside it.
                 "PhonePartsRules.kt",
+                // Words the start of a part whose blockers are checked before it.
+                "WidgetParts.kt",
             ),
             using("""(?<!\.)\bisAvailable\((it\.|task\.)?(earliestStartEpochMillis\b|it,)"""),
         )

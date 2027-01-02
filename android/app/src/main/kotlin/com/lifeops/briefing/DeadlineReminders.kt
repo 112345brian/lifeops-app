@@ -86,8 +86,12 @@ internal object DeadlineReminders {
         busy: List<TimeSpan> = emptyList(),
     ) {
         // Not available yet is still warned about: by then there may be no time left.
-        val open = tasks.filter { !it.completed && it.deadlineEpochMillis != null }
         val verdicts = ownedFits(tasks, hours, now, zone, busy)
+        // A task with parts has one notification: this one only until PartsReminders has something to say.
+        val elsewhere = leftToPartsReminders(
+            tasks.map { it.toSync() }, verdicts.filterValues { it.short && !it.overdue }.keys, now, zone,
+        )
+        val open = tasks.filter { !it.completed && it.deadlineEpochMillis != null && it.id !in elsewhere }
         val titles = tasks.associate { it.id to it.title }
         val prefs = prefs(context)
         val showing = mutableSetOf<String>()

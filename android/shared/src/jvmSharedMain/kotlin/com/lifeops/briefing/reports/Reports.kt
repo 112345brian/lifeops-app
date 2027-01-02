@@ -113,7 +113,7 @@ fun leadTimes(tasks: List<SyncTask>, zone: ZoneId): List<LeadTime> = tasks.filte
         else maxOf(0, ChronoUnit.DAYS.between(dayOf(made, zone), dayOf(done, zone)))
         LeadTime(task, days)
     }
-    .sortedWith(compareByDescending<LeadTime> { it.days ?: -1 }.thenBy { it.task.title })
+    .sortedWith(compareByDescending<LeadTime> { it.days ?: -1L }.thenBy { it.task.title })
 
 /** Over the known ones only; null when none is known. */
 fun medianDays(times: List<LeadTime>): Double? {

@@ -89,6 +89,8 @@ internal object PartsAutomations {
                 Log.w("PartsAutomations", "could not check parts and waiting", e)
             }
         }
+        // Due dates of tasks with parts: no switch of its own here, and a failure above does not stop it.
+        PartsReminders.run(context, db, now, zone)
     }
 
     private fun unblocked(context: Context, tasks: List<SyncTask>, now: Instant, zone: ZoneId) {

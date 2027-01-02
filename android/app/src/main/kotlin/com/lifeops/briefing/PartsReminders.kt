@@ -49,6 +49,14 @@ private fun waiting(tasks: List<SyncTask>, now: Instant): List<SyncTask> = tasks
         DefaultPartRules.openParts(it.id, tasks).isNotEmpty()
 }
 
+/** The covered tasks that the deadline warnings leave alone at [now]: all but those with a part
+ * still open that nothing is said about yet here, such as one that is only tight. Pure. */
+internal fun leftToPartsReminders(tasks: List<SyncTask>, short: Set<String>, now: Instant, zone: ZoneId): Set<String> {
+    val due = partsDue(tasks, short, now, zone).mapTo(mutableSetOf()) { it.id }
+    val silent = waiting(tasks, now).map { it.id }.filterNot { it in due }
+    return coveredByPartsReminders(tasks) - silent.toSet()
+}
+
 /**
  * What is due to be said at [now]. [short] names the tasks the planner finds short of time: a
  * whole is short when it is, or when an open part owed by its due date is. Pure.
