@@ -1,0 +1,1 @@
+The computer has a Table page: every task in one table with parts nested, cells edited in place, one value set on several selected tasks at once with one Undo, and tasks created, finished and re-dated from the keyboard (#28).
