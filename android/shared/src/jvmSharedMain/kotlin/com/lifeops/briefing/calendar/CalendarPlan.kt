@@ -1,7 +1,7 @@
 package com.lifeops.briefing.calendar
 
 import com.lifeops.briefing.scheduling.MISSED_FOR
-import com.lifeops.briefing.availability.waitingOn
+import com.lifeops.briefing.scheduling.PartsPlan
 import com.lifeops.briefing.data.nextInstance
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
@@ -118,6 +118,8 @@ data class PlannedDays(
     val ignored: List<SyncTask> = emptyList(),
     /** Missed over [MISSED_FOR] ago with nothing waiting for them: overdue, but given no time. */
     val released: List<SyncTask> = emptyList(),
+    /** For each part owed sooner through a whole, the due time it was planned for. */
+    val deadlines: Map<String, Long> = emptyMap(),
 )
 
 /**
@@ -128,7 +130,7 @@ data class PlannedDays(
  * that is auto-ignored (see [ignoredIds]). A task without hours of its own keeps to
  * the day [hours] gives. Later occurrences of repeats that start before [previewUntil]
  * are planned too. The [kept] blocks stay as they are and count as done work.
- * Nothing else is planned into the past.
+ * Nothing else is planned into the past. Parts and waiting-on are as [PartsPlan] says.
  */
 fun planDays(
     tasks: List<SyncTask>, busy: List<TimeSpan>, hours: WorkHours, now: Instant, through: LocalDate, zone: ZoneId,
@@ -136,7 +138,7 @@ fun planDays(
     kept: List<Pair<String, TimeSpan>> = emptyList(),
     /** [ignoredIds] of these same arguments, where already worked out. */
     ignored: Set<String> = ignoredIds(tasks, busy, hours, now, zone, kept),
-): PlannedDays = layOut(tasks, ignored, busy, hours, now, through, zone, previewUntil, kept)
+): PlannedDays = layOut(tasks, PartsPlan(tasks), ignored, busy, hours, now, through, zone, previewUntil, kept)
 
 /**
  * The auto-ignored tasks: those with it on that are past due, or that the plan
@@ -157,9 +159,10 @@ fun ignoredIds(
     val latest = Instant.ofEpochMilli(rest.maxOf { it.deadlineEpochMillis!! }).atZone(zone).toLocalDate()
     val through = maxOf(today, minOf(latest, today.plusDays(MAX_DAYS)))
     val horizon = through.plusDays(1).atStartOfDay(zone).toInstant()
-    val order = inTaskOrder(tasks, hours.sets.prefer).map { it.id }
+    val parts = PartsPlan(tasks)
+    val order = inTaskOrder(parts.dated(tasks), hours.sets.prefer).map { it.id }
     while (true) {
-        val plan = layOut(tasks, out, busy, hours, now, through, zone, horizon, kept)
+        val plan = layOut(tasks, parts, out, busy, hours, now, through, zone, horizon, kept)
         val late = rest.filter { task ->
             val due = Instant.ofEpochMilli(task.deadlineEpochMillis!!)
             task.id !in out && due < horizon &&
@@ -171,7 +174,7 @@ fun ignoredIds(
 }
 
 private fun layOut(
-    tasks: List<SyncTask>, ignored: Set<String>, busy: List<TimeSpan>, hours: WorkHours, now: Instant,
+    tasks: List<SyncTask>, parts: PartsPlan, ignored: Set<String>, busy: List<TimeSpan>, hours: WorkHours, now: Instant,
     through: LocalDate, zone: ZoneId, previewUntil: Instant, kept: List<Pair<String, TimeSpan>>,
 ): PlannedDays {
     val today = now.atZone(zone).toLocalDate()
@@ -180,14 +183,16 @@ private fun layOut(
     val later = open.filter { it.recurrenceJson != null && !isInbox(it.tags) }.flatMap { task ->
         previews(task, previewUntil, zone, now).onEach { source[it.id] = task }
     }
-    val waitedFor = waitingOn(open).values.flatten().toSet()
     val since = now.minus(MISSED_FOR).toEpochMilli()
+    val waitedFor = parts.waitedFor(since)
     val released = open.filter {
         !isInbox(it.tags) && it.id !in ignored && it.id !in waitedFor && it.pinned.isEmpty() &&
-            it.deadlineEpochMillis?.let { due -> due < since } == true
+            parts.deadline(it)?.let { due -> due < since } == true
     }
     val releasedIds = released.mapTo(mutableSetOf()) { it.id }
-    val planned = open.filter { !isInbox(it.tags) && it.id !in ignored && it.id !in releasedIds } + later
+    val planned = open.filter {
+        !isInbox(it.tags) && it.id !in ignored && it.id !in releasedIds && it.id !in parts.held
+    } + later
     // A kept block is planned around like a locked time.
     val held = kept.filter { (id, _) -> planned.any { it.id == id } }
     val heldBy = held.groupBy({ it.first }, { it.second })
@@ -196,14 +201,14 @@ private fun layOut(
     val working = planned.map(::holding)
     // Every locked time is busy, whether or not its task is planned.
     val locking = open.map(::holding) + later.map(::holding)
-    val waiting = waitingOn(working)
+    val waiting = parts.waits(working)
     fun due(task: SyncTask, deadline: Instant) = task.toDue(deadline, waiting[task.id].orEmpty() - ignored)
-    val order = inTaskOrder(working, hours.sets.prefer)
+    val byId = working.associateBy { it.id }
+    val order = inTaskOrder(parts.dated(working), hours.sets.prefer).map { byId.getValue(it.id) }
     // Set hours say when; the device's own day is for when there are none.
     val ownDay = hours.sets.byId(hours.sets.defaultId) == null
 
-    val byId = working.associateBy { it.id }
-    val left = order.associate { it.id to it.unpinned() }.toMutableMap()
+    val left = order.associate { it.id to if (it.noOwnWork) Duration.ZERO else it.unpinned() }.toMutableMap()
     val finished = held.groupBy({ it.first }, { it.second.end }).mapValuesTo(mutableMapOf()) { it.value.max() }
     val blocks = held.toMutableList()
     var date = today
@@ -237,7 +242,9 @@ private fun layOut(
         }
         date = date.plusDays(1)
     }
-    return PlannedDays(blocks, left, finished, planned, source, open.filter { it.id in ignored }, released)
+    return PlannedDays(
+        blocks, left, finished, planned, source, open.filter { it.id in ignored }, released, parts.deadlines,
+    )
 }
 
 /** Today's part of [planDays], with the locked times still ahead put back in.
@@ -291,7 +298,8 @@ fun calendarPlan(
 
     val horizon = end.plusDays(1).atStartOfDay(zone).toInstant()
     fun urgency(task: SyncTask, end: Instant): Urgency {
-        val deadline = task.deadlineEpochMillis?.let(Instant::ofEpochMilli) ?: return Urgency.ON_TIME
+        val deadline = (days.deadlines[task.id] ?: task.deadlineEpochMillis)?.let(Instant::ofEpochMilli)
+            ?: return Urgency.ON_TIME
         val last = maxOf(end, finished[task.id] ?: end)
         return when {
             // Or some of it found no time before it was due.
