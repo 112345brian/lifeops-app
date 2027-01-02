@@ -42,7 +42,7 @@ class BriefingWidgetTest {
             }
         }
 
-        onNode(hasText("Gym 2/3 (7d)", true)).assertExists()
+        onNode(hasText("Gym 2/3", true)).assertExists()
     }
 
     @Test
@@ -213,7 +213,7 @@ class BriefingWidgetTest {
             }
         }
 
-        onNode(hasText("Gym 2/3 (7d)", true)).assertExists()
+        onNode(hasText("Gym 2/3", true)).assertExists()
         onNode(hasText("just now", true)).assertExists()
         onNode(hasText("All clear.", true)).assertDoesNotExist()
     }
@@ -227,7 +227,7 @@ class BriefingWidgetTest {
             }
         }
 
-        onNode(hasText("Gym 2/3 (7d)", true)).assertExists()
+        onNode(hasText("Gym 2/3", true)).assertExists()
         onNode(hasText("All clear.", true)).assertExists()
     }
 
@@ -1328,7 +1328,7 @@ class BriefingWidgetTest {
 
         onNode(hasText("6.5h", true)).assertDoesNotExist()
         // Gym stays visible in the full widget's compact row -- only coursework was hidden.
-        onNode(hasText("Gym 2/3 (7d)", true)).assertExists()
+        onNode(hasText("Gym 2/3", true)).assertExists()
     }
 
     @Test

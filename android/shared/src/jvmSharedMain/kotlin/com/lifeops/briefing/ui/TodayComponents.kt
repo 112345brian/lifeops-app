@@ -495,6 +495,23 @@ private fun MissingRow(source: MissingSource) {
     }
 }
 
+/** A figure older than this says its age; the widgets go stale at the same two hours. */
+private const val MONEY_AGE_SHOWN_MILLIS = 2 * 60 * 60 * 1000L
+
+/** One block per session in the target, so what is left can be counted; none past [MAX_SEGMENTS]. */
+@Composable
+private fun Segments(done: Int, of: Int) {
+    if (of !in 1..MAX_SEGMENTS) return
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        repeat(of) {
+            Box(Modifier.weight(1f).height(10.dp)
+                .background(Color.White.copy(alpha = if (it < done) 1f else 0.3f), RoundedCornerShape(3.dp)))
+        }
+    }
+}
+
+private const val MAX_SEGMENTS = 10
+
 /** The blue panels for money and gym. */
 @Composable
 private fun Gates(briefing: BriefingState, gymActions: RowActions) {
@@ -508,24 +525,28 @@ private fun Gates(briefing: BriefingState, gymActions: RowActions) {
     ) {
         val half = Modifier.weight(1f).fillMaxHeight()
         if (money != null) {
-            val age = briefing.moneyAsOfEpochMillis?.let { "${moneyAge(it, System.currentTimeMillis())} ago" }
+            val age = briefing.moneyAsOfEpochMillis
+                ?.takeIf { System.currentTimeMillis() - it >= MONEY_AGE_SHOWN_MILLIS }
+                ?.let { "${moneyAge(it, System.currentTimeMillis())} ago" }
             var categories by remember { mutableStateOf(false) }
             Gate("Left to spend", formatMoney(money), age, half,
                 RowActions(onOpen = { categories = true }.takeIf { briefing.ynabCategoryBalances.isNotEmpty() }))
             if (categories) MoneyCategoriesDialog(briefing, money) { categories = false }
         }
-        if (gym != null && target != null) Gate("Gym, 7 days", "$gym/$target", null, half, gymActions)
+        if (gym != null && target != null) Gate("Gym", "$gym/$target", null, half, gymActions, gym to target)
     }
 }
 
 @Composable
-private fun Gate(label: String, value: String, note: String?, modifier: Modifier, actions: RowActions = RowActions()) {
+private fun Gate(label: String, value: String, note: String?, modifier: Modifier, actions: RowActions = RowActions(),
+    segments: Pair<Int, Int>? = null) {
     Surface(modifier, color = Signboard.Blue,
         contentColor = Color.White, shape = RoundedCornerShape(6.dp)) {
         Row(Modifier.opens(label, actions.onOpen)) {
             Column(Modifier.weight(1f).padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(label, fontSize = 14.sp)
                 Text(value, fontSize = 32.sp, lineHeight = 34.sp, fontWeight = FontWeight.Black)
+                segments?.let { (done, of) -> Segments(done, of) }
                 note?.let { Text(it, fontSize = 12.sp, lineHeight = 16.sp) }
             }
             actions.onDone?.let {
