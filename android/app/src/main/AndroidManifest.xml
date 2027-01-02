@@ -362,10 +362,21 @@
             </intent-filter>
         </service>
 
-        <!-- "Tomorrow" on a deadline reminder; only this app sends it. -->
+        <!-- The snooze choices on a reminder; only this app sends them. -->
         <receiver
             android:name=".DeadlineSnoozeReceiver"
             android:exported="false" />
+        <!-- Task reminders' own alarm, and what drops alarms or moves the clock. -->
+        <receiver
+            android:name=".TaskReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+        </receiver>
         <receiver
             android:name=".PomodoroReceiver"
             android:exported="false" />

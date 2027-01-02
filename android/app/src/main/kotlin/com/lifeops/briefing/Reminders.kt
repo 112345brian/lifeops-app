@@ -13,6 +13,8 @@ import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.lifeops.briefing.ui.MainActivity
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * The one place this app posts notifications. Each [postOnce] key remembers the
@@ -34,14 +36,22 @@ internal object Reminders {
     /**
      * True when [instance] has been announced, now or earlier. False when the
      * phone would not show it (no permission, or blocked): nothing is recorded
-     * then, so it is posted once notifications are allowed.
+     * then, so it is posted once notifications are allowed. Quiet hours at [at]
+     * refuse the same way, so a later tick posts it. The Pomodoro, a timer the
+     * user started, is held by neither setting.
      */
     fun postOnce(
         context: Context, key: String, instance: String, title: String, text: String,
         action: NotificationCompat.Action? = null,
+        more: List<NotificationCompat.Action> = emptyList(),
+        at: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(),
     ): Boolean {
         if (prefs(context).getString(key, null) == instance) return true
-        if (key != Pomodoro.KEY && !ReminderSettings.notify(context)) return false
+        if (key != Pomodoro.KEY &&
+            (!ReminderSettings.notify(context) || ReminderSettings.quietUntil(context, at, zone) != null)
+        ) {
+            return false
+        }
         ensureChannel(context)
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return false
@@ -58,7 +68,7 @@ internal object Reminders {
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(open)
             .setAutoCancel(true)
-            .apply { action?.let(::addAction) }
+            .apply { (listOfNotNull(action) + more).forEach(::addAction) }
             .build()
         try {
             manager.notify(key, 0, notification)

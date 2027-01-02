@@ -10,6 +10,8 @@ import com.lifeops.briefing.availability.RoutineGate
 import com.lifeops.briefing.data.toRoutine
 import com.lifeops.briefing.scheduling.TimeSpan
 import com.lifeops.briefing.scheduling.WorkHours
+import org.json.JSONArray
+import org.json.JSONException
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -29,6 +31,95 @@ internal data class Moment(
 )
 
 private val HORIZON = Duration.ofDays(60)
+
+/** One reminder a task asks for, with the moment it falls on now. */
+internal data class TaskReminder(
+    /** "at<millis>" or "before<minutes>": the same while the due date moves. */
+    val spec: String,
+    val due: Long,
+    /** Counted back from the deadline. */
+    val relative: Boolean,
+)
+
+private const val MOST_MINUTES_BEFORE = 366L * 24 * 60
+
+/**
+ * Reads `[{"at":ms},{"before":minutes}]`. One before the due date is left out
+ * while the task has none; anything unreadable is left out too. Pure.
+ */
+internal fun taskReminders(json: String, deadline: Long?): List<TaskReminder> {
+    val entries = try {
+        JSONArray(json)
+    } catch (e: JSONException) {
+        return emptyList()
+    }
+    return (0 until entries.length()).mapNotNull { i ->
+        val entry = entries.optJSONObject(i) ?: return@mapNotNull null
+        val at = (entry.opt("at") as? Number)?.toLong()
+        if (at != null) return@mapNotNull if (at > 0) TaskReminder("at$at", at, false) else null
+        val minutes = (entry.opt("before") as? Number)?.toLong()
+        if (deadline == null || minutes == null || minutes !in 0..MOST_MINUTES_BEFORE) return@mapNotNull null
+        TaskReminder("before$minutes", deadline - minutes * 60_000, true)
+    }.distinctBy { it.spec }
+}
+
+/** The choices on a reminder. None of them touches the task. */
+internal enum class Snooze(val label: String) {
+    HOUR("1 hour"), TONIGHT("Tonight"), TOMORROW("Tomorrow");
+
+    val intentAction get() = "com.lifeops.briefing.SNOOZE_$name"
+}
+
+private const val TONIGHT_AT = 19
+
+/** Those worth offering at [now]: no "Tonight" once the evening has come. Pure. */
+internal fun snoozeChoices(now: Instant, zone: ZoneId): List<Snooze> =
+    Snooze.values().filter { it != Snooze.TONIGHT || now.atZone(zone).hour < TONIGHT_AT }
+
+/** Pure. "Tonight" pressed after the evening has come means an hour. */
+internal fun snoozedUntil(choice: Snooze, now: Instant, zone: ZoneId): Instant {
+    val today = now.atZone(zone).toLocalDate()
+    val hour = now.plus(Duration.ofHours(1))
+    return when (choice) {
+        Snooze.HOUR -> hour
+        Snooze.TONIGHT -> today.atTime(TONIGHT_AT, 0).atZone(zone).toInstant().takeIf { it > now } ?: hour
+        Snooze.TOMORROW -> today.plusDays(1).atTime(MORNING, 0).atZone(zone).toInstant()
+    }
+}
+
+/**
+ * When quiet hours from [start] to [end], minutes after midnight, that hold at
+ * [at] are over; null outside them. They may run past midnight. Equal ends are
+ * no quiet hours. Pure.
+ */
+internal fun quietEndsAt(at: Instant, zone: ZoneId, start: Int, end: Int): Instant? {
+    val local = at.atZone(zone)
+    val minute = local.hour * 60 + local.minute
+    val inside = when {
+        start == end -> false
+        start < end -> minute in start until end
+        else -> minute >= start || minute < end
+    }
+    if (!inside) return null
+    val day = local.toLocalDate().let { if (minute >= end) it.plusDays(1) else it }
+    return day.atTime(end / 60, end % 60).atZone(zone).toInstant()
+}
+
+/**
+ * The next time a reminder may have something to say: one falls due, a snooze
+ * runs out, or quiet hours end. A time inside quiet hours becomes their end. Pure.
+ */
+internal fun nextReminderWake(
+    tasks: List<OwnedTaskEntity>, snoozes: List<Long>, now: Instant, quietEnd: (Instant) -> Instant?,
+): Instant? {
+    val open = tasks.filter { !it.completed }
+    val due = open.flatMap { taskReminders(it.remindersJson, it.deadlineEpochMillis) }.map { it.due }
+    val times = (due + snoozes).filter { it > now.toEpochMilli() }.map(Instant::ofEpochMilli)
+        .map { quietEnd(it) ?: it }
+    // Whatever was held back is said as soon as the quiet is over.
+    val held = if (open.any { it.deadlineEpochMillis != null || it.remindersJson != "[]" }) quietEnd(now) else null
+    return (times + listOfNotNull(held)).minOrNull()
+}
 
 /** Deadlines, and the first time each task turns tight or short. Pure. */
 internal fun taskMoments(

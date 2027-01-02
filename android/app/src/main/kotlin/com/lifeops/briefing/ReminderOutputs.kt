@@ -1,6 +1,9 @@
 package com.lifeops.briefing
 
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.util.Log
 import com.lifeops.briefing.data.LifeOpsDatabase
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +38,64 @@ object ReminderSettings {
     fun setCalendar(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean("calendar", on).apply()
     }
+
+    /** Nothing new is posted between [quietStart] and [quietEnd]. */
+    fun quiet(context: Context): Boolean = prefs(context).getBoolean("quiet", false)
+
+    /** Minutes after midnight, as is [quietEnd]. */
+    fun quietStart(context: Context): Int = prefs(context).getInt("quiet_start", 22 * 60)
+
+    fun quietEnd(context: Context): Int = prefs(context).getInt("quiet_end", 7 * 60)
+
+    fun setQuiet(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("quiet", on).apply()
+    }
+
+    fun setQuietHours(context: Context, start: Int, end: Int) {
+        prefs(context).edit().putInt("quiet_start", start).putInt("quiet_end", end).apply()
+    }
+
+    /** When the quiet hours holding at [at] are over; null outside them. */
+    fun quietUntil(context: Context, at: Instant, zone: ZoneId): Instant? =
+        if (quiet(context)) quietEndsAt(at, zone, quietStart(context), quietEnd(context)) else null
+}
+
+/**
+ * The one alarm for task reminders, snoozes that run out and the end of quiet
+ * hours. Setting it replaces it. It is apart from [WakeAlarms].
+ */
+internal object ReminderAlarm {
+    const val ACTION = "com.lifeops.briefing.TASK_REMINDER"
+
+    private fun prefs(context: Context) = context.getSharedPreferences("reminder_alarm", Context.MODE_PRIVATE)
+
+    private fun intent(context: Context): PendingIntent = PendingIntent.getBroadcast(
+        context, 0, Intent(context, TaskReminderReceiver::class.java).setAction(ACTION),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    fun set(context: Context, at: Instant?) {
+        val alarms = context.getSystemService(AlarmManager::class.java)
+        if (at == null) {
+            if (!prefs(context).contains("at")) return
+            alarms.cancel(intent(context))
+            prefs(context).edit().remove("at").apply()
+            return
+        }
+        if (Pomodoro.exactAllowed(context)) {
+            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.toEpochMilli(), intent(context))
+        } else {
+            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.toEpochMilli(), intent(context))
+        }
+        prefs(context).edit().putLong("at", at.toEpochMilli()).apply()
+    }
+
+    /** No later than [at]; an alarm already due before then stays. */
+    fun noLaterThan(context: Context, at: Instant, now: Instant) {
+        val current = prefs(context).getLong("at", 0)
+        if (current > now.toEpochMilli() && current <= at.toEpochMilli()) return
+        set(context, at)
+    }
 }
 
 /**
@@ -57,8 +118,10 @@ internal object ReminderOutputs {
                 if (ReminderSettings.notify(context)) {
                     DeadlineReminders.dismissStale(context, tasks, now)
                     dismissSettledRoutines(context, data, now, zone)
+                    ReminderAlarm.set(context, DeadlineReminders.nextWake(context, tasks, now, zone))
                 } else {
                     Reminders.dismissAll(context)
+                    ReminderAlarm.set(context, null)
                 }
                 // A block or break for a task that is gone, unless its timer still runs.
                 Pomodoro.current(context)?.let { block ->
