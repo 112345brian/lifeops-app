@@ -63,5 +63,11 @@ tasks.register<Sync>("mcpInstall") {
 compose.desktop {
     application {
         mainClass = "com.lifeops.desktop.MainKt"
+        // `createDistributable` makes an app folder (LifeOps.app on a Mac) with its own Java.
+        nativeDistributions {
+            packageName = "LifeOps"
+            packageVersion = "1.0.0"
+            includeAllModules = true
+        }
     }
 }
