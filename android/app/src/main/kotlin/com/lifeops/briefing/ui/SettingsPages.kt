@@ -319,6 +319,9 @@ internal fun FlowSavvyPage(context: Context) {
     }
 }
 
+/** Hours changed and not yet saved, kept while the app runs so that leaving the page loses none. */
+private val hoursDraft = mutableStateOf<Map<String, String>>(emptyMap())
+
 /** [start] is "max", "off" or a set's id, to open there. */
 @Composable
 internal fun HoursPage(context: Context, start: String? = null) {
@@ -345,6 +348,7 @@ internal fun HoursPage(context: Context, start: String? = null) {
             },
             pickScript = { ScriptButton(it) },
             show = when (start) { "max" -> Limit.DailyMax; "off" -> Limit.DayOff; else -> null },
+            draft = hoursDraft,
         )
     }
 }

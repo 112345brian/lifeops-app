@@ -7,12 +7,26 @@ import com.lifeops.briefing.scheduling.lockChange
 import com.lifeops.briefing.scheduling.bufferChange
 import com.lifeops.briefing.scheduling.bufferDaysChange
 import com.lifeops.briefing.scheduling.MAX_BUFFER_DAYS
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.Spacer
 import com.lifeops.briefing.scheduling.timesText
 import com.lifeops.briefing.scheduling.clockText
 import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.runtime.MutableState
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.lifeops.briefing.scheduling.DAY_MINUTES
+import com.lifeops.briefing.scheduling.pruned
+import com.lifeops.briefing.scheduling.unsaved
+import com.lifeops.briefing.scheduling.untilMinute
+import com.lifeops.briefing.scheduling.withDraft
+import com.lifeops.briefing.scheduling.withoutSet
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -34,8 +48,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -71,7 +83,6 @@ import com.lifeops.briefing.scheduling.daysOffChanges
 import com.lifeops.briefing.scheduling.defaultChange
 import com.lifeops.briefing.scheduling.deleteChange
 import com.lifeops.briefing.scheduling.maxChanges
-import com.lifeops.briefing.scheduling.nameChange
 import com.lifeops.briefing.scheduling.nameProblem
 import com.lifeops.briefing.scheduling.newSetChange
 import com.lifeops.briefing.scheduling.nextRange
@@ -104,6 +115,9 @@ typealias ScriptPicker = @Composable (onPicked: (name: String, bytes: ByteArray?
  * the daily maximum and days off. [open] is the set being edited. [hours] has
  * its sets counted in; [onChange] takes the keys to write. [tasks] and
  * [routines] are titles with their stored hours, to say what a set is used by.
+ *
+ * A set's name, week and dates are kept in [draft], as keys to write, until Save.
+ * A host that holds it keeps the changes when the screen is left.
  */
 @Composable
 fun HoursScreen(
@@ -117,6 +131,7 @@ fun HoursScreen(
     pickScript: ScriptPicker,
     /** A limit to scroll to. */
     show: Limit? = null,
+    draft: MutableState<Map<String, String>> = remember { mutableStateOf(emptyMap()) },
 ) {
     // Unfolded and on the computer there is room for the list and a set side by side.
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -126,15 +141,15 @@ fun HoursScreen(
         @Composable
         fun page(set: HourSet) = key(set.id) {
             SetPage(set, hours, today, { hours.sets.uses(set.id, tasks, routines) }, onOpen, onChange, pickScript,
-                back = !wide)
+                draft, back = !wide)
         }
         when {
             wide -> Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(Modifier.width(300.dp)) { SetList(hours, today, set?.id, onOpen, onChange, show) }
+                Column(Modifier.width(300.dp)) { SetList(hours, today, set?.id, draft.value, onOpen, onChange, show) }
                 Column(Modifier.weight(1f)) { set?.let { page(it) } }
             }
             set != null -> page(set)
-            else -> SetList(hours, today, null, onOpen, onChange, show)
+            else -> SetList(hours, today, null, draft.value, onOpen, onChange, show)
         }
     }
 }
@@ -171,6 +186,7 @@ private fun SetList(
     hours: WorkHours,
     today: LocalDate,
     selected: String?,
+    draft: Map<String, String>,
     onOpen: (String?) -> Unit,
     onChange: (Map<String, String>) -> Unit,
     show: Limit?,
@@ -195,6 +211,8 @@ private fun SetList(
                             else MaterialTheme.colorScheme.onSurface)
                         Text(set.summary(), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (set.unsaved(draft).isNotEmpty()) Text("Unsaved", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary)
                     }
                     Text("›", style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -349,6 +367,7 @@ private fun WeekStrip(picked: Set<DayOfWeek>, onToggle: (DayOfWeek) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SetPage(
     set: HourSet,
@@ -358,89 +377,91 @@ private fun SetPage(
     onOpen: (String?) -> Unit,
     onChange: (Map<String, String>) -> Unit,
     pickScript: ScriptPicker,
+    draft: MutableState<Map<String, String>>,
     back: Boolean,
 ) {
-    var menu by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
-    // The weekdays being set together; at first, those that share the first day's hours.
-    var days by remember {
-        val first = DayOfWeek.entries.firstOrNull { !set.week[it].isNullOrEmpty() }
-        mutableStateOf(DayOfWeek.entries.filter { first != null && set.week[it] == set.week[first] }.toSet())
+    var copying by remember { mutableStateOf<DayOfWeek?>(null) }
+    val view = set.withDraft(draft.value)
+    val changes = set.unsaved(draft.value)
+    // Only a name being changed can be wrong: two devices may have stored the same one.
+    val wrong = if (view.name == set.name) null else hours.sets.nameProblem(view.name, set.id)
+    val dirty = changes.isNotEmpty() || view.name.isBlank()
+    // What has been stored since it was typed is no longer a change.
+    LaunchedEffect(set) { draft.value = set.pruned(draft.value) }
+    fun edit(change: Map<String, String>) { draft.value = draft.value + change }
+    val save: @Composable () -> Unit = {
+        Button(enabled = dirty && wrong == null, onClick = { onChange(changes) }) { Text("Save") }
     }
-    Column(Modifier.fillMaxWidth()) {
-        if (back) TextButton(onClick = { onOpen(null) }) { Text("‹ All hours") }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(set.name, Modifier.weight(1f).clickable { renaming = true },
-                style = MaterialTheme.typography.titleLarge)
-            Box {
-                TextButton(onClick = { menu = true }) { Text("⋮") }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
-                    DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-                        onClick = { menu = false; deleting = true })
-                }
-            }
-        }
 
-        Heading("Week")
-        Panel {
-            WeekStrip(days) { days = if (it in days) days - it else days + it }
-            // What each day has, a line each.
-            Spacer(Modifier.height(8.dp))
-            DayOfWeek.entries.forEach { day ->
-                Row {
-                    val color = if (day in days) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant
-                    Text(dayName(day), Modifier.width(48.dp), style = MaterialTheme.typography.bodySmall, color = color)
-                    Text(timesText(set.week[day].orEmpty()).ifEmpty { "None" },
-                        style = MaterialTheme.typography.bodySmall, color = color)
-                }
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (back) IconButton(onClick = { onOpen(null) }) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "All hours")
             }
-            if (days.isNotEmpty()) {
-                val each = days.map { day -> set.week[day].orEmpty().sortedBy { it.start } }.distinct()
-                var replacing by remember(days, set) { mutableStateOf<List<DailyHours>?>(null) }
-                // Days that differ show none; setting them replaces what each had.
-                val mixed = each.size > 1
-                if (mixed) Text("Different times", style = MaterialTheme.typography.bodySmall)
-                Ranges(if (mixed) emptyList() else each.single(), if (mixed) "" else "None") { next ->
-                    if (mixed) replacing = next else onChange(daysChange(set.id, days, next))
+            Box(Modifier.weight(1f))
+            if (dirty) TextButton(onClick = { draft.value = withoutSet(draft.value, set.id) }) { Text("Discard") }
+            save()
+        }
+        OutlinedTextField(view.name, { edit(mapOf("set:${set.id}:name" to it)) }, Modifier.fillMaxWidth(),
+            textStyle = MaterialTheme.typography.titleLarge, label = { Text("Name") }, singleLine = true,
+            isError = wrong != null, supportingText = wrong?.let { { Text(it) } })
+        Text("Tasks are scheduled during these hours", Modifier.padding(top = 8.dp, bottom = 4.dp),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        DayOfWeek.entries.forEach { day ->
+            key(day) {
+                val before = view.week[day.minus(1)].orEmpty()
+                DayHours(
+                    title = day.getDisplayName(TextStyle.FULL, Locale.US),
+                    tag = "strip:${day.name}",
+                    ranges = view.week[day].orEmpty(),
+                    carried = maxOf(0, (before.maxOfOrNull { it.untilMinute } ?: 0) - DAY_MINUTES),
+                    onChange = { edit(daysChange(set.id, setOf(day), it)) },
+                ) {
+                    IconButton(onClick = { copying = day }) {
+                        Icon(FormIcons.Copy, contentDescription = "Copy ${dayName(day)} to other days")
+                    }
                 }
-                replacing?.let { next ->
-                    Confirm("Replace different times?", days.sorted().joinToString { dayName(it) }, "Replace",
-                        { replacing = null }) { onChange(daysChange(set.id, days, next)) }
-                }
+                HorizontalDivider()
             }
         }
 
         Heading("Dates")
         var removing by remember { mutableStateOf<LocalDate?>(null) }
-        val dates = set.dates.keys.filter { it >= today }.sorted()
-        if (dates.isNotEmpty()) Panel {
-            dates.forEach { date ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(dateWords(date), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                    Remove { removing = date }
-                }
-                Ranges(set.dates.getValue(date), "None") {
-                    onChange(dateChange(set.id, date, rangesText(it).ifEmpty { "off" }))
-                }
+        view.dates.keys.filter { it >= today }.sorted().forEach { date ->
+            key(date) {
+                DayHours(
+                    title = dateWords(date),
+                    tag = "strip:$date",
+                    ranges = view.dates.getValue(date),
+                    carried = 0,
+                    onChange = { edit(dateChange(set.id, date, rangesText(it).ifEmpty { "off" })) },
+                ) { Remove { removing = date } }
+                HorizontalDivider()
             }
         }
         // A date picked but not yet given hours has none.
-        DatePick("+ Date", today) { if (it !in set.dates) onChange(dateChange(set.id, it, "off")) }
+        DatePick("+ Date", today) { if (it !in view.dates) edit(dateChange(set.id, it, "off")) }
         removing?.let { date ->
             Confirm("Remove date?", dateWords(date), "Remove", { removing = null }) {
-                onChange(dateChange(set.id, date, null))
+                edit(dateChange(set.id, date, null))
             }
         }
 
         Heading("Script")
         Script(set, hours.daysOff, today, onChange, pickScript)
+
+        Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { deleting = true }) { Text("Delete hours", color = MaterialTheme.colorScheme.error) }
+            Box(Modifier.weight(1f))
+            // The page is long, so Save is here as well once there is something to save.
+            if (dirty) save()
+        }
     }
-    if (renaming) {
-        NameDialog("Rename", set.name, { hours.sets.nameProblem(it, set.id) }, { renaming = false }) {
-            onChange(nameChange(set.id, it))
+    copying?.let { from ->
+        CopyDialog(from, view.week[from].orEmpty(), { copying = null }) { to ->
+            edit(daysChange(set.id, to, view.week[from].orEmpty()))
         }
     }
     if (deleting) {
@@ -448,9 +469,68 @@ private fun SetPage(
         Confirm("Delete ${set.name}?", if (used.isEmpty()) "Not used" else "Used by: " + used.joinToString(", "), "Delete",
             { deleting = false }) {
             onOpen(null)
+            draft.value = withoutSet(draft.value, set.id)
             onChange(deleteChange(set.id) + if (hours.sets.defaultId == set.id) defaultChange(null) else emptyMap())
         }
     }
+}
+
+/** A day or a date: its name, "+", what else [actions] offers, the strip to draw on and each range's times. */
+@Composable
+private fun DayHours(
+    title: String,
+    tag: String,
+    ranges: List<DailyHours>,
+    carried: Int,
+    onChange: (List<DailyHours>) -> Unit,
+    actions: @Composable () -> Unit,
+) {
+    var drawing by remember { mutableStateOf<DailyHours?>(null) }
+    val next = nextRange(ranges.sortedBy { it.start })
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            drawing?.let {
+                Text(timesText(listOf(it)), style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary)
+            }
+            IconButton(enabled = next != null, onClick = { next?.let { onChange(ranges + it) } }) {
+                Icon(Icons.Default.Add, contentDescription = "Add time, $title")
+            }
+            actions()
+        }
+        DayStrip(ranges, carried, tag, "$title, " + timesText(ranges).ifEmpty { "None" }, { drawing = it }, onChange)
+        Ranges(title, ranges, onChange)
+    }
+}
+
+/** Puts one day's hours on the others picked, replacing what they had. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CopyDialog(
+    from: DayOfWeek, ranges: List<DailyHours>, onDismiss: () -> Unit, onCopy: (Set<DayOfWeek>) -> Unit,
+) {
+    var picked by remember { mutableStateOf(emptySet<DayOfWeek>()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Copy ${dayName(from)} to") },
+        text = {
+            Column {
+                Text(timesText(ranges).ifEmpty { "None" })
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DayOfWeek.entries.filter { it != from }.forEach { day ->
+                        FilterChip(selected = day in picked,
+                            onClick = { picked = if (day in picked) picked - day else picked + day },
+                            label = { Text(dayName(day)) })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = picked.isNotEmpty(), onClick = { onDismiss(); onCopy(picked) }) { Text("Copy") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -495,9 +575,9 @@ private fun Script(
     }
 }
 
-/** A row of start and end for each range, then "+". A range ends the next day only when asked to. */
+/** Start, end and a bin for each range. A range ends the next day only when asked to. */
 @Composable
-private fun Ranges(ranges: List<DailyHours>, none: String, onChange: (List<DailyHours>) -> Unit) {
+private fun Ranges(title: String, ranges: List<DailyHours>, onChange: (List<DailyHours>) -> Unit) {
     val sorted = ranges.sortedBy { it.start }
     var overnight by remember(ranges) { mutableStateOf<Pair<Int, DailyHours>?>(null) }
     var problem by remember(ranges) { mutableStateOf<String?>(null) }
@@ -516,17 +596,22 @@ private fun Ranges(ranges: List<DailyHours>, none: String, onChange: (List<Daily
             Confirm("Remove time?", timesText(listOf(range)), "Remove", { removing = null }) { onChange(sorted - range) }
         }
         sorted.forEachIndexed { index, range ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ClockButton(range.start) { set(index, it, range.end) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ClockButton(range.start, outlined = true,
+                    modifier = Modifier.semantics { contentDescription = "$title start ${clockText(range.start)}" },
+                ) { set(index, it, range.end) }
                 Text("–")
-                ClockButton(range.end) { set(index, range.start, it) }
-                if (range.end < range.start) Text("next day", style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = { removing = range }) { Text("×", color = MaterialTheme.colorScheme.error) }
+                ClockButton(range.end, outlined = true,
+                    modifier = Modifier.semantics { contentDescription = "$title end ${clockText(range.end)}" },
+                ) { set(index, range.start, it) }
+                if (range.end < range.start && range.untilMinute > DAY_MINUTES) {
+                    Text("next day", style = MaterialTheme.typography.bodySmall)
+                }
+                IconButton(onClick = { removing = range }) {
+                    Icon(Icons.Default.Delete, tint = MaterialTheme.colorScheme.error,
+                        contentDescription = "Remove $title ${timesText(listOf(range))}")
+                }
             }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (sorted.isEmpty() && none.isNotEmpty()) Text(none, Modifier.padding(end = 8.dp))
-            nextRange(sorted)?.let { next -> TextButton(onClick = { onChange(sorted + next) }) { Text("+ Time") } }
         }
         problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
@@ -537,9 +622,10 @@ private fun Ranges(ranges: List<DailyHours>, none: String, onChange: (List<Daily
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ClockButton(value: LocalTime, onPick: (LocalTime) -> Unit) {
+fun ClockButton(value: LocalTime, modifier: Modifier = Modifier, outlined: Boolean = false, onPick: (LocalTime) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    TextButton(onClick = { open = true }) { Text(clockText(value)) }
+    if (outlined) OutlinedButton(onClick = { open = true }, modifier = modifier) { Text(clockText(value)) }
+    else TextButton(onClick = { open = true }, modifier = modifier) { Text(clockText(value)) }
     if (open) {
         val state = rememberTimePickerState(value.hour, value.minute)
         AlertDialog(
