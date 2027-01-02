@@ -28,6 +28,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,6 +75,8 @@ internal fun SettingsPage(
     /** The phone's last data, which holds the only calendar there is here. */
     snapshot: PhoneSnapshot? = null,
     syncStatus: String = "Not synced yet",
+    /** Hours changed and not yet saved; held by the window so that leaving the page loses none. */
+    hoursDraft: MutableState<Map<String, String>> = remember { mutableStateOf(emptyMap()) },
 ) {
     var docs by remember { mutableStateOf(false) }
     if (docs) {
@@ -147,6 +150,7 @@ internal fun SettingsPage(
                         onChange = onHours,
                         pickScript = { ScriptButton(it) },
                         show = show,
+                        draft = hoursDraft,
                     )
                 }
             }

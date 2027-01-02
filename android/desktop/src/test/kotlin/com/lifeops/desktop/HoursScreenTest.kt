@@ -14,9 +14,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -81,12 +89,33 @@ class HoursScreenTest {
         waitForIdle()
     }
 
+    private fun ComposeUiTest.pressIcon(description: String) {
+        onNodeWithContentDescription(description).performScrollTo().performClick()
+        waitForIdle()
+    }
+
+    /** Save is at the top of a set, and again at its foot while there is something to save. */
+    private fun ComposeUiTest.save() {
+        onAllNodesWithText("Save")[0].performScrollTo().performClick()
+        waitForIdle()
+    }
+
+    /** A finger drawn along a day's strip, between two hours of it. */
+    private fun ComposeUiTest.draw(day: String, from: Float, to: Float) {
+        onNodeWithTag("strip:$day").performScrollTo().performTouchInput {
+            down(Offset(width * from / 24, centerY))
+            moveTo(Offset(width * to / 24, centerY))
+            up()
+        }
+        waitForIdle()
+    }
+
     @Test
     fun `a wide screen shows the list and a set side by side`() = runComposeUiTest {
         setContent { Screen(width = 900) }
         onNodeWithText("Mon-Fri 9 AM-5 PM").assertExists()
         onNodeWithText("Dates").assertExists()
-        onNodeWithText("‹ All hours").assertDoesNotExist()
+        onNodeWithContentDescription("All hours").assertDoesNotExist()
     }
 
     @Test
@@ -94,15 +123,11 @@ class HoursScreenTest {
         setContent { Screen() }
         onNodeWithText("Mon-Fri 9 AM-5 PM").performClick()
         waitForIdle()
-        press("⋮")
-        onNodeWithText("Delete").performClick()
-        waitForIdle()
+        press("Delete hours")
         onNodeWithText("Used by: Default, Laundry, Gym").assertExists()
         press("Cancel")
         assertEquals(emptyList<Map<String, String>>(), written)
-        press("⋮")
-        onNodeWithText("Delete").performClick()
-        waitForIdle()
+        press("Delete hours")
         onNodeWithText("Delete").performClick()
         waitForIdle()
         assertEquals(listOf(mapOf("set:w:name" to "", "default" to "")), written)
@@ -118,21 +143,77 @@ class HoursScreenTest {
         press("OK")
         assertEquals("School", written.single().values.first())
         // It opens where it was made, with the week filled in.
-        onNodeWithText("‹ All hours").assertExists()
-        assertEquals(5, onAllNodesWithText("9 AM-5 PM").fetchSemanticsNodes().size)
+        onNodeWithContentDescription("All hours").assertExists()
+        assertEquals(5, onAllNodesWithText("9 AM").fetchSemanticsNodes().size)
     }
 
     @Test
-    fun `weekdays picked together are set once`() = runComposeUiTest {
+    fun `one day's hours are copied to the days picked, and written on Save`() = runComposeUiTest {
         setContent { Screen(first = "w") }
-        press("×")
-        onAllNodesWithText("Remove").also { it[it.fetchSemanticsNodes().lastIndex].performClick() }
+        pressIcon("Copy Mon to other days")
+        press("Sat")
+        press("Sun")
+        press("Copy")
+        assertEquals(emptyList<Map<String, String>>(), written)
+        save()
+        assertEquals(mapOf("set:w:day:6" to "09:00-17:00", "set:w:day:7" to "09:00-17:00"), written.single())
+        onNodeWithText("Discard").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a finger drawn along a day adds hours`() = runComposeUiTest {
+        setContent { Screen(first = "w") }
+        draw("SATURDAY", 18f, 20f)
+        draw("SATURDAY", 6f, 8f)
+        assertEquals(emptyList<Map<String, String>>(), written)
+        save()
+        assertEquals(mapOf("set:w:day:6" to "06:00-08:00, 18:00-20:00"), written.single())
+    }
+
+    @Test
+    fun `a drag from an edge moves it, with the mouse too`() = runComposeUiTest {
+        setContent { Screen(first = "w") }
+        onNodeWithTag("strip:MONDAY").performScrollTo().performMouseInput {
+            moveTo(Offset(width * 17f / 24, centerY))
+            press()
+            moveTo(Offset(width * 19f / 24, centerY))
+            release()
+        }
         waitForIdle()
-        assertEquals((1..5).associate { "set:w:day:$it" to "" }, written.single())
-        press("Sa")
-        onAllNodesWithText("+ Time")[0].performScrollTo().performClick()
+        save()
+        assertEquals(mapOf("set:w:day:1" to "09:00-19:00"), written.single())
+    }
+
+    @Test
+    fun `a swipe up a day scrolls the page and changes nothing`() = runComposeUiTest {
+        setContent { Screen(first = "w") }
+        onNodeWithTag("strip:MONDAY").performScrollTo().performTouchInput { swipeUp() }
         waitForIdle()
-        assertEquals((1..6).associate { "set:w:day:$it" to "09:00-17:00" }, written.last())
+        onNodeWithText("Discard").assertDoesNotExist()
+    }
+
+    @Test
+    fun `changes are kept on the way back to the list, and discarded only when asked`() = runComposeUiTest {
+        setContent { Screen(first = "w") }
+        draw("SATURDAY", 18f, 20f)
+        pressIcon("All hours")
+        onNodeWithText("Unsaved").assertExists()
+        press("Unsaved")
+        press("Discard")
+        onNodeWithText("Discard").assertDoesNotExist()
+        assertEquals(emptyList<Map<String, String>>(), written)
+    }
+
+    @Test
+    fun `a set is renamed in place and a blank name is not saved`() = runComposeUiTest {
+        setContent { Screen(first = "w") }
+        onNodeWithText("Name").performTextClearance()
+        waitForIdle()
+        onAllNodesWithText("Save")[0].assertIsNotEnabled()
+        onNodeWithText("Name").performTextInput("Office")
+        waitForIdle()
+        save()
+        assertEquals(listOf(nameChange("w", "Office")), written)
     }
 
     @Test
@@ -156,14 +237,15 @@ class HoursScreenTest {
     @Test
     fun `a time is only removed once confirmed`() = runComposeUiTest {
         setContent { Screen(first = "w") }
-        press("×")
+        pressIcon("Remove Monday 9 AM-5 PM")
         onNodeWithText("Remove time?").assertExists()
         press("Cancel")
-        assertEquals(emptyList<Map<String, String>>(), written)
-        press("×")
+        onNodeWithText("Discard").assertDoesNotExist()
+        pressIcon("Remove Monday 9 AM-5 PM")
         onAllNodesWithText("Remove").also { it[it.fetchSemanticsNodes().lastIndex].performClick() }
         waitForIdle()
-        assertEquals((1..5).associate { "set:w:day:$it" to "" }, written.last())
+        save()
+        assertEquals(listOf(mapOf("set:w:day:1" to "")), written)
     }
 
     @Test

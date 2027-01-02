@@ -235,6 +235,7 @@ fun DesktopApp(
     }
     // The set being edited in Settings, and the limit a "short" verdict sent there.
     var openHours by remember { mutableStateOf<String?>(null) }
+    val hoursDraft = remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var showLimit by remember { mutableStateOf<Limit?>(null) }
     CompositionLocalProvider(LocalTags provides tags, LocalPins provides pins.takeIf { commands != null }) {
     if (editingTags) CompositionLocalProvider(LocalTagShowing provides TagShowing(
@@ -345,7 +346,7 @@ fun DesktopApp(
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours,
                             routines = state.snapshot?.routines.orEmpty().map { it.title to it.window },
                             snapshot = state.snapshot, syncStatus = syncStatus,
-                            openHours = openHours, onOpenHours = { openHours = it }, show = showLimit)
+                            openHours = openHours, onOpenHours = { openHours = it }, show = showLimit, hoursDraft = hoursDraft)
                     }
                 }
             }
