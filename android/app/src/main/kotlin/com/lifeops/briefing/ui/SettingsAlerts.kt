@@ -3,6 +3,10 @@ package com.lifeops.briefing.ui
 import com.lifeops.briefing.TonightNotice
 import androidx.compose.runtime.rememberCoroutineScope
 import android.Manifest
+import android.app.TimePickerDialog
+import android.text.format.DateFormat
+import androidx.compose.ui.platform.LocalContext
+import java.util.Calendar
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -214,6 +218,7 @@ internal fun AlertsGroup(context: Context) {
             TonightNotice.setAmount(context, it)
             scope.launch { TonightNotice.sync(context.applicationContext) }
         }
+        QuietHoursRows(context)
         val value = if (always.value) "Always" else if (foreground.value) "While using" else "Off"
         NavRow("Weather location", value) {
             when {
@@ -226,5 +231,37 @@ internal fun AlertsGroup(context: Context) {
                     background.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
             }
         }
+    }
+}
+
+/** No reminder is posted in these hours; it comes when they end. */
+@Composable
+private fun QuietHoursRows(context: Context) {
+    var quiet by remember { mutableStateOf(ReminderSettings.quiet(context)) }
+    var start by remember { mutableStateOf(ReminderSettings.quietStart(context)) }
+    var end by remember { mutableStateOf(ReminderSettings.quietEnd(context)) }
+    val activity = LocalContext.current
+    val clock = DateFormat.is24HourFormat(activity)
+    fun label(minutes: Int) = DateFormat.getTimeFormat(activity).format(
+        Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, minutes / 60)
+            set(Calendar.MINUTE, minutes % 60)
+        }.time,
+    )
+    fun pick(minutes: Int, set: (Int) -> Unit) =
+        TimePickerDialog(activity, { _, h, m -> set(h * 60 + m) }, minutes / 60, minutes % 60, clock).show()
+    fun save() {
+        ReminderSettings.setQuietHours(context, start, end)
+        syncReminders(context)
+    }
+
+    ToggleRow("Quiet hours", quiet) {
+        quiet = it
+        ReminderSettings.setQuiet(context, it)
+        syncReminders(context)
+    }
+    if (quiet) {
+        NavRow("From", label(start)) { pick(start) { start = it; save() } }
+        NavRow("Until", label(end)) { pick(end) { end = it; save() } }
     }
 }
