@@ -136,9 +136,12 @@ object BoardRefresh {
         return scenes.filter { it.enabled }.flatMap { s -> flat(s.condition) + s.blocks.flatMap { flat(it.showIf) } }
     }
 
+    // Fetching takes "here" in any case, so locating must too.
+    private fun here(end: String) = end.equals(HERE, ignoreCase = true)
+
     internal fun Board.looksAtPlace(): Boolean =
         conditions().any { it is Condition.Near || it is Condition.Script } || hasScriptBlock() ||
-            scenes.any { s -> s.blocks.any { (it.content as? Block.Content.Commute)?.let { c -> c.from == HERE || c.to == HERE } == true } }
+            scenes.any { s -> s.blocks.any { (it.content as? Block.Content.Commute)?.let { c -> here(c.from) || here(c.to) } == true } }
 
     internal fun Board.looksAtWeather(): Boolean =
         conditions().any { it is Condition.Weather || it is Condition.Script } || hasScriptBlock() ||
