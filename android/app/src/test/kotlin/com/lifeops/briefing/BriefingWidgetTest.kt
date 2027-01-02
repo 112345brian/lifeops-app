@@ -652,7 +652,8 @@ class BriefingWidgetTest {
         // A widget resized well past the ~4x4 target (e.g. 4x6+) has real
         // extra room -- 2026-07-13: "why is there so much padding... all
         // that empty space" was a fixed 3-task list not using it.
-        setAppWidgetSize(DpSize(250.dp, 600.dp))
+        // 48dp touch rows: 600dp holds seven of the eight, 660dp all of them.
+        setAppWidgetSize(DpSize(250.dp, 660.dp))
         provideComposable {
             GlanceTheme {
                 BriefingContent(state = fullState, nextTasks = NextTasksState(tasks = eightTasks))

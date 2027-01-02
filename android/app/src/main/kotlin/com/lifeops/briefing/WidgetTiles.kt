@@ -156,14 +156,14 @@ internal fun SoloStatCard(
     val crowded = tight && (secondary != null || room < line(valueSize) + small + 2)
     val shownValueSp = if (crowded) minOf(valueSize, widgetSp(14f, scale)) else valueSize
     var spare = room - line(shownValueSp) - 2
-    fun fits(height: Int): Boolean = (spare >= height).also { if (it) spare -= height }
+    fun take(height: Int): Boolean = (spare >= height).also { if (it) spare -= height }
     // In this order of need: a stale age, the label, the second figure, the status word, a fresh age.
-    val showStale = age != null && stale && fits(small)
-    val showLabel = fits(small)
-    val showSecondary = secondary != null && fits(small)
-    val showWord = status.isNotEmpty() && fits(small + 4)
-    val showAge = showStale || (age != null && !stale && fits(small))
-    val statusPadding = if (showWord && fits(6)) 5.dp else 2.dp
+    val showStale = age != null && stale && take(small)
+    val showLabel = take(small)
+    val showSecondary = secondary != null && take(small)
+    val showWord = status.isNotEmpty() && take(small + 4)
+    val showAge = showStale || (age != null && !stale && take(small))
+    val statusPadding = if (showWord && take(6)) 5.dp else 2.dp
     // Only what needs attention gets a filled bar; all is well is just a word.
     val alert = accent != MONEY_SOLO_OK_ACCENT
     fun text(color: ColorProvider, sp: Float = smallSp) =

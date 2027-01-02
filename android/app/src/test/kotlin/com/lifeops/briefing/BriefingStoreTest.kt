@@ -186,6 +186,7 @@ class BriefingStoreTest {
     @Test
     fun onlyTheStoreTouchesTheSummaryKeys() {
         val allowed = setOf("BriefingStore.kt", "WidgetKeys.kt", "PendingRemovals.kt")
+        val viewState = setOf("WidgetConfigActivity.kt", "CompleteTaskAction.kt")
         val keys = Regex(
             """\b(BRIEFING_JSON|NEXT_TASKS_JSON|PENDING_REMOVED_JSON|LAST_FETCHED_AT)\b""" +
                 """|"(briefing_json|next_tasks_json|pending_removed_json|last_fetched_at)"""",
@@ -197,8 +198,8 @@ class BriefingStoreTest {
             val code = file.readLines().map { it.trim() }.filterNot { it.startsWith("*") || it.startsWith("/") }
             code.filter {
                 (file.name !in allowed && keys.containsMatchIn(it)) ||
-                    // Widget state holds display settings only, written by the setup screen.
-                    (file.name != "WidgetConfigActivity.kt" && "updateAppWidgetState" in it)
+                    // Widget state holds what one widget shows: display settings, and ticks that can still be undone.
+                    (file.name !in viewState && "updateAppWidgetState" in it)
             }.map { "${file.name}: $it" }
         }
         assertEquals(emptyList<String>(), offenders)

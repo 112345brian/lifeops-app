@@ -195,10 +195,10 @@ internal fun GymProgressCard(
         val height = size.height.value - 2 * verticalPadding.value
         // Words fit around a full ring in this order: a stale age, today's word, the heading.
         var spare = height - 36
-        fun fits(): Boolean = (spare >= line).also { if (it) spare -= line }
-        if (age != null && !fits()) age = null
-        showWord = word != null && fits()
-        showHeading = fits()
+        fun take(): Boolean = (spare >= line).also { if (it) spare -= line }
+        if (age != null && !take()) age = null
+        showWord = word != null && take()
+        showHeading = take()
         val words = listOf(age != null, showWord, showHeading).count { it } * line
         minOf(size.width.value - 16, height - words).coerceIn(GYM_RING_MIN_DP, 112f)
     } else if (compact) {
