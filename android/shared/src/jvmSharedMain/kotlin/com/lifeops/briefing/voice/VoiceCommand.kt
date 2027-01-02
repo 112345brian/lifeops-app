@@ -11,6 +11,8 @@ sealed interface VoiceCommand {
     data class Add(val task: QuickAdd, val breakDown: Boolean = false) : VoiceCommand
     /** [name] null means the task just added. */
     data class BreakDown(val name: String?) : VoiceCommand
+    /** An event, which a command cannot make; [name] may be empty. */
+    data class AddEvent(val name: String) : VoiceCommand
     data object Now : VoiceCommand
     data class Done(val name: String) : VoiceCommand
     data class Skip(val name: String) : VoiceCommand
@@ -27,14 +29,25 @@ private fun pattern(regex: String) = Regex(regex, RegexOption.IGNORE_CASE)
 
 private val ADD = listOf(
     pattern("(?:add|create|make)(?: a| an)?(?: new)? task(?: called| named| to)?[: ]+(.+)"),
-    pattern("(?:new task|remind me to)[: ]+(.+)"),
+    // "to" may be left out, but "remind me what ..." asks something.
+    pattern(
+        "(?:new task|remind me(?!(?: to| about)?$)(?! (?:what|when|where|how|why|who|which|if|whether)\\b)" +
+            "(?: to| about)?)[: ]+(.+)",
+    ),
     pattern("add[: ]+(?!a task$|a new task$|task$)(.+)"),
+)
+private val EVENT = listOf(
+    pattern("(?:add|create|make|schedule|new)(?: an?)?(?: new)?(?: calendar)? event(?:(?: called| named| for)?[: ]+(.+))?"),
+    pattern("(?:add|put) (?!(?:a |an )?(?:new )?task\\b)(.+) (?:to|on|in) (?:my |the )?calendar"),
 )
 private val NOW = pattern("what(?: matters)?(?: right)? now|what(?:'s| is)? next|what matters|what should i do(?: now| next)?")
 private val UNDO = pattern("undo(?: that| it| last)?")
 private val STOP = pattern("stop(?:(?: the| my)? timer)?(?:(?: for| on)? (.+))?")
 private val START = pattern("start(?:(?: the| a| my)? timer)?(?: for| on)? (.+)")
-private val SKIP = pattern("skip (.+)")
+/** When it was, which is no part of the name. */
+private const val TODAY = "(?: today| tonight| this (?:morning|afternoon|evening))?"
+private const val I_JUST = "i(?:'ve| have)?(?: just)?"
+private val SKIP = listOf(pattern("skip (.+)"), pattern("$I_JUST (?:skipped|missed) (.+?)$TODAY"))
 private const val BREAK_IT = "break (?:it|that|this)(?: task)? down"
 private val AND_BREAK = pattern("(?:,? (?:and(?: then)?|then)|,|\\.) $BREAK_IT$")
 private val BREAK_LAST = pattern(BREAK_IT)
@@ -44,6 +57,7 @@ private val DONE = listOf(
     pattern("(?:i(?:'ve| have)? )?(?:done with|finished|completed|did|done) (.+)"),
     pattern("(?:finish|complete|tick off|check off) (.+)"),
     pattern("(.+?) (?:is )?done"),
+    pattern("$I_JUST (?:went|been|gone) to (.+?)$TODAY"),
 )
 
 fun parseVoice(said: String, now: LocalDateTime, wholes: List<QuickWhole> = emptyList()): VoiceCommand {
@@ -54,6 +68,7 @@ fun parseVoice(said: String, now: LocalDateTime, wholes: List<QuickWhole> = empt
 
     val asked = AND_BREAK.find(line)
     val adding = asked?.let { line.substring(0, it.range.first).trimEnd('.', ',', ' ') } ?: line
+    EVENT.firstNotNullOfOrNull { whole(it) }?.let { return VoiceCommand.AddEvent(it.groupValues[1]) }
     ADD.firstNotNullOfOrNull { it.matchEntire(adding) }
         ?.let { return VoiceCommand.Add(spokenTask(it.groupValues[1], now, wholes), asked != null) }
     if (whole(BREAK_LAST) != null) return VoiceCommand.BreakDown(null)
@@ -62,7 +77,7 @@ fun parseVoice(said: String, now: LocalDateTime, wholes: List<QuickWhole> = empt
     if (whole(NOW) != null) return VoiceCommand.Now
     whole(STOP)?.let { return VoiceCommand.Stop(it.groupValues[1].ifBlank { null }) }
     whole(START)?.let { return VoiceCommand.Start(it.groupValues[1]) }
-    whole(SKIP)?.let { return VoiceCommand.Skip(it.groupValues[1]) }
+    SKIP.firstNotNullOfOrNull { whole(it) }?.let { return VoiceCommand.Skip(it.groupValues[1]) }
     DONE.firstNotNullOfOrNull { whole(it) }?.let { return VoiceCommand.Done(it.groupValues[1]) }
     return VoiceCommand.Unknown(text)
 }
