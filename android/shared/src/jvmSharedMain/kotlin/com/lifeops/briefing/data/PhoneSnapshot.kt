@@ -67,7 +67,7 @@ data class PhoneSnapshot(
     val routines: List<SnapshotRoutine>,
     val history: List<SnapshotEvent>,
     val rules: Map<String, SnapshotRule> = emptyMap(),
-    /** The phone calendar's next two weeks; empty while it is off on the phone. */
+    /** The phone calendar's next two weeks or so; empty while it is off on the phone. */
     val calendar: List<CalendarEvent> = emptyList(),
     /** False when the phone may not read its calendar, so [calendar] says nothing. */
     val calendarOn: Boolean = true,

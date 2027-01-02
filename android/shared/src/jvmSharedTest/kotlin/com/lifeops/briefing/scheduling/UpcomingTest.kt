@@ -103,7 +103,7 @@ class UpcomingTest {
             CalendarEvent("e$d", TimeSpan(from, from.plusSeconds(3600)), false, true,
                 tags = if (d == 12) listOf("big") else emptyList())
         }
-        val coming = comingUp(days, now, zone, priorityOf = { if ("big" in it.tags) 1 else 0 })
+        val coming = comingUp(days, now, zone, days = 14, priorityOf = { if ("big" in it.tags) 1 else 0 })
         assertEquals((2..8).map { "e$it" } + "e12", coming.map { it.title })
         assertEquals(1, coming.last().priority)
     }

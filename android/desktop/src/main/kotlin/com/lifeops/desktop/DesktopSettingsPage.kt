@@ -39,6 +39,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.FlowSavvyClient
 import com.lifeops.briefing.ai.safeAiAddress
+import com.lifeops.briefing.scheduling.COMING_UP_CHOICES
 import com.lifeops.briefing.scheduling.Limit
 import com.lifeops.briefing.scheduling.including
 import com.lifeops.briefing.ui.HoursScreen
@@ -108,7 +109,17 @@ internal fun SettingsPage(
                         Spacer(Modifier.height(16.dp))
                         AiSettingsBlock(config.ai) { onSave(config.copy(ai = it)) }
                     }
-                    Pane.CALENDARS -> CalendarRows(snapshot)
+                    Pane.CALENDARS -> {
+                        Section("Coming up shows the next")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            COMING_UP_CHOICES.forEach {
+                                FilterChip(selected = config.comingUpDays == it,
+                                    onClick = { onSave(config.copy(comingUpDays = it)) },
+                                    label = { Text(if (it == 1) "1 day" else "$it days") })
+                            }
+                        }
+                        CalendarRows(snapshot)
+                    }
                     Pane.APPEARANCE -> {
                         Section("Theme")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

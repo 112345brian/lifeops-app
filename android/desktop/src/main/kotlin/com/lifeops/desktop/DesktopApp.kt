@@ -273,7 +273,8 @@ fun DesktopApp(
                         Page.TODAY -> TodayPage(state.copy(snapshot = phone), shared.tasks, config.workHours.including(shared.hourSets), completingTaskId,
                             ticks, asking, onComplete, now, suggestion,
                             onOpenTask = { opened = it; onPage(Page.TASKS) }, flowSavvy = config.canReachFlowSavvy,
-                            breakdowns = breakdowns, events = eventSink(state.snapshot, onEventRequest))
+                            breakdowns = breakdowns, events = eventSink(state.snapshot, onEventRequest),
+                            comingUpDays = config.comingUpDays)
                         Page.TASKS -> key(found) { TasksPage(shared.tasks, undoable, config.workHours.including(shared.hourSets),
                             Instant.ofEpochMilli(nowEpochMillis),
                             state.snapshot?.busyTime().orEmpty(), shared.timers, breakdowns = breakdowns, shortcuts = keys,
@@ -491,6 +492,7 @@ private fun TodayPage(
     flowSavvy: Boolean,
     breakdowns: DesktopBreakdownHost?,
     events: EventSink?,
+    comingUpDays: Int,
 ) {
     var adding by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
@@ -540,7 +542,7 @@ private fun TodayPage(
         TonightBudget(Modifier.padding(vertical = 4.dp))
         TodaySummary(
             briefing = briefing.copy(notableEvents = state.snapshot?.let {
-                comingUp(it.calendar, now.atZone(zone).toInstant(), zone)
+                comingUp(it.calendar, now.atZone(zone).toInstant(), zone, comingUpDays)
             }.orEmpty()),
             nextTasks = shown,
             later = laterTasks(shown, shared, planned, at, zone),

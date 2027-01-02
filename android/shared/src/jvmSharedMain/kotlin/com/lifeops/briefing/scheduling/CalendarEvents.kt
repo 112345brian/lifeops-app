@@ -113,18 +113,22 @@ fun mergeTodayEvents(shown: List<TodayEvent>, phone: List<TodayEvent>, limit: In
 fun mergeCalendar(events: List<CalendarEvent>, more: List<CalendarEvent>): List<CalendarEvent> =
     (events + more).distinctBy { it.title.trim().lowercase() to it.span.start }
 
+/** How many days after today "Coming up" covers, and what can be picked instead. */
+const val COMING_UP_DAYS = 7
+val COMING_UP_CHOICES = listOf(1, 3, COMING_UP_DAYS, 14)
+
 /**
  * What is coming after today, soonest first, for the next [days] days. A
  * repeating event is named once, at its next time. Past [limit], an important one still
  * takes the place of a later, lesser one.
  */
 fun comingUp(
-    events: List<CalendarEvent>, now: Instant, zone: ZoneId, days: Long = 14, limit: Int = 8,
+    events: List<CalendarEvent>, now: Instant, zone: ZoneId, days: Int = COMING_UP_DAYS, limit: Int = 8,
     priorityOf: (CalendarEvent) -> Int = { 0 },
 ): List<NotableEvent> {
     val tomorrow = now.atZone(zone).toLocalDate().plusDays(1)
     val from = tomorrow.atStartOfDay(zone).toInstant()
-    val until = tomorrow.plusDays(days - 1).atStartOfDay(zone).toInstant()
+    val until = tomorrow.plusDays(days.toLong()).atStartOfDay(zone).toInstant()
     val coming = events.filter { it.span.start >= from && it.span.start < until }
         .sortedBy { it.span.start }
         .distinctBy { it.title.trim().lowercase() to it.span.start.atZone(zone).toLocalTime() }
