@@ -342,7 +342,7 @@ fun DesktopApp(
                             events = eventSink(state.snapshot, onEventRequest),
                             // A key asking for something else must not reopen the last task from Today.
                             open = opened.takeUnless { keys.newWanted },
-                            view = view, scheduled = { scheduled(it, config.workHours.including(shared.hourSets)) },
+                            view = view, onView = { view = it }, scheduled = { scheduled(it, config.workHours.including(shared.hourSets)) },
                             propose = if (!config.ai.ready) null else ({ listed ->
                                 val at = Instant.now()
                                 val zone = java.time.ZoneId.systemDefault()
@@ -511,9 +511,8 @@ private fun Sidebar(
         SidebarRow("Search  / or Ctrl+K", false, onClick = onSearch)
         to(Page.TODAY)
         to(Page.BRIEFING)
-        show(TaskView.Inbox)
-        show(TaskView.All)
-        show(TaskView.Completed)
+        // One row: open, inbox and done are filters on the page. A tag has its own row below.
+        SidebarRow(Page.TASKS.label, page == Page.TASKS && view !is TaskView.Named) { onView(TaskView.All) }
         to(Page.CALENDAR)
         MORE_PAGES.filter { it.shown }.forEach { to(it) }
         @Composable

@@ -130,6 +130,20 @@ class TaskViewsTest {
     }
 
     @Test
+    fun `open, inbox and done are chosen on the page`() = runComposeUiTest {
+        val chosen = mutableListOf<TaskView>()
+        setContent { PlanInline {
+            LifeOpsTheme { Surface {
+                TasksPage(tasks, commands, WorkHours(Duration.ofHours(3)), now, onView = { chosen += it })
+            } }
+        } }
+        press("Done")
+        press("Inbox")
+        press("Open")
+        assertEquals(listOf(TaskView.Completed, TaskView.Inbox, TaskView.All), chosen)
+    }
+
+    @Test
     fun `picked tasks are finished, what they wait for first`() = runComposeUiTest {
         setContent { Page(TaskView.Named("Course")) }
         press("Select")

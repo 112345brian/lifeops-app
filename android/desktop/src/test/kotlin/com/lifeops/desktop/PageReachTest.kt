@@ -13,7 +13,6 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import com.lifeops.briefing.data.NextTasksState
 import com.lifeops.briefing.ui.LifeOpsTheme
-import com.lifeops.briefing.ui.TaskView
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -39,13 +38,20 @@ class PageReachTest {
     fun `the sidebar leads to every page`() {
         show()
         for (page in Page.entries.filter { it.shown }) {
-            // The Tasks page is reached through its views.
-            val row = if (page == Page.TASKS) TaskView.All.title else page.label
+            val row = page.label
             // Settings is a gear, not a row of words.
             val shown = if (page == Page.SETTINGS) hasContentDescription(row) else hasText(row)
             compose.onAllNodes(shown and hasClickAction()).onFirst().performClick()
             compose.runOnIdle { assertEquals(page, opened.lastOrNull()) }
         }
+    }
+
+    @Test
+    fun `the sidebar has no row for inbox or done`() {
+        show()
+        compose.onNodeWithText("Completed").assertDoesNotExist()
+        compose.onNodeWithText("All tasks").assertDoesNotExist()
+        compose.onNodeWithText("Inbox").assertDoesNotExist()
     }
 
     @Test

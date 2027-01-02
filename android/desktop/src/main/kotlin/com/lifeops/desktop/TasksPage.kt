@@ -186,6 +186,8 @@ fun TasksPage(
     /** Asks the model for an order of the tasks as listed; null when none can be asked. */
     propose: ((List<SyncTask>) -> OrderProposal?)? = null,
     view: TaskView = TaskView.All,
+    /** Changes which list is shown; null where the page is held to one. */
+    onView: ((TaskView) -> Unit)? = null,
     /** Where the calendar has a task now; read off the UI thread. */
     scheduled: (String) -> List<TimeSpan> = { emptyList() },
     shortcuts: Shortcuts? = null,
@@ -369,12 +371,13 @@ fun TasksPage(
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item("summary") { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(custom?.name ?: view.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    Text(custom?.name ?: if (view is TaskView.Named) view.title else "Tasks", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                     if (sweepTasks(tasks, verdicts, now).isNotEmpty()) TextButton(onClick = { sweeping = true }) { Text("Sweep") }
                     if (!selecting && anyHere) TextButton(onClick = { selecting = true }) { Text("Select") }
                     if (!selecting) onBulkEdit?.let { TextButton(onClick = it) { Text("Bulk edit") } }
                 }
-                ViewChips(offered, custom?.id) { chosenView = it }
+                ViewChips(offered, custom?.id, view.takeIf { onView != null && it !is TaskView.Named },
+                    { chosenView = null; onView?.invoke(it) }) { chosenView = it }
                 RiskBanner(Planned(tasks, hours, now, zone, busy), verdicts, null, onWay = ::choose,
                     onDone = { commands?.setCompleted(it, true) }, listed = rowIds.toSet())
                 if (if (custom == null) tasks.none(::here) else !anyHere) Text(if (tasks.isEmpty()) "No tasks yet." else "Nothing here.")
@@ -457,8 +460,17 @@ fun TasksPage(
 /** The built-in and saved views; pressing the chosen one goes back to the list. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ViewChips(views: List<SavedView>, chosen: String?, onChoose: (String?) -> Unit) {
+private fun ViewChips(
+    views: List<SavedView>, chosen: String?,
+    /** The list shown, when it is one of the three chosen here. */
+    list: TaskView?, onList: (TaskView) -> Unit, onChoose: (String?) -> Unit,
+) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (list != null) {
+            listOf(TaskView.All to "Open", TaskView.Inbox to "Inbox", TaskView.Completed to "Done").forEach { (of, name) ->
+                FilterChip(selected = chosen == null && list == of, onClick = { onList(of) }, label = { Text(name) })
+            }
+        }
         views.forEach { view ->
             FilterChip(selected = view.id == chosen, onClick = { onChoose(view.id.takeIf { it != chosen }) },
                 label = { Text(view.name) })
