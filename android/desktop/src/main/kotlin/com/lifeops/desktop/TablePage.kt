@@ -24,9 +24,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.FilterChip
+import com.lifeops.briefing.ui.RoundCheck
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -390,16 +390,16 @@ internal fun TablePage(
                                     table.requestFocus()
                                     if (here || column == TableColumn.DONE) edit(next)
                                 }
-                                val press = if (column == TableColumn.DONE) {
-                                    cell.toggleable(row.task.completed, role = Role.Checkbox) { click() }
-                                        .semantics { contentDescription = "Done: ${row.task.title}" }
-                                } else {
-                                    cell.clickable(onClick = click)
-                                }
+                                // Finished with the round control, as everywhere.
+                                val done = column == TableColumn.DONE
+                                val press = if (done) cell else cell.clickable(onClick = click)
                                 // The title makes less room above and below: its fold target is taller than text.
                                 val pad = if (column == TableColumn.TITLE) 2.dp else 6.dp
                                 Box(press.heightIn(min = TARGET.dp).padding(horizontal = 4.dp, vertical = pad)) {
-                                    CellText(row, column, ctx) {
+                                    if (done) RoundCheck(
+                                        row.task.completed, MaterialTheme.colorScheme.onSurfaceVariant,
+                                        "Done: ${row.task.title}", enabled = true, compact = true, onClick = click,
+                                    ) else CellText(row, column, ctx) {
                                         collapsed = if (row.expanded) collapsed + row.key else collapsed - row.key
                                     }
                                 }
@@ -428,8 +428,7 @@ private fun CellText(row: TableRow, column: TableColumn, ctx: TableContext, onFo
     val style = MaterialTheme.typography.bodySmall
     when (column) {
         // The cell is the checkbox and says what it is; the glyph only draws it.
-        TableColumn.DONE -> Text(if (task.completed) "\u2611" else "\u2610", Modifier.clearAndSetSemantics {},
-            style = style)
+        TableColumn.DONE -> Unit
         TableColumn.TITLE -> Row(
             Modifier.padding(start = (row.depth * INDENT).dp), verticalAlignment = Alignment.CenterVertically,
         ) {

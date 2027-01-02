@@ -326,7 +326,8 @@ internal fun TaskForm(
             pins = draft.lockTo,
             repeat = if (repeatPicked) pickedRepeat?.toJson().orEmpty() else null,
             details = buffered,
-            waitsFor = waits.filter { id -> tasks.any { it.id == id } || id == follows?.id },
+            // With the list on screen, links are saved there and the form leaves them alone.
+            waitsFor = waits.filter { id -> tasks.any { it.id == id } || id == follows?.id }.takeIf { waitsList == null },
             breakDown = breakDown && offers.any { it.field == Field.BREAKDOWN },
             priorityPicked = task == null && (pickedPriority ?: read?.priority) == 0,
             partOf = read?.partOf,
@@ -477,7 +478,8 @@ internal fun TaskForm(
                 FieldRow("I need") {
                     ReadTint(pickedMinutes == null && read?.minutes != null) {
                         TextButton(onClick = { pickingDuration = true }) {
-                            Text(durationWords((minutes?.takeIf { it > 0 } ?: tagLength ?: (learned.millis / 60_000)) * 60_000))
+                            Text(if (task?.noOwnWork == true && pickedMinutes == null) "None"
+                                else durationWords((minutes?.takeIf { it > 0 } ?: tagLength ?: (learned.millis / 60_000)) * 60_000))
                         }
                     }
                     spark?.let { AskTotal(it) }

@@ -94,7 +94,7 @@ class Issue34And36PageTest {
     @Test
     fun `reports open on progress`() = runComposeUiTest {
         setContent { LifeOpsTheme { ReportsPage(tasks, null, now) {} } }
-        onNodeWithText("No task has parts yet.").assertExists()
+        onNodeWithText("No projects yet.").assertExists()
     }
 
     @Test

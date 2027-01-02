@@ -1,5 +1,7 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.ui.blockedWords
+import com.lifeops.briefing.ui.rowDuration
 import com.lifeops.briefing.ui.PartsAsk
 import com.lifeops.briefing.ui.PartsAskDialog
 import com.lifeops.briefing.tasks.repeatsWaitFor
@@ -68,7 +70,6 @@ import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.leftLabel
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import com.lifeops.briefing.durationWords
 import com.lifeops.briefing.Learning
 import com.lifeops.briefing.toPastTask
 import com.lifeops.briefing.ui.TaskBreakdown
@@ -87,7 +88,6 @@ import com.lifeops.briefing.tasks.DefaultPartRules
 import com.lifeops.briefing.views.PartTaskViews
 import com.lifeops.briefing.views.SavedView
 import com.lifeops.briefing.views.offeredViews
-import com.lifeops.briefing.ui.blockerWords
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -270,22 +270,19 @@ fun TasksPage(
         // Work that cannot be started yet cannot be finished either.
         val finish: (() -> Unit)? = if (task.completed || later) null else ({ commands?.setCompleted(task.id, true) })
         val status = fit?.takeIf { !task.completed && (it.short || it.tight) }?.let { fitLabel(it, task.id, tasks) }
-        val blocked = remember(task.id, tasks) {
-            if (task.completed) emptyList() else blockerWords(DefaultPartRules.blockers(task.id, tasks), tasks)
-        }
+        val blocked = remember(task.id, tasks) { if (task.completed) null else blockedWords(task, tasks) }
         SwipeRow(if (selecting) drop else handle.then(drop), onDone = finish.takeUnless { selecting }) {
             TaskLine(
                 title = task.title,
                 done = task.completed,
                 due = due?.let { "Due " + shortStamp(it, zone) },
                 tone = dueTone(task.completed, task.deadlineEpochMillis, now.toEpochMilli(), fit, hours.sets.bufferDays),
-                duration = durationWords(task.remainingDurationMillis).takeIf { !task.completed },
+                duration = rowDuration(task),
                 rest = listOfNotNull(
                     task.tags.filter { chosenView != null || it != (view as? TaskView.Named)?.name }
                         .joinToString(" ") { "#$it" }.takeIf { it.isNotEmpty() },
                     opens?.let { "Later: opens " + shortStamp(Instant.ofEpochMilli(it), zone) },
-                    blocked.takeIf { it.isNotEmpty() }
-                        ?.let { "Blocked: " + it.joinToString(", ").replaceFirstChar(Char::lowercase) },
+                    blocked,
                     "Timing".takeIf { task.id in timers },
                     "Lingering".takeIf { lingering(task, now) },
                 ).joinToString(" · "),
@@ -522,7 +519,8 @@ internal fun TaskPanel(
             commands?.change(task.id) { it.copy(freshEachRepeat = fresh) }
         }
         if (done) Text("Done", style = MaterialTheme.typography.bodySmall)
-        else ProgressCard(task.spentDurationMillis, task.estimatedDurationMillis) { millis, full ->
+        // With no work of its own there is no total to measure against.
+        else if (!task.noOwnWork || task.spentDurationMillis > 0) ProgressCard(task.spentDurationMillis, task.estimatedDurationMillis) { millis, full ->
             val edit = { it: SyncTask -> it.completedFor(millis, System.currentTimeMillis()) }
             // One that still waits for something cannot be finished: only its time is kept.
             if (full && !later) commands?.finish(task.id, edit) else commands?.change(task.id, edit)

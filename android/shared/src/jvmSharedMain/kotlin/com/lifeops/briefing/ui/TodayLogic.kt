@@ -72,7 +72,7 @@ fun taskNotes(
         // A deadline at midnight belongs to the day it ends.
         whenLabel(Instant.ofEpochMilli(it - 1).atZone(zone).toLocalDate().toString(), today)
     }
-    val left = Duration.ofMillis(task.remainingDurationMillis).takeIf { it >= Duration.ofMinutes(1) }?.words()
+    val left = Duration.ofMillis(task.remainingDurationMillis).takeIf { !task.noOwnWork && it >= Duration.ofMinutes(1) }?.words()
     val text = listOfNotNull(due, left).joinToString(" \u00b7 ")
     val short = verdicts[task.id]?.takeIf { it.short }
     val flag = short?.let { if (it.overdue) "Overdue" else it.howShort() }

@@ -136,7 +136,7 @@ internal fun ReportsPage(
         LazyColumn(Modifier.fillMaxSize().padding(top = 8.dp)) {
             when (report) {
                 Report.PROGRESS -> {
-                    if (rows.isEmpty()) note("No task has parts yet.")
+                    if (rows.isEmpty()) note("No projects yet.")
                     else {
                         val all = totals(listedTasks(rows))
                         note("${all.done} of ${all.tasks} tasks done · ${durationWords(all.spentMillis)} spent of " +
@@ -149,7 +149,7 @@ internal fun ReportsPage(
                             LinearProgressIndicator(
                                 { row.done.toFloat() / row.parts.size }, Modifier.fillMaxWidth().padding(vertical = 4.dp),
                             )
-                            Text("${row.done} of ${row.parts.size} parts · ${durationWords(work.spentMillis)} spent of " +
+                            Text("${row.done} of ${row.parts.size} done · ${durationWords(work.spentMillis)} spent of " +
                                 "${durationWords(work.estimateMillis)}", style = MaterialTheme.typography.bodySmall)
                         }
                     }

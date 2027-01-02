@@ -512,7 +512,8 @@ fun TaskEditor(
             FieldRow("I need") {
                 ReadTint(pickedMinutes == null && read?.minutes != null) {
                     TextButton(onClick = { pickingDuration = true }) {
-                        Text(minutes.toLongOrNull()?.takeIf { it > 0 }?.let { durationWords(it * 60_000) } ?: "Set")
+                        Text(if (task?.noOwnWork == true && pickedMinutes == null) "None"
+                            else minutes.toLongOrNull()?.takeIf { it > 0 }?.let { durationWords(it * 60_000) } ?: "Set")
                     }
                 }
                 spark?.let { AskTotal(it) }
@@ -554,11 +555,12 @@ fun TaskEditor(
 
         val readStart = from == null && !fromCleared && read?.startAt != null
         val readRepeat = !repeatPicked && read?.repeat != null
-        val sections = listOf(
+        val sections = listOfNotNull(
             FormSection("tags", "Tags", FormIcons.Tag, savedTags.isNotEmpty()),
             FormSection("notes", "Notes", FormIcons.Notes, !details.notes.isNullOrEmpty()),
             FormSection("repeat", "Repeat", FormIcons.Repeat, repeat != null),
-            FormSection("waits", "Waits for", FormIcons.Waits, waits.isNotEmpty()),
+            // A saved task lists what it waits for in its panel.
+            FormSection("waits", "Waits for", FormIcons.Waits, waits.isNotEmpty()).takeIf { panel == null },
             FormSection("place", "Location", FormIcons.Place, !details.location.isNullOrEmpty()),
             FormSection("more", "More options", FormIcons.More, opens != null && from != null || readStart ||
                 listOf(buffered.bufferBeforeMinutes, buffered.bufferAfterMinutes).any { it != 0 && it != sets.bufferMinutes }),

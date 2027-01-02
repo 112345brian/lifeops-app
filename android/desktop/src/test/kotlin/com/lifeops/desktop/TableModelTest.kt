@@ -108,7 +108,7 @@ class TableModelTest {
         assertTrue(refused(one, TableColumn.DUE, "someday soon", ctx))
         assertTrue(refused(one, TableColumn.AT, "2027-01-05 25:00-26:00", ctx))
         assertTrue(refused(one, TableColumn.PRIORITY, "7", ctx))
-        assertTrue(refused(one, TableColumn.WAITS_FOR, "nothing like it", ctx))
+        assertTrue(refused(one, TableColumn.PARTS, "nothing like it", ctx))
         assertTrue(refused(one, TableColumn.CHECK_AGAIN, "2027-01-08", ctx))
         assertTrue(refused(listOf("a", "b"), TableColumn.TITLE, "Same", ctx))
     }

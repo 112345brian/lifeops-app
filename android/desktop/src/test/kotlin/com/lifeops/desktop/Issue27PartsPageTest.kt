@@ -179,7 +179,8 @@ class Issue27PartsPageTest {
         tasks = tasks.map { if (it.id == "free") it.copy(completed = true) else it }
         compose.waitForIdle()
         assertTrue(isIn("free", Status.DONE))
-        assertTrue(isIn("waiting", Status.READY))
+        // One of the things it waited for is done, so it reads as under way.
+        assertTrue(isIn("waiting", Status.DOING))
     }
 
     @Test fun `a click opens a plain part on the Tasks page`() {

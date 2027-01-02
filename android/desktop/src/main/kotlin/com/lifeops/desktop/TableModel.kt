@@ -1,6 +1,5 @@
 package com.lifeops.desktop
 
-import com.lifeops.briefing.availability.dependencyIds
 import com.lifeops.briefing.calendar.encodePins
 import com.lifeops.briefing.calendar.pinned
 import com.lifeops.briefing.cleanLocation
@@ -24,11 +23,11 @@ import com.lifeops.briefing.tasks.REMOVED_PART
 import com.lifeops.briefing.tasks.cleanTitle
 import com.lifeops.briefing.tasks.parseDueAt
 import com.lifeops.briefing.tasks.parseQuickAdd
-import com.lifeops.briefing.tasks.partIds
 import com.lifeops.briefing.tasks.partOrder
 import com.lifeops.briefing.tasks.wholesIn
 import com.lifeops.briefing.tasks.withPart
 import com.lifeops.briefing.tasks.withoutPart
+import com.lifeops.briefing.tasks.linkIds
 import com.lifeops.briefing.toPastTask
 import com.lifeops.briefing.ui.PRIORITIES
 import com.lifeops.briefing.ui.savedIgnore
@@ -62,7 +61,6 @@ internal enum class TableColumn(val label: String, val width: Int, val bulk: Boo
     PART_OF("Needed by", 180),
     PARTS("Waits for", 220, bulk = false),
     IN_ORDER("In order", 76),
-    WAITS_FOR("Also waits for", 200),
     WAITING_ON("Waiting on", 160),
     CHECK_AGAIN("Check again", 140),
     /** Where the task came from: shown only. */
@@ -90,7 +88,7 @@ internal class TableContext(
 ) {
     val byId: Map<String, SyncTask> = tasks.associateBy { it.id }
     val wholesOf: Map<String, List<String>> = buildMap<String, MutableList<String>> {
-        tasks.forEach { whole -> whole.partIds.forEach { getOrPut(it) { mutableListOf() }.add(whole.id) } }
+        tasks.forEach { whole -> whole.linkIds.forEach { getOrPut(it) { mutableListOf() }.add(whole.id) } }
     }
 
     fun with(changed: List<SyncTask>) = TableContext(changed, sets, now, zone, knownTags, rules)
@@ -114,9 +112,8 @@ internal fun cellText(task: SyncTask, column: TableColumn, ctx: TableContext): S
     TableColumn.PLACE -> task.location.orEmpty()
     TableColumn.DETAIL -> task.notes.orEmpty()
     TableColumn.PART_OF -> ctx.titles(ctx.wholesOf[task.id].orEmpty())
-    TableColumn.PARTS -> ctx.titles(task.partIds)
+    TableColumn.PARTS -> ctx.titles(task.linkIds)
     TableColumn.IN_ORDER -> if (task.partsInOrder) "yes" else ""
-    TableColumn.WAITS_FOR -> ctx.titles(dependencyIds(task.dependenciesJson))
     TableColumn.WAITING_ON -> task.waitingOn.orEmpty()
     TableColumn.CHECK_AGAIN -> task.checkAgainEpochMillis?.let { stamp(it, ctx) }.orEmpty()
     TableColumn.SOURCE -> task.sourceProvider.orEmpty()
@@ -336,11 +333,6 @@ private fun edited(task: SyncTask, column: TableColumn, text: String, ctx: Table
         TableColumn.PART_OF -> partOfEdit(task, added, ctx, keep = bulk || adding)
         TableColumn.PARTS -> partsEdit(task, text, ctx)
         TableColumn.IN_ORDER -> only(task.copy(partsInOrder = typedFlag(text)))
-        TableColumn.WAITS_FOR -> {
-            val had = dependencyIds(task.dependenciesJson)
-            val typed = named(added, had, ctx)
-            ctx.rules.setWaitsFor(task.id, if (adding) (had + typed).distinct() else typed, ctx.tasks).changed()
-        }
         TableColumn.WAITING_ON -> {
             val on = text.replace("\u0000", "").trim().takeIf { it.isNotEmpty() }
             only(task.copy(waitingOn = on, checkAgainEpochMillis = task.checkAgainEpochMillis.takeIf { on != null }))
@@ -370,7 +362,7 @@ private fun partOfEdit(task: SyncTask, text: String, ctx: TableContext, keep: Bo
 
 /** The parts of [whole] become those named, in the order named. */
 private fun partsEdit(whole: SyncTask, text: String, ctx: TableContext): List<SyncTask> {
-    val had = whole.partIds.filter { it in ctx.byId }
+    val had = whole.linkIds.filter { it in ctx.byId }
     val wanted = named(text, had, ctx)
     var now = ctx
     fun apply(result: LinkResult) {
@@ -379,7 +371,7 @@ private fun partsEdit(whole: SyncTask, text: String, ctx: TableContext): List<Sy
     }
     (had - wanted.toSet()).forEach { apply(now.rules.removePart(whole.id, it, now.tasks)) }
     (wanted - had.toSet()).forEach { apply(now.rules.addPart(whole.id, it, now.tasks)) }
-    fun order() = now.byId.getValue(whole.id).partIds.filter { it in now.byId }
+    fun order() = now.byId.getValue(whole.id).linkIds.filter { it in now.byId }
     if (order() != wanted) {
         for (i in wanted.indices.reversed()) {
             apply(now.rules.addPart(whole.id, wanted[i], now.tasks, before = wanted.getOrNull(i + 1)))
@@ -428,7 +420,6 @@ internal fun SyncTask.patched(from: SyncTask, to: SyncTask, guarded: Boolean): S
         location = pick { it.location },
         notes = pick { it.notes },
         partsInOrder = pick { it.partsInOrder },
-        dependenciesJson = pick { it.dependenciesJson },
         waitingOn = pick { it.waitingOn },
         checkAgainEpochMillis = pick { it.checkAgainEpochMillis },
     )
@@ -442,7 +433,8 @@ internal fun SyncTask.patched(from: SyncTask, to: SyncTask, guarded: Boolean): S
         if (was == next || (guarded && (here[part] ?: REMOVED_PART) != was)) continue
         result = if (next < 0) result.withoutPart(part) else result.withPart(part, next)
     }
-    return result
+    // Last: taking a part out above also takes it out of here.
+    return result.copy(dependenciesJson = pick { it.dependenciesJson })
 }
 
 /** One thing done in the table, as it can be taken back. */
@@ -485,7 +477,7 @@ internal fun finishOrder(ids: List<String>, tasks: List<SyncTask>): List<String>
     fun visit(id: String) {
         val task = by[id] ?: return
         if (!seen.add(id)) return
-        (task.partIds + dependencyIds(task.dependenciesJson)).forEach(::visit)
+        task.linkIds.forEach(::visit)
         if (id in wanted) order += id
     }
     ids.forEach(::visit)
@@ -545,7 +537,7 @@ internal fun tableRows(shown: List<SyncTask>, collapsed: Set<String>, partOrder:
     val by = shown.associateBy { it.id }
     val place = shown.withIndex().associate { it.value.id to it.index }
     val children = shown.associate { task ->
-        val parts = task.partIds.filter { it != task.id && it in by }
+        val parts = task.linkIds.filter { it != task.id && it in by }
         task.id to if (partOrder) parts else parts.sortedBy { place.getValue(it) }
     }
     val under = children.values.flatten().toSet()

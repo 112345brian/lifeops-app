@@ -68,13 +68,11 @@ import com.lifeops.briefing.TaskCompletion
 import com.lifeops.briefing.TaskDeletion
 import com.lifeops.briefing.TaskTimers
 import com.lifeops.briefing.Pomodoro
-import com.lifeops.briefing.durationWords
 import com.lifeops.briefing.TimerNotice
 import com.lifeops.briefing.MAX_LOG_MILLIS
 import com.lifeops.briefing.lastSession
 import com.lifeops.briefing.toSync
 import com.lifeops.briefing.availability.isAvailable
-import com.lifeops.briefing.availability.waitingWords
 import com.lifeops.briefing.withItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -359,12 +357,11 @@ fun LocalTasksScreen(
                     done = task.completed,
                     due = due?.let { "Due " + shortStamp(it, zone) },
                     tone = dueTone(task.completed, task.deadlineEpochMillis, now.toEpochMilli(), fit, hours.sets.bufferDays),
-                    duration = durationWords(task.remainingDurationMillis).takeIf { !task.completed },
+                    duration = rowDuration(task.toSync()),
                     rest = listOfNotNull(
                         // Why it is listed apart: not yet, or not until something else.
                         opens?.let { "Later: opens " + shortStamp(Instant.ofEpochMilli(it), zone) },
-                        waiting[task.id]?.takeIf { later }
-                            ?.let { ids -> "Blocked: " + waitingWords(ids) { id -> tasks.find { it.id == id }?.title }.replaceFirstChar(Char::lowercase) },
+                        blockedWords(task.toSync(), synced),
                         task.tags.filter { chosenView != null || it != (view as? TaskView.Named)?.name }
                             .joinToString(" ") { "#$it" }.takeIf { it.isNotEmpty() },
                         "Timing".takeIf { task.id in timers },

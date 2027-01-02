@@ -40,6 +40,7 @@ import com.lifeops.briefing.tasks.DefaultPartRules
 import com.lifeops.briefing.tasks.LinkResult
 import com.lifeops.briefing.tasks.parseDueAt
 import com.lifeops.briefing.tasks.partIds
+import com.lifeops.briefing.tasks.linkIds
 import com.lifeops.briefing.tasks.withPart
 import com.lifeops.briefing.tasks.withoutPart
 import org.json.JSONArray
@@ -95,7 +96,7 @@ fun blockerWords(blockers: List<Blocker>, tasks: List<SyncTask>): List<String> {
 /** Everything [task] waits for, however the link is stored, done ones too. */
 internal fun waitedFor(task: SyncTask, tasks: List<SyncTask>): List<SyncTask> {
     val byId = tasks.associateBy { it.id }
-    val ids = DefaultPartRules.parts(task.id, tasks).map { it.id } + task.partIds + dependencyIds(task.dependenciesJson)
+    val ids = task.linkIds
     return ids.distinct().filter { it != task.id }.mapNotNull { byId[it] }
 }
 
@@ -106,11 +107,7 @@ internal fun waitCandidates(task: SyncTask, tasks: List<SyncTask>): List<SyncTas
 }
 
 /** [this] no longer waiting for [id], however the link is stored. */
-internal fun SyncTask.withoutWait(id: String): SyncTask {
-    val waits = dependencyIds(dependenciesJson)
-    val unlinked = withoutPart(id)
-    return if (id !in waits) unlinked else unlinked.copy(dependenciesJson = JSONArray(waits - id).toString())
-}
+internal fun SyncTask.withoutWait(id: String): SyncTask = withoutPart(id)
 
 /** Why the parts of [whole] cannot be put in order, or null when they can: an open part that
  * already waits for a later one would then make a loop. */

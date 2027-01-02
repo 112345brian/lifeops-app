@@ -91,7 +91,8 @@ class TaskFormDependenciesTest {
         onAllNodesWithContentDescription("Stop waiting for Buy paint").assertCountEquals(0)
         onAllNodesWithContentDescription("Waits for").assertCountEquals(0)
         onNodeWithText("Save").performClick()
-        assertEquals(listOf("a"), saved!!.extras.waitsFor)
+        // The list saved them itself, so the form says nothing about them.
+        assertEquals(null, saved!!.extras.waitsFor)
     }
 
     @Test
