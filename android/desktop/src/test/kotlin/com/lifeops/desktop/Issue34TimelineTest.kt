@@ -59,7 +59,7 @@ class Issue34TimelineTest {
     @Test
     fun `a bar says its name, dates and that it is late`() {
         val row = timelineRows(listOf(tasks[0]), emptyList(), zone).single()
-        fun day(n: Int) = LocalDate.of(2027, 1, n).format(DAY_FORMAT)
+        fun day(n: Int) = "Jan $n"
         assertEquals("a, start ${day(4)}, due ${day(6)}", barWords(row, LocalDate.of(2027, 1, 6), zone))
         assertEquals("a, start ${day(4)}, due ${day(6)}, late", barWords(row, LocalDate.of(2027, 1, 7), zone))
     }

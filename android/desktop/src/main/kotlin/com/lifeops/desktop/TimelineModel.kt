@@ -12,7 +12,6 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
 /* What the Timeline page works out. All of it is pure. */
@@ -52,17 +51,15 @@ internal fun timelineRows(
     }.sortedWith(compareBy<TimelineRow> { it.first }.thenBy { it.last }.thenBy { it.task.title }.thenBy { it.task.id })
 }
 
-internal val DAY_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy")
-
 /** Past its due day. */
 internal fun TimelineRow.late(today: LocalDate): Boolean = hasDue && last < today
 
 /** What a bar says to a screen reader. */
 internal fun barWords(row: TimelineRow, today: LocalDate, zone: ZoneId): String = listOfNotNull(
     row.task.title,
-    row.task.earliestStartEpochMillis.takeIf { it > 0 }?.let { "start ${dayOf(it, zone).format(DAY_FORMAT)}" },
-    row.task.deadlineEpochMillis?.let { "due ${dueDay(it, zone).format(DAY_FORMAT)}" }
-        ?: "planned ${row.first.format(DAY_FORMAT)} to ${row.last.format(DAY_FORMAT)}",
+    row.task.earliestStartEpochMillis.takeIf { it > 0 }?.let { "start ${dayLabel(dayOf(it, zone), today)}" },
+    row.task.deadlineEpochMillis?.let { "due ${dayLabel(dueDay(it, zone), today)}" }
+        ?: "planned ${dayLabel(row.first, today)} to ${dayLabel(row.last, today)}",
     "late".takeIf { row.late(today) },
 ).joinToString(", ")
 

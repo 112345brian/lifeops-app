@@ -135,6 +135,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.PaddingValues
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -484,11 +485,9 @@ private fun lingering(task: SyncTask, now: Instant) =
 private fun fitLabel(fit: Fit, id: String, tasks: List<SyncTask>) =
     fit.label(id) { other -> tasks.find { it.id == other }?.title }
 
-/** "Dec 17, 10 PM". */
-private fun shortStamp(at: Instant, zone: ZoneId): String {
-    val local = at.atZone(zone)
-    return DateTimeFormatter.ofPattern(if (local.minute == 0) "MMM d, h a" else "MMM d, h:mm a").format(local)
-}
+/** "Dec 17, 10:00 PM". */
+private fun shortStamp(at: Instant, zone: ZoneId): String =
+    stampLabel(at.atZone(zone).toLocalDateTime(), LocalDate.now(zone))
 
 private fun Crossing.apply(commands: TaskCommands?, changes: Map<String, (SyncTask) -> SyncTask>) {
     commands?.changeAll(changes)

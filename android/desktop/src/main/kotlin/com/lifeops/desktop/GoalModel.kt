@@ -8,8 +8,8 @@ import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.tasks.linkIds
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
 /* What the goal page and the timeline's move question work out. All of it is pure. */
@@ -38,11 +38,9 @@ internal fun dueAfterWaiting(tasks: List<SyncTask>): Map<String, String> {
     return found.mapValues { it.value.id }
 }
 
-private val SHORT_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM")
-
-/** One line for each date [edits] would change: "Essay: due 6 Jan to 8 Jan". */
+/** One line for each date [edits] would change: "Essay: due Jan 6 to Jan 8". */
 internal fun shiftWords(
-    tasks: List<SyncTask>, edits: Map<String, (SyncTask) -> SyncTask>, zone: ZoneId,
+    tasks: List<SyncTask>, edits: Map<String, (SyncTask) -> SyncTask>, zone: ZoneId, today: LocalDate,
 ): List<String> = tasks.mapNotNull { was ->
     val then = edits[was.id]?.invoke(was) ?: return@mapNotNull null
     val from = was.deadlineEpochMillis
@@ -55,7 +53,7 @@ internal fun shiftWords(
     } else {
         return@mapNotNull null
     }
-    "${was.title}: $word ${before.format(SHORT_DAY)} to ${after.format(SHORT_DAY)}"
+    "${was.title}: $word ${dayLabel(before, today)} to ${dayLabel(after, today)}"
 }
 
 /** Lines for what [edits] would newly leave due after what waits for it. */

@@ -87,6 +87,7 @@ private fun Goal(
     onOpenTask: (String) -> Unit, busy: List<TimeSpan>,
 ) {
     val zone = ZoneId.systemDefault()
+    val today = now.atZone(zone).toLocalDate()
     val chain = remember(goalId, tasks) { chainOf(goalId, tasks) }
     val goal = chain.firstOrNull()
     if (goal == null) {
@@ -127,7 +128,7 @@ private fun Goal(
             if (steps.total > 0) Text("${steps.done.size} of ${steps.total} done", middle)
             val left = chainTimeLeft(chain)
             if (left > 0) Text("${durationWords(left)} left", middle)
-            goal.deadlineEpochMillis?.let { Text("Due ${dueDay(it, zone).format(DAY_FORMAT)}", middle) }
+            goal.deadlineEpochMillis?.let { Text("Due ${dayLabel(dueDay(it, zone), today)}", middle) }
             if (goal.completed) {
                 Text("Done", middle)
             } else {
@@ -167,11 +168,11 @@ private fun Goal(
                             }
                         }
                         if (marked) {
-                            Text("Sets the finish", Modifier.padding(start = 8.dp),
+                            Text("Critical path", Modifier.padding(start = 8.dp),
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
                         }
                         step.deadlineEpochMillis?.let {
-                            Text(dueDay(it, zone).format(DAY_FORMAT), Modifier.padding(start = 12.dp),
+                            Text(dayLabel(dueDay(it, zone), today), Modifier.padding(start = 12.dp),
                                 style = MaterialTheme.typography.bodySmall)
                         }
                     }
