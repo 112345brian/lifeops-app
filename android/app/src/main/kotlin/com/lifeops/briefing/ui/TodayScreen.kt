@@ -92,6 +92,9 @@ import com.lifeops.briefing.TodayRepository
 import com.lifeops.briefing.TodayData
 import com.lifeops.briefing.withLocalTasks
 import com.lifeops.briefing.upcomingBusy
+import com.lifeops.briefing.PhoneCloud
+import android.content.ContentUris
+import android.provider.CalendarContract
 
 /**
  * The new home/launcher screen (see [MainActivity]): status badge, the
@@ -133,6 +136,8 @@ fun TodayScreen(
     var calendarOn by remember { mutableStateOf(true) }
     var calendarDenied by remember { mutableStateOf(false) }
     var flowSavvySet by remember { mutableStateOf(true) }
+    // Whether anything off this phone is set up that a summary could be waiting on.
+    var linked by remember { mutableStateOf(false) }
 
     var phoneDay by remember { mutableStateOf(emptyList<TodayEvent>()) }
     suspend fun reload() {
@@ -146,6 +151,7 @@ fun TodayScreen(
         calendarOn = PhoneCalendar.isOn(context) && PhoneCalendar.hasPermission(context)
         flowSavvySet = WidgetConfigStore.getFlowSavvyBaseUrl(context) != null &&
             WidgetConfigStore.getFlowSavvyToken(context) != null
+        linked = flowSavvySet || PhoneCloud.isOn(context) || WidgetConfigStore.getBaseUrl(context) != null
         loading = false
     }
 
@@ -319,6 +325,15 @@ fun TodayScreen(
         if (owned.any { it.id == taskId }) onOpenTask(taskId) else shownRemote = shownTasks.tasks.find { it.id == taskId }
     }
 
+    /** The phone's calendar, at the day and time of the event. */
+    fun openEvent(at: String) {
+        val millis = eventMillis(at) ?: return
+        val uri = CalendarContract.CONTENT_URI.buildUpon().appendPath("time")
+        ContentUris.appendId(uri, millis)
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri.build())) }
+            .onFailure { scope.launch { snackbarHostState.showSnackbar("No calendar app") } }
+    }
+
     fun routineActions(view: RoutineView) = RowActions(
         onDone = { log(view.routine.id, view.routine.title, false) },
         onSkip = { log(view.routine.id, view.routine.title, true) }.takeUnless { view.skipped },
@@ -330,6 +345,10 @@ fun TodayScreen(
     fun reasonActions(reason: AttentionReason): RowActions {
         routines.firstOrNull { it.routine.id == reason.domain }?.let { return routineActions(it) }
         if (reason.domain == "system") return RowActions(onOpen = onOpenSystem)
+        if (reason.domain == "event") {
+            val start = shownTasks.events.firstOrNull { it.title == reason.title }?.start
+            return RowActions(onOpen = start?.let { { openEvent(it) } })
+        }
         val taskId = reason.taskId
             ?: reason.title?.takeIf { reason.domain == "coursework" }?.let { reasonTaskId(it, open) }
             ?: return RowActions()
@@ -394,7 +413,7 @@ fun TodayScreen(
                     loading = loading || verdicts == null,
                     oldOverdue = ranked.oldOverdue,
                     notes = taskNotes(synced, verdicts.orEmpty(), LocalDate.now(), zone),
-                    notice = "No summary yet.".takeIf { !data.computed && !loading },
+                    notice = "No summary yet.".takeIf { linked && !data.computed && !loading },
                     onComplete = { taskId -> open.firstOrNull { it.first == taskId }?.let { complete(taskId, it.second) } },
                     onOpenTask = ::openTask,
                     routines = routines.filter { it.isOpen() }.map { view ->
@@ -416,6 +435,9 @@ fun TodayScreen(
                     update = update,
                     refresh = { RefreshButton { scope.launch { reload() } } },
                     missing = missing,
+                    onAddTask = { adding = true }
+                        .takeIf { saved != null && owned.isEmpty() && !loading && shownTasks.tasks.isEmpty() },
+                    onOpenEvent = ::openEvent,
                 )
                 TodayCosts(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 // The last row scrolls clear of the add button.
