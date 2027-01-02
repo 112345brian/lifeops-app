@@ -53,7 +53,10 @@ class AvailabilityCallersTest {
     fun `setCompleted is only reached from these`() {
         assertEquals(
             listOf(
-                "CalendarPage.kt", "DesktopApp.kt", "Main.kt", "McpServer.kt", "OwnedTaskRepository.kt",
+                "CalendarPage.kt", "DesktopApp.kt",
+                // Asks requireCanFinish before ticking a step, and otherwise only reopens.
+                "GoalPage.kt",
+                "Main.kt", "McpServer.kt", "OwnedTaskRepository.kt",
                 // The table's Undo only reopens.
                 "TableModel.kt", "TablePage.kt", "TaskCompletion.kt",
                 "TaskStore.kt", "TasksPage.kt",

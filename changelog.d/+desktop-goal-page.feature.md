@@ -1,0 +1,1 @@
+Desktop goal page: one task and everything it waits for, with progress, whether it will make its due date, the steps that set the finish, and a timeline of just those tasks. A due-date move that involves other tasks now lists the dates it would shift before saving.
