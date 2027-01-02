@@ -468,7 +468,9 @@ private fun CellText(row: TableRow, column: TableColumn, ctx: TableContext, onFo
             Text(task.title, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 textDecoration = TextDecoration.LineThrough.takeIf { task.completed })
         }
-        else -> Text(cellText(task, column, ctx).replace('\n', ' '), style = style, maxLines = 1,
+        // A date in another year is too long for one line: it wraps, never cut.
+        else -> Text(cellText(task, column, ctx).replace('\n', ' '), style = style,
+            maxLines = if (column == TableColumn.START || column == TableColumn.DUE) 2 else 1,
             overflow = TextOverflow.Ellipsis)
     }
 }
