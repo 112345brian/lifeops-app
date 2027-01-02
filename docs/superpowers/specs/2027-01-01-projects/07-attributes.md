@@ -24,7 +24,7 @@ of the task screen. Any mix is allowed.
 | Repeat | rule or "N times per M days", counted from date or last done, active or inactive, ends, completion log | Stays through completions; missed ones stay owed | Two things: copied tasks, and routines |
 | Done | when | Leaves open lists; releases what waits | Task field |
 | Waits for | task ids | Blocked until they are done; they nest under it, to any depth | Exists |
-| Fresh each repeat | yes or no | When a repeating task that waits for it comes round again, that one gets a new open copy | Subtasks only, told apart by their id |
+| Fresh each repeat | yes or no | When a repeating task that waits for it comes round again, that one gets a new open copy | Exists |
 | Waiting on | free text, optional date to check again | Blocked by something outside the list | New |
 | Priority | -1 to 2 | Order | Exists |
 | Tags | names | Filtering, colour, default hours | Exists |
