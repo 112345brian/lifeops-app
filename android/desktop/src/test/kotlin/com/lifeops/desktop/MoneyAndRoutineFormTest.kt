@@ -40,6 +40,7 @@ class MoneyAndRoutineFormTest {
         var saved: RoutineShape? = null
         compose.setContent { LifeOpsTheme { RoutineForm(null, onDismiss = {}) { saved = it } } }
         compose.onNodeWithText("Title").performTextInput("Water")
+        compose.onNodeWithText("More").performClick()
         compose.onNodeWithText("Since last time").performClick()
         compose.onNodeWithText("Save").performClick()
         compose.runOnIdle { assertEquals(RoutineShape("Water", 1, 7, "since_last", "notify"), saved) }

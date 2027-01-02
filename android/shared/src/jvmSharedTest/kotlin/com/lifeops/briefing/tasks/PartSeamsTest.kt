@@ -33,15 +33,15 @@ class PartSeamsTest {
     }
 
     @Test
-    fun `only open tasks with parts can be named, and no line names one yet`() {
+    fun `only open tasks with parts can be named, and plus names one`() {
         val tasks = listOf(task("plain"), task("w").withPart("a"), task("old", done = true).withPart("b"))
         val wholes = wholesIn(tasks)
         assertEquals(listOf(QuickWhole("w", "w")), wholes)
         val read = parseQuickAdd("C++ +1 review +w", now, wholes)
-        assertEquals("C++ +1 review +w", read.title)
-        assertNull(read.partOf)
+        assertEquals("C++ +1 review", read.title)
+        assertEquals("w", read.partOf)
         val spoken = parseVoice("add task call +w", now, wholes) as VoiceCommand.Add
-        assertNull(spoken.task.partOf)
+        assertEquals("w", spoken.task.partOf)
         assertTrue(QuickAdd("x", partOf = "w").understoodSomething)
     }
 

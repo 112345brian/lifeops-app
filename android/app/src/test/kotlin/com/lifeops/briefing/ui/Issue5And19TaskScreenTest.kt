@@ -95,8 +95,15 @@ class Issue5And19TaskScreenTest {
     @Test
     fun `the steps editor asks Claude where it can`() {
         var asked = 0
-        askBreakDown(task.id)
-        show { Breakdown(task) { asked++ } }
+        // Another id: an earlier test's screen may still be composed and would answer too.
+        val other = task.copy(id = "asked")
+        val screen = show {
+            Column {
+                WaysOutButtons(other.id, null, onWay = {}, onBreakDown = {})
+                Breakdown(other) { asked++ }
+            }
+        }
+        nodes(screen.window.decorView).press("Break down")
         dialog().press("Ask Claude")
         assertEquals(1, asked)
     }

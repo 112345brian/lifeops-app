@@ -24,7 +24,15 @@ class Issue16NewButtonTest {
     /** Nothing is saved in these tests; the app only needs to know that it could be. */
     private val commands = Proxy.newProxyInstance(
         TaskCommands::class.java.classLoader, arrayOf(TaskCommands::class.java),
-    ) { _, method, _ -> error("unexpected ${method.name}") } as TaskCommands
+    ) { self, method, args ->
+        // Compose compares and hashes what it remembers.
+        when (method.name) {
+            "equals" -> self === args[0]
+            "hashCode" -> System.identityHashCode(self)
+            "toString" -> "no commands"
+            else -> error("unexpected ${method.name}")
+        }
+    } as TaskCommands
 
     /** As on a computer that has never heard from the phone. */
     private val unpaired = refresh(DesktopState(), File("no-such-snapshot.json"), null, LocalDateTime.of(2026, 12, 26, 12, 0))

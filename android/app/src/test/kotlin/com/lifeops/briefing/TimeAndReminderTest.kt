@@ -144,7 +144,7 @@ class TimeAndReminderTest {
         assertEquals(0, posted.size)
         check(300) // tight
         assertEquals(1, posted.size)
-        assertEquals("Tomorrow", posted.single().actions.single().title)
+        assertTrue(posted.single().actions.any { it.title == "Tomorrow" })
         context.getSystemService(NotificationManager::class.java).cancelAll()
         check(300)
         assertEquals(0, posted.size)

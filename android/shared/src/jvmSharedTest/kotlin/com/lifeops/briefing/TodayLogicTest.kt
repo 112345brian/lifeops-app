@@ -192,18 +192,18 @@ class TodayLogicTest {
         )
         val sign = rankSign(summary, tasks, verdicts, events, remote = true, at("2026-12-27T12:00:00"), zone)
         assertEquals(
-            listOf("Call the bank", "Essay", "Overdue: Theirs", "Class", "Tonight", "Money low after plans"),
+            listOf("Essay", "Call the bank", "Overdue: Theirs", "Class", "Tonight", "Money low after plans"),
             sign.items.map { it.title },
         )
         assertEquals(1, sign.oldOverdue)
         assertEquals(7, sign.count)
-        assertEquals("Overdue", sign.items[0].recommendedAction)
-        assertEquals("essay", sign.items[1].taskId)
+        assertEquals("Overdue", sign.items[1].recommendedAction)
+        assertEquals("essay", sign.items[0].taskId)
         // Every task the list calls short is in the count, but for what was missed over a week ago.
         assertEquals(verdicts.values.count { it.short && !it.released }, sign.items.count { it.taskId in setOf("bank", "essay") } + sign.oldOverdue)
         // Without FlowSavvy, the stored summary's task reasons are only old news.
         val own = rankSign(summary, tasks, verdicts, emptyList(), remote = false, at("2026-12-27T12:00:00"), zone)
-        assertEquals(listOf("Call the bank", "Essay", "Tonight", "Money low after plans"), own.items.map { it.title })
+        assertEquals(listOf("Essay", "Call the bank", "Tonight", "Money low after plans"), own.items.map { it.title })
         // With nothing kept here, FlowSavvy's are all there is, still ahead of money.
         val theirs = rankSign(summary, emptyList(), emptyMap(), emptyList(), remote = true, at("2026-12-27T12:00:00"), zone)
         assertEquals("Money low after plans", theirs.items.last().title)

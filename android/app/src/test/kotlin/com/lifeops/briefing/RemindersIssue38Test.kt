@@ -177,7 +177,7 @@ class RemindersIssue38Test {
         ReminderSettings.setQuiet(context, true)
         val reminder = task("[{\"at\":${millis("2027-01-04T23:00:00")}}]")
         // Short of time as well, so the deadline warning is held too.
-        val late = OwnedTaskEntity("s", "Report", 40 * 3_600_000L, earliestStartEpochMillis = 0,
+        val late = OwnedTaskEntity("s", "Report", 7 * 3_600_000L, earliestStartEpochMillis = 0,
             deadlineEpochMillis = millis("2027-01-05T18:00:00"))
         val both = listOf(reminder, late)
         DeadlineReminders.check(context, both, at("2027-01-04T23:00:00"), hours, zone)
