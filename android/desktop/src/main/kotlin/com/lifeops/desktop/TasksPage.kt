@@ -506,6 +506,22 @@ internal class PinActions(
 /** Null where nothing can be pinned. */
 internal val LocalPins = compositionLocalOf<PinActions?> { null }
 
+/** Pin and Open goal, kept at the top of the task window so that neither needs scrolling to. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PinButtons(task: SyncTask, tasks: List<SyncTask>) {
+    val pins = LocalPins.current ?: return
+    val pinned = pins.isPinned(task.id)
+    // A finished task drops off the sidebar, so it is only unpinned.
+    val canPin = !task.completed || pinned
+    val goal = chainOf(task.id, tasks).size > 1
+    if (!canPin && !goal) return
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (canPin) OutlinedButton(onClick = { pins.setPinned(task.id, !pinned) }) { Text(if (pinned) "Unpin" else "Pin") }
+        if (goal) OutlinedButton(onClick = { pins.openGoal(task.id) }) { Text("Open goal") }
+    }
+}
+
 /** Where a task stands and what can be done with it: the verdict, Done, Start and the steps. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -559,16 +575,6 @@ internal fun TaskPanel(
                 // Timing starts from the menu; while it runs, this is where it ends.
                 OutlinedButton(onClick = { commands?.stopTimer(task.id, null, null) }) { Text("Stop") }
                 OutlinedButton(onClick = { onSession(true) }) { Text("Part done") }
-            }
-            LocalPins.current?.let { pins ->
-                val pinned = pins.isPinned(task.id)
-                // A finished task drops off the sidebar, so it is only unpinned.
-                if (!done || pinned) OutlinedButton(onClick = { pins.setPinned(task.id, !pinned) }) {
-                    Text(if (pinned) "Unpin" else "Pin")
-                }
-                if (chainOf(task.id, tasks).size > 1) {
-                    OutlinedButton(onClick = { pins.openGoal(task.id) }) { Text("Open goal") }
-                }
             }
         }
         TaskBreakdown(task, learning.plan(task),

@@ -331,12 +331,10 @@ fun FloatingPanel(onDismiss: () -> Unit, content: @Composable () -> Unit) {
             shape = MaterialTheme.shapes.large, shadowElevation = 8.dp,
         ) {
             Column {
+                // No handle drawn, which reads as a phone's drawer; the top edge still moves it.
                 Box(Modifier.fillMaxWidth().height(16.dp).pointerInput(Unit) {
                     detectDragGestures { change, by -> change.consume(); moved += by }
-                }, contentAlignment = Alignment.Center) {
-                    Surface(Modifier.width(32.dp).height(4.dp), color = MaterialTheme.colorScheme.outlineVariant,
-                        shape = MaterialTheme.shapes.extraSmall) {}
-                }
+                })
                 CompositionLocalProvider(LocalCloseGuard provides guard, LocalPanelWide provides wide) { content() }
             }
         }

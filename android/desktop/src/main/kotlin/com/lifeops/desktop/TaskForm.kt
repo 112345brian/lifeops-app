@@ -164,6 +164,8 @@ internal fun TaskForm(
     onClose: () -> Unit,
     /** An existing task's state and actions, above its fields. */
     panel: (@Composable () -> Unit)? = null,
+    /** An existing task's buttons that stay under its name, outside what scrolls. */
+    pinned: (@Composable () -> Unit)? = null,
     /** An existing task's "Waits for" list, which saves at once; null leaves the form's own field. */
     waitsList: (@Composable () -> Unit)? = null,
     /** Asks Claude for the total; null where nothing can. */
@@ -429,6 +431,7 @@ internal fun TaskForm(
                 keyboardActions = KeyboardActions(onDone = { save() }),
                 modifier = Modifier.weight(1f).focusRequester(titleFocus))
         }
+        if (!asEvent) pinned?.invoke()
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (!asEvent) read?.partOfTitle?.let { Text("$it waits for this", style = MaterialTheme.typography.bodySmall) }
             if (writable.isNotEmpty() && (task == null || asEvent)) KindSwitch(asEvent) {
