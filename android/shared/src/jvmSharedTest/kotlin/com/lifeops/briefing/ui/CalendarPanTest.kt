@@ -21,7 +21,8 @@ class CalendarPanTest {
     fun `several days settle on the nearest, and a fling carries further`() {
         assertEquals(0, three(0.4f))
         assertEquals(1, three(0.6f))
-        assertEquals(-3, three(-1f, velocity = -30f))
+        // The day already dragged, and at most a screenful more.
+        assertEquals(-4, three(-1f, velocity = -30f))
     }
 
     @Test
