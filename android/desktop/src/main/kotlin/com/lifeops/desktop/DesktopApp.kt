@@ -138,6 +138,8 @@ enum class Page(
     SETTINGS("Settings", Icons.Default.Settings),
     PARTS("Parts", Icons.Default.DateRange, PARTS_PAGE_READY),
     TABLE("Table", Icons.Default.DateRange, TABLE_PAGE_READY),
+    TIMELINE("Timeline", Icons.Default.DateRange),
+    REPORTS("Reports", Icons.Default.DateRange),
 }
 
 @Composable
@@ -244,8 +246,8 @@ fun DesktopApp(
                 onPage = { opened = null; openHours = null; showLimit = null; onPage(it) },
                 onView = { opened = null; view = it; onPage(Page.TASKS) })
             Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
-                // The calendar and Today take the whole window: a week and two columns need the width.
-                Column(modifier = if (page == Page.CALENDAR || page == Page.TODAY) Modifier else Modifier.widthIn(max = 1100.dp)) {
+                // The calendar, Today and the timeline take the whole window: they need the width.
+                Column(modifier = if (page == Page.CALENDAR || page == Page.TODAY || page == Page.TIMELINE) Modifier else Modifier.widthIn(max = 1100.dp)) {
                     SyncLine(state, syncProblem, onRefresh, refreshState.takeIf { config.ai.ready }, nowEpochMillis,
                         signSaysNoPhone = page == Page.TODAY && shared.tasks.isEmpty())
                     shared.problem?.let {
@@ -300,6 +302,11 @@ fun DesktopApp(
                         Page.TABLE -> TablePage(shared.tasks, undoable, config.workHours.including(shared.hourSets),
                             Instant.ofEpochMilli(nowEpochMillis), state.snapshot?.busyTime().orEmpty(),
                             onOpenTask = { opened = it; onPage(Page.TASKS) }, saved = savedViews(shared.stored))
+                        Page.TIMELINE -> TimelinePage(shared.tasks, undoable, config.workHours.including(shared.hourSets),
+                            Instant.ofEpochMilli(nowEpochMillis), state.snapshot?.busyTime().orEmpty(),
+                            onOpenTask = { opened = it; onPage(Page.TASKS) })
+                        Page.REPORTS -> ReportsPage(shared.tasks, undoable, Instant.ofEpochMilli(nowEpochMillis),
+                            onOpenTask = { opened = it; onPage(Page.TASKS) })
                         Page.ROUTINES -> phone?.let { RoutinesPage(it, now, shared.hourSets, routineEdits, onRoutineEdit, onMoveDone, onRoutineDef, keys) } ?: NothingYet()
                         Page.BRIEFING -> DailyBriefingPage(config, shared, phone)
                         Page.SETTINGS -> SettingsPage(config, syncKey, onNewKey, onSaveConfig, shared, onHours,
@@ -312,6 +319,8 @@ fun DesktopApp(
         }
         }
     }
+    // On every page: a timer runs whichever is open.
+    IdleTimerPrompt(shared.tasks, shared.timers, commands)
     TaskSearch(shared.tasks, searching, keys, onPage = { opened = null; openHours = null; showLimit = null; onPage(it) },
         events = snapshotEvents(state.snapshot)) {
         opened = it
@@ -399,7 +408,7 @@ private fun Sidebar(
         show(TaskView.All)
         show(TaskView.Completed)
         to(Page.CALENDAR)
-        listOf(Page.PARTS, Page.TABLE).filter { it.shown }.forEach { to(it) }
+        listOf(Page.PARTS, Page.TABLE, Page.TIMELINE, Page.REPORTS).filter { it.shown }.forEach { to(it) }
         val tags = LocalTags.current
         if (tags.isNotEmpty()) Text("Tags", Modifier.padding(start = 18.dp, top = 16.dp, bottom = 4.dp),
             color = Signboard.BoardMuted, style = MaterialTheme.typography.labelMedium)
