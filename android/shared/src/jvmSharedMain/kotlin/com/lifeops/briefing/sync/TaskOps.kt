@@ -121,6 +121,8 @@ data class SyncTask(
     /** The days a repeating series was done, date to "done", or "" once taken back.
      * Every instance of the series reads the same one, merged from all devices. */
     val daysJson: String = "{}",
+    /** Set on a routine's task; see [com.lifeops.briefing.tasks.RoutineSettings]. */
+    val routineJson: String? = null,
     /** [{"at":epoch millis}, {"before":minutes ahead of the due time}]. */
     val remindersJson: String = "[]",
     /** Why an AI broke it down or sized it so, with what that covers; see
@@ -178,6 +180,7 @@ data class SyncTask(
         "completedAtEpochMillis" to completedAtEpochMillis,
         "remindersJson" to remindersJson,
         "assessment" to assessment,
+        "routineJson" to routineJson,
     ) + partOrder(partOrderJson).mapKeys { HAS + it.key } + logEntries(spentJson).mapKeys { SPENT + it.key } + dayEntries(daysJson).mapKeys { DAY + it.key } + partMarks(partsJson).mapKeys { PART + it.key } +
         itemMap(itemsJson).flatMap { (id, props) -> props.map { "$ITEM$id:${it.key}" to it.value.wire() } }
 
@@ -283,7 +286,7 @@ data class TaskOp(
                 "checkAgainEpochMillis", "createdAtEpochMillis", "completedAtEpochMillis" ->
                     if (raw == null) Checked(null) else number(Long.MIN_VALUE..Long.MAX_VALUE)
                 "recurrenceJson", "sourceProvider", "sourceId", "sourceJson", "kind", "shape", "claudeWhy", "sheet", "tags", "listName", "hoursSpec",
-                "notes", "location", "colour", "placedAfter", "waitingOn", "syncCalendar", "assessment" -> optionalText()
+                "notes", "location", "colour", "placedAfter", "waitingOn", "syncCalendar", "assessment", "routineJson" -> optionalText()
                 "bufferBeforeMinutes", "bufferAfterMinutes" -> number(0..1440L)
                 "claudeMillis" -> number(0..Long.MAX_VALUE / 1000)
                 "prioritySource" -> number(PRIORITY_AUTO.toLong()..PRIORITY_PICKED.toLong())
@@ -406,6 +409,7 @@ fun materialize(ops: Collection<TaskOp>): List<SyncTask> {
             completedAtEpochMillis = fields["completedAtEpochMillis"] as? Long,
             remindersJson = fields["remindersJson"] as? String ?: "[]",
             assessment = fields["assessment"] as? String,
+            routineJson = fields["routineJson"] as? String,
             itemsJson = itemsJson(
                 fields.entries.filter { it.key.startsWith(ITEM) && it.value != null }
                     .groupBy { it.key.removePrefix(ITEM).substringBeforeLast(':') }

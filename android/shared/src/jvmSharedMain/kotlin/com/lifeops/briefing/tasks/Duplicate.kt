@@ -11,5 +11,5 @@ fun duplicated(task: SyncTask, id: String): SyncTask = task.copy(
     partOrderJson = "{}", noOwnWork = false,
     waitingOn = null, checkAgainEpochMillis = null, createdAtEpochMillis = null, completedAtEpochMillis = null,
     // The days counted towards "times in N days" are the original's work.
-    daysJson = "{}",
+    daysJson = "{}", routineJson = null,
 )

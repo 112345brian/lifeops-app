@@ -337,6 +337,7 @@ internal fun OwnedTaskEntity.toSync() = SyncTask(
     remindersJson = remindersJson,
     assessment = assessment,
     daysJson = daysJson,
+    routineJson = routineJson,
 )
 
 internal fun SyncTask.toEntity() = OwnedTaskEntity(
@@ -388,4 +389,5 @@ internal fun SyncTask.toEntity() = OwnedTaskEntity(
     remindersJson = remindersJson,
     assessment = assessment,
     daysJson = daysJson,
+    routineJson = routineJson,
 )

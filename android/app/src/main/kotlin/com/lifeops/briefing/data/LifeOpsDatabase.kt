@@ -325,10 +325,11 @@ abstract class LifeOpsDatabase : RoomDatabase() {
             }
         }
 
-        /** v18 -> v19: the days a repeating task was done. */
+        /** v18 -> v19: the days a repeating task was done, and a routine's settings. */
         val MIGRATION_18_19: Migration = object : Migration(18, 19) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `daysJson` TEXT NOT NULL DEFAULT '{}'")
+                db.execSQL("ALTER TABLE `owned_tasks` ADD COLUMN `routineJson` TEXT")
             }
         }
 
