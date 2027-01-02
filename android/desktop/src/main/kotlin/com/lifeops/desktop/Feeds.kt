@@ -1,5 +1,6 @@
 package com.lifeops.desktop
 
+import com.lifeops.briefing.availability.dependencyIds
 import com.lifeops.briefing.tags.cleanTags
 import com.lifeops.briefing.tags.decodeTags
 import com.lifeops.briefing.tags.encodeTags
@@ -14,7 +15,10 @@ import com.lifeops.briefing.sync.EventRequest
 import com.lifeops.briefing.sync.SyncTask
 import com.lifeops.briefing.sync.withChanges
 import com.lifeops.briefing.sync.writeAtomically
+import com.lifeops.briefing.tasks.DefaultPartRules
+import com.lifeops.briefing.tasks.PartRules
 import com.lifeops.briefing.tasks.cleanTitle
+import com.lifeops.briefing.tasks.partIds
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -60,6 +64,11 @@ private val TASK_FIELDS = listOf(
     TaskField("list", { encodeTags(it.tags) }, { t, _ -> t.tags.isEmpty() },
         { t, v -> t.copy(tags = decodeTags(v as String?)) }),
     TaskField("notes", { it.notes }, { t, _ -> t.notes == null }, { t, v -> t.copy(notes = v as String?) }),
+    TaskField("parts_in_order", { it.partsInOrder }, { t, _ -> !t.partsInOrder },
+        { t, v -> t.copy(partsInOrder = v as Boolean) }),
+    TaskField("waiting_on", { it.waitingOn }, { t, _ -> t.waitingOn == null }, { t, v -> t.copy(waitingOn = v as String?) }),
+    TaskField("check_again", { it.checkAgainEpochMillis }, { t, _ -> t.checkAgainEpochMillis == null },
+        { t, v -> t.copy(checkAgainEpochMillis = v as Long?) }),
 )
 
 class Feeds(
@@ -70,8 +79,12 @@ class Feeds(
     private val calendars: () -> List<CalCalendar>,
     private val now: () -> Long = System::currentTimeMillis,
     private val zone: ZoneId = ZoneId.systemDefault(),
+    private val rules: PartRules = DefaultPartRules,
 ) {
     private class Item(val kind: String, val id: String, val json: JSONObject)
+
+    /** A task item's parts and what it waits for, by the source's ids; null where not given. */
+    private class Links(val id: String, val parts: List<String>?, val waits: List<String>?)
 
     /** Every item is checked before anything is written. */
     fun upsert(source: String, items: List<JSONObject>): JSONObject = locked(source) { state ->
@@ -94,7 +107,18 @@ class Feeds(
             require("title" !in values || values["title"] != null) { "A title cannot be removed" }
         }
         val results = JSONArray()
-        tasks.forEach { (item, values) -> results.put(result(item, upsertTask(source, state, item.id, values))) }
+        val links = tasks.mapNotNull { (item, _) ->
+            val parts = item.json.ids("parts")
+            val waits = item.json.ids("waits_for")
+            if (parts == null && waits == null) null else Links(item.id, parts, waits)
+        }
+        if (links.isNotEmpty()) checkLinks(source, state, tasks.map { it.first.id }, links)
+        val outcomes = tasks.associateTo(linkedMapOf()) { (item, values) ->
+            item.id to upsertTask(source, state, item.id, values)
+        }
+        // Once every task of the call is there, so that they can name each other.
+        linkUp(source, state, links, outcomes)
+        tasks.forEach { (item, _) -> results.put(result(item, outcomes.getValue(item.id))) }
         events.forEach { (item, request) -> results.put(result(item, upsertEvent(state, item.id, request))) }
         JSONObject().put("results", results)
     }
@@ -175,6 +199,109 @@ class Feeds(
         }
     }
 
+    private fun newId(source: String, external: String, gen: Int) =
+        "local:feed-${hash("$source\n$external")}" + if (gen > 0) "~$gen" else ""
+
+    /** The task [source] means by [external]; null if it has none, as when the user deleted it. */
+    private fun linked(state: State, external: String, tasks: List<SyncTask>): String? =
+        state.task(external)?.text("task")?.takeIf { id -> tasks.any { it.id == id } }
+
+    /** Throws, before anything is written, for a name never sent or a link that is refused. */
+    private fun checkLinks(source: String, state: State, sent: List<String>, links: List<Links>) {
+        links.forEach { link ->
+            (link.parts.orEmpty() + link.waits.orEmpty()).forEach {
+                require(it != link.id) { "A task cannot be its own part or wait for itself: $it" }
+                require(it in sent || state.task(it) != null) { "No task $it from this source" }
+            }
+        }
+        // The tasks as they will be, with a stand-in for each one about to be added.
+        var graph = store.list().tasks
+        val ids = mutableMapOf<String, String>()
+        (sent + links.flatMap { it.parts.orEmpty() + it.waits.orEmpty() }).distinct().forEach { external ->
+            val entry = state.task(external)
+            if (entry?.optBoolean("closed") == true) {
+                linked(state, external, graph)?.let { ids[external] = it }
+                return@forEach
+            }
+            val held = entry?.text("task")
+            val id = held ?: newId(source, external, entry?.optInt("gen") ?: 0)
+            if (graph.none { it.id == id }) {
+                if (external !in sent || held != null || store.wasDeleted(id)) return@forEach
+                graph = graph + SyncTask(id = id, title = external, estimatedDurationMillis = 60_000, earliestStartEpochMillis = 0)
+            }
+            ids[external] = id
+        }
+        links.forEach { link ->
+            val whole = graph.find { it.id == ids[link.id] } ?: return@forEach
+            if (whole.completed || state.task(link.id)?.optBoolean("closed") == true) return@forEach
+            graph = linkedAs(graph, whole.id, state.task(link.id)?.optJSONObject("written"), link, ids::get)
+        }
+    }
+
+    private fun linkUp(source: String, state: State, links: List<Links>, outcomes: MutableMap<String, String>) {
+        links.forEach { link ->
+            // Finished or deleted by the user, or only now taken over: left alone.
+            if (outcomes[link.id] == "left") return@forEach
+            val entry = state.task(link.id) ?: return@forEach
+            val before = store.list().tasks
+            val whole = linked(state, link.id, before) ?: return@forEach
+            val written = entry.optJSONObject("written") ?: JSONObject()
+            val resolve = { external: String -> linked(state, external, before) }
+            val after = linkedAs(before, whole, written, link, resolve)
+            if (writeLinks(store, before, after) && outcomes[link.id] == "unchanged") outcomes[link.id] = "updated"
+            // Kept as task ids, so that a task made again is linked again.
+            link.parts?.let { written.put("parts", JSONArray(it.mapNotNull(resolve))) }
+            link.waits?.let { written.put("waits_for", JSONArray(it.mapNotNull(resolve))) }
+            entry.put("written", written)
+            state.save()
+        }
+    }
+
+    /**
+     * [tasks] with [whole] linked as [link] says. Only the source's own links are managed, each
+     * by itself: one it gave before and the user took out stays out, and the user's own stay.
+     */
+    private fun linkedAs(
+        tasks: List<SyncTask>, whole: String, written: JSONObject?, link: Links, resolve: (String) -> String?,
+    ): List<SyncTask> {
+        fun given(name: String): List<String> {
+            val array = written?.optJSONArray(name) ?: return emptyList()
+            return (0 until array.length()).map { array.getString(it) }
+        }
+        var graph = tasks
+        link.parts?.let { externals ->
+            val wanted = externals.mapNotNull(resolve)
+            val before = given("parts")
+            val have = graph.first { it.id == whole }.partIds
+            before.filter { it !in wanted && it in have }.forEach { part ->
+                if (graph.any { it.id == part }) graph = graph.applied(rules.removePart(whole, part, graph))
+            }
+            wanted.filter { it !in before && it !in have }.forEach {
+                graph = graph.applied(rules.addPart(whole, it, graph))
+            }
+            if (before != wanted) {
+                val order = graph.first { it.id == whole }.partIds
+                val mine = wanted.filter { it in order }
+                if (order.filter { it in mine } != mine) graph = orderParts(rules, graph, whole, mine)
+            }
+        }
+        link.waits?.let { externals ->
+            val wanted = externals.mapNotNull(resolve)
+            val before = given("waits_for")
+            val have = dependencyIds(graph.first { it.id == whole }.dependenciesJson)
+            val next = have.filterNot { it in before && it !in wanted } + wanted.filter { it !in before && it !in have }
+            if (next != have) graph = graph.applied(rules.setWaitsFor(whole, next, graph))
+        }
+        return graph
+    }
+
+    /** A list of the source's ids; null when not given, empty to take its links away. */
+    private fun JSONObject.ids(name: String): List<String>? {
+        if (!has(name) || isNull(name)) return null
+        val array = requireNotNull(optJSONArray(name)) { "$name must be a list" }
+        return (0 until array.length()).map { requireNotNull(array.opt(it) as? String) { "$name must be ids" } }.distinct()
+    }
+
     /** The fields given, cleaned; an empty text removes a value and is null here. */
     private fun taskValues(json: JSONObject): Map<String, Any?> = buildMap {
         json.text("title")?.let { put("title", if (it.isBlank()) null else cleanTitle(it)) }
@@ -192,6 +319,18 @@ class Feeds(
         }
         if (json.has("list") || json.has("tags")) encodeTags(tagsIn(json))?.let { put("list", it) }
         json.text("notes")?.let { put("notes", cleanNotes(it)) }
+        json.flag("parts_in_order")?.let { put("parts_in_order", it) }
+        json.text("waiting_on")?.let {
+            val waiting = cleanWaiting(it)
+            put("waiting_on", waiting)
+            // Nothing waited on, nothing to ask again about.
+            if (waiting == null) put("check_again", null)
+        }
+        json.text("check_again")?.let {
+            if (!containsKey("waiting_on") || get("waiting_on") != null) {
+                put("check_again", if (it.isBlank()) null else time(it, startOfDay = true))
+            }
+        }
     }
 
     /** Local time as elsewhere in LifeOps, or one that names its offset. */
@@ -215,7 +354,7 @@ class Feeds(
         var id = entry?.text("task")
         if (id == null) {
             val gen = entry?.optInt("gen") ?: 0
-            id = "local:feed-${hash("$source\n$external")}" + if (gen > 0) "~$gen" else ""
+            id = newId(source, external, gen)
             entry = JSONObject().put("gen", gen).put("task", id)
             state.tasks.put(external, entry)
             val here = tasks.find { it.id == id }
@@ -264,6 +403,14 @@ class Feeds(
             availableFrom = text(values["available_from"]), tags = decodeTags(values["list"] as String?),
             id = id, notes = values["notes"] as String?,
         )
+        store.update(id) {
+            it.copy(
+                createdAtEpochMillis = it.createdAtEpochMillis ?: now(),
+                partsInOrder = values["parts_in_order"] as Boolean? ?: it.partsInOrder,
+                waitingOn = values["waiting_on"] as String?,
+                checkAgainEpochMillis = values["check_again"] as Long?,
+            )
+        }
     }
 
     private fun written(before: JSONObject, values: Map<String, Any?>) = JSONObject(before.toString()).also { json ->
