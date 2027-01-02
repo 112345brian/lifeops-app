@@ -54,10 +54,19 @@ data class NewsSettings(
     val deliver: Boolean = false,
     val minuteOfDay: Int = 7 * 60,
     val weeklyDay: DayOfWeek = DayOfWeek.SUNDAY,
+    /** Words and phrases whose stories are not shown, in lower case. */
+    val muted: Set<String> = emptySet(),
 ) {
     fun sources(): List<NewsSource> = (BUILT_IN + added).map { it.copy(on = switches[it.id] ?: it.on) }
 
     fun switched(id: String, on: Boolean) = copy(switches = switches + (id to on))
+
+    fun mute(text: String): NewsSettings {
+        val word = text.trim().lowercase()
+        return if (word.isEmpty()) this else copy(muted = muted + word)
+    }
+
+    fun unmute(word: String) = copy(muted = muted - word)
 
     /** Null when [address] is no web address or is already listed. */
     fun withFeed(address: String, name: String): NewsSettings? {
@@ -76,6 +85,7 @@ data class NewsSettings(
             JSONArray(added.map { JSONObject().put("id", it.id).put("name", it.name).put("url", it.url) }),
         )
         .put("deliver", deliver).put("minute", minuteOfDay).put("weeklyDay", weeklyDay.value)
+        .put("muted", JSONArray(muted.toList()))
         .toString()
 
     companion object {
@@ -84,6 +94,7 @@ data class NewsSettings(
             val o = JSONObject(json!!)
             val switches = o.optJSONObject("switches")
             val added = o.optJSONArray("added")
+            val muted = o.optJSONArray("muted")
             NewsSettings(
                 switches = switches?.keys()?.asSequence()?.associateWith { switches.getBoolean(it) }.orEmpty(),
                 added = (0 until (added?.length() ?: 0)).map { added!!.getJSONObject(it) }.mapNotNull {
@@ -93,6 +104,7 @@ data class NewsSettings(
                 deliver = o.optBoolean("deliver"),
                 minuteOfDay = o.optInt("minute", 7 * 60).coerceIn(0, 24 * 60 - 1),
                 weeklyDay = DayOfWeek.of(o.optInt("weeklyDay", DayOfWeek.SUNDAY.value).coerceIn(1, 7)),
+                muted = (0 until (muted?.length() ?: 0)).map { muted!!.getString(it) }.toSet(),
             )
         }.getOrDefault(NewsSettings())
     }

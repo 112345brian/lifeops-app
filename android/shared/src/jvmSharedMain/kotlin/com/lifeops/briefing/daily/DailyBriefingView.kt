@@ -197,6 +197,19 @@ fun NewsSettingsView(
             }
         }) { Text("Add") }
         if (refused) Note("Not a new web address")
+        var word by remember { mutableStateOf("") }
+        Heading("Muted words")
+        settings.muted.sorted().forEach { muted ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(muted, Modifier.weight(1f))
+                TextButton(onClick = { onChange(settings.unmute(muted)) }) { Text("Remove") }
+            }
+        }
+        OutlinedTextField(word, { word = it }, Modifier.fillMaxWidth(), label = { Text("Word or phrase") }, singleLine = true)
+        Button(enabled = word.isNotBlank(), onClick = {
+            onChange(settings.mute(word))
+            word = ""
+        }) { Text("Mute") }
     }
 }
 
