@@ -1,6 +1,11 @@
 package com.lifeops.briefing
 
 import com.lifeops.briefing.ui.detail
+import com.lifeops.briefing.ui.mustStart
+import com.lifeops.briefing.ui.overviewEvents
+import com.lifeops.briefing.ui.overviewTasks
+import com.lifeops.briefing.ui.pressingForOverview
+import com.lifeops.briefing.data.NextTask
 import com.lifeops.briefing.data.AttentionReason
 import com.lifeops.briefing.data.BriefingState
 import com.lifeops.briefing.data.NextTasksState
@@ -244,5 +249,58 @@ class TodayLogicTest {
         assertFalse(caught(missing = listOf(MissingSource("Allow calendar", null))))
         assertFalse(caught(briefing = none.copy(reasons = listOf(AttentionReason("money", "watch", "Low", null, null)))))
         assertFalse(caught(routines = listOf(RoutineLane("gym", "Gym", "Due", RowActions(), due = true))))
+    }
+
+    private fun work(id: String, minutes: Long, days: Long) = SyncTask(
+        id, id, minutes * 60_000, earliestStartEpochMillis = 0,
+        deadlineEpochMillis = LocalDateTime.parse("2027-01-04T23:00").plusDays(days)
+            .atZone(ZoneId.of("UTC")).toInstant().toEpochMilli(),
+    )
+
+    @Test
+    fun aLongTaskShowsOnceItHasToBeStarted() {
+        val utc = ZoneId.of("UTC")
+        val now = LocalDateTime.parse("2027-01-04T09:00").atZone(utc).toInstant()
+        val hours = WorkHours(Duration.ofHours(8))
+        // Ten hours at two a day is five days, and one to spare.
+        assertTrue(mustStart(work("essay", 600, 6), hours, now, utc))
+        assertFalse(mustStart(work("essay", 600, 7), hours, now, utc))
+        assertFalse(mustStart(work("form", 30, 6), hours, now, utc))
+        assertTrue(mustStart(work("form", 30, 2), hours, now, utc))
+        // A lower daily maximum starts it sooner.
+        assertTrue(mustStart(work("essay", 600, 10), WorkHours(Duration.ofHours(1)), now, utc))
+        assertFalse(mustStart(work("done", 600, 1).copy(completed = true), hours, now, utc))
+        assertFalse(mustStart(work("none", 600, 1).copy(deadlineEpochMillis = null), hours, now, utc))
+        assertEquals(
+            setOf("essay", "planned"),
+            pressingForOverview(
+                listOf(work("essay", 600, 6), work("form", 30, 6)), emptyMap(), setOf("planned"), hours, now, utc,
+            ),
+        )
+    }
+
+    @Test
+    fun theOverviewKeepsTheNextTaskAndWhatMatters() {
+        val now = LocalDateTime.parse("2027-01-04T09:00").atZone(ZoneId.of("UTC")).toInstant()
+        val tasks = listOf(
+            NextTask("later", "Later", null), NextTask("next", "Next", null), NextTask("other", "Other", null),
+            NextTask("essay", "Essay", null), NextTask("high", "High", null, priority = 1),
+        )
+        fun ids(list: List<NextTask>, pressing: Set<String> = emptySet()) =
+            overviewTasks(list, setOf("later"), pressing, now).map { it.id }
+        assertEquals(listOf("essay", "high"), ids(tasks, setOf("essay")))
+        assertEquals(listOf("next"), ids(tasks.take(4)))
+        assertEquals(listOf("later"), ids(tasks.take(1)))
+        assertTrue(ids(emptyList()).isEmpty())
+    }
+
+    @Test
+    fun theOverviewKeepsTheNextEventAndImportantOnes() {
+        val events = listOf(
+            TodayEvent("All day", null), TodayEvent("Lunch", "2027-01-04T12:00:00"),
+            TodayEvent("Class", "2027-01-04T10:00:00"), TodayEvent("Exam", "2027-01-04T15:00:00", priority = 1),
+        )
+        assertEquals(listOf("Class", "Exam"), overviewEvents(events).map { it.title })
+        assertEquals(listOf("All day"), overviewEvents(events.take(1)).map { it.title })
     }
 }

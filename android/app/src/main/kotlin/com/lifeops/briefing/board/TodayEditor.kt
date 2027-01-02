@@ -59,7 +59,7 @@ fun TodayEditor(board: Board, onChange: (Board) -> Unit, onClose: () -> Unit) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.statusBarsPadding().navigationBarsPadding().imePadding()) {
                 Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Edit Today", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+                    Text("Edit Overview", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
                     undo?.let { before ->
                         TextButton(onClick = { generation++; save(before.scenes) }) { Text("Undo") }
                     }

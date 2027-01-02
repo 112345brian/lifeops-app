@@ -8,7 +8,6 @@ import com.lifeops.briefing.board.Fetched
 import com.lifeops.briefing.board.Moment
 import com.lifeops.briefing.board.TaskFilter
 import com.lifeops.briefing.board.todayBoard
-import java.time.LocalDate
 import java.time.LocalDateTime
 
 enum class TileKind { MONEY, GYM }
@@ -104,16 +103,15 @@ fun defaultTodaySections(): List<TodaySection> =
     todaySections(todayBoard().scenes.flatMap { it.blocks }, Moment(LocalDateTime.now()))
 
 /**
- * The routines a block lists. "Only those still due" keeps what was done today or skipped, so a
- * tick or a skip does not take the row away with its way back.
+ * The routines a block lists. "Only those still due" is what needs action: nothing done or
+ * skipped. The Routines page lists those, and undoes a skip.
  */
 fun routineRows(
     filter: Block.Content.Habits,
     lanes: List<RoutineLane>,
-    today: LocalDate,
     gymTiled: Boolean,
 ): List<RoutineLane> = lanes
-    .filter { !filter.dueOnly || it.due || it.lastDone == today || it.actions.onUnskip != null }
+    .filter { !filter.dueOnly || (it.due && !it.actions.done) }
     .filter { it.title.contains(filter.contains, ignoreCase = true) }
     // Asked for by name it is listed all the same.
     .filterNot { gymTiled && it.id == "gym" && filter.contains.isBlank() }

@@ -31,7 +31,7 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 
-/** The task list's one Fix control and Today's split, with made-up tasks. */
+/** The task list's one Fix control and what the Overview leaves to it, with made-up tasks. */
 class ListsTest {
     private val now = LocalDateTime.of(2027, 1, 4, 12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     private val day = 86_400_000L
@@ -85,7 +85,7 @@ class ListsTest {
         assertEquals(listOf("b"), deleted)
     }
 
-    @Test fun `Today does not list the sign's task again, shows the rest of it`() = runComposeUiTest {
+    @Test fun `the Overview shows the next task, not the sign's again nor the rest`() = runComposeUiTest {
         val reasons = listOf(
             AttentionReason("coursework", "risk", "Submit essay", "Overdue", taskId = "a"),
             AttentionReason("coursework", "watch", "Call the bank", "Due today", taskId = "z"),
@@ -103,16 +103,18 @@ class ListsTest {
         }
         assertEquals(1, onAllNodesWithText("Submit essay").fetchSemanticsNodes().size)
         onNodeWithText("Read chapter 4").assertExists()
+        // The rest are on the Tasks page.
         onNodeWithText("Laundry").assertDoesNotExist()
-        onNodeWithText("Later (1)").performClick()
-        onNodeWithText("Laundry").assertExists()
+        onNodeWithText("Later", substring = true).assertDoesNotExist()
         onNodeWithText("Call the bank").assertExists()
     }
 
-    @Test fun `both Today screens say what is for later`() {
+    @Test fun `both Overview screens say what is for later and what presses`() {
         for (path in listOf(
             "../app/src/main/kotlin/com/lifeops/briefing/ui/TodayScreen.kt",
             "src/main/kotlin/com/lifeops/desktop/DesktopApp.kt",
-        )) assertTrue(path, "later = laterTasks(" in File(path).readText())
+        )) for (call in listOf("later = laterTasks(", "pressing = pressingForOverview(")) {
+            assertTrue(path, call in File(path).readText())
+        }
     }
 }

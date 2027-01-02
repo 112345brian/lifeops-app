@@ -90,15 +90,16 @@ class TodayLayoutTest {
         val lanes = listOf(
             RoutineLane("meal", "Meal prep", "Late", due = true),
             RoutineLane("partner", "Partner", "On track", lastDone = today.minusDays(1)),
-            RoutineLane("laundry", "Laundry", "Done today", lastDone = today),
+            RoutineLane("laundry", "Laundry", "Done today", RowActions(done = true), lastDone = today),
             RoutineLane("call", "Call", "Skipped", RowActions(onUnskip = {})),
             RoutineLane("gym", "Gym", "Due", due = true),
         )
         fun ids(filter: Block.Content.Habits, gymTiled: Boolean = true) =
-            routineRows(filter, lanes, today, gymTiled).map { it.id }
+            routineRows(filter, lanes, gymTiled).map { it.id }
         val due = Block.Content.Habits(dueOnly = true, count = 20)
-        assertEquals(listOf("meal", "laundry", "call"), ids(due))
-        assertEquals(listOf("meal", "laundry", "call", "gym"), ids(due, gymTiled = false))
+        // Nothing done, skipped or not yet due.
+        assertEquals(listOf("meal"), ids(due))
+        assertEquals(listOf("meal", "gym"), ids(due, gymTiled = false))
         assertEquals(listOf("gym"), ids(due.copy(contains = "gym")))
         assertEquals(listOf("meal", "partner", "laundry", "call"), ids(due.copy(dueOnly = false)))
     }

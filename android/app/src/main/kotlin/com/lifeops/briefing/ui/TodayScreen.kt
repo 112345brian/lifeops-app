@@ -326,7 +326,7 @@ fun TodayScreen(
     }
     val synced = owned.map { it.toSync() }
     val pressed = pressedTasks(synced, verdicts.orEmpty())
-    // What the day's schedule has work for; the rest is folded under "Later".
+    // What the day's schedule has work for.
     val planned by computed(owned, hours, busyTime, now.epochSecond / 60, initial = emptySet()) {
         busyTime?.let { busy -> plannedToday(synced, busy, hours, now, zone) } ?: emptySet()
     }
@@ -446,12 +446,15 @@ fun TodayScreen(
             Box(Modifier.fillMaxWidth().background(signColor()).statusBarsPadding())
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 TonightBudget(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                fun due(view: RoutineView) = !view.skipped &&
+                    view.summary().flag.let { it == RoutineFlag.DUE || it == RoutineFlag.LATE }
                 TodaySummary(
                     // A routine skipped or done today stops asking here; the next
                     // refresh recomputes the rest.
                     briefing = data.briefing.quietFor(routines).copy(reasons = asked),
                     nextTasks = shownTasks,
                     later = laterTasks(shownTasks, synced, planned, now, zone),
+                    pressing = pressingForOverview(synced, verdicts.orEmpty(), planned, hours, now, zone),
                     loading = loading || verdicts == null,
                     oldOverdue = ranked.oldOverdue,
                     notes = taskNotes(synced, verdicts.orEmpty(), LocalDate.now(), zone),
@@ -462,7 +465,7 @@ fun TodayScreen(
                         val summary = view.summary()
                         RoutineLane(
                             view.routine.id, view.routine.title, summary.laneState, routineActions(view),
-                            due = !view.skipped && (summary.flag == RoutineFlag.DUE || summary.flag == RoutineFlag.LATE),
+                            due = due(view),
                             lastDone = view.doneDays.maxOrNull(),
                             onMove = { from, to -> move(view.routine.id, from, to) },
                         )
@@ -481,9 +484,10 @@ fun TodayScreen(
                         .takeIf { saved != null && owned.isEmpty() && !loading && shownTasks.tasks.isEmpty() },
                     onOpenEvent = ::openEvent,
                     sections = sections,
+                    gymDue = routines.firstOrNull { it.routine.id == "gym" }?.let { it.isOpen() && due(it) },
                 )
                 TodayCosts(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                TextButton(onClick = { editingToday = true }, Modifier.padding(horizontal = 8.dp)) { Text("Edit Today") }
+                TextButton(onClick = { editingToday = true }, Modifier.padding(horizontal = 8.dp)) { Text("Edit Overview") }
                 // The last row scrolls clear of the add button.
                 Spacer(Modifier.height(88.dp))
             }

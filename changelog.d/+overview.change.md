@@ -1,0 +1,1 @@
+The Today tab is now Overview. It lists what needs you: overdue, due or short work, long tasks that have to be started, the next task and event, important ones, due routines and what is coming up. The rest stays on the Tasks and Routines pages.
