@@ -73,8 +73,8 @@ class Issue16NewButtonTest {
     }
 
     @Test
-    fun `other pages keep the line that says what to do`() {
+    fun `other pages do not mention the missing phone`() {
         show(Page.TASKS)
-        compose.onAllNodes(hasText("No phone data yet", substring = true)).assertCountEquals(1)
+        compose.onAllNodes(hasText("No phone data yet", substring = true)).assertCountEquals(0)
     }
 }

@@ -248,8 +248,7 @@ fun DesktopApp(
             Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
                 // The calendar, Today and the timeline take the whole window: they need the width.
                 Column(modifier = if (page == Page.CALENDAR || page == Page.TODAY || page == Page.TIMELINE) Modifier else Modifier.widthIn(max = 1100.dp)) {
-                    SyncLine(state, syncProblem, onRefresh, refreshState.takeIf { config.ai.ready }, nowEpochMillis,
-                        signSaysNoPhone = page == Page.TODAY && shared.tasks.isEmpty())
+                    SyncLine(state, syncProblem, onRefresh, refreshState.takeIf { config.ai.ready }, nowEpochMillis)
                     shared.problem?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
@@ -451,13 +450,11 @@ private const val NO_PHONE = "No phone data yet. Add the key from Settings, Conn
 @Composable
 private fun SyncLine(
     state: DesktopState, syncProblem: String?, onRefresh: () -> Unit, refresh: RefreshState?, nowEpochMillis: Long,
-    /** True where the page's own sign already says there is no phone data. */
-    signSaysNoPhone: Boolean,
 ) {
     val snapshot = state.snapshot
     val stale = when {
-        // With tasks live there may be no phone at all.
-        snapshot == null -> NO_PHONE.takeUnless { state.live || signSaysNoPhone }
+        // The app works without a phone, so having none is not news.
+        snapshot == null -> null
         nowEpochMillis - snapshot.exportedAtEpochMillis > STALE_PHONE_MS ->
             "Phone data ${ageText(snapshot.exportedAtEpochMillis, nowEpochMillis)}. Open LifeOps on your phone."
         else -> null
@@ -475,7 +472,7 @@ private fun SyncLine(
             refresh?.let { RefreshControl(it, onRefresh) }
         }
     }
-    // A missing file is the same news as the line above; only a file that will not read is more.
+    // A missing file is no news; only a file that will not read is.
     val unread = state.snapshotProblem?.takeUnless { snapshot == null && it.startsWith("No phone data yet") }
     listOfNotNull(unread, state.tasksProblem).forEach {
         Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
