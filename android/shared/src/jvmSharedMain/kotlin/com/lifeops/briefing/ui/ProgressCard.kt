@@ -20,9 +20,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.lifeops.briefing.durationWords
+import com.lifeops.briefing.scheduling.Pace
+import com.lifeops.briefing.scheduling.paceWords
 import kotlin.math.roundToLong
+import java.time.Duration
+import java.time.LocalDate
 
 private const val STEP = 5 * 60_000L
 
@@ -32,7 +37,7 @@ private const val STEP = 5 * 60_000L
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProgressCard(spent: Long, total: Long, onSet: (millis: Long, full: Boolean) -> Unit) {
+fun ProgressCard(spent: Long, total: Long, pace: Pace? = null, onSet: (millis: Long, full: Boolean) -> Unit) {
     fun set(millis: Long) = onSet(millis, millis >= total && millis > spent)
     var dragged by remember(spent) { mutableStateOf<Float?>(null) }
     var typing by remember { mutableStateOf(false) }
@@ -55,6 +60,14 @@ fun ProgressCard(spent: Long, total: Long, onSet: (millis: Long, full: Boolean) 
                 }
             },
         )
+        pace?.let {
+            val behind = it.behind > Duration.ZERO
+            Text(
+                paceWords(it, LocalDate.now()), Modifier.padding(bottom = 8.dp),
+                color = if (behind) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium, fontWeight = if (behind) FontWeight.Bold else null,
+            )
+        }
     }
     if (typing) DurationDialog(spent / 60_000, { typing = false }) {
         typing = false

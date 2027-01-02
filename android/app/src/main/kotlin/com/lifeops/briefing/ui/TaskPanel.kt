@@ -24,6 +24,8 @@ import com.lifeops.briefing.data.OwnedTaskEntity
 import com.lifeops.briefing.data.isAvailable
 import com.lifeops.briefing.data.ownedWaiting
 import com.lifeops.briefing.lastSession
+import com.lifeops.briefing.rememberPlanningHours
+import com.lifeops.briefing.scheduling.taskPace
 import com.lifeops.briefing.scheduling.Fit
 import com.lifeops.briefing.scheduling.isLingering
 import com.lifeops.briefing.scheduling.label
@@ -152,7 +154,8 @@ internal fun TaskProgress(task: OwnedTaskEntity, tasks: List<OwnedTaskEntity>, n
     if (task.completed || task.noOwnWork && task.spentDurationMillis <= 0) return
     // One that still waits for something cannot be finished: only its time is kept.
     val later = !task.isAvailable(now.toEpochMilli(), ownedWaiting(tasks))
-    ProgressCard(task.spentDurationMillis, task.estimatedDurationMillis) { millis, full ->
+    val pace = taskPace(task.toSync(), rememberPlanningHours(), now.atZone(ZoneId.systemDefault()).toLocalDate())
+    ProgressCard(task.spentDurationMillis, task.estimatedDurationMillis, pace) { millis, full ->
         val edit = { it: SyncTask -> it.completedFor(millis, System.currentTimeMillis()) }
         if (full && !later) actions.finish(edit) else actions.change(edit)
     }

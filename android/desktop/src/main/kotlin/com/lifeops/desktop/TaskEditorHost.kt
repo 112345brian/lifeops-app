@@ -154,7 +154,7 @@ private fun HostedTask(
                     )
                 }.orEmpty()
                 TaskForm(edited, past, hours.sets, allTagNames(tasks), onClose = onClose, panel = panel, waitsList = waitsList, subtasks = subtasks,
-                    progress = edited?.takeIf { !it.completed }?.let { task -> @Composable { TaskProgress(task, tasks, commands, now) } }, spark = spark,
+                    progress = edited?.takeIf { !it.completed }?.let { task -> @Composable { TaskProgress(task, tasks, commands, now, hours) } }, spark = spark,
                     pinned = edited?.let { task -> @Composable { PinButtons(task, tasks) } },
                     scheduled = scheduled, canBreakDown = breakdowns != null, follows = follows.takeIf { round == 0 }, inTag = inTag,
                     tasks = tasks, events = events, at = at.takeIf { round == 0 },
