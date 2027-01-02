@@ -1,5 +1,8 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.Icons
 import com.lifeops.briefing.ui.PartsAsk
 import com.lifeops.briefing.ui.PartsAskDialog
 import com.lifeops.briefing.tags.TagAction
@@ -55,9 +58,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.SmallFloatingActionButton
-import androidx.compose.ui.res.painterResource
-import com.lifeops.briefing.R
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -222,7 +222,11 @@ private fun LifeOpsApp(open: String?) {
 
     val tags = rememberPhoneTags()
     var editingTags by rememberSaveable { mutableStateOf(false) }
-    CompositionLocalProvider(LocalTags provides tags.tags) {
+    // Holding an add button is how voice is asked for.
+    CompositionLocalProvider(
+        LocalTags provides tags.tags,
+        LocalVoiceCommand provides { context.startActivity(Intent(context, VoiceActivity::class.java)) },
+    ) {
     if (editingTags) tags.Dialog({ action ->
         // The page on show follows its tag.
         val shown = (view as? TaskView.Named)?.name
@@ -364,17 +368,6 @@ private fun TaskOver(
         onAddNext = { after = it; editing = null }, onOpenLimit = onOpenLimit, onClose = onClose, onDelete = onDelete)
 }
 
-/** One press and the app is listening. */
-@Composable
-private fun MicButton(modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    SmallFloatingActionButton(onClick = { context.startActivity(Intent(context, VoiceActivity::class.java)) },
-        modifier = modifier, containerColor = androidx.compose.material3.MaterialTheme.colorScheme.primary,
-        contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onPrimary) {
-        Icon(painterResource(R.drawable.ic_mic), contentDescription = "Speak")
-    }
-}
-
 /** A tab always opens at its top level, never where it was left. */
 private fun NavHostController.openTop(destination: TopLevelDestination) = navigate(destination.route) {
     popUpTo(graph.findStartDestination().id)
@@ -394,13 +387,17 @@ internal fun LifeOpsBottomBar(navController: NavHostController, onTab: () -> Uni
                 navController.openTop(destination)
             }, horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.fillMaxWidth().height(4.dp).background(if (selected) Signboard.Yellow else Signboard.Charcoal))
-                Text(destination.label, color = if (selected) Signboard.Yellow else Signboard.BoardMuted,
-                    fontWeight = FontWeight.Bold, style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
-                    maxLines = 1, softWrap = false,
-                    modifier = Modifier.padding(vertical = 17.dp))
+                val ink = if (selected) Signboard.Yellow else Signboard.BoardMuted
+                // A gear says Settings without the word.
+                if (destination == TopLevelDestination.SYSTEM) {
+                    Icon(Icons.Default.Settings, contentDescription = destination.label, tint = ink,
+                        modifier = Modifier.padding(vertical = 13.dp).size(24.dp))
+                } else {
+                    Text(destination.label, color = ink, fontWeight = FontWeight.Bold,
+                        style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+                        maxLines = 1, softWrap = false, modifier = Modifier.padding(vertical = 17.dp))
+                }
             }
         }
-        // In the bar, where it covers no row.
-        MicButton(Modifier.align(Alignment.CenterVertically).padding(horizontal = 4.dp))
     }
 }

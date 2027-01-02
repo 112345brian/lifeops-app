@@ -419,7 +419,10 @@ private fun Sidebar(
         to(Page.ROUTINES)
         }
         HorizontalDivider(color = Signboard.BoardLine)
-        to(Page.SETTINGS)
+        IconButton(onClick = { onPage(Page.SETTINGS) }, modifier = Modifier.padding(horizontal = 6.dp)) {
+            Icon(Page.SETTINGS.icon, contentDescription = Page.SETTINGS.label,
+                tint = if (page == Page.SETTINGS) Signboard.Yellow else Signboard.BoardMuted)
+        }
     }
 }
 

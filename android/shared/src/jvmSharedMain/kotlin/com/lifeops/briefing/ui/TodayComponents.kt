@@ -455,7 +455,7 @@ private fun Departures(
             if (onAdd != null) {
                 if (rows.isNotEmpty()) HorizontalDivider(Modifier.padding(horizontal = 12.dp), thickness = 1.dp, color = Signboard.BoardLine)
                 Row(
-                    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onAdd)
+                    Modifier.fillMaxWidth().addClickable(onAdd)
                         .heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

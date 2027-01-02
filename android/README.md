@@ -1,4 +1,4 @@
-# LifeOps Briefing (Android)
+# LifeOps (Android)
 
 An Android companion app and home-screen widget for LifeOps. Most domains
 (gym, chore, social, meal, deadline-risk, YNAB) now compute on-device, backed
@@ -45,7 +45,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 Then open the LifeOps app once, enter the panel URL and auth token, save, and
-place the "LifeOps Briefing" widget from the launcher widget picker.
+place the "LifeOps" widget from the launcher widget picker.
 
 ## Runtime Flow
 

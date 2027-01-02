@@ -26,9 +26,6 @@ import com.lifeops.briefing.laneState
 import androidx.compose.runtime.collectAsState
 import com.lifeops.briefing.rules.RoutineRules
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.SnackbarDuration
@@ -408,8 +405,7 @@ fun TodayScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         contentWindowInsets = WindowInsets(0),
         floatingActionButton = {
-            FloatingActionButton(onClick = { adding = true }, containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary) { Icon(Icons.Default.Add, contentDescription = "Add a task") }
+            AddFab("Add a task", { adding = true })
         },
     ) { padding ->
         Column(modifier = modifier.fillMaxSize().padding(padding)) {

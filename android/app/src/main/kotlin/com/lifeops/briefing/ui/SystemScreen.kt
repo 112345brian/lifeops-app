@@ -1,5 +1,9 @@
 package com.lifeops.briefing.ui
 
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -164,9 +168,9 @@ fun SystemScreen(modifier: Modifier = Modifier) {
                     TodayRepository.forceRefresh(context)
                     Toast.makeText(context, "Refresh queued", Toast.LENGTH_SHORT).show()
                 }) { Text("Force refresh") }
-                OutlinedButton(onClick = {
+                IconButton(onClick = {
                     context.startActivity(Intent(context, SettingsActivity::class.java))
-                }) { Text("Settings") }
+                }) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
             }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(
